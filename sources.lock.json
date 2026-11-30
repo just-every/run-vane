@@ -3563,7 +3563,7 @@
       "executable": false
     },
     "src/vane/agent-door/index.ts": {
-      "sha256": "524cb1c688707f4c17902471802fc17e1051f2283dc464027551732298dd22a9",
+      "sha256": "8238913b653c201cb41bfaaecf29f82ce872074a586bc74d100ba145b65f1f12",
       "executable": false
     },
     "src/vane/agent-door/people.ts": {
