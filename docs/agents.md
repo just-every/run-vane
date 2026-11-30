@@ -13,3 +13,29 @@ The owner can request reviewable local work through the authenticated Vane HTTP 
 Saved drafts contain owner-authored text; avoid entering personal details. Briefs, measurements and pursuits contain derived aggregate evidence and existing record references. These records do not create per-visitor histories. Whole-installation archives include them. History erasure removes them; retention removes work whose evidence begins before the retained window. Dismissals persist as owner preferences until site deletion. Per-site transfers exclude this work. Derived writes check the original settings version and deletion journal before committing, so an in-flight result cannot recreate erased evidence.
 
 AGENT-003 through AGENT-006 remain partial. Their original acceptance requirements still apply. The weekly scheduler creates local drafts only; its DONE ruling remains with ct under the 23 October riders. Future shipping must carry active owner authority, explicit grant scope, revocation, approved material copy and spend, custody and evidence controls before becoming available.
+
+## Company agents
+
+A company's own agent connects to Vane through one door at `/mcp` (MCP
+2026-07-28, 2025-11-25 and 2025-06-18). It acts for one person in Vane, its
+sponsor, and sees only the sites that person may open (`TEAM-001`). People
+manage it on the **Agents** page at `/agents`: company policy, Pause, the audit
+of every call and revoking an agent.
+
+| Tool | What it does | Class | Clauses |
+| --- | --- | --- | --- |
+| `vane.sites.list` | The sites the sponsor may open: id, name, origin, time zone and whether the first event has arrived | standard | TEAM-001, API-004 |
+| `vane.stats.query` | Totals and an optional breakdown for one site and range, exactly as the dashboard and the Stats API answer | standard | API-001, API-004 |
+
+Both tools only read. A deactivated sponsor is refused. When the installation
+requires single sign-on, no agent is admitted (an agent has no identity-provider
+sign-in); when it requires a second step, the sponsor must have enrolled one.
+Page paths, referrers and event names come back as untrusted data. Plain-English
+questions (`AGENT-007`) stay on the dashboard and the key-authenticated
+`/api/v1/mcp`, because the door's audit would keep the question text that Vane
+promises not to store.
+
+When the installation is set up through Run Edit Run's Business, the Business
+signs its policy and team with the installation's owner-claim key ring; team
+members bind to existing Vane people and the Business can stop or pause every
+agent at once. Without a Business, the owner sets the policy on `/agents`.

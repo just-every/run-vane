@@ -110,6 +110,8 @@ jobs:
           retention-days: 1
           include-hidden-files: true
           if-no-files-found: error
+      # The agent door against the pinned rer's hosted conformance (agent-surface.json).
+      - run: node node_modules/@runeditrun/rer/cli/agent-door.mjs "$PWD"
       - name: Install Chromium
         run: |
           set -euo pipefail

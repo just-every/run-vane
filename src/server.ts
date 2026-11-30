@@ -29,6 +29,7 @@ import { runFollowUps } from './vane/follow-up'
 import { clock, clockResponse } from './vane/clock'
 import { vaneResponse } from './vane/routes'
 import { apiDoor } from './vane/api-door'
+import { agentResponse } from './vane/agent-door/index'
 import { annotationDoor } from './vane/annotation-door'
 import { githubReleaseDoor } from './vane/github-releases'
 import { rejectedResponse } from './base/rejected-response'
@@ -94,6 +95,8 @@ export default withDemo({
     if (mailEvent) return mailEvent
     const keyed = await apiDoor(request, env)
     if (keyed) return keyed
+    const door = await agentResponse(request, env)
+    if (door) return door
     const held = await securityFence(request,runtimeBindings(env),rawOperatorAuth(runtimeBindings(env)))
     if (held) return held
     const auth = await authResponse(request, env)

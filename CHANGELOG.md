@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1 — 2026-11-30
+
+A company's own agent can now connect to Vane: the agent door lists the sites its person may open and queries their statistics exactly as the Stats API answers, under company policy, Pause, audit and idempotency. Adds migrations 0117 to 0121; no shipped migration changes.
+
 ## 0.1.0 — 2026-11-26
 
 The first release. Vane is cookie-free website analytics, and it runs in your own Cloudflare account.

@@ -1,0 +1,114 @@
+{
+  "schema": "rer-agent-surface/1",
+  "seed": "vane",
+  "specialist": "analytics analyst",
+  "capabilities": [
+    "tools",
+    "policy",
+    "pause",
+    "audit",
+    "idempotency"
+  ],
+  "tools": [
+    {
+      "name": "vane.sites.list",
+      "scope": "vane:read",
+      "readOnly": true,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "TEAM-001",
+        "API-004"
+      ]
+    },
+    {
+      "name": "vane.stats.query",
+      "scope": "vane:read",
+      "readOnly": true,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "API-001",
+        "API-004"
+      ]
+    }
+  ],
+  "notTools": [
+    {
+      "clauses": [
+        "INSTALL-001",
+        "INSTALL-002",
+        "INSTALL-003",
+        "INSTALL-004",
+        "INSTALL-005",
+        "INSTALL-006",
+        "INSTALL-007"
+      ],
+      "reason": "installation"
+    },
+    {
+      "clauses": [
+        "TEAM-002"
+      ],
+      "reason": "installation"
+    },
+    {
+      "clauses": [
+        "AGENT-007"
+      ],
+      "reason": "screen"
+    },
+    {
+      "clauses": [
+        "API-002"
+      ],
+      "reason": "connector"
+    }
+  ],
+  "resources": [],
+  "journey": [
+    {
+      "id": "sites",
+      "tool": "vane.sites.list",
+      "args": {},
+      "expect": [
+        {
+          "class": "standard"
+        }
+      ]
+    },
+    {
+      "id": "stats",
+      "tool": "vane.stats.query",
+      "args": {
+        "site_id": {
+          "$fixture": "site",
+          "pointer": "/id"
+        },
+        "period": "30d"
+      },
+      "expect": [
+        {
+          "class": "standard",
+          "facts": {
+            "measure": 1
+          }
+        }
+      ]
+    }
+  ],
+  "witness": {
+    "tool": "vane.sites.list",
+    "args": {}
+  },
+  "spend": {
+    "none": true
+  },
+  "verification": {
+    "fixtures": {
+      "module": "tests/agent-door/fixtures.mjs"
+    }
+  }
+}
