@@ -3735,7 +3735,7 @@
       "executable": false
     },
     "src/vane/analytics/visits/sql.ts": {
-      "sha256": "0c3ceb0ad15d6866055d931755ce3a21fcc528348299e4aaf17ed4af63130354",
+      "sha256": "0dde86c0734537b3209c2f7761591521f2f7b1f77ee97fbd747e7beadb7555f1",
       "executable": false
     },
     "src/vane/annotation-door.ts": {
@@ -3815,7 +3815,7 @@
       "executable": false
     },
     "src/vane/campaign-spend.ts": {
-      "sha256": "50f058822bf308dd0a666e6d33a9bc2e1360078c228e5dd887363cb6c287fd50",
+      "sha256": "313329c63e42b6e0189f4bbd86b3af4406dfc2ac13cd114b6f42f7f45a65769c",
       "executable": false
     },
     "src/vane/capacity.ts": {
@@ -4375,7 +4375,7 @@
       "executable": false
     },
     "src/vane/reports.ts": {
-      "sha256": "04011edfe32fffa487ed85ba64f704266d18ba1e55a8fb7a7aabd380e8361713",
+      "sha256": "4c9dd0cdd1f30202fae9cf60bd5eec3c6b1e1d22358421225b7aba86d646cfe3",
       "executable": false
     },
     "src/vane/retention.ts": {
@@ -4391,7 +4391,7 @@
       "executable": false
     },
     "src/vane/routes.ts": {
-      "sha256": "cceac8dd23a3a95670e6551f8eeb5a8de4a86be74566ab3bab85203777537023",
+      "sha256": "edb3b8a6c2e0192545a93076e40dac60ba37b55bbd86fcfce0ea865716842646",
       "executable": false
     },
     "src/vane/sealed.ts": {
@@ -4535,7 +4535,7 @@
       "executable": false
     },
     "src/vane/transfer.ts": {
-      "sha256": "094575aad1bd31e1228c8dfacf91d1161a4819815b22d125df64257f1d0ce1fa",
+      "sha256": "a2e374dc6a4c73c4780167d03cd0f1629e8ef1c0314faf19d0f86adb1076abbd",
       "executable": false
     },
     "src/vane/views/agency.ts": {
@@ -4815,7 +4815,7 @@
       "executable": false
     },
     "tests/campaign-spend.test.mjs": {
-      "sha256": "e3cf9d70ff512e1a2f51f4e7414121e441e5947361d9210876e24792775a45a0",
+      "sha256": "801b0b278a9dc1738b858fb3b392daaec07cd0285e83ae7010df3bb773348c73",
       "executable": false
     },
     "tests/chat.test.mjs": {

@@ -51,7 +51,6 @@ export function createInsightsService(env:Env,value:Site,now=clock(),range?:{fro
  insist(custom||Object.hasOwn(PERIODS,period),'period','Choose one of the preset ranges or a custom range.');
  if(custom)insist(Boolean(range!.from&&range!.to)&&[range!.from,range!.to].every(x=>/^\d{4}-\d{2}-\d{2}$/.test(x!)&&Number.isFinite(Date.parse(x!))&&day(Date.parse(x!))===x),'range','Choose valid start and end dates.');
  const firstHistoryDay=()=>rows<{d:string|null}>(env,`SELECT MIN(day) AS d FROM ${host?baseSet:`(SELECT site_id,day FROM vane_analytics_cells WHERE n>0${importedOff?'':` UNION ALL SELECT site_id,day FROM ${visibleImports('vane_import_events')}`})`} WHERE site_id IN (SELECT value FROM json_each(?))`,scope);
- const preset=async()=>presetRange(period as Period,now,timeZone,period==='all'?(await firstHistoryDay())[0]?.d??null:null);
  const metric=(range?.metric||'visitors') as Metric;insist(Object.hasOwn(METRICS,metric),'metric','Chart one of the listed metrics.');
  // Unique visitors: consented identities once per site across the range, plus cookie-free daily uniques.
  const analyticalRange=(from:string,to:string)=>({siteIds:members??[value.id],from,to});
@@ -63,17 +62,29 @@ export function createInsightsService(env:Env,value:Site,now=clock(),range?:{fro
  insist(goal===null||Object.hasOwn(value.config.goals,goal)||Object.hasOwn(value.config.customGoals??{},goal)||Object.hasOwn(value.config.scrollGoals??{},goal),'goal','Choose one of the site’s goals.');
  return {async list(){
   const saved=range?.segment?await segment(env,value.id,range.segment):null,extra=adHoc.filter(f=>!saved?.filters.some(s=>s.dimension===f.dimension&&s.op===f.op&&s.value===f.value)),filters=[...(saved?.filters??[]),...extra];
+  const showCampaignCosts=range?.campaignCosts&&!members,searchQuery=range?.searchQuery??null,searchProvider=range?.searchProvider??null;
+  // Spend covers the whole site; traffic filters cannot narrow its numerator.
+  const campaignTrafficFiltered=Boolean(host||filters.length||searchQuery);
   // CONV-006: revenue sums in the site's currency (a roll-up's first site's), converted only at owner-entered rates.
   const scoped=await rows<{id:string,name:string,config_json:string}>(env,'SELECT id,name,config_json FROM vane_sites WHERE id IN (SELECT value FROM json_each(?)) ORDER BY created_at',scope),currency=value.config.currency??'USD',converted=convertedSql(scoped.map(s=>({id:s.id,config:JSON.parse(s.config_json)})),currency),cents=(n:number)=>Math.round(n*10**minorDigits(currency))/10**minorDigits(currency);
-  const bounds=custom?{from:range!.from!,to:range!.to!}:await preset(),start=Date.parse(bounds.from),end=Date.parse(bounds.to);
-  insist(start<end&&end-start<=3660*86400000,'range','The end date must follow the start, within ten years.');
+  const maxRange=3660*86400000;
+  let earliest:string|null=null;
+  if(period==='all') {
+   earliest=(await firstHistoryDay())[0]?.d??null;
+   if(showCampaignCosts&&!campaignTrafficFiltered) {
+    const end=presetRange('all',now,timeZone,null).to;
+    const [spend]=await rows<{d:string|null}>(env,'SELECT MIN(day) AS d FROM vane_campaign_spend WHERE site_id=? AND day>=? AND day<?',value.id,day(Date.parse(end)-maxRange),end);
+    if(spend?.d&&(!earliest||spend.d<earliest))earliest=spend.d;
+   }
+  }
+  const bounds=custom?{from:range!.from!,to:range!.to!}:presetRange(period as Period,now,timeZone,earliest),start=Date.parse(bounds.from),end=Date.parse(bounds.to);
+  insist(start<end&&end-start<=maxRange,'range','The end date must follow the start, within ten years.');
   const to=day(end),from=day(start),interval=intervalOf(range?.interval,from,to);
   // DASH-008: the compared period (by default the previous one) feeds every total, breakdown, table and the chart overlay.
   const compare=(range?.compare||'previous') as Comparison;insist(Object.hasOwn(COMPARISONS,compare),'compare','Compare with the previous period, the same period last year or a custom period.');
   if(compare==='custom')insist([range!.compareFrom,range!.compareTo].every(x=>/^\d{4}-\d{2}-\d{2}$/.test(x??'')&&day(Date.parse(x!))===x)&&range!.compareFrom!<range!.compareTo!,'compare','Choose valid start and end dates for the comparison.');
   const weekdays=range?.weekdays==='on',{from:previousFrom,to:previousTo}=comparisonRange(compare,from,to,weekdays,{from:range?.compareFrom??null,to:range?.compareTo??null});
-  insist(Date.parse(previousTo)-Date.parse(previousFrom)<=3660*86400000,'compare','The comparison must be within ten years.');intervalOf(interval,previousFrom,previousTo);
-  const searchQuery=range?.searchQuery??null,searchProvider=range?.searchProvider??null;
+  insist(Date.parse(previousTo)-Date.parse(previousFrom)<=maxRange,'compare','The comparison must be within ten years.');intervalOf(interval,previousFrom,previousTo);
   insist(!searchQuery||['google','bing'].includes(searchProvider??''),'search_query','Choose a connected keyword source.');
   insist(!searchQuery||searchQuery.length<=100,'search_query','Choose one of the source query labels.');
   const entryPaths=searchQuery?await (searchProvider==='bing'?bingQueryPaths:googleQueryPaths)(env,value.id,searchQuery,from,to):undefined;
@@ -150,9 +161,8 @@ export function createInsightsService(env:Env,value:Site,now=clock(),range?:{fro
   const dimensions=Object.fromEntries((['devices','browsers','browserVersions','systems','systemVersions','screens'] as const).map(name=>[name,withPrevious(current[name],before[name],['label'],'visitors')]));
   // CONV-004: each device row also carries its visits, conversions and conversion rate (by each visit's first page load).
   dimensions.devices=dimensions.devices!.map(r=>{const v=entries.deviceVisits.find(x=>x.label===r.label);return {...r,visits:v?.visits??0,conversions:v?.conversions??0,conversionRate:v?.conversionRate??null,revenue:v?.revenue??0,currency,revenuePerVisitor:v&&r.visitors?cents(v.revenue/Number(r.visitors)):null}});
-  // Spend covers a whole site's campaigns; the numerator cannot follow traffic-only filters.
-  const acquisitionCosts=range?.campaignCosts&&!members
-   ? host||filters.length||entryPaths!==undefined ? null : await campaignCosts(env,value.id,from,to,goal,entries.utmCampaigns)
+  const acquisitionCosts=showCampaignCosts
+   ? campaignTrafficFiltered ? null : await campaignCosts(env,value.id,from,to,goal)
    : undefined;
   const entryTables=Object.fromEntries((Object.keys(ENTRY_DIMENSIONS) as (keyof typeof ENTRY_DIMENSIONS)[]).map(name=>[name,withPrevious(entries[name],before.entries[name],['label'],'visitors')]));
   const conversionRate=(n:number)=>visitors?Math.round(n/visitors*1000)/10:null,convertersOf=(label:string|null)=>Number(converting.find(r=>r.label===label)?.converters??0);

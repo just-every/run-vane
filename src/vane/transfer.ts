@@ -4,7 +4,7 @@ import { cleanSite } from './privacy'
 import { audit, auditStatement } from './audit'
 // SITE-001: a site archive moves one site, its settings and its history to another installation.
 // It carries the site's own events, privacy-signal and exclusion counts, automatic events, deletion journal and
-// imported rows, chart annotations, saved segments and its US metro-name table (DASH-005). Daily salts never leave an installation, and an import's journal and undo stay
+// imported rows, chart annotations, saved segments, campaign spend and its US metro-name table (DASH-005). Daily salts never leave an installation, and an import's journal and undo stay
 // with the source installation's whole archive (ARCHIVE-001), so imported rows arrive settled.
 const TABLES=['vane_heat_layouts','vane_heat_pages','vane_heat_clicks','vane_import_sources','vane_import_day_choices','vane_import_cutovers','vane_cutover_scans','vane_bing_rows','vane_campaign_spend','vane_search_days','vane_search_rows','vane_events','vane_signals','vane_exclusions','vane_auto_events','vane_deletions','vane_import_events','vane_import_reports','vane_annotations','vane_segments','vane_custom_events','vane_event_props','vane_ecommerce_lines','vane_exposures','vane_metro_names','vane_metro_tables'] as const
 interface Payload { format:'vane-site/1'; exportedAt:number; site:Record<string,any>; tables:Record<string,Record<string,any>[]> }
@@ -27,13 +27,16 @@ export async function importSite(env:Env,actor:Actor,input:any) {
  insist(input?.payload?.format==='vane-site/1'&&input.payload.site&&input.payload.tables&&typeof input.sha256==='string','archive','Select a Vane site archive.');
  insist(await digest(JSON.stringify(input.payload))===input.sha256,'integrity','Archive integrity check failed.');
  const {site:value,tables,exportedAt}=input.payload as Payload,id=String(value.id);
+ const supported:string[]=[...TABLES,'vane_import_revisions'];
+ const unknown=Object.keys(tables).filter(name=>!supported.includes(name));
+ insist(!unknown.length,'archive','This archive contains unsupported tables: '+unknown.join(', ')+'. Use a Vane release that supports them.');
  cleanSite({...value,config:JSON.parse(value.config_json)});
  insist((await rows(env,'SELECT 1 FROM vane_sites WHERE id=? OR origin=?',id,value.origin)).length===0,'site_exists','This installation already has this site or its origin. Delete it first to replace it.',409);
  // A site deleted or erased here after the archive was made never comes back from it.
  insist((await rows(env,'SELECT 1 FROM vane_deletions WHERE site_id=? AND at>=?',id,Number(exportedAt))).length===0,'erased_history','This archive predates a deletion of this site here. Transfer a newer archive.',409);
  const events=new Set([...(tables.vane_import_events??[]),...(tables.vane_import_reports??[])].map(row=>row.id)),inserts:D1PreparedStatement[]=[statement(env,'INSERT INTO vane_guard(value) SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM vane_sites WHERE id=? OR origin=?) THEN 1 ELSE 0 END',id,value.origin)];
  let count=0;
- for(const name of ['vane_sites',...TABLES,'vane_import_revisions']) {
+ for(const name of ['vane_sites',...supported]) {
   const records=name==='vane_sites'?[value]:tables[name]??[];insist(Array.isArray(records),'archive','Invalid archive table.');
   // Site archives from earlier releases carried an always-empty per-event metro_name (DASH-005).
   if(name==='vane_events')for(const record of records)if(record&&typeof record==='object')delete record.metro_name;

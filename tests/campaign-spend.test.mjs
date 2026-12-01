@@ -1,5 +1,5 @@
 import test from 'node:test'
-import { assert, withApp } from './vane-helpers.mjs'
+import { assert, createHash, withApp } from './vane-helpers.mjs'
 
 test('ADS-001 owners can record, replace and remove daily USD spend for one site in Settings', async t => {
  const app = await withApp(t)
@@ -100,4 +100,69 @@ test('ADS-001 Sources reports exact spend and costs by entry campaign and marks 
  const csvUrl = `/api/vane/csv?siteId=${siteId}&table=campaignCosts&${dates}`
  assert.match(await (await app.request(csvUrl, owner)).text(), /Juniper Spring,60\.3,4,3,15\.08,20\.1/)
  assert.equal((await app.request(csvUrl, {headers:{cookie:viewer}})).status, 404)
+})
+
+test('ADS-001 All time includes campaign spend before collection starts and on sites without visits', async t => {
+ const app = await withApp(t)
+ const siteId = await app.addSite()
+ const other = await app.addSite({origin:'https://oak.example'})
+ const viewer = await app.invite('viewer@example.test', 'member')
+ const spendDate = '2026-02-01'
+ await app.clock(Date.parse('2026-03-11T18:00:00Z'))
+ for (const id of [siteId, other]) {
+  const result = await app.form({operation:'campaign-spend.save', siteId:id, day:spendDate, campaign:'Early spend', usd:'12.34'}, app.owner)
+  assert.equal(result.status, 303, await result.text())
+ }
+ assert.equal((await app.collect(app.event(siteId))).status, 202)
+ const cost = {campaign:'Early spend', spend:12.34, visits:0, goalConversions:0, costPerVisit:null, costPerConversion:null}
+ for (const [id, pageviews] of [[siteId, 1], [other, 0]]) {
+  const params = `siteId=${id}&period=all`
+  const headers = {cookie:app.owner}
+  const summary = await (await app.request(`/api/vane/summary?${params}`, {headers})).json()
+  assert.equal(summary.from, spendDate)
+  assert.equal(summary.pageviews, pageviews)
+  assert.deepEqual(summary.campaignCosts, [cost])
+  const csv = await app.request(`/api/vane/csv?${params}&table=campaignCosts`, {headers})
+  assert.equal(csv.status, 200, await csv.clone().text())
+  assert.match(await csv.text(), /Early spend,12\.34,0,0,,/)
+ }
+ const summary = await (await app.request(`/api/vane/summary?siteId=${siteId}&period=all`, {headers:{cookie:viewer}})).json()
+ assert.equal(summary.from, '2026-03-11')
+ assert.equal(Object.hasOwn(summary, 'campaignCosts'), false)
+})
+
+test('ADS-001 site transfer and installation history restore preserve every campaign spend field', async t => {
+ const source = await withApp(t)
+ const siteId = await source.addSite()
+ const other = await source.addSite({origin:'https://oak.example'})
+ const day = '2026-03-09'
+ const campaign = 'Juniper, Spring'
+ for (const [id, usd] of [[siteId, '12.34'], [other, '0']]) {
+  const saved = await source.form({operation:'campaign-spend.save', siteId:id, day, campaign, usd}, source.owner)
+  assert.equal(saved.status, 303, await saved.text())
+ }
+ const singleSite = await (await source.request(`/api/vane/export?siteId=${siteId}`, {headers:{cookie:source.owner}})).json()
+ const history = await source.archive()
+ const siteEntry = {site_id:siteId, day, campaign, usd_cents:1234}
+ const otherEntry = {site_id:other, day, campaign, usd_cents:0}
+ assert.deepEqual(singleSite.payload.tables.vane_campaign_spend, [siteEntry])
+ assert.deepEqual(history.payload.tables.vane_campaign_spend.find(row => row.site_id === other), otherEntry)
+
+ const destination = await withApp(t)
+ const newer = structuredClone(singleSite)
+ newer.payload.tables.vane_future_spend = [siteEntry]
+ newer.sha256 = createHash('sha256').update(JSON.stringify(newer.payload)).digest('hex')
+ const refused = await destination.post('/api/vane/site-import', {archive:newer}, destination.owner)
+ assert.equal(refused.status, 400)
+ assert.match(await refused.text(), /unsupported tables: vane_future_spend/)
+ const transferred = await destination.post('/api/vane/site-import', {archive:singleSite}, destination.owner)
+ assert.equal(transferred.status, 201, await transferred.text())
+ assert.deepEqual((await destination.archive()).payload.tables.vane_campaign_spend, [siteEntry])
+
+ const restored = await withApp(t)
+ const result = await restored.post('/api/vane/restore', {archive:history}, restored.owner)
+ assert.equal(result.status, 200, await result.text())
+ assert.deepEqual((await restored.archive()).payload.tables.vane_campaign_spend, history.payload.tables.vane_campaign_spend)
+ const page = await restored.request(`/app/sites/${other}?section=settings`, {headers:{cookie:restored.owner}})
+ assert.match(await page.text(), /2026-03-09 · Juniper, Spring · \$0\.00/)
 })

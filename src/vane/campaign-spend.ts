@@ -2,7 +2,6 @@ import { dimension, visitScope } from './analytics/visits/sql'
 import { auditStatement } from './audit'
 import { atomic, day, insist, inScope, role, rows, site, statement, type Actor, type Env } from './core'
 import { keptValue } from './paths'
-import type { VisitRow } from './visits'
 
 interface CampaignSpend {
  day: string
@@ -23,26 +22,27 @@ export interface CampaignCost {
  costPerConversion: number | null
 }
 
-// Use the same native visits as the UTM table. A recorded goal on any page
-// of a visit is attributed to the visit's first page, once per goal event.
-export async function campaignCosts(env: Env, siteId: string, from: string, to: string, goal: string | null, visits: VisitRow[]): Promise<CampaignCost[]> {
- const spend = await rows<{campaign: string; usdCents: number}>(env, `SELECT campaign,SUM(usd_cents) AS usdCents
-  FROM vane_campaign_spend WHERE site_id=? AND day>=? AND day<? GROUP BY campaign ORDER BY usdCents DESC,campaign`, siteId, from, to)
- const byCampaign = new Map(visits.map(row => [row.label, row]))
- const converting = spend.filter(row => byCampaign.get(row.campaign)?.conversions).map(row => row.campaign)
- const goalCounts = converting.length ? await rows<{campaign: string; n: number}>(env, `${visitScope()}
-  SELECT ${dimension('campaign')} AS campaign,SUM(v.visit_goal_count) AS n FROM v
+// Spend and both denominators come from the same read. Attribute each
+// recorded goal event to its visit's first page, just as the UTM table does.
+export async function campaignCosts(env: Env, siteId: string, from: string, to: string, goal: string | null): Promise<CampaignCost[]> {
+ const totals = await rows<{campaign: string; usdCents: number; visits: number; goalConversions: number}>(env, `${visitScope('NULL', true)},
+ spend AS (
+  SELECT campaign,SUM(usd_cents) AS usdCents FROM vane_campaign_spend
+  WHERE site_id=?5 AND day>=?2 AND day<?3 GROUP BY campaign
+ ), traffic AS (
+  SELECT spend.campaign,COUNT(*) AS visits,SUM(v.visit_goal_count) AS goalConversions FROM v
   JOIN vane_raw_events e ON e.raw_id=v.first_raw JOIN vane_raw_contexts c ON c.context=e.context
-  WHERE v.visit_goal_count>0 AND ${dimension('campaign')} IN (SELECT value FROM json_each(?5)) GROUP BY campaign`,
-  JSON.stringify([siteId]), from, to, goal, JSON.stringify(converting)) : []
- const goalsByCampaign = new Map(goalCounts.map(row => [row.campaign, row.n]))
- return spend.map(({campaign, usdCents}) => {
-  const visits = byCampaign.get(campaign)?.visits ?? 0
-  const goalConversions = goalsByCampaign.get(campaign) ?? 0
-  return {campaign, spend: usdCents / 100, visits, goalConversions,
-   costPerVisit: visits ? Math.round(usdCents / visits) / 100 : null,
-   costPerConversion: goalConversions ? Math.round(usdCents / goalConversions) / 100 : null}
- })
+  JOIN spend ON spend.campaign=${dimension('campaign')}
+  WHERE EXISTS (SELECT 1 FROM spend) GROUP BY spend.campaign
+ )
+ SELECT spend.*,COALESCE(traffic.visits,0) AS visits,COALESCE(traffic.goalConversions,0) AS goalConversions
+ FROM spend LEFT JOIN traffic USING(campaign) ORDER BY usdCents DESC,campaign`,
+ JSON.stringify([siteId]), from, to, goal, siteId)
+ return totals.map(({campaign, usdCents, visits, goalConversions}) => ({
+  campaign, spend: usdCents / 100, visits, goalConversions,
+  costPerVisit: visits ? Math.round(usdCents / visits) / 100 : null,
+  costPerConversion: goalConversions ? Math.round(usdCents / goalConversions) / 100 : null,
+ }))
 }
 
 export async function saveCampaignSpend(env: Env, actor: Actor, input: {siteId: string; day?: unknown; campaign?: unknown; usd?: unknown}, remove: boolean) {

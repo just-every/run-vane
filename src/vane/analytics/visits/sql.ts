@@ -10,8 +10,8 @@ export const contextIdentity = (context = 'c', site = 's') => `CASE WHEN ${conte
 // itself; callers must use timedFrom on their actual event set for that case.
 // Goals and money are read at their real network-edge cardinality, so late
 // custom/scroll goals and newly approved exchange rates are immediately exact.
-export const visitScope = (revenue = 'NULL') => `WITH goal_counts AS (
- SELECT pg.visit_id AS visit,COUNT(*) AS n FROM vane_raw_contexts gc JOIN vane_raw_sites s ON s.site=gc.site
+export const visitScope = (revenue = 'NULL', countGoalEvents = false) => `WITH goal_counts AS (
+ SELECT pg.visit_id AS visit,${countGoalEvents ? 'COUNT(*)' : '1'} AS n FROM vane_raw_contexts gc JOIN vane_raw_sites s ON s.site=gc.site
  CROSS JOIN vane_raw_groups gg ON gg.context=gc.context
  CROSS JOIN vane_raw_occurrences go ON go.group_id=gg.group_id
  CROSS JOIN vane_raw_occurrences po ON po.site=go.site AND po.token=CASE WHEN typeof(go.token)='blob' THEN substr(go.token,1,16) ELSE substr(go.token,1,length(s.site_id)+37) END
@@ -26,7 +26,7 @@ export const visitScope = (revenue = 'NULL') => `WITH goal_counts AS (
  WHERE ce.site_id IN (SELECT value FROM json_each(?1)) AND ce.day>=?2 AND ce.day<?3 AND pg.visit_id IS NOT NULL GROUP BY pg.visit_id`}
 ), v AS (
  SELECT f.*,s.site_id,f.last_signal-f.started AS duration,(f.pages=1 AND f.engaged=0) AS bounce,
- (g.n IS NOT NULL) AS visit_converted,COALESCE(g.n,0) AS visit_goal_count,m.revenue AS visit_revenue
+ (g.n IS NOT NULL) AS visit_converted,${countGoalEvents ? 'COALESCE(g.n,0) AS visit_goal_count,' : ''}m.revenue AS visit_revenue
  FROM vane_visit_facts f JOIN vane_raw_sites s ON s.site=f.site LEFT JOIN goal_counts g ON g.visit=f.visit LEFT JOIN money m ON m.visit=f.visit
  WHERE ${rangePredicate}
 )`
