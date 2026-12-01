@@ -4687,7 +4687,7 @@
       "executable": false
     },
     "src/vane/views/report.ts": {
-      "sha256": "b20a2ef685f3eca3a7f8cc7253a2e7a14cccef747bc81e7a1cd649b9babef408",
+      "sha256": "c8ca8fe82108431d5914a17cb40189f5bfefc293cf7890116f151f74ddf467c3",
       "executable": false
     },
     "src/vane/views/revenue.ts": {
@@ -5075,7 +5075,7 @@
       "executable": false
     },
     "tests/vane-report-settings.mjs": {
-      "sha256": "f3300b5eb980aed386cce32bd7c48a191a911596b0e90926e811cc653b35d629",
+      "sha256": "ebcf7ab4108c3fec17d354c8501cc3e326598506bbbd363bef8b9d2d764bb2e0",
       "executable": false
     },
     "tests/vane-reports.mjs": {

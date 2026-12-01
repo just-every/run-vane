@@ -142,9 +142,74 @@ test('DASH-011 visits through home → pricing → signup and home → blog → 
  assert.equal((await journey('')).path,'/','the most loaded page by default')
  // On the page, every page row links to its journeys, and the journey tables show the paths and their counts.
  const page=await (await a.request(`/app/sites/${id}?section=report&period=today&journey=%2F`,owner)).text()
- assert.match(page,/<a href="\?section=report&amp;journey=%2Fpricing&amp;journeyMode=page&amp;period=today#journeys" aria-label="Journeys through \/pricing">Journeys<\/a><\/td><\/tr>/)
- assert.match(page,/<a href="\?section=report&amp;journey=%2Fblog&amp;journeyMode=entry&amp;period=today#journeys" aria-label="Journeys entering at \/blog">/)
+ for(const [label,path,mode] of [['Journeys through /pricing','/pricing','page'],['Journeys entering at /blog','/blog','entry']]){
+  const href=page.match(new RegExp(`<a href="([^"]+)" aria-label="${label}">`))?.[1]
+  assert.ok(href,label)
+  const link=new URL(href.replaceAll('&amp;','&'),a.origin)
+  assert.deepEqual([link.hash,link.searchParams.get('period'),link.searchParams.get('journey'),link.searchParams.get('journeyMode')],['#journeys','today',path,mode])
+ }
  for(const [steps,visits] of [['/pricing → /signup → (exit)',2],['/blog → (exit)',1]])assert.ok(page.includes(`<tr><th scope="row">${steps.replaceAll('>','&gt;')}</th><td class="vane-number">${visits}</td>`)||page.includes(`<tr><th scope="row">${steps}</th><td class="vane-number">${visits}</td>`),steps)
+})
+test('DASH-011 in a browser keeps the selected audience and comparison when opening and changing a journey',async t=>{
+ const a=await withApp(t),id=await a.addSite({paths:[]})
+ const email={utm:{source:'newsletter',medium:'email'}},organic={referrer:'https://www.google.com/'}
+ const walk=async(day,n,first,paths)=>{
+  for(const [i,path] of paths.entries()){
+   await a.clock(Date.parse(day+'T10:00:00Z')+(n*5+i)*60000)
+   const response=await a.post('/api/vane/collect',a.event(id,{source:undefined,campaign:undefined,...(i?{}:first),path}),'',{origin:'https://fern.example','cf-connecting-ip':'203.0.113.'+n,'user-agent':DESKTOP_CHROME})
+   assert.equal(response.status,202)
+  }
+ }
+ const signup=['/','/email','/signup']
+ // The custom comparison starts on Thursday and aligns back to Tuesday, March 3.
+ await walk('2026-03-03',1,email,signup)
+ await walk('2026-03-03',2,organic,signup)
+ await walk('2026-03-10',3,email,signup)
+ await walk('2026-03-10',4,email,['/','/email'])
+ await walk('2026-03-10',5,organic,['/','/organic'])
+ await walk('2026-03-10',6,email,['/','/preview'])
+ await walk('2026-03-10',7,email,['/','/staff'])
+ await a.clock(Date.parse('2026-03-12T12:00:00Z'))
+
+ const saved=await a.form({operation:'segment.save',siteId:id,name:'Email readers',filters:'channel:is:Email'},a.owner)
+ assert.equal(saved.status,303)
+ const segment=new URL(saved.headers.get('location'),a.origin).searchParams.get('segment')
+ assert.ok(segment)
+ const filters=['page:is_not:/preview','page:is_not:/staff']
+ const query=new URLSearchParams({section:'report',from:'2026-03-10',to:'2026-03-11',compare:'custom',compareFrom:'2026-03-05',compareTo:'2026-03-06',weekdays:'on',segment})
+ for(const filter of filters)query.append('filter',filter)
+ const url=`${a.origin}/app/sites/${id}?${query}`
+ const {context}=await browse(t,a,{},{viewport:{width:1440,height:900}})
+ await context.addCookies(a.owner.split('; ').map(pair=>{const [name,...value]=pair.split('=');return {name,value:value.join('='),url:a.origin}}))
+ const tab=await context.newPage(),journey=tab.locator('#journeys')
+ const open=async(control,path,mode)=>{
+  await Promise.all([tab.waitForURL(u=>u.hash==='#journeys'&&u.searchParams.get('journey')===path&&u.searchParams.get('journeyMode')===mode),control.click()])
+  const params=new URL(tab.url()).searchParams
+  assert.equal(params.get('segment'),segment)
+  assert.deepEqual(params.getAll('filter'),filters)
+  assert.equal(params.get('compare'),'custom')
+  assert.equal(params.get('weekdays'),'on')
+ }
+ const next=path=>journey.getByRole('table',{name:`Next steps from ${path}`,exact:true})
+ const cells=(table,row)=>table.getByRole('row',{name:row}).getByRole('cell').allTextContents()
+ const step=number=>cells(journey.getByRole('table',{name:'Next steps',exact:true}),new RegExp(`^Step ${number} `))
+ for(const [table,link,mode,summary] of [['Top pages','Journeys through /','page','2 visits passed through /.'],['Entry pages','Journeys entering at /','entry','2 visits entered at /.']]){
+  await tab.goto(url)
+  await open(tab.getByRole('table',{name:table,exact:true}).getByRole('link',{name:link,exact:true}),'/',mode)
+  assert.equal(await journey.locator('p').first().textContent(),summary)
+  assert.equal(await next('/').getByRole('rowheader').count(),2)
+  assert.deepEqual(await cells(next('/'),/^\/email → \/signup → \(exit\)/),['1','0 (0.0%)'])
+  assert.deepEqual(await cells(next('/'),/^\/email → \(exit\)/),['1','+1 (new)'])
+  assert.deepEqual(await step(2),['2','1','1','+1 (+100.0%)'])
+ }
+
+ await journey.getByLabel('Journey page').fill('/email')
+ await journey.getByLabel('Journey',{exact:true}).selectOption('page')
+ await open(journey.getByRole('button',{name:'Show journeys'}),'/email','page')
+ assert.equal(await journey.locator('p').first().textContent(),'2 visits passed through /email.')
+ assert.equal(await next('/email').getByRole('rowheader').count(),2)
+ assert.deepEqual(await cells(next('/email'),/^\/signup → \(exit\)/),['1','0 (0.0%)'])
+ assert.deepEqual(await step(1),['2','1','1','+1 (+100.0%)'])
 })
 test('DASH-001 in a browser the real-time view shows current visitors, pageviews per minute and live pages and sources against 30 minutes earlier, updates within 15 seconds without a reload, and drops visitors idle for 5 minutes',async t=>{
  const a=await withApp(t),id=await a.addSite({paths:['/','/pricing','/thanks']}),owner={headers:{cookie:a.owner}},T=Date.parse('2026-03-02T15:00:30Z'),loads={}
