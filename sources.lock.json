@@ -283,7 +283,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "9a7d7509d9304742bf71ab55b30616e040e0da658ec3046e9971ee088c8a0806",
+      "sha256": "2f196dd8d052d55ee1c036a449dd4b58221821c768b9b2c25720408c860dda61",
       "executable": false
     },
     "migrations/core/0001_owner.sql": {
@@ -712,6 +712,10 @@
     },
     "migrations/core/0121_business_retired.sql": {
       "sha256": "1bfc79bfe6432e03a4eba9843ab10fae6a501e7ac5b9fd98caf42054c9f36c0c",
+      "executable": false
+    },
+    "migrations/core/0122_vane_campaign_spend.sql": {
+      "sha256": "74d8d41aa2d981ede2abc794bb15efdca67d4a04453756e0c10b8bf17a03ccf9",
       "executable": false
     },
     "ONBOARDING.md": {
@@ -3543,7 +3547,7 @@
       "executable": false
     },
     "src/vane/actions.ts": {
-      "sha256": "e8f5a36d37656e05856fc3642daa92bb4a281843030de6c64ef56353679b8ac0",
+      "sha256": "86f2014e3cda32f02c37cb4cffc8330ef069723120a6130c9cb559af820fecfb",
       "executable": false
     },
     "src/vane/agency/access.ts": {
@@ -3808,6 +3812,10 @@
     },
     "src/vane/bing/types.ts": {
       "sha256": "8e3ebfe8d1c6725bb48639ac7b2216515ae8994dd3ad5a5cc999110f8eec672f",
+      "executable": false
+    },
+    "src/vane/campaign-spend.ts": {
+      "sha256": "f6537cdd746c92a1f43302a410fd9780ff1e4216eda49094b7343530a0a99d38",
       "executable": false
     },
     "src/vane/capacity.ts": {
@@ -4383,7 +4391,7 @@
       "executable": false
     },
     "src/vane/routes.ts": {
-      "sha256": "7a73dce62caa3a57139ad228446fc44d6a431174f31e45d86182dcaac098b612",
+      "sha256": "8e675919eee9d05f4a712f509d0e9cd512840fe79a57c85b182b8f81d82821fc",
       "executable": false
     },
     "src/vane/sealed.ts": {
@@ -4554,6 +4562,10 @@
       "sha256": "08a745a95dd213ce9fcd25afe5a92c95737025a1db80c958eb45396332d52026",
       "executable": false
     },
+    "src/vane/views/campaign-spend.ts": {
+      "sha256": "aa786883cae9803a98e43fa5687e62e8ee8204abd4aca34f995a914fb13fa90f",
+      "executable": false
+    },
     "src/vane/views/chart.ts": {
       "sha256": "e995e4fb6349d4ef3dfd8cafca670020c21db48c2d98d97e12f2534bee9cfdfd",
       "executable": false
@@ -4711,7 +4723,7 @@
       "executable": false
     },
     "src/vane/views/settings.ts": {
-      "sha256": "2996ebeaf3422c49b460d2ba86783fe122cd6d669c12f3c291b516e0c2fdbe6b",
+      "sha256": "20d37ae2da45abd3fe636ea724da96ebdd497527ee89de8cc1721bd3f2f37c5d",
       "executable": false
     },
     "src/vane/views/share-settings.ts": {
@@ -4739,7 +4751,7 @@
       "executable": false
     },
     "src/vane/views/types.ts": {
-      "sha256": "db10e3a5bbdbf97726d1a56b6d7668deca917986059b92fd00584dcca8e69a0b",
+      "sha256": "4e03e453562e48c3a164b4d8fa6246f801c62da42616522516f7407999b8a5d6",
       "executable": false
     },
     "src/vane/views/webhook-settings.ts": {
@@ -4800,6 +4812,10 @@
     },
     "tests/bing.test.mjs": {
       "sha256": "f589a3b6d52650f2e6c155e81b2942d98eaa202b64acb1d86bed0c97a0886dd7",
+      "executable": false
+    },
+    "tests/campaign-spend.test.mjs": {
+      "sha256": "16917841e1974432ae063bce3237a76ab0c4147d272d5aa62e9b14203b0b50b8",
       "executable": false
     },
     "tests/chat.test.mjs": {

@@ -14,9 +14,15 @@ import { createGithubKey, revokeGithubKey } from './github-releases'
 import { deleteSegment } from './segments'
 import { createShareLink, revokeShareLink } from './share'
 import { prepareMetroNames } from './metro-names'
+import { saveCampaignSpend } from './campaign-spend'
 export async function action(env:Env,actor:Actor,p:any):Promise<{siteId?:string;notice:string;section?:string;secret?:string;sharePath?:string;continueImport?:boolean}> {
  let siteId=p.siteId;
  switch(p.operation) {
+  case 'campaign-spend.save': case 'campaign-spend.remove': {
+   const remove=p.operation==='campaign-spend.remove';
+   await saveCampaignSpend(env,actor,p,remove);
+   return {siteId,notice:remove?'Campaign spend removed.':'Campaign spend saved.',section:'settings'};
+  }
   case 'site.prepare': await prepare(env,actor,'site.create',p,'app');return {notice:'Site prepared. Review and approve its settings.',section:'approvals'};
   case 'config.prepare': await prepare(env,actor,'site.configure',p,'app');return {siteId,notice:'Settings prepared for approval.',section:'approvals'};
   case 'site.delete.prepare': await prepare(env,actor,'site.delete',p,'app');return {siteId,notice:'Site deletion prepared. Review the permanent deletion before approving.',section:'approvals'};
