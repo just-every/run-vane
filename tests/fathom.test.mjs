@@ -80,6 +80,8 @@ test('Fathom History upload maps the daily CSV, reuses the import job and isolat
   assert.equal((await a.post('/api/vane/import-preview', { siteId, document: pageviews }, oak)).status, 403)
   assert.equal((await a.post('/api/vane/import-apply', applyBody, fern)).status, 403)
   assert.equal((await a.post('/api/vane/import-apply', { ...applyBody, siteId: other }, a.owner)).status, 409)
+  const applied = await a.form({ operation: 'import.apply', siteId, document: JSON.stringify(document), fingerprint }, a.owner)
+  assert.equal(applied.status, 303, await applied.clone().text())
   const first = await json(a.post('/api/vane/import-apply', applyBody, a.owner))
   assert.equal(first.complete, true)
   const fresh = await json(a.post('/api/vane/import-preview', { siteId, document: pageviews }, a.owner))
@@ -97,10 +99,23 @@ test('Fathom History upload maps the daily CSV, reuses the import job and isolat
   assert.equal((await summary(other, oak)).importedReports.length, 0)
   assert.equal((await a.request(summaryPath(siteId), { headers: { cookie: oak } })).status, 403)
   assert.deepEqual((await json(a.request(summaryPath(siteId) + '&imported=off', { headers: { cookie: fern } }))).importedReports, [])
+  const csvPath = summaryPath(siteId).replace('/summary?', '/csv?') + '&table=importedSourceRows'
+  const csv = await a.request(csvPath, { headers: { cookie: fern } })
+  assert.equal(csv.status, 200)
+  assert.match(await csv.text(), /2026-10-01,fathom,Fathom\./)
+  assert.equal((await a.request(csvPath + '&imported=off', { headers: { cookie: fern } })).status, 404)
+  const nextSource = { format: 'vane-plausible-history-normalized/1', records: ['2026-10-01', '2026-10-04'].map(day => ({
+    day, provider: 'plausible', report: 'Plausible.visitors', dimensions: { date: day },
+    metrics: { visitors: 25, pageviews: 40 }, definitions: [],
+  })) }
+  const next = await json(a.post('/api/vane/import-preview', { siteId, document: nextSource }, a.owner))
+  assert.deepEqual(next.skipped, [{ day: '2026-10-01', provider: 'fathom' }])
+  assert.deepEqual(next.aggregates.map(row => row.day), ['2026-10-04'])
   const journal = `/api/vane/import-journal?siteId=${siteId}&jobId=${first.job.id}`
   assert.equal((await json(a.request(journal, { headers: { cookie: a.owner } }))).provenance.length, 13)
   assert.equal((await a.request(journal, { headers: { cookie: oak } })).status, 403)
   assert.equal((await a.request(journal.replace(siteId, other), { headers: { cookie: a.owner } })).status, 404)
+  assert.doesNotMatch(JSON.stringify(await a.archive()), /internal-search|person%40|private-label|news\.example\/posts/)
   assert.equal((await json(a.post('/api/vane/import-undo', { siteId, jobId: first.job.id }, a.owner))).complete, true)
   assert.equal((await summary(siteId)).importedReports.length, 0)
 })
@@ -127,10 +142,22 @@ test('Fathom imports historical event completions and dated legacy exports, and 
   assert.equal((await json(post('apply', { document: totals.carry, fingerprint: totals.fingerprint }))).complete, true)
   const legacy = await preview('Timestamp,Hostname,Pathname,Views,Uniques\n2026-10-01T00:00:00+02:00,fern.example,/pricing,24,18')
   assert.deepEqual(legacy.aggregates.map(row => [row.day, row.dimensions, row.metrics]), [
-    ['2026-10-01', { hostname: 'fern.example', page: '/pricing' }, { pageviews: 24, visitors: 18 }],
+    ['2026-10-01', { hostname: 'fern.example', page: '/pricing' }, { pageviews: 24, uniques: 18 }],
   ])
   const fullPage = await preview('Date,Page,Pageviews\n2026-10-02,https://fern.example/store?q=private#section,10')
   assert.deepEqual(fullPage.aggregates[0].dimensions, { page: '/store' })
+  const breakdown = await preview([
+    'Date,Page,Country,Region,City,Browser,Operating System,Device Type,AI Source,UTM Medium,UTM Term,UTM Content,Pageviews,Site Visitors,Page Visitors,Bounce Rate,Avg Time on Site',
+    '2026-10-02,/pricing,Canada,Québec,Montréal,Safari,macOS,Desktop,ChatGPT,email,bikes,hero,12,9,4,22.5%,56.5',
+  ].join('\n'))
+  assert.deepEqual(breakdown.aggregates[0].dimensions, {
+    page: '/pricing', country: 'Canada', region: 'Québec', city: 'Montréal', browser: 'Safari',
+    operating_system: 'macOS', device_type: 'Desktop', ai_source: 'ChatGPT', utm_medium: 'email',
+    utm_term: 'bikes', utm_content: 'hero',
+  })
+  assert.deepEqual(breakdown.aggregates[0].metrics, {
+    pageviews: 12, visitors: 9, uniques: 4, bounce_rate: 22.5, avg_time_on_site: 56.5,
+  })
 
   const header = 'Date,Event Name,Completions\n'
   for (const [document, code] of [
@@ -186,6 +213,15 @@ test('Fathom named exports recover approved live goals and preserve event values
   const [pending] = (await json(a.request('/api/vane/proposals', { headers: { cookie: a.owner } }))).filter(p => p.state === 'pending')
   assert.equal((await a.form({ operation: 'proposal.approve', id: pending.id }, a.owner)).status, 303)
   assert.equal((await getDefinitions())[0].approved, true)
+  await a.clock(Date.parse('2026-10-03T12:00:00Z'))
+  const page = a.event(siteId)
+  assert.equal((await a.collect(page)).status, 202)
+  assert.equal((await a.post('/api/vane/custom', {
+    id: crypto.randomUUID(), siteId, page: page.id, name: 'Purchase',
+    revenue: { amount: 24.99, currency: 'EUR' }, consent: 'not-required',
+  }, '', { origin: 'https://fern.example' })).status, 202)
+  const report = await json(a.request(summaryPath(siteId), { headers: { cookie: a.owner } }))
+  assert.equal(report.goalBreakdown.find(goal => goal.label === 'Purchase').count, 1)
   assert.equal((await json(a.post('/api/vane/import-undo', { siteId, jobId: applied.job.id }, a.owner))).complete, true)
   assert.deepEqual(await getDefinitions(), [])
   const [site] = (await a.dump()).vane_sites

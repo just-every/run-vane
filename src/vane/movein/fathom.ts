@@ -18,13 +18,14 @@ const columns: Record<string, string> = {
   'event name': 'event_name', 'goal name': 'event_name', 'goal code': 'discarded_goal_code',
   currency: 'currency',
   pageviews: 'pageviews', 'page views': 'pageviews', views: 'pageviews',
-  'site visitors': 'visitors', visitors: 'visitors', uniques: 'visitors', visits: 'visits',
+  'site visitors': 'visitors', visitors: 'visitors', 'page visitors': 'uniques', uniques: 'uniques', visits: 'visits',
   'bounce rate': 'bounce_rate', 'avg time on site': 'avg_time_on_site', 'avg duration': 'avg_time_on_site',
+  'avg time on page': 'avg_time_on_page',
   completions: 'completions', 'unique completions': 'unique_completions',
   value: 'event_value', 'event value': 'event_value', 'total value': 'event_value',
 }
-const countMetrics = new Set(['pageviews', 'visitors', 'visits', 'completions', 'unique_completions'])
-const pageMetrics = new Set(['pageviews', 'visitors', 'visits', 'bounce_rate', 'avg_time_on_site'])
+const countMetrics = new Set(['pageviews', 'visitors', 'uniques', 'visits', 'completions', 'unique_completions'])
+const pageMetrics = new Set(['pageviews', 'visitors', 'uniques', 'visits', 'bounce_rate', 'avg_time_on_site', 'avg_time_on_page'])
 const eventMetrics = new Set(['completions', 'unique_completions', 'event_value'])
 const dimensionKeys = new Set(Object.values(columns).filter(key =>
   key !== 'day' && !key.startsWith('discarded_') && !pageMetrics.has(key) && !eventMetrics.has(key)))
@@ -96,10 +97,12 @@ function metric(key: string, value: number, fail: (code: string) => never) {
 /** Recheck every allowed field when the browser sends back a reviewed carry. */
 export function validateFathomRecord(row: AggregateRecord, policy: SitePolicy): AggregateRecord {
   const fail = () => { throw new MoveinError('INVALID_FATHOM_REPORT') }
+  if (typeof row.dimensions !== 'object' || typeof row.metrics !== 'object' ||
+      Array.isArray(row.dimensions) || Array.isArray(row.metrics)) return fail()
   const keys = Object.keys(row.dimensions)
   const metrics = Object.keys(row.metrics)
   const isEvent = metrics.some(key => eventMetrics.has(key))
-  if (Array.isArray(row.dimensions) || Array.isArray(row.metrics) || row.report !== reportName(keys, isEvent) ||
+  if (row.report !== reportName(keys, isEvent) ||
       (!isEvent && (keys.includes('event_name') || keys.includes('currency'))) || row.definitions.length || !validMetrics(metrics, isEvent) ||
       !keys.every(key => dimensionKeys.has(key))) return fail()
   for (const [key, value] of Object.entries(row.dimensions)) {

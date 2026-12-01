@@ -28,8 +28,12 @@ the conflicting row. If a new file changes an imported group's measures or
 values, undo the earlier import before applying the replacement.
 
 Dates retain the export's local calendar day. Counts and breakdowns appear
-under **Imported Fathom reports** with unknown coverage. Vane keeps redacted
-page paths and referrer hostnames. It discards page origins, query strings,
+under **Imported Fathom reports** with unknown coverage. Fathom's site visitors
+and page uniques have different denominators in page reports, so Vane keeps
+both. Bounce rate and time on site use Fathom's definitions.
+[Fathom metric definitions](https://usefathom.com/docs/start/measurement)
+
+Vane keeps redacted page paths and referrer hostnames. It discards page origins, query strings,
 fragments, referrer URL details and legacy goal codes. An unsupported column
 stops the review so you can adjust the export.
 
