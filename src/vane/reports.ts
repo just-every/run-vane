@@ -110,7 +110,9 @@ export function createInsightsService(env:Env,value:Site,now=clock(),range?:{fro
   // CONV-007: the product report, each row with its purchased quantity in the compared period (DASH-008), and the
   // ready-made ecommerce funnel after the site's own funnels once either period has a standard ecommerce event.
   const [productsNow,productsThen]=await Promise.all([productReport(env,scope,from,to,evNow),productReport(env,scope,previousFrom,previousTo,evThen)]),products=withPrevious(productsNow,productsThen,['sku','name','category','currency'],'purchased');
-  const checkoutOrders=members?null:await checkoutReport(env,value,from,to,evNow);
+  const checkout=members?null:await checkoutReport(env,value,from,to,evNow);
+  // Checkout deliveries carry local dates, so their comparisons use whole order days.
+  const checkoutOrders=checkout?{...checkout,previous:await checkoutReport(env,value,previousFrom,previousTo,ev)}:null;
   const shop=[...customNow.customEvents,...customThen.customEvents].some(r=>(ECOMMERCE as readonly string[]).includes(r.name));
   // EXPERIMENT-001: a site's split tests over the range (roll-ups have none).
   const experiments=members?[]:await experimentReport(env,value.id,from,to,evNow,value.config.experiments);

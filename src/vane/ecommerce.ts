@@ -129,3 +129,29 @@ export async function checkoutReport(env: Env, site: Site, from: string, to: str
  })
  return {totals, revenue, sources}
 }
+
+type CheckoutReport = NonNullable<Awaited<ReturnType<typeof checkoutReport>>>
+export type CheckoutComparison = CheckoutReport & {previous: CheckoutReport | null}
+
+function compareRows<T>(current: T[], previous: T[], key: (row: T) => string) {
+ const now = new Map(current.map(row => [key(row), row]))
+ const then = new Map(previous.map(row => [key(row), row]))
+ return [...new Set([...now.keys(), ...then.keys()])].map(key => [now.get(key), then.get(key)] as const)
+}
+
+export function checkoutTables(report: CheckoutComparison) {
+ const {totals, revenue, sources, previous} = report
+ const checkoutCounts = (Object.keys(totals) as (keyof typeof totals)[]).map(status => ({
+  status, orders: totals[status], previousOrders: previous?.totals[status] ?? 0,
+ }))
+ const checkoutRevenue = compareRows(revenue, previous?.revenue ?? [], row => row.currency).map(([now, then]) => ({
+  currency: (now ?? then)!.currency, gross: now?.gross ?? 0, refunds: now?.refunds ?? 0, net: now?.net ?? 0,
+  previousGross: then?.gross ?? 0, previousRefunds: then?.refunds ?? 0, previousNet: then?.net ?? 0,
+ }))
+ const checkoutSources = compareRows(sources, previous?.sources ?? [], row => JSON.stringify([row.source, row.currency]))
+  .map(([now, then]) => ({
+   source: (now ?? then)!.source, currency: (now ?? then)!.currency, orders: now?.orders ?? 0, net: now?.net ?? 0,
+   previousOrders: then?.orders ?? 0, previousNet: then?.net ?? 0,
+  }))
+ return {checkoutCounts, checkoutRevenue, checkoutSources}
+}
