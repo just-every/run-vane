@@ -62,7 +62,13 @@ function insertionPoint(program: Program): number {
   const root = component && !component.generator && rootExpression(component)
   if (root && root.type === 'JSXFragment' && root.closingFragment.start != null) return root.closingFragment.start
   if (root && root.type === 'JSXElement' && root.openingElement.name.type === 'JSXIdentifier' &&
-      safeRoots.has(root.openingElement.name.name) && root.closingElement?.start != null) return root.closingElement.start
+      safeRoots.has(root.openingElement.name.name) && root.closingElement?.start != null) {
+    const hasContentProps = root.openingElement.attributes.some(attribute =>
+      attribute.type === 'JSXSpreadAttribute' || (attribute.name.type === 'JSXIdentifier' &&
+        (attribute.name.name === 'children' || attribute.name.name === 'dangerouslySetInnerHTML')))
+    if (hasContentProps) throw Error('The container must accept JSX children. Choose a container without a children prop, dangerouslySetInnerHTML or spread attributes.')
+    return root.closingElement.start
+  }
   throw Error(ambiguous)
 }
 

@@ -2,8 +2,7 @@ import test from 'node:test'
 import { execFileSync } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { transform } from 'esbuild'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -40,6 +39,10 @@ test('The owner downloads a React pricing repair that restores exactly one accep
  const settings = `/app/sites/${id}?section=settings`
  const admin = await a.invite('synthetic-react-admin@example.test', 'admin')
  assert.doesNotMatch(await (await a.request(settings, { headers: { cookie: admin } })).text(), /data-react-repair/)
+ const otherSite = await a.addSite({ origin: 'https://synthetic-other-site.example' })
+ const otherSettings = await a.request(`/app/sites/${otherSite}?section=settings`, { headers: { cookie: a.owner } })
+ assert.equal(otherSettings.status, 200)
+ assert.doesNotMatch(await otherSettings.text(), /data-react-repair/)
 
  const filePath = 'src/pages/pricing.tsx'
  const source = `type Plan = 'Starter' | 'Studio'
@@ -64,6 +67,7 @@ export default function Pricing() {
  await investigation.getByText('Draft a React tracking repair', { exact: true }).click()
  assert.equal(await investigation.getByLabel('Page missing the tracker').inputValue(), '/pricing')
  const file = investigation.getByLabel('React source file (.tsx)')
+ const path = investigation.getByLabel('Repository-relative file path')
  const status = investigation.locator('[data-repair-status]')
  const diff = investigation.locator('[data-repair-diff]')
  const preview = investigation.getByRole('button', { name: 'Preview patch' })
@@ -74,12 +78,19 @@ export default function Pricing() {
  page.on('pageerror', error => failures.push(error.message))
  page.on('console', message => { if (message.type() === 'error') failures.push(message.text()) })
  context.on('request', recordRequest)
- async function draft(contents) {
+ async function selectSource(contents) {
   await file.setInputFiles({ name: 'pricing.tsx', mimeType: 'text/plain', buffer: Buffer.from(contents) })
-  await investigation.getByLabel('Repository-relative file path').fill(filePath)
+ }
+ async function draft(contents) {
+  await selectSource(contents)
+  await path.fill(filePath)
   await preview.click()
  }
- await draft(source)
+ await selectSource(source)
+ assert.equal(await path.inputValue(), '')
+ assert.equal(await preview.isDisabled(), true)
+ await path.fill(filePath)
+ await preview.click()
  await page.waitForFunction(() => [...document.querySelectorAll('[data-repair-status]')].some(el => el.textContent && el.textContent !== 'Preparing patch…'))
  assert.match(await status.textContent(), /Draft for \/pricing/, failures.join('\n'))
  assert.equal(await diff.isVisible(), true)
@@ -88,14 +99,15 @@ export default function Pricing() {
  await download.click()
  const saved = await downloading
  assert.equal(saved.suggestedFilename(), 'vane-tracking-repair.patch')
- const dir = await mkdtemp(join(tmpdir(), 'vane-react-repair-'))
+ await mkdir('.cache', { recursive: true })
+ const dir = await mkdtemp(join('.cache', 'vane-react-repair-'))
  t.after(() => rm(dir, { recursive: true, force: true }))
  const patchPath = join(dir, 'repair.patch'), pricingFile = join(dir, filePath)
  await saved.saveAs(patchPath)
  assert.equal(await readFile(patchPath, 'utf8'), await diff.textContent())
  await mkdir(join(dir, 'src/pages'), { recursive: true })
  await writeFile(pricingFile, source)
- execFileSync('git', ['apply', patchPath], { cwd: dir })
+ execFileSync('git', ['apply', 'repair.patch'], { cwd: dir, env: { ...process.env, GIT_CEILING_DIRECTORIES: resolve('.cache') } })
  const repaired = await readFile(pricingFile, 'utf8')
  assert.equal(repaired.replace(/^ +<script defer .*\n/m, ''), source, 'the patch only inserts the tracker')
 
@@ -109,8 +121,16 @@ export default function Pricing() {
  await investigation.getByText(/insertion point is ambiguous/).waitFor()
  assert.equal(await diff.isVisible(), false)
  assert.equal(await download.count(), 0)
+ for (const attributes of ['children={<h1>Pricing</h1>}', 'dangerouslySetInnerHTML={{ __html: "<h1>Pricing</h1>" }}', '{...contentProps}']) {
+  await draft(`const contentProps = { dangerouslySetInnerHTML: { __html: '<h1>Pricing</h1>' } };
+  export default function Pricing() { return <main ${attributes}></main> }`)
+  await investigation.getByText(/container must accept JSX children/).waitFor()
+  assert.equal(await diff.isVisible(), false)
+  assert.equal(await download.count(), 0)
+ }
  context.off('request', recordRequest)
- assert.ok(draftRequests.every(r => r.method === 'GET' && !r.url.includes('pricing')), 'local source and file path are never sent')
+ assert.ok(draftRequests.length > 0)
+ assert.ok(draftRequests.every(r => r.method === 'GET' && r.url === a.origin + '/assets/vane-react-repair.js'), 'drafting only requests the local worker asset')
 
  const { code } = await transform(repaired, { loader: 'tsx', jsx: 'automatic', format: 'cjs' })
  const module = { exports: {} }

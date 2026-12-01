@@ -43,7 +43,7 @@ export const reactRepairScript = `document.querySelectorAll('[data-react-repair]
     preview.disabled = !file.files.length || !path.value.trim();
   }
   file.addEventListener('change', () => {
-    path.value = file.files[0]?.name ?? '';
+    path.value = '';
     clear();
   });
   path.addEventListener('input', clear);

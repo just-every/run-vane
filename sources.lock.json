@@ -255,7 +255,7 @@
       "executable": false
     },
     "docs/instrumentation.md": {
-      "sha256": "d88a224c5e8c3fd257256ea20c9a550c391426d36fd3dcd2c7e3031638e76436",
+      "sha256": "ee4cd6f4f972ac5c18fe36421c10584ed3fc1048325ea47585ce92a27d9ef23d",
       "executable": false
     },
     "docs/movement.md": {
@@ -4071,7 +4071,7 @@
       "executable": false
     },
     "src/vane/instrumentation/react-repair.worker.ts": {
-      "sha256": "3cc4ecc6855a9434ed504db76d8411e5496034aaea19bdf2da6c041e2926826c",
+      "sha256": "c501c96ab6b008e86072a9b3e0e7011ab5821c496ab83f38ad65af61d2d31eb1",
       "executable": false
     },
     "src/vane/inventory.ts": {
@@ -4683,7 +4683,7 @@
       "executable": false
     },
     "src/vane/views/react-repair.ts": {
-      "sha256": "fb97c1dd4721e76ee4293d0d78deb3578a62db938793d8001e67603938cc4f44",
+      "sha256": "c60b1c52cc9e3e0ea0aebaf0a6ecf293448891ff508b401948ab23c2cb48f831",
       "executable": false
     },
     "src/vane/views/realtime.ts": {
@@ -4975,7 +4975,7 @@
       "executable": false
     },
     "tests/instrumentation.test.mjs": {
-      "sha256": "713f35584ed68749c4bc17b25d6cbb02d6093a6116b35cbbc683bb5aab029ec6",
+      "sha256": "34334ba2488418d28ead50d1ee158cc4a8970886a09f5718ed77d0288c2208bc",
       "executable": false
     },
     "tests/locations.journey.mjs": {
