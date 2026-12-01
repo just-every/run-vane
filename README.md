@@ -33,6 +33,13 @@ for ordinary email-link sign-in through the private local outbox. Local personas
 `rer dev --as admin` and `rer dev --as member` use real administrator/read-only
 roles. Never use the review identity as your production owner.
 
+## Maintain an adapted copy
+
+Use the [business profile example](examples/kettle-and-crumb/README.md) to
+adapt the installed app. Review [upgrading a business copy](docs/upgrading.md)
+before merging a seed release, and [choose an export](docs/history.md#choose-an-export)
+before moving data or rehearsing a restore.
+
 ## First website
 
 1. In **Add a site**, enter a name and exact origin, such as
@@ -89,27 +96,11 @@ Imported consent and sampling are unknown, rather than invented.
 outside the current report window; select From 2026-10-01 and Until 2026-10-04
 to see them. The full archive/journal retains all three records. Production never loads this fixture itself.
 
-**Data history → Download installation archive** exports every site's analytics,
-proposals, deletion journal and import custody, excluding authentication. Restore
-from **Data history** after signing into an empty analytics installation. Supply
-any later export as **Later journal**: old archives are refused when it records
-a later deletion. A fresh installation cannot know about an omitted journal.
-Checksums detect corruption, not a malicious archive author; accept only your
-own archives. Browser transfer is limited to 10 MB / 50,000 rows. For larger
-installations:
-
-```sh
-rer dev --stop
-rer export --output ../vane-installation.rer
-# In an empty destination checkout, after rer install:
-rer import --input ../vane-installation.rer --yes
-```
-
-RER installation archives also carry access-control records, suspend local dev
-identities, exclude sessions/secrets and preserve migration history. Supply
-`--journal ../later-installation.rer` after erasure. Keep private settings and
-archives outside source control. `rer reset --yes` destroys local state; export
-before using it.
+Use **Data history → Download installation archive** for analytics JSON.
+Use a local `.rer` backup when the new installation also needs existing team
+accounts and site grants. The [backup guide](docs/history.md#choose-an-export)
+lists what each export carries, the fresh-checkout restore order, and how to
+apply later deletion journals.
 
 The owner can **Prepare history erasure**, then approve the permanent deletion.
 **Apply retention** erases events older than the configured window: 30, 90 or 365 days, 13 or 25 months, or never on a keep-forever site.

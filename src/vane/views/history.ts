@@ -47,7 +47,7 @@ function journals(data: ViewData): string {
 }
 
 function exportPanel(): string {
-  return panel('Export analytics history', '<p>Download analytics for the whole installation, across all sites, with its history journals. This archive excludes authentication and sign-in data.</p><a class="vane-button vane-secondary" href="/api/vane/export" download>Download installation archive</a>')
+  return panel('Export analytics history', '<p>Download settings and analytics history across all sites. For a local installation backup that also carries team accounts and grants, use the RER export command from the checkout.</p><a class="vane-button vane-secondary" href="/api/vane/export" download>Download installation archive</a>')
 }
 
 export function globalHistoryPage(data: ViewData): string {

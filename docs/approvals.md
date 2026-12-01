@@ -1,16 +1,23 @@
 # People and approvals
 
-Vane has three roles. Every change to what Vane collects waits for the owner.
+Every change to collection waits for owner approval.
 
-## Roles
-
-| Role | Can do |
+| Role | Access |
 | --- | --- |
-| Owner | Everything: approve or reject changes, import and undo history, download and restore archives, apply retention and erase history. |
-| Administrator | Read every report and prepare changes: add a site, change collection settings or ask to erase a site's history. |
-| Member | Read sites and reports. Members do not see proposals. |
+| Owner | All sites, people, approvals, installation archives and erasure |
+| Admin | Manages settings and invitations within the granted sites. An installation-wide admin can prepare new sites. |
+| Analyst | Reports, chart notes, segments, and proposals for goals, funnels and no-code events within the granted sites |
+| Viewer | Reports, report downloads and chart notes within the granted sites |
 
-A person whose access is revoked loses it on their next request. People join through the installation's invitation door, `POST /auth/invite` with their email address, display name and role; the invitation arrives as an ordinary sign-in email.
+Open **Menu → Team → Invite a person**, select the role, tick the appropriate
+sites, and send the invitation. **Only the sites ticked** is selected by
+default. **Every site** includes future sites. The invitee signs in using the
+email link. The owner running a local rehearsal can retrieve it from the
+private development outbox and open it in the invitee's separate browser
+profile. They should see only their assigned sites. Try another site's direct
+URL to verify the scope, and repeat after changing or removing their access.
+The development member persona is useful for quick review across the
+installation. A real invitation exercises site-specific permissions.
 
 ## Prepare a change
 

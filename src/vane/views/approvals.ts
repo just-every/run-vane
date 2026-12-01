@@ -1,4 +1,5 @@
 import { date, escape, hidden, operation, panel } from './html'
+import { profile } from '../profile'
 import type { ViewData } from './types'
 import { metroProposal } from './metro-names'
 
@@ -12,6 +13,7 @@ export const commands: Record<string, string> = {
 
 // A proposal's values as the owner reads them: named settings with plain values, never ids or raw JSON.
 const LABELS: Record<string, string> = {
+  category: profile.siteCategory?.label ?? 'Category',
   propertyNames:'Recovered property names',propertySources:'Property definition sources',incumbentCompatibility:'Incumbent tracking compatibility',name: 'Site name', origin: 'Address', paths: 'Counted paths', excludePaths: 'Excluded paths', goals: 'Goals', scrollGoals: 'Scroll-depth goals',
   consent: 'Consent', consentRegions: 'Consent regions', consentAdapter: 'Consent manager', sampleRate: 'Sample rate', retentionDays: 'Retention',
   signalCounter: 'Privacy-signal counter', timeZone: 'Time zone', currency: 'Currency', origins: 'Extra allowed addresses', rewrites: 'Rewrite rules',
@@ -37,7 +39,9 @@ function values(data: ViewData, proposal: any): string {
   if (proposal.command === 'metro.names') return `${site ? `<dl><dt>Site</dt><dd>${escape(site.name)}</dd></dl>` : ''}${metroProposal(parsed)}`
   const rows: [string, string][] = [...(site && !parsed.name ? [['Site', site.name] as [string, string]] : []), ...(['name', 'origin'] as const).filter(k => parsed?.[k] !== undefined).map(k => [label(k), plain(k, parsed[k])] as [string, string])]
   // A settings change lists what differs from the site's settings now first; every value stays one fold away.
-  const current = site?.config ?? {}, keys = Object.keys(config), changed = proposal.command.includes('config') || proposal.command === 'site.configure' ? keys.filter(k => JSON.stringify(config[k]) !== JSON.stringify(current[k])) : []
+  const current = site?.config ?? {}, keys = Object.keys(config)
+  if (current.category && !keys.includes('category')) keys.push('category')
+  const changed = proposal.command.includes('config') || proposal.command === 'site.configure' ? keys.filter(k => JSON.stringify(config[k]) !== JSON.stringify(current[k])) : []
   const list = (pairs: [string, string][]) => `<dl>${pairs.map(([k, v]) => `<dt>${escape(k)}</dt><dd>${escape(v)}</dd>`).join('')}</dl>`
   const evidence=(parsed.definitionEvidence??[]).map((d:any)=>`<h4>Call-site evidence for ${escape(d.name)}</h4>${d.callSites.map((c:any)=>`<p>${escape(c.kind)} on ${escape(c.url)} · ${escape(new Date(c.at).toISOString())}</p><pre class="vane-code"><code>${escape(c.rewrite)}</code></pre>`).join('')}`).join('');
   const source=parsed.instrumentationApproval?`<h4>Approved source diff</h4><p>Script-only edit in ${escape(parsed.instrumentationApproval.files.join(', '))}. Any diff change voids this approval.</p><pre class="vane-code"><code>SHA-256: ${escape(parsed.instrumentationApproval.diffHash)}</code></pre>`:''

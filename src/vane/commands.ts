@@ -1,4 +1,5 @@
 import { allow, atomic, day, everySite, inScope, insist, role, rows, site, statement, uid, type Actor, type Env, type Site } from './core'
+import { profile } from './profile'
 import { cleanSite } from './privacy'
 import { eraseSite } from './movein/index'
 import { deletionFence } from './deletion-fence'
@@ -26,8 +27,11 @@ export async function prepare(env:Env,actor:Actor,command:string,input:any,chann
  if(actor.access==='analyst')insist(command==='site.configure','forbidden','An analyst prepares only goal, funnel and no-code event changes.',403);
  if(command==='site.create')everySite(actor);else inScope(actor,String(input.siteId));
  let payload:any;
- if(command==='site.create')payload={...cleanSite(input),siteId:uid()};
- else { const value=await site(env,String(input.siteId)); payload={siteId:value.id,version:value.version,...(command==='site.configure'?cleanSite(actor.access==='analyst'?analystChange(value,input):input):{})}; }
+ if(command==='site.create') {
+  const config=input.config??input;
+  payload={...cleanSite({...input,config:{...profile.newSiteDefaults,...config}}),siteId:uid()};
+ }
+ else { const value=await site(env,String(input.siteId)); payload={siteId:value.id,version:value.version,...(command==='site.configure'?cleanSite(actor.access==='analyst'?analystChange(value,input):{...input,config:{category:value.config.category,...(input.config??input)}}):{})}; }
  if(instrumentationApproval){allow(actor,'owner');payload.instrumentationApproval=instrumentationApproval}
  if(definitionEvidence?.length)payload.definitionEvidence=definitionEvidence;
  const id=uid();

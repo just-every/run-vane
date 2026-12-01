@@ -42,6 +42,7 @@ import { lobbyResponse } from './base/lobby'
 import { setupStateResponse } from './base/setup-state'
 import { authResponse, runtimeBindings, type Bindings } from './auth.server'
 import { identity } from './identity'
+import { profileTheme } from './vane/profile'
 
 const api = new Hono<{ Bindings: Bindings }>()
 api.get('/health', (context) => context.json({ status: 'ok', ...deploymentHealth(context.env) }))
@@ -64,6 +65,8 @@ export default withDemo({
     if (proxied) request = proxied.request as typeof request
     const clocked = await clockResponse(request, runtimeBindings(env))
     if (clocked) return clocked
+    const theme = profileTheme(request)
+    if (theme) return theme
     const asset = await staticAssetResponse(request, env)
     if (asset) return asset
     const custom = await customEventResponse(request, env)

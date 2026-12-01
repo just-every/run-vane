@@ -99,6 +99,27 @@ flags, private state, deployment inputs and remote limitations.
 `.cache/typecheck.tsbuildinfo`; deleting it forces a full check, while
 `rer build` builds the real Worker and assets.
 
+## Maintain an adapted Vane copy
+
+Use [the upgrade rehearsal](docs/upgrading.md) before merging a seed release.
+[Backup and restore](docs/history.md#choose-an-export) explains the archive
+types and includes a fresh-checkout recovery procedure. See
+[People and approvals](docs/approvals.md) for a site-scoped invitation.
+
+Run the quick checks from the checkout root:
+
+```sh
+rer check --profile first-party
+pnpm typecheck
+node scripts/edition-authoring/cli.mjs check
+```
+
+For intentional tracked changes, stage sources, inspect
+`node scripts/edition-authoring/cli.mjs changes`, run
+`node scripts/edition-authoring/cli.mjs lock`, then run `check`. Commit the
+updated source lock. Use `rer verify` for full verification or
+`VANE_VERIFY_SHARD=foundation rer verify` for the foundation shard.
+
 ## Work on this foundation
 
 Choose and verify the edition UX before adding product functionality. This

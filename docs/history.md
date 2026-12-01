@@ -124,32 +124,62 @@ For a dated Universal Analytics archive, use:
 
 Use an unformatted daily CSV with a `Date` column; period-only summaries do not establish daily dates. UA bounce rates remain percentages and duration metrics remain seconds. Money needs its source currency. Personal-looking labels, query strings, unsupported columns and paths outside the site's approved privacy settings are refused before custody. Open a site's **History → Import a document**, upload the JSON, review the source definitions and apply it. Undo removes imported rows while keeping their journal and any separately approved native settings.
 
-## Download an archive
+## Choose an export
 
-In **Data history**, select **Download installation archive**. The analytics archive contains every site's analytics, proposals, deletion journal and import custody. It excludes authentication.
+| Need | Export | Contents |
+| --- | --- | --- |
+| Analyse or leave for another product | **Download site list as CSV**, report CSVs, or **Whole site as a ZIP of CSVs** | The visible site directory with category, a report table, or aggregate tables for all dates in one site. |
+| Move one site to another Vane installation | **History → Download site archive** | The site's approved settings in `site.config_json`, its history, and imported rows as settled history. |
+| Move all analytics to another Vane installation | **Data history → Download installation archive** | Site settings in `payload.tables.vane_sites[].config_json`, events, proposals, deletion journal and import custody. Restore after setting up a destination owner. Browser restores cap the upload at 10 MB and 50,000 rows. |
+| Rebuild a local installation with its team | `rer export` | The installation's managed database and migration history, including operators and site grants. Dev identities are suspended. The archive receipt identifies the excluded tables and configuration needed at the destination. |
 
-Keep archives private. Checksums detect corruption; accept only your own archives.
+Keep the files private and record the source commit. Save the business profile
+and custom code in Git. Keep private deployment settings in your secret store.
+For external connections, record which integrations need to be configured
+again. The CLI archive covers stopped local data. For hosted D1, take a backup
+through the account's database tooling and keep a separate analytics export as
+needed. CSV and ZIP exports are useful outside Vane and cannot rebuild an
+installation.
 
-## Restore an archive
+## Restore on a fresh checkout
 
-Sign into an empty analytics installation. In **Data history → Restore an installation archive**, select the **Installation archive**. Supply a later export under **Later journal (optional)** when one exists, then select **Restore archive**.
+For the browser JSON, set up an owner on a destination with no sites. Use
+**Data history → Restore an installation archive**. If data was erased after
+the backup, include the latest archive as **Later journal**. The restore refuses
+a backup that predates a deletion recorded there. Reinvite colleagues and verify
+their site scopes after a browser restore.
 
-An old archive is refused when the supplied later journal records a later deletion. A fresh installation cannot know about a journal you omit. Browser transfer is limited to 10 MB or 50,000 rows.
-
-For larger installations, use RER's installation archive:
+For the local CLI backup, use a private directory outside both checkouts and
+start with the same source commit, including the same profile, in the
+destination. In the source checkout:
 
 ```sh
 rer dev --stop
-rer export --output ../vane-installation.rer
+rer export --output /absolute/private/vane-installation.rer
 ```
 
-In an empty destination checkout, after `rer install`:
+In the empty destination checkout, install dependencies and import before
+running setup. Run setup with the archived owner's mailbox to establish local
+private configuration, and sign in again.
 
 ```sh
-rer import --input ../vane-installation.rer --yes
+rer install
+rer import --input /absolute/private/vane-installation.rer --yes
+rer setup --owner-email owner@example.com
+rer dev
 ```
 
-These installation archives also carry access-control records, suspend local development identities, exclude sessions and secrets, and preserve migration history. Supply `--journal ../later-installation.rer` after erasure. Keep archives and private settings outside source control.
+Use `rer preview --stop` if you run preview instead of dev. Supply
+`--journal /absolute/private/later-installation.rer` when a later backup
+records erasures. The destination checks schema and migration compatibility.
+When an upgrade changes those, start with the original checkout and follow the
+[upgrade rehearsal](upgrading.md).
+
+Compare the restored site IDs, approved settings, report totals for a known
+date range and import journals against the source. Check the Team page, then
+sign in separately as a scoped colleague and try their allowed and withheld
+site URLs. Keep the original data and verify the restore before moving traffic.
+Checksums detect corruption. Restore only your own archives.
 
 ## Retention and erasure
 

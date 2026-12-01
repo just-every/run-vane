@@ -213,8 +213,9 @@ operations and ambiguous or linked state.
 
 Local export creates a private archive with an integrity receipt and explicit
 exclusions. Import validates the archive and restores into an empty destination.
-After import, run setup to establish the owner and local configuration. Auth,
-outbox, private settings and transient runtime state are excluded. Vane also supports the owner-operated local-to-Cloudflare move below.
+After import, run setup to establish the owner and local configuration. Vane transfers operator records and site grants. Sessions, outbox, private
+settings and transient runtime state are outside the backup. See [Vane backup and
+restore](docs/history.md#choose-an-export) for a fresh-checkout rehearsal. Vane also supports the owner-operated local-to-Cloudflare move below.
 Hosted export remains unsupported and fails visibly.
 
 Real deployment uses the owner-account procedure and its private credentials.
