@@ -6,12 +6,12 @@ import { publicHttps } from './warehouse'
 // API-003: signed webhooks. Events: goal.conversions, one delivery per site, goal and ended UTC minute with its count,
 // never per person; traffic.alert, one delivery per sent ALERT-001 alert that names webhooks among its recipients, with
 // its figures only; follow.change, one delivery per follow-up item change (opened, reminded, escalated, acknowledged,
-// assigned, commented, resolved) with its state and outcome, never a person. Report events join before REPORT-001/002 ship. Each body is signed as Vane-Signature: t=<unix seconds>,v1=<HMAC-SHA256 of "t.body"> with the
+// assigned, commented, resolved) with its state and outcome, never a person. Scheduled reports emit report.generated once per generated report. Each body is signed as Vane-Signature: t=<unix seconds>,v1=<HMAC-SHA256 of "t.body"> with the
 // endpoint's secret (shown once, sealed); Vane-Delivery stays the same on every retry so a receiver keeps one. The cron
 // queues ended minutes and sends due deliveries every 5 minutes; a failed attempt is retried after 1, 5 and 30
 // minutes, 2 and 6 hours, then the delivery shows as failed. The log keeps each attempt's time, status and outcome.
 const PURPOSE='vane-webhook-secret-v1',MINUTE=60000,BACKOFF=[60000,300000,1800000,7200000,21600000]
-export const WEBHOOK_EVENTS={'goal.conversions':'Goal conversions, counted per minute','traffic.alert':'Traffic alerts that send to webhooks (ALERT-001)','follow.change':'Follow-up item changes (FOLLOW-001)','report.generated':'Chat report generation (REPORT-002; owner-connected endpoints only)'} as const
+export const WEBHOOK_EVENTS={'goal.conversions':'Goal conversions, counted per minute','traffic.alert':'Traffic alerts that send to webhooks (ALERT-001)','follow.change':'Follow-up item changes (FOLLOW-001)','report.generated':'Scheduled email and chat reports (owner-connected endpoints only)'} as const
 export interface Webhook { id:string; site_id:string; url:string; events_json:string; sealed_secret:string; last_minute:number; created_by:string; created_at:number }
 const hex=(bytes:ArrayBuffer|Uint8Array)=>Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('')
 export async function createWebhook(env:Env,actor:Actor,p:any) {
@@ -39,6 +39,26 @@ async function queue(env:Env,now:number) {
   const counts=JSON.parse(hook.events_json).includes('goal.conversions')?await rows<{goal:string,minute:number,count:number}>(env,"SELECT kind AS goal,at/60000 AS minute,COUNT(*) AS count FROM vane_events WHERE site_id=? AND kind<>'pageview' AND at>=? AND at<? GROUP BY kind,at/60000 ORDER BY minute,goal",hook.site_id,(hook.last_minute+1)*MINUTE,ended*MINUTE):[]
   await env.DB.batch([...counts.map(c=>{const minute=new Date(Number(c.minute)*MINUTE).toISOString();return statement(env,"INSERT INTO vane_webhook_deliveries(id,webhook_id,site_id,event,payload,state,attempts,next_at,created_at) VALUES(?,?,?,'goal.conversions',?,'pending',0,?,?)",uid(),hook.id,hook.site_id,JSON.stringify({event:'goal.conversions',site_id:hook.site_id,goal:c.goal,minute,count:Number(c.count)}),now,now)}),statement(env,'UPDATE vane_webhooks SET last_minute=? WHERE id=?',ended-1,hook.id)])
  }
+}
+type GeneratedReport =
+ | {kind:'chat'}
+ | {kind:'email'; period:{from:string; to:string; time_zone:string}; figures:{
+     visitors:number; visits:number; pageviews:number; goals:number; bounce_rate:number|null; revenue:number; currency:string
+   }}
+
+// Each report and endpoint pair has one immutable payload throughout mail and webhook retries.
+export function reportGenerated(env:Env, siteId:string, reportId:string, report:GeneratedReport, now:number) {
+ const payload=JSON.stringify({event:'report.generated',site_id:siteId,report_id:reportId,generated_at:new Date(now).toISOString(),...report})
+ const claim=report.kind==='chat'
+  ? 'SELECT 1 FROM vane_chat_log WHERE id=?'
+  : 'SELECT 1 FROM vane_report_sends WHERE id=? AND attempts=0'
+ return statement(env,`INSERT INTO vane_webhook_deliveries(id,webhook_id,site_id,event,payload,state,attempts,next_at,created_at)
+  SELECT ? || ':' || w.id,w.id,w.site_id,'report.generated',?,'pending',0,?,?
+  FROM vane_webhooks w JOIN oa_operators o ON o.id=w.created_by
+  WHERE w.site_id=? AND o.status='active' AND o.role='owner'
+   AND EXISTS(SELECT 1 FROM json_each(w.events_json) WHERE value='report.generated')
+   AND EXISTS(${claim})
+  ON CONFLICT(id) DO NOTHING`, reportId,payload,now,now,siteId,reportId)
 }
 async function deliver(env:Env,hook:Webhook,delivery:{id:string,event:string,payload:string,attempts:number},now:number) {
  let status:number|null=null,outcome='delivered'

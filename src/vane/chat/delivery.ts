@@ -1,5 +1,6 @@
 import { transportSummary } from '../proxy/summary'
 import { digest, allow, inScope, insist, role, rows, site, statement, uid, type Actor, type Env } from '../core'
+import { reportGenerated } from '../webhooks'
 import { clock } from '../clock'
 import { auditStatement } from '../audit'
 import { teamActor } from '../team'
@@ -30,8 +31,11 @@ export async function unsubscribe(env:Env,actor:Actor,id:string) {
 }
 // Claim before the network call. An interruption remains uncertain and is never automatically resent.
 async function deliver(env:Env,c:Connection,kind:string,period:string,text:string,link:string) {
- const id=uid(),now=clock(),hooks=kind==='report'?await rows<{id:string}>(env,"SELECT w.id FROM vane_webhooks w JOIN oa_operators o ON o.id=w.created_by WHERE w.site_id=? AND o.status='active' AND o.role='owner' AND EXISTS(SELECT 1 FROM json_each(w.events_json) WHERE value='report.generated')",c.site_id):[]
- const claimed=await env.DB.batch([statement(env,"INSERT OR IGNORE INTO vane_chat_log VALUES(?,?,?,?,?,?,?,?,'uncertain','No confirmed provider result; not retried')",id,c.site_id,c.id,c.provider,c.label,kind,period,now),...hooks.map(h=>statement(env,"INSERT INTO vane_webhook_deliveries(id,webhook_id,site_id,event,payload,state,attempts,next_at,created_at) SELECT ?,?,?,'report.generated',?,'pending',0,?,? WHERE EXISTS(SELECT 1 FROM vane_chat_log WHERE id=?)",uid(),h.id,c.site_id,JSON.stringify({event:'report.generated',site_id:c.site_id,report_id:id,kind:'chat',generated_at:new Date(now).toISOString()}),now,now,id))])
+ const id=uid(),now=clock()
+ const claimed=await env.DB.batch([
+  statement(env,"INSERT OR IGNORE INTO vane_chat_log VALUES(?,?,?,?,?,?,?,?,'uncertain','No confirmed provider result; not retried')",id,c.site_id,c.id,c.provider,c.label,kind,period,now),
+  ...(kind==='report'?[reportGenerated(env,c.site_id,id,{kind:'chat'},now)]:[])
+ ])
  if(!claimed[0]!.meta.changes)return
  let state='failed',reason='The connection owner is no longer active for this site; not sent'
  if(await creatorActive(env,c.created_by,c.site_id,true)){

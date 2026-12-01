@@ -222,3 +222,64 @@ test('FOLLOW-001 a drop alert left unacknowledged reminds once and escalates onc
  assert.equal((await a.form({operation:'follow.policy',siteId:id,remind:'1',escalate:'2',second:analystId,start:'9',end:'17',ended:'on'},a.owner)).status,303)
  await at('2026-04-13T12:00:00Z');assert.equal(mails('Follow-up reminder').length,1,'an ended policy reminds no one');assert.equal((await items()).find(i=>i.id===second.id).state,'open')
 })
+
+test('API-003 scheduled email reports queue one signed aggregate delivery per endpoint, independent of mail retries', async t => {
+ const a=await withApp(t), owner={headers:{cookie:a.owner}}
+ const siteId=await a.addSite({timeZone:'America/New_York'}), other=await a.addSite({origin:'https://other.example'})
+ const endpoint='https://hooks.fixture.example'
+ const subscribeHook=(site,path,event)=>a.form({operation:'webhook.create',siteId:site,url:endpoint+path,['event_'+event]:'on'},a.owner)
+ await a.clock(Date.parse('2026-03-08T18:00:00Z'))
+ const hook=await subscribeHook(siteId,'/reports','report.generated')
+ assert.equal(hook.status,200)
+ const secret=(await hook.text()).match(/data-webhook-secret>(vane_wh_[0-9a-f]{64})</)[1]
+ assert.equal((await subscribeHook(other,'/other','report.generated')).status,200)
+ assert.equal((await subscribeHook(siteId,'/alerts','traffic.alert')).status,200)
+ assert.equal((await a.form({operation:'report.subscribe',siteId,frequency:'daily',hour:8,email:'reports@client.example'},a.owner)).status,303)
+ assert.equal((await a.collect(a.event(siteId,{path:'/thanks'}))).status,202)
+
+ const attempts=[]
+ a.fixtureSites[endpoint]=async request=>{
+  const body=await request.text(), signature=request.headers.get('vane-signature')??''
+  const [,timestamp,mac]=signature.match(/^t=(\d+),v1=([0-9a-f]{64})$/)??[]
+  attempts.push({path:new URL(request.url).pathname,delivery:request.headers.get('vane-delivery'),event:request.headers.get('vane-event'),body,
+   valid:createHmac('sha256',secret).update(`${timestamp}.${body}`).digest('hex')===mac})
+  return new Response(null,{status:attempts.length===1?503:204})
+ }
+ let mailAttempts=0
+ a.fixtureSites['https://api.resend.com']=async ()=>{
+  mailAttempts++
+  return mailAttempts===1?Response.json({message:'unavailable'},{status:503}):Response.json({id:crypto.randomUUID()})
+ }
+ const due=Date.parse('2026-03-09T12:00:00Z')
+ const tick=async offset=>{await a.clock(due+offset);await a.scheduled()}
+ await tick(-300000)
+ assert.equal(mailAttempts,0)
+ await tick(0)
+ assert.equal(mailAttempts,1)
+ await a.scheduled()
+ assert.equal(attempts.length,1)
+ const first=attempts[0], event=JSON.parse(first.body)
+ assert.equal(first.path,'/reports')
+ assert.equal(first.event,'report.generated')
+ assert.ok(first.valid && first.delivery)
+ assert.match(event.report_id,/^[0-9a-f-]{36}$/)
+ assert.equal(event.generated_at.slice(0,16),'2026-03-09T12:00')
+ const report=await (await a.request(`/api/vane/summary?siteId=${siteId}&from=2026-03-08&to=2026-03-09`,owner)).json()
+ assert.equal(report.pageviews,1)
+ assert.equal(report.goals,1)
+ // An exact payload check also excludes addresses, unsubscribe links, paths and visitor fields.
+ assert.deepEqual(event,{event:'report.generated',kind:'email',site_id:siteId,report_id:event.report_id,generated_at:event.generated_at,
+  period:{from:'2026-03-08',to:'2026-03-09',time_zone:'America/New_York'},
+  figures:{visitors:report.visitors,visits:report.visits,pageviews:report.pageviews,goals:report.goals,bounce_rate:report.bounceRate,revenue:report.revenue.total,currency:report.revenue.currency}})
+ await tick(30000)
+ assert.equal(attempts.length,1,'the failed webhook waits for its retry')
+ await tick(300000)
+ assert.deepEqual(attempts,[first,first],'the retry signs the same bytes and carries the original delivery ID')
+ await tick(960000)
+ await a.scheduled()
+ assert.equal(mailAttempts,2)
+ assert.equal(attempts.length,2,'retrying the email and repeating cron leave one webhook delivery')
+ const settings=await (await a.request(`/app/sites/${siteId}?section=settings`,owner)).text()
+ assert.ok(settings.includes('HTTP 503; retry in 1 min'))
+ assert.ok(settings.includes('<td>delivered</td>'))
+})

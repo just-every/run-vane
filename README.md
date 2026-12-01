@@ -140,6 +140,8 @@ Vane installs as an app from the browser's menu (Install app or Add to Home Scre
 
 In a site's settings an owner or administrator adds an https endpoint. Goal conversions arrive as signed JSON counts per goal and minute; check `Vane-Signature` (`t=<unix time>,v1=<HMAC-SHA256 of t.body>`) with the secret shown when you add it, and keep one copy per `Vane-Delivery`. The settings page lists every attempt.
 
+Owners can select `report.generated` for scheduled email and chat reports. Each generated email report queues one event per subscribed endpoint, even if the mail provider needs a retry. The email event includes the report ID, site ID, generation time, and the site-local period (`from` inclusive, `to` exclusive, and `time_zone`). Its figures are visitors, visits, pageviews, goal conversions, bounce rate, and revenue in the report currency. Recipient details stay in Vane’s mail flow.
+
 ### Assistants (MCP)
 
 Point an MCP client at `POST <installation>/api/v1/mcp` with the header `Authorization: Bearer <Stats API key>`. Its `list_sites` and `query_stats` tools read the key's sites and answer exactly as `/api/v1/stats`; write tools are refused until agent grants exist.

@@ -9,6 +9,7 @@ import { operatorMail } from '../mail.server.mjs'
 import { escape } from './views/html'
 import { mailStop, STOPS } from './mail-events'
 import { brandFor, emailBrand, reportOrigin } from './agency/branding'
+import { reportGenerated } from './webhooks'
 import { teamActor } from './team'
 // REPORT-001: daily, weekly and monthly email reports. Anyone who may open a site subscribes their own address; the
 // owner also adds external recipients. A report is due at the chosen hour in the site's time zone (daylight saving
@@ -97,9 +98,14 @@ async function deliver(env:Env,send:{id:string,subscription_id:string,site_id:st
  if(!await subscriptionAllowed(env,s))return statement(env,"UPDATE vane_report_sends SET state='failed',reason=? WHERE id=?",'recipient no longer has access to this site; not sent',send.id).run()
  const origin=await reportOrigin(env,send.site_id),brand=await brandFor(env,send.site_id)
  const token='vane_u_'+Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join(''),link=`${origin.replace(/\/$/,'')}/reports/unsubscribe/${token}`
- await statement(env,'UPDATE vane_report_subscriptions SET token_hash=? WHERE id=?',await digest(token),s.id).run()
  const message=render(value,s,r,send.period_from,send.period_to,link),mail=operatorMail(env)
  message.html=emailBrand(brand,origin,message.html)
+ const writes=[statement(env,'UPDATE vane_report_subscriptions SET token_hash=? WHERE id=?',await digest(token),s.id)]
+ if(send.attempts===0)writes.push(reportGenerated(env,send.site_id,send.id,{
+  kind:'email',period:{from:send.period_from,to:send.period_to,time_zone:r.timeZone},
+  figures:{visitors:r.visitors,visits:r.visits,pageviews:r.pageviews,goals:r.goals,bounce_rate:r.bounceRate,revenue:r.revenue.total,currency:r.revenue.currency}
+ },now))
+ await env.DB.batch(writes)
  let status='',code='',messageId:string|null=null
  try{if(!mail)throw new Error('mail');const result=await mail.send({deliveryId:send.id,from:env.MAIL_FROM!,to:[send.email],...message,headers:{},...(link.startsWith('https://')?{unsubscribe:{url:link,oneClick:true}}:{})} as any);status=result.status;code=result.code??'';messageId=result.providerMessageId??null}catch{status='invalid'}
  const attempt=send.attempts+1,sent=status==='accepted'||status==='development',temporary=status==='uncertain'||status==='rate_limited'
@@ -112,7 +118,13 @@ export async function runReports(env:Env,now=clock()) {
  for(const s of await rows<Subscription&{status:string|null}>(env,'SELECT s.*,o.status FROM vane_report_subscriptions s LEFT JOIN oa_operators o ON o.id=s.operator_id WHERE s.next_at<=?',now)){
   if(s.operator_id&&s.status!=='active'||!await subscriptionAllowed(env,s)){await statement(env,'DELETE FROM vane_report_subscriptions WHERE id=?',s.id).run();continue}
   const value=await site(env,s.site_id),zone=value.config.timeZone??'UTC',[from,to]=period(s.frequency,localDay(s.next_at,zone))
-  await env.DB.batch([statement(env,"INSERT INTO vane_report_sends(id,subscription_id,site_id,email,period_from,period_to,state,attempts,next_at,created_at) VALUES(?,?,?,?,?,?,'pending',0,?,?)",uid(),s.id,s.site_id,s.email,from,to,now,now),statement(env,'UPDATE vane_report_subscriptions SET next_at=? WHERE id=?',nextDue(s,zone,now),s.id)])
+  // The still-due subscription claims this period once, even when two cron ticks overlap.
+  await env.DB.batch([
+   statement(env,`INSERT INTO vane_report_sends(id,subscription_id,site_id,email,period_from,period_to,state,attempts,next_at,created_at)
+    SELECT ?,id,site_id,email,?,?,'pending',0,?,? FROM vane_report_subscriptions WHERE id=? AND next_at=?`,
+    uid(),from,to,now,now,s.id,s.next_at),
+   statement(env,'UPDATE vane_report_subscriptions SET next_at=? WHERE id=? AND next_at=?',nextDue(s,zone,now),s.id,s.next_at)
+  ])
  }
  for(const send of await rows<any>(env,"SELECT * FROM vane_report_sends WHERE state='pending' AND next_at<=? ORDER BY created_at LIMIT 50",now))await deliver(env,send,now)
 }
