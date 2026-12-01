@@ -5,6 +5,7 @@ import { clock } from './clock'
 import { localDay } from './visitors'
 import { createInsightsService } from './reports'
 import { moverText } from './explain'
+import { VERIFIED_FIX_ANNOTATION_PREFIX } from './annotations'
 import { operatorMail } from '../mail.server.mjs'
 import { escape } from './views/html'
 import { mailStop, STOPS } from './mail-events'
@@ -66,16 +67,25 @@ export async function unsubscribeResponse(request:Request,env:Env):Promise<Respo
  await env.DB.batch([statement(env,'DELETE FROM vane_report_subscriptions WHERE id=?',found.id),auditStatement(env,'unsubscribe-link','report.unsubscribe',found.site_id,`${found.frequency} report, by its one-click link`)])
  return page(200,`Unsubscribed: ${found.email} no longer gets this ${found.frequency} report.`)
 }
-function render(value:Site,s:Subscription,r:any,from:string,to:string,link:string) {
+type SiteReport=Awaited<ReturnType<ReturnType<typeof createInsightsService>['list']>> & {
+ sourceVisits?:{label:string;visits:number}[]
+}
+function render(value:Site,s:Subscription,r:SiteReport,from:string,to:string,link:string) {
  const change=(now:number,then:number)=>then?` (${now>=then?'+':''}${((now-then)/then*100).toFixed(1)}% from ${then.toLocaleString('en-US')})`:` (${then.toLocaleString('en-US')} the period before)`
+ // Manual chart notes are visible to the team only.
+ const weeklyChanges=s.frequency==='weekly'?r.explain.annotations.filter(a=>
+  a.kind==='deploy'||a.kind==='release'||(a.kind==='note'&&s.operator_id!==null)||
+  (a.kind==='settings'&&a.id?.startsWith(VERIFIED_FIX_ANNOTATION_PREFIX))
+ ):[]
  const lines=[`${value.name}: ${FREQUENCIES[s.frequency].toLowerCase()} report, ${from} to ${shift(to,-1)} (${r.timeZone})${r.segment?`, segment ${r.segment.name}`:''}`,'',
   `Visitors: ${r.visitors}${change(r.visitors,r.previousVisitors)}`,`Visits: ${r.visits}${change(r.visits,r.previousVisits)}`,`Pageviews: ${r.pageviews}${change(r.pageviews,r.previousPageviews)}`,`Bounce rate: ${r.bounceRate??'none'}${r.bounceRate===null?'':'%'} (${r.previousBounceRate??'none'}${r.previousBounceRate===null?'':'%'} the period before)`,
   `Goal conversions: ${r.goals}${change(r.goals,r.previousGoals)}`,...(r.revenue?.total?[`Revenue: ${r.revenue.total} ${r.revenue.currency}`]:[]),'',
-  'Top pages:',...(r.topPages??[]).slice(0,5).map((p:any)=>`- ${p.path}: ${p.pageviews} pageviews`),'','Top sources:',...(r.sourceVisits??[]).slice(0,5).map((p:any)=>`- ${p.label}: ${p.visits} visits`),'',
-  'Goals:',...(Object.keys({...value.config.goals,...value.config.customGoals}).length?(r.goalBreakdown??[]).map((g:any)=>`- ${g.label}: ${g.count}`):['- none set']),'',
-  `Coverage: ${r.complete===false?'partial; ':''}${(r.explain?.coverage??[]).filter((c:any)=>c.now||c.then).map((c:any)=>`${c.label} ${c.then} → ${c.now}`).join('; ')||'no coverage count changed'}.`,
+  'Top pages:',...r.topPages.slice(0,5).map(p=>`- ${p.path}: ${p.pageviews} pageviews`),'','Top sources:',...(r.sourceVisits??[]).slice(0,5).map(p=>`- ${p.label}: ${p.visits} visits`),'',
+  'Goals:',...(Object.keys({...value.config.goals,...value.config.customGoals}).length?r.goalBreakdown.map(g=>`- ${g.label}: ${g.count}`):['- none set']),'',
+  `Coverage: ${r.complete===false?'partial; ':''}${r.explain.coverage.filter(c=>c.now||c.then).map(c=>`${c.label} ${c.then} → ${c.now}`).join('; ')||'no coverage count changed'}.`,
   transportSummary(r.transport),
-  `What moved: ${(r.explain?.movers??[]).map(moverText).join('; ')||'no channel, page, campaign or device changed'}.`,'',`Unsubscribe with one click: ${link}`]
+  `What moved: ${r.explain.movers.map(moverText).join('; ')||'no channel, page, campaign or device changed'}.`,
+  ...weeklyChanges.map(a=>`- ${a.day} · ${a.text}`),'',`Unsubscribe with one click: ${link}`]
  const text=lines.join('\n')
  return {subject:`${value.name}: ${FREQUENCIES[s.frequency].toLowerCase()} report, ${from} to ${shift(to,-1)}`,text,html:`<!doctype html><html><body><pre style="font:14px/1.5 system-ui,sans-serif;white-space:pre-wrap">${escape(text.replace(`Unsubscribe with one click: ${link}`,''))}</pre><p><a href="${escape(link)}">Unsubscribe with one click</a></p></body></html>`}
 }
@@ -92,7 +102,7 @@ async function deliver(env:Env,send:{id:string,subscription_id:string,site_id:st
  if(!s)return statement(env,"UPDATE vane_report_sends SET state='failed',reason=? WHERE id=?",'unsubscribed before it was sent',send.id).run()
  const stop=await mailStop(env,send.email)
  if(stop)return statement(env,"UPDATE vane_report_sends SET state='failed',next_at=?,reason=? WHERE id=?",now,`not sent: the mail provider reported an earlier report email to this address ${STOPS[stop.status]} on ${new Date(stop.occurred_at).toISOString().slice(0,10)}; reports to it stopped`,send.id).run()
- const value=await site(env,send.site_id),r=await createInsightsService(env,value,now,{from:send.period_from,to:send.period_to,compare:'previous',segment:s.segment_id}).list() as any
+ const value=await site(env,send.site_id),r=await createInsightsService(env,value,now,{from:send.period_from,to:send.period_to,compare:'previous',segment:s.segment_id}).list()
  // A fresh token per send keeps the link working while only its SHA-256 is stored.
  if(!await subscriptionAllowed(env,s))return statement(env,"UPDATE vane_report_sends SET state='failed',reason=? WHERE id=?",'recipient no longer has access to this site; not sent',send.id).run()
  const origin=await reportOrigin(env,send.site_id),brand=await brandFor(env,send.site_id)

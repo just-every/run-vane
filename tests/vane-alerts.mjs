@@ -81,6 +81,83 @@ test('REPORT-001 two weekly subscribers get the Monday 8:00 New York report once
  assert.ok(to('down@client.example').length>4,'other addresses keep their reports')
  assert.ok(!JSON.stringify(await a.dump()).includes(link.pathname.split('/').pop()),'only the unsubscribe token\'s hash is kept')
 })
+test('REPORT-003 the weekly email lists the launch and verified fix for its site and local week',async t=>{
+ const a=await withApp(t),at=iso=>a.clock(Date.parse(iso)),origin='https://fern.example'
+ // Approval uses wall-clock time, so keep the scheduled week ahead of it.
+ const monday=new Date()
+ monday.setUTCDate(monday.getUTCDate()+7+(8-monday.getUTCDay())%7)
+ const day=offset=>new Date(monday.getTime()+offset*86400000).toISOString().slice(0,10)
+ const from=day(0),to=day(7),timeZone='America/New_York'
+ await at(`${from}T03:00:00Z`)
+ const siteId=await a.addSite({timeZone,paths:['/pricing'],goals:{}}),other=await a.addSite({name:'Oak Studio',origin:'https://oak.example',timeZone})
+ const form=async(input,status=303)=>{const response=await a.form(input,a.owner);assert.equal(response.status,status,await response.clone().text());return response}
+ const annotate=async(id)=>{
+  const response=await form({operation:'annotation-hook.create',siteId:id},200)
+  const secret=(await response.text()).match(/data-annotation-secret>(vane_ah_[0-9a-f]{64})</)[1]
+  return async(kind,at,title)=>{
+   const posted=await a.post('/api/vane/annotations',{siteId:id,id:crypto.randomUUID(),kind,at,title},'',{authorization:'Bearer '+secret})
+   assert.equal(posted.status,201,await posted.clone().text())
+  }
+ }
+ const fernHook=await annotate(siteId),oakHook=await annotate(other)
+ let repaired=false
+ a.fixtureSites[origin]=request=>{
+  const {pathname}=new URL(request.url)
+  if(pathname==='/robots.txt')return new Response('User-agent: *')
+  if(pathname==='/sitemap.xml')return new Response(`<urlset><url><loc>${origin}/pricing</loc></url></urlset>`)
+  return new Response(`<h1>Pricing</h1>${repaired?`<script defer src="${a.origin}/vane.js" data-site="${siteId}"></script>`:''}`)
+ }
+ const instrument=async(operation,input,status=200)=>{
+  const response=await a.post('/api/vane/instrumentation/'+operation,{siteId,...input},a.owner)
+  assert.equal(response.status,status,await response.clone().text())
+  return response.json()
+ }
+ const prepare=async()=>{
+  const run=await instrument('run',{from,to,pageLimit:10})
+  assert.deepEqual(run.draft.changes.map(change=>change.page),['/pricing'])
+  return instrument('prepare',{runId:run.id,confirm:'on'},201)
+ }
+ const fix=await prepare()
+ await form({operation:'proposal.approve',id:fix.proposalId})
+ // At 03:30 UTC it is still Sunday in New York.
+ await at(`${from}T03:30:00Z`)
+ await fernHook('deploy',`${from}T03:30:00Z`,'Deploy before the local report week')
+ await at(`${from}T14:00:00Z`)
+ await form({operation:'annotation.add',siteId,day:from,text:'Launch post for Pricing & Plans'})
+ await form({operation:'report.subscribe',siteId,frequency:'weekly',weekday:'1',hour:'8'})
+ await form({operation:'report.subscribe',siteId:other,email:'oak@client.example',frequency:'weekly',weekday:'1',hour:'8'})
+ repaired=true
+ await at(`${day(1)}T15:00:00Z`)
+ const load=await a.collect(a.event(siteId,{path:'/pricing'}))
+ assert.equal(load.status,202,await load.clone().text())
+ const verified=await instrument('verify',{fixId:fix.id})
+ assert.equal(verified.state,'verified',verified.missing?.join(' '))
+ repaired=false
+ await at(`${day(2)}T15:00:00Z`)
+ const draft=await prepare()
+ assert.equal(draft.state,'awaiting-owner-approval')
+ assert.equal((await a.post('/api/vane/instrumentation/verify',{siteId,fixId:draft.id},a.owner)).status,409)
+ await oakHook('release',`${day(2)}T15:00:00Z`,'Oak release')
+ await form({operation:'annotation.add',siteId:other,day:day(2),text:'Private Oak launch note'})
+ await at(`${to}T06:00:00Z`)
+ await fernHook('release',`${to}T06:00:00Z`,'Release on the exclusive end date')
+ await at(`${to}T14:00:00Z`)
+ await a.scheduled()
+
+ const reports=a.sentMail.filter(message=>message.subject.includes('weekly report'))
+ assert.equal(reports.length,2)
+ const fern=reports.find(message=>message.to.includes('owner@example.test'))
+ const oak=reports.find(message=>message.to.includes('oak@client.example'))
+ assert.equal(fern.subject,`Fern Studio: weekly report, ${from} to ${day(6)}`)
+ const changes=body=>body.match(/^What moved: ([^\n]+)\n([\s\S]*?)\n\n/m)
+ const [,movers,fernChanges]=changes(fern.text)
+ assert.match(movers,/Page \/pricing/)
+ const fixLine=`- ${day(1)} · Instrumentation fix verified: 1 page/selector changes; approved settings, deployed page and new accepted payloads checked.`
+ assert.deepEqual(fernChanges.split('\n'),[`- ${from} · Launch post for Pricing & Plans`,fixLine])
+ assert.deepEqual(changes(fern.html)[2].split('\n'),[`- ${from} · Launch post for Pricing &amp; Plans`,fixLine])
+ assert.equal(changes(oak.text)[2],`- ${day(2)} · Oak release`)
+})
+
 test('ALERT-001 a current-visitors alert above 50 is sent by email within 15 minutes of the crossing with the crossing and send times logged, sends once while the value stays past it, is held by its cool-down when it crosses again, only analysts and up set alerts, goes to the chosen people and signed webhooks, sleeps in quiet hours, and a segment alert counts only the segment\'s visits',async t=>{
  const a=await withApp(t),owner={headers:{cookie:a.owner}},id=await a.addSite({paths:[]}),T=Date.parse('2026-04-01T12:00:00Z')
  assert.equal((await a.form({operation:'team.invite',email:'analyst@example.test',role:'analyst',scope:'all'},a.owner)).status,303);assert.equal((await a.form({operation:'team.invite',email:'viewer@example.test',role:'viewer',scope:'all'},a.owner)).status,303)

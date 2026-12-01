@@ -5,7 +5,7 @@ import { allow, atomic, inScope, insist, rows, site, statement, uid, type Actor,
 import { auditStatement } from '../audit'
 import { clock } from '../clock'
 import { localDay } from '../visitors'
-import { localDate } from '../annotations'
+import { localDate, VERIFIED_FIX_ANNOTATION_PREFIX } from '../annotations'
 import { prepare } from '../commands'
 import { scan, scans } from '../cutover/scan'
 import { inspectPage, nativeScriptUrls } from './page'
@@ -127,7 +127,7 @@ export async function verifyInstrumentationFix(env:Env,actor:Actor,p:any) {
  if(current.state!=='complete')missing.push('The verification scan failed.')
  await auditStatement(env,actor.id,'agent.fix.verify',value.id,`${fix.id}: ${missing.length?'not verified':'payload and page evidence observed'}`).run()
  if(missing.length)return {state:'unverified',missing,scanId:current.id}
- const at=clock(),annotationId='instrumentation:'+fix.id,pr=(await rows<{pr_url:string}>(env,"SELECT pr_url FROM vane_instrumentation_prs WHERE fix_id=? AND state='published'",fix.id))[0]
+ const at=clock(),annotationId=VERIFIED_FIX_ANNOTATION_PREFIX+fix.id,pr=(await rows<{pr_url:string}>(env,"SELECT pr_url FROM vane_instrumentation_prs WHERE fix_id=? AND state='published'",fix.id))[0]
  await atomic(env,actor,[agentCommitGuard(env,value,stamp),statement(env,'INSERT INTO vane_guard(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM vane_instrumentation_fixes WHERE id=? AND verified_at IS NULL) THEN 1 ELSE 0 END',fix.id),statement(env,'UPDATE vane_instrumentation_fixes SET verified_at=? WHERE id=? AND verified_at IS NULL',at,fix.id),statement(env,"INSERT OR IGNORE INTO vane_annotations(id,site_id,day,kind,text,url,author,at) VALUES(?,?,?,'settings',?,?,?,?)",annotationId,value.id,localDay(at,value.config.timeZone??'UTC'),`Instrumentation fix verified: ${draft.changes.length} page/selector changes; approved settings, deployed page and new accepted payloads checked.`,pr?.pr_url??null,actor.id,at)])
  return {state:'verified',at,scanId:current.id,annotationId}
 }

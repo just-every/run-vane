@@ -10,6 +10,7 @@ import { localDay } from './visitors'
 // definition version, which marks only the charts of visits, bounce rate and visit duration.
 export const ANNOTATION_KINDS={note:'Note',settings:'Settings change',definition:'Definition change',import:'Import',deploy:'Deploy',release:'Release',incident:'Uptime incident','error-spike':'Spool error spike',campaign:'Mango campaign send',maintenance:'Uptime maintenance','alert-held':'Held alert'} as const
 export type AnnotationKind=keyof typeof ANNOTATION_KINDS
+export const VERIFIED_FIX_ANNOTATION_PREFIX='instrumentation:'
 export async function annotationsFor(env:Env,sites:{id:string,name:string,config:Config}[],from:string,to:string,named:boolean):Promise<Annotation[]> {
  const ids=JSON.stringify(sites.map(s=>s.id)),by=new Map(sites.map(s=>[s.id,s])),label=(id:string)=>named?{site:by.get(id)!.name}:{}
  const [stored,audited]=await Promise.all([
