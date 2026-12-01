@@ -5111,7 +5111,7 @@
       "executable": false
     },
     "tests/harness.mjs": {
-      "sha256": "7dfe120f462591acc0228a19de9974539523737b1c9b0dc68cd5a7b95aed289c",
+      "sha256": "b41cf6880764c0a6695e41128f1fbb95b1b5bc9f116850b71b32309d8d7d7e28",
       "executable": false
     },
     "tests/heat.test.mjs": {

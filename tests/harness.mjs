@@ -5,6 +5,26 @@ import { createRequire } from 'node:module'
 import { randomBytes } from 'node:crypto'
 import assert from 'node:assert/strict'
 const require=createRequire(import.meta.url),{unstable_splitSqlQuery:split}=require('wrangler')
+const d1Databases = { DB: 'test-vane' }
+// Miniflare exposes this worker only through its test binding. Apply each file
+// in a D1 transaction, without a Node-to-workerd round trip for each migration.
+const migrationWorker = {
+ name: 'migrations',
+ modules: true,
+ d1Databases,
+ script: `export default {
+  async fetch(request, { DB }) {
+   for (const [file, statements] of await request.json()) {
+    try {
+     await DB.batch(statements.map(sql => DB.prepare(sql)))
+    } catch (error) {
+     return new Response('Migration ' + file + ': ' + error.message, { status: 500 })
+    }
+   }
+   return new Response(null, { status: 204 })
+  }
+ }`,
+}
 export async function installation({setup=true,vars:extra={},origin='http://127.0.0.1:8787',meter=false}={}) {
  const root=resolve('dist/server'),config=JSON.parse(await readFile(join(root,'wrangler.json'),'utf8'))
  const paths=await readdir(root,{recursive:true})
@@ -31,19 +51,17 @@ export async function installation({setup=true,vars:extra={},origin='http://127.
  // The ingress passes the request's cf fields (bot score, ASN, as Cloudflare's edge sets them) through to the app.
  // Every outbound request from the Worker is recorded; only the fake mail edge and fixture websites answer.
  const mailEdge=async request=>{egress.push(request.url);const site=fixtureSites[new URL(request.url).origin];if(site)return site(request);if(new URL(request.url).hostname!=='api.resend.com')throw new Error('Unexpected test egress');sentMail.push(await request.json());return Response.json({id:crypto.randomUUID()})}
- const mf=new Miniflare(convertV4MiniflareOptions({host:'127.0.0.1',port:0,cf:false,workers:[{name:'ingress',modules:true,script:`export default {fetch(request,env){const url=new URL(request.headers.get('x-original-url')),headers=new Headers(request.headers);headers.delete('x-original-url');headers.set('host',url.host);return env.APP.fetch(new Request(url,{method:request.method,headers,redirect:'manual',cf:request.cf,...(!['GET','HEAD'].includes(request.method)?{body:request.body}:{})}))}}`,serviceBindings:{APP:'app'}},{name:'app',outboundService:mailEdge,modules,modulesRoot:root,compatibilityDate:config.compatibility_date,compatibilityFlags:config.compatibility_flags,bindings:vars,d1Databases:{DB:'test-vane'},assets:{directory:resolve('dist/client'),binding:'ASSETS',routerConfig:{has_user_worker:true,invoke_user_worker_ahead_of_assets:true}}}]}))
+ const mf=new Miniflare(convertV4MiniflareOptions({host:'127.0.0.1',port:0,cf:false,workers:[{name:'ingress',modules:true,script:`export default {fetch(request,env){const url=new URL(request.headers.get('x-original-url')),headers=new Headers(request.headers);headers.delete('x-original-url');headers.set('host',url.host);return env.APP.fetch(new Request(url,{method:request.method,headers,redirect:'manual',cf:request.cf,...(!['GET','HEAD'].includes(request.method)?{body:request.body}:{})}))}}`,serviceBindings:{APP:'app'}},{name:'app',outboundService:mailEdge,modules,modulesRoot:root,compatibilityDate:config.compatibility_date,compatibilityFlags:config.compatibility_flags,bindings:vars,d1Databases,assets:{directory:resolve('dist/client'),binding:'ASSETS',routerConfig:{has_user_worker:true,invoke_user_worker_ahead_of_assets:true}}},migrationWorker]}))
  try {
  await mf.ready
- const db=await mf.getD1Database('DB','app')
- // Apply each migration in a single D1 transaction, as the runtime does.
- for(const file of (await readdir('migrations/core')).filter(p=>p.endsWith('.sql')).sort()){
-  const statements=split(await readFile(join('migrations/core',file),'utf8'))
-  try{
-   await db.batch(statements.map(sql=>db.prepare(sql)))
-  }catch(error){
-   throw new Error(`Migration ${file}: ${error.message}`,{cause:error})
-  }
+ const migrations = []
+ for (const file of (await readdir('migrations/core')).filter(name => name.endsWith('.sql')).sort()) {
+  migrations.push([file, split(await readFile(join('migrations/core', file), 'utf8'))])
  }
+ const worker = await mf.getWorker(migrationWorker.name)
+ const migrated = await worker.fetch('http://migrations.invalid/', { method: 'POST', body: JSON.stringify(migrations) })
+ if (!migrated.ok) throw new Error(await migrated.text())
+ const db=await mf.getD1Database('DB','app')
  // Workerd reads its CF blob header as UTF-8. Keep the fixture wire ASCII so
  // Node's Latin-1 HTTP headers cannot corrupt non-ASCII platform place names.
  const request=(path,options={})=>{const {cf,...init}=options;return mf.dispatchFetch(origin+path,{redirect:'manual',...init,headers:{'x-original-url':origin+path,...options.headers,...(cf===undefined?{}:{'MF-CF-Blob':JSON.stringify(cf).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'))})}})}
