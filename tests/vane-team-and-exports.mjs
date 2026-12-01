@@ -146,8 +146,10 @@ test('API-001 filtered Plausible source and campaign rows compare the same visit
   }
  }
  await visit(lastYear,1,email,['/pricing'])
+ await visit(lastYear,2,search,['/'])
  await visit(previous,1,email,['/','/pricing','/thanks'])
  await visit(previous,2,{source:'old.example',campaign:'old'},['/pricing'])
+ await visit(previous,3,search,['/'])
  await visit(current,1,email,['/','/pricing'])
  await visit(current,2,email,['/pricing'])
  await visit(current,3,search,['/pricing'])
@@ -191,9 +193,11 @@ test('API-001 filtered Plausible source and campaign rows compare the same visit
     ...row,comparison:{dimensions:row.dimensions,metrics:prior.get(row.dimensions[0])??empty},
    })))
   }
-  const unfiltered=(await plausible(dimension,'previous_period',[])).results.find(row=>row.dimensions[0]===shared)
+  const allRows=(await plausible(dimension,'previous_period',[])).results
+  const unfiltered=allRows.find(row=>row.dimensions[0]===shared)
   assert.deepEqual(unfiltered.metrics,[3,3,5,40,33.3,1.67,33.3])
   assert.deepEqual(unfiltered.comparison,compared.results[0].comparison)
+  assert.deepEqual(allRows.find(row=>row.dimensions[0]===newLabel).comparison.metrics,[1,1,1,0,100,1,0])
  }
 })
 test('API-002 every table of a filtered, compared report downloads as CSV with the dashboard\'s figures, for a site the person may open',async t=>{

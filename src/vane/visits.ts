@@ -64,21 +64,22 @@ export async function visitMetrics(env:Env,siteId:string,from:string,to:string,g
  return {visits,timedPageviews:pageviews,pagesPerVisit:visits?Math.round(pageviews/visits*100)/100:null,bounces,bounceRate:rate(bounces,visits),medianDuration:seconds(total.median),averageDuration:seconds(total.average),topPages:top.results.map(row),entryPages:entry.results.map(row),exitPages:exit.results.map(row),hostnames:hostnames.results.map(row)}
 }
 
-export interface VisitRow { label:string; visitors:number; visits:number; pageviews:number; pagesPerVisit:number; bounceRate:number|null; medianDuration:number|null; averageDuration:number|null; conversions:number; conversionRate:number|null; revenue:number }
+export interface VisitRow { label:string; visitors:number; visits:number; bounceRate:number|null; medianDuration:number|null; averageDuration:number|null; conversions:number; conversionRate:number|null; revenue:number }
+export interface EntryVisitRow extends VisitRow { pageviews:number; pagesPerVisit:number }
 export const ENTRY_DIMENSIONS={channels:'channel',sourceVisits:'source',referrers:'referrer',utmSources:'utm_source',utmMediums:'utm_medium',utmCampaigns:"NULLIF(campaign,'none')",utmTerms:'utm_term',utmContents:'utm_content',deviceVisits:'device'} as const
 // DASH-014: sources are labelled by the named-source SQL; the drill-down lists each source's raw referrers.
-export async function entryMetrics(env:Env,siteId:string,from:string,to:string,goal:string|null,sourceName:string,events='vane_events',revenue='NULL'):Promise<Record<keyof typeof ENTRY_DIMENSIONS,VisitRow[]>&{sourceReferrers:{source:string,referrer:string,visits:number}[]}> {
+export async function entryMetrics(env:Env,siteId:string,from:string,to:string,goal:string|null,sourceName:string,events='vane_events',revenue='NULL'):Promise<Record<keyof typeof ENTRY_DIMENSIONS,EntryVisitRow[]>&{sourceReferrers:{source:string,referrer:string,visits:number}[]}> {
  if(events==='vane_events')return readEntryMetrics(env,siteId,from,to,goal,sourceName,revenue)
  const timed=timedFrom(events,revenue),names=Object.keys(ENTRY_DIMENSIONS) as (keyof typeof ENTRY_DIMENSIONS)[],label=(name:keyof typeof ENTRY_DIMENSIONS)=>name==='sourceVisits'?sourceName:ENTRY_DIMENSIONS[name]
  const results=await env.DB.batch<any>(names.map(name=>env.DB.prepare(`${timed},
 x AS (SELECT ${label(name)} AS label,v.* FROM q JOIN v USING(day,visitor,visit) WHERE q.starts=1),
 xr AS (SELECT *,ROW_NUMBER() OVER (PARTITION BY label ORDER BY duration) AS r,COUNT(*) OVER (PARTITION BY label) AS c FROM x WHERE label IS NOT NULL)
 SELECT label,COUNT(DISTINCT identity) AS visitors,COUNT(*) AS visits,SUM(pages) AS pageviews,SUM(bounce) AS bounces,SUM(visit_converted) AS conversions,COALESCE(SUM(CASE WHEN ?4 IS NULL OR visit_converted=1 THEN visit_revenue END),0) AS revenue,AVG(duration) AS average,AVG(CASE WHEN ${middle('r','c')} THEN duration END) AS median FROM xr GROUP BY label ORDER BY visits DESC,label`).bind(siteId,from,to,goal)).concat(env.DB.prepare(`${timed} SELECT ${sourceName} AS source,lower(source) AS referrer,COUNT(*) AS visits FROM q WHERE starts=1 AND source<>'direct' GROUP BY 1,2 ORDER BY 1,visits DESC,2`).bind(siteId,from,to,goal)))
- const tables=Object.fromEntries(names.map((name,i)=>[name,results[i]!.results.map(visitRow)]))
+ const tables=Object.fromEntries(names.map((name,i)=>[name,results[i]!.results.map(entryVisitRow)]))
  return {...tables,sourceReferrers:results[names.length]!.results.map((r:any)=>({source:r.source,referrer:r.referrer,visits:Number(r.visits)}))} as any
 }
 
-export function visitRow(r:any):VisitRow {
+export function entryVisitRow(r:any):EntryVisitRow {
  const visits=Number(r.visits),pageviews=Number(r.pageviews),conversions=Number(r.conversions)
  return {label:r.label,visitors:Number(r.visitors),visits,pageviews,pagesPerVisit:Math.round(pageviews/visits*100)/100,
   bounceRate:rate(Number(r.bounces),visits),medianDuration:seconds(r.median),averageDuration:seconds(r.average),

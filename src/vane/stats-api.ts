@@ -4,7 +4,7 @@ import { clock } from './clock'
 import { PERIODS } from './periods'
 import { FILTER_OPS } from './segments'
 import { EVENT_LIMITS, RATE_LIMITS } from './api-keys'
-import type { ENTRY_DIMENSIONS, VisitRow } from './visits'
+import type { ENTRY_DIMENSIONS, EntryVisitRow } from './visits'
 // API-001: the Stats API answers from the same report service as the dashboard, so its figures are the dashboard's.
 // A range is the site's local dates; `to` is exclusive in /api/v1/stats as on the dashboard, and inclusive in the
 // Plausible-compatible date_range, as Plausible's is.
@@ -57,7 +57,7 @@ export async function plausibleQuery(env:Env,body:any,canRead:(siteId:string)=>v
  const comparisonTable=comparing&&(table==='sourceVisits'||table==='utmCampaigns')?table:undefined;
  const r=await report(env,value,query,comparisonTable);
  const figures=(source:any)=>metrics.map(m=>source[METRICS[m]!]??null);
- const previousEntries=new Map<string,VisitRow>(r.previousEntries?.map((row:VisitRow)=>[row.label,row]));
+ const previousEntries=new Map<string,EntryVisitRow>(r.previousEntries?.map((row:EntryVisitRow)=>[row.label,row]));
  const emptyCounts={visitors:0,visits:0,pageviews:0};
  const results=table?(r[table] as any[]).map(row=>{
   const dimensions=[row.label??row.path];

@@ -1,5 +1,5 @@
 import type { Env } from '../../core'
-import { ENTRY_DIMENSIONS, visitRow, type PageGroup, type PageRow, type VisitRow } from '../../visits'
+import { ENTRY_DIMENSIONS, entryVisitRow, type EntryVisitRow, type PageGroup, type PageRow } from '../../visits'
 import { refreshVisitFacts } from './maintenance'
 import { contextIdentity, dimension, rangePredicate, reportFrom, visitScope, weightedMedian } from './sql'
 
@@ -90,7 +90,7 @@ export async function readVisitMetrics(env: Env, scope: string, from: string, to
  return { visits, timedPageviews: pageviews, pagesPerVisit: visits ? Math.round(pageviews / visits * 100) / 100 : null, bounces, bounceRate: rate(bounces, visits), medianDuration: seconds(total.median), averageDuration: seconds(total.average), topPages: top.results.map(pageRow), entryPages: entry.results.map(pageRow), exitPages: exit.results.map(pageRow), hostnames: hostnames.results.map(pageRow) }
 }
 
-export async function readEntryMetrics(env: Env, scope: string, from: string, to: string, goal: string | null, sourceName: string, revenue = 'NULL'): Promise<Record<keyof typeof ENTRY_DIMENSIONS, VisitRow[]> & { sourceReferrers: { source: string; referrer: string; visits: number }[] }> {
+export async function readEntryMetrics(env: Env, scope: string, from: string, to: string, goal: string | null, sourceName: string, revenue = 'NULL'): Promise<Record<keyof typeof ENTRY_DIMENSIONS, EntryVisitRow[]> & { sourceReferrers: { source: string; referrer: string; visits: number }[] }> {
  await refreshVisitFacts(env, scope, from, to)
  const names = Object.keys(ENTRY_DIMENSIONS) as (keyof typeof ENTRY_DIMENSIONS)[]
  if (!await hasVisits(env, scope, from, to)) return { ...Object.fromEntries(names.map(name => [name, []])), sourceReferrers: [] } as any
@@ -102,6 +102,6 @@ export async function readEntryMetrics(env: Env, scope: string, from: string, to
   COALESCE(SUM(CASE WHEN ?4 IS NULL OR visit_converted=1 THEN visit_revenue END),0) AS revenue,AVG(duration) AS average,
   AVG(CASE WHEN r IN ((c+1)/2,(c+2)/2) THEN duration END) AS median FROM xr GROUP BY label ORDER BY visits DESC,label`).bind(scope, from, to, goal)).concat(
   env.DB.prepare(`${base} SELECT ${sourceName} AS source,lower(source) AS referrer,COUNT(*) AS visits FROM entry WHERE source<>'direct' GROUP BY 1,2 ORDER BY 1,visits DESC,2`).bind(scope, from, to, goal)))
- const tables = Object.fromEntries(names.map((name, i) => [name, results[i]!.results.map(visitRow)]))
+ const tables = Object.fromEntries(names.map((name, i) => [name, results[i]!.results.map(entryVisitRow)]))
  return { ...tables, sourceReferrers: results[names.length]!.results.map((r: any) => ({ source: r.source, referrer: r.referrer, visits: Number(r.visits) })) } as any
 }
