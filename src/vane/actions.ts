@@ -26,7 +26,7 @@ export async function action(env:Env,actor:Actor,p:any):Promise<{siteId?:string;
   case 'history.restore':await restoreHistory(env,actor,jsonValue(p.archive),p.journal?jsonValue(p.journal):undefined);return {notice:'History restored. Your sign-in account is unchanged.'};
   case 'import.apply': {const result=await apply(env,actor,{siteId,document:jsonValue(p.document),fingerprint:p.fingerprint});return {siteId,continueImport:!result.complete,notice:result.complete?'Import applied. Approval and journal recorded.':'Import saved. Apply the same reviewed document again to continue.',section:'history'};}
   case 'import.undo': {const result=await undo(env,actor,{siteId,jobId:p.jobId});return {siteId,notice:result.complete?'Import undone. The journal remains.':'Undo is in progress. Repeat to finish.',section:'history'};}
-  case 'install.verify': {const result=await verifyInstallation(env,actor,siteId);return {siteId,notice:result.message,section:'settings'};}
+  case 'install.verify': {const result=await verifyInstallation(env,actor,siteId,p.path);return {siteId,notice:result.message,section:'settings'};}
   case 'history.retention': {
    role(actor);const value=await site(env,siteId),at=clock(),cutoff=retentionCutoff(value.config,day(at));
    if(cutoff===null)return {siteId,notice:'This site keeps its events for as long as the installation exists, so retention erased nothing.',section:'history'};
