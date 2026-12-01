@@ -16,6 +16,80 @@ test('Agent drafts preserve the review plan and refuse every unavailable shippin
  assert.equal((await a.post('/api/vane/agent/draft',{...draft(id),token:'synthetic-vane-2'},a.owner)).status,400)
  assert.equal(a.egress.filter(u=>!u.startsWith('https://api.resend.com')).length,0)
 })
+test('Redirect authority stays revoked after the primary origin or owner changes and returns', async t => {
+ const a = await installation()
+ t.after(() => a.close())
+ const [origin, source, destination] = ['https://fern.example', '/pricng', '/pricing']
+ const from = '2026-10-05', to = '2026-10-06'
+ await a.clock(Date.parse(from + 'T12:00:00Z'))
+ const siteId = await a.addSite({ autoEvents: ['404'] })
+ for (let i = 0; i < 2; i++) {
+  const recorded = await a.post('/api/vane/event', {
+   siteId, id: crypto.randomUUID(), kind: '404', prop: source, consent: 'not-required',
+  }, '', { origin })
+  assert.equal(recorded.status, 202, await recorded.text())
+ }
+ a.fixtureSites[origin] = request => {
+  assert.equal(request.method, 'GET')
+  assert.equal(request.headers.has('authorization'), false)
+  assert.equal(request.headers.has('cookie'), false)
+  const path = new URL(request.url).pathname
+  assert.ok([source, destination].includes(path))
+  return new Response(null, { status: path === source ? 404 : 200 })
+ }
+ const { connection, credential } = await json(await a.post('/api/vane/proxy-connections', {
+  operation: 'proxy.create', siteId, hostname: 'fern.example', mode: 'external',
+ }, a.owner))
+ const prepare = async () => json(await a.post('/api/vane/agent/draft', {
+  siteId, source, destination, connectionId: connection.id, target: 'nextjs', from, to,
+ }, a.owner), 201)
+ const approve = (draft, session = a.owner) => a.post('/api/vane/agent/ship', {
+  siteId, id: draft.id, target: 'nextjs', approved: true,
+ }, session)
+ const original = await prepare()
+ await json(await approve(original))
+ const rules = async () => json(await a.request('/api/vane/proxy/' + connection.id + '/redirects', {
+  headers: { authorization: 'Bearer ' + credential },
+ }))
+ assert.deepEqual(await rules(), [{ source, destination }])
+ const [site] = await json(await a.request('/api/vane/sites', { headers: { cookie: a.owner } }))
+ const changeOrigin = async origin => {
+  const proposal = await json(await a.post('/api/vane/commands', {
+   command: 'site.configure', input: { siteId, name: site.name, origin, config: site.config },
+  }, a.owner), 201)
+  assert.equal((await a.form({ operation: 'proposal.approve', id: proposal.id }, a.owner)).status, 303)
+ }
+ await changeOrigin('https://moved.example')
+ assert.deepEqual(await rules(), [])
+ await changeOrigin(origin)
+ assert.deepEqual(await rules(), [], 'Restoring the original hostname must not restore its approvals')
+ const draft = await prepare()
+ await json(await approve(draft))
+ assert.deepEqual(await rules(), [{ source, destination }])
+
+ const nextEmail = 'redirect-owner@example.test', formerEmail = 'owner@example.test'
+ await a.invite(nextEmail, 'admin')
+ const people = new Map((await a.dump()).oa_operators.map(person => [person.email, person.id]))
+ const transfer = async (session, fromEmail, toEmail) => {
+  assert.equal((await a.post('/auth/step-up', { action: 'owner:transfer', returnTo: '/app?section=team' }, session)).status, 202)
+  const message = a.sentMail.findLast(mail => JSON.stringify(mail.to).includes(fromEmail))
+  const proof = message.html.match(/href="([^"]*\/auth\/confirm\?token=[^"]+)"/)[1]
+  const token = new URL(proof.replaceAll('&amp;', '&'), a.origin).searchParams.get('token')
+  assert.equal((await a.post('/auth/confirm', { token }, session)).status, 303)
+  assert.equal((await a.form({ operation: 'team.transfer', operatorId: people.get(toEmail), confirm: toEmail }, session)).status, 303)
+  assert.equal((await a.post('/auth/magic-link', { email: toEmail })).status, 202)
+  return a.accept(toEmail)
+ }
+ const newOwner = await transfer(a.owner, formerEmail, nextEmail)
+ assert.deepEqual(await rules(), [])
+ const returningOwner = await transfer(newOwner, nextEmail, formerEmail)
+ assert.deepEqual(await rules(), [], 'Returning owners must approve a fresh draft')
+ const work = await json(await a.request('/api/vane/agent/work?' + new URLSearchParams({ siteId, id: draft.id }), {
+  headers: { cookie: returningOwner },
+ }))
+ assert.equal(work[0].state, 'revoked')
+ assert.equal((await approve(draft, returningOwner)).status, 409)
+})
 test('Weekly local opportunities cite exact native figures and linked drafts and suppress dismissed types next week',async t=>{
  const a=await installation();t.after(()=>a.close());const id=await a.addSite({paths:['/','/pricing','/guide','/thanks']})
  for(const day of ['2026-10-06','2026-10-13'])for(const path of ['/','/pricing','/guide'])for(let i=0;i<5;i++){

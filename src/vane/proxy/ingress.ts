@@ -1,6 +1,7 @@
 import { isIP } from 'node:net'
 import { digest, insist, rows, site, VaneError, type Env } from '../core'
 import type { ConnectionRow, ProxyResolution } from './types'
+import { redirectRules } from '../agent/redirects'
 
 // The mark cannot be provided by a browser header or event field. It lives only for
 // this request's dispatch and never enters an event, credential or visitor archive.
@@ -73,8 +74,15 @@ export async function resolveProxy(request:Request,env:Env):Promise<ProxyResolut
    if(!match)return refusal(404)
    connection=await env.DB.prepare("SELECT * FROM vane_proxy_connections WHERE id=? AND mode='external' AND revoked_at IS NULL").bind(match[1]).first<ConnectionRow>()
    const token=request.headers.get('authorization')?.match(/^Bearer (vane_proxy_[0-9a-f]{64})$/)?.[1]
-   if(!connection||!token||await digest(token)!==connection.credential_hash)return refusal(401)
+   const hash=token&&await digest(token)
+   if(!connection||!hash||hash!==connection.credential_hash)return refusal(401)
    suffix=match[2]!
+   if(suffix==='redirects'){
+    if(url.search||url.hash||request.headers.has('origin'))return refusal(404)
+    if(request.method!=='GET')return refusal(405)
+    const rules=await redirectRules(env,connection.id,connection.site_id,hash)
+    return Response.json(rules,{headers:opaqueHeaders})
+   }
   }
   const door=doorOf(suffix,connection.site_id)
   if(!door||url.search||url.hash)return refusal(404)

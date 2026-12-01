@@ -9,7 +9,7 @@ import { keptValue, visitSource } from './paths'
 // launch posts and integration events in vane_annotations, approved settings changes and completed imports and undos from the
 // audit trail, and visit-definition versions (METRIC-004). Every kind marks every chart of its site except a
 // definition version, which marks only the charts of visits, bounce rate and visit duration.
-export const ANNOTATION_KINDS={note:'Note',launch:'Launch post',settings:'Settings change',definition:'Definition change',import:'Import',deploy:'Deploy',release:'Release',incident:'Uptime incident','error-spike':'Spool error spike',campaign:'Mango campaign send',maintenance:'Uptime maintenance','alert-held':'Held alert'} as const
+export const ANNOTATION_KINDS={note:'Note',launch:'Launch post',settings:'Settings change',definition:'Definition change',import:'Import',deploy:'Deploy',release:'Release',incident:'Uptime incident','error-spike':'Spool error spike',campaign:'Mango campaign send',maintenance:'Uptime maintenance','alert-held':'Held alert','agent-change':'Agent change'} as const
 export type AnnotationKind=keyof typeof ANNOTATION_KINDS
 type LaunchMatch=NonNullable<Annotation['launch']>
 

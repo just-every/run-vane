@@ -672,6 +672,18 @@
       "name": "0125_vane_tracking_outages.sql",
       "sha256": "2834da8e5de07de0f377f48f6abfdfb302741c043d572f7334f777c410aaa986",
       "sql": "-- COVERAGE-001: owner-reported tracking gaps, stored as half-open UTC intervals.\nCREATE TABLE vane_tracking_outages (\n  id TEXT PRIMARY KEY,\n  site_id TEXT NOT NULL REFERENCES vane_sites(id) ON DELETE CASCADE,\n  start_at INTEGER NOT NULL,\n  end_at INTEGER NOT NULL CHECK (end_at > start_at),\n  UNIQUE (site_id, start_at, end_at)\n);\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0126_vane_redirect_rules.sql",
+      "sha256": "e5571b9e402aa7c0a19922c2961b7c946b4ea374950d0041e9aabdac66ed7804",
+      "sql": "CREATE TABLE vane_redirect_rules (\n  id TEXT PRIMARY KEY,\n  site_id TEXT NOT NULL REFERENCES vane_sites(id) ON DELETE CASCADE,\n  connection_id TEXT NOT NULL REFERENCES vane_proxy_connections(id) ON DELETE CASCADE,\n  site_origin TEXT NOT NULL,\n  source TEXT NOT NULL,\n  destination TEXT NOT NULL,\n  approved_by TEXT NOT NULL,\n  approved_at INTEGER NOT NULL,\n  verified_at INTEGER,\n  revoked_at INTEGER\n);\nCREATE INDEX vane_redirect_rules_active ON vane_redirect_rules(site_id, connection_id) WHERE revoked_at IS NULL;\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0127_vane_redirect_authority.sql",
+      "sha256": "04ce35a87754d897303068af219827f4846620f3c23e0140d7cdf1a3f5fb42a1",
+      "sql": "-- A withdrawal of redirect authority is permanent.\nUPDATE vane_redirect_rules\nSET revoked_at=CAST(strftime('%s','now') AS INTEGER)*1000\nWHERE revoked_at IS NULL AND NOT EXISTS (\n  SELECT 1 FROM oa_operators o, vane_sites s\n  WHERE o.id=vane_redirect_rules.approved_by AND o.role='owner' AND o.status='active'\n    AND s.id=vane_redirect_rules.site_id AND s.origin=vane_redirect_rules.site_origin\n);\n\nCREATE TRIGGER vane_redirect_revoke_on_owner_loss\nAFTER UPDATE OF role,status ON oa_operators\nWHEN OLD.role='owner' AND OLD.status='active' AND (NEW.role<>'owner' OR NEW.status<>'active')\nBEGIN\n  UPDATE vane_redirect_rules SET revoked_at=CAST(strftime('%s','now') AS INTEGER)*1000\n  WHERE approved_by=OLD.id AND revoked_at IS NULL;\nEND;\n\nCREATE TRIGGER vane_redirect_revoke_on_origin_change\nAFTER UPDATE OF origin ON vane_sites\nWHEN OLD.origin<>NEW.origin\nBEGIN\n  UPDATE vane_redirect_rules SET revoked_at=CAST(strftime('%s','now') AS INTEGER)*1000\n  WHERE site_id=OLD.id AND revoked_at IS NULL;\nEND;\n"
     }
   ],
   "compatibilityDate": "2026-09-08",
