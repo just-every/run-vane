@@ -239,6 +239,10 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
      return view(id,{section:'settings',checkoutKey:key,notice:key?'Checkout webhook enabled. Copy the signing key now.':'Checkout webhook disabled.'});
     }
     if(p.operation==='movement.evidence.configure'){const result=await configureEvidence(env,actor,p);return view(result.siteId,{section:'settings',agentEvidenceToken:result.token,notice:result.token?'Aggregate evidence enabled. Copy the credential now.':'Aggregate evidence credential revoked.'});}
+    if(p.operation==='instrumentation.measure'){
+     const result=await measureChange(env,actor,p);
+     return redirect(`/app/sites/${encodeURIComponent(result.siteId)}?section=settings#measurement-${encodeURIComponent(result.id)}`);
+    }
     if(p.operation==='instrumentation.run'||p.operation==='instrumentation.prepare'||p.operation==='instrumentation.verify'){const result:any=await (p.operation==='instrumentation.run'?investigateInstrumentation:p.operation==='instrumentation.prepare'?prepareInstrumentationFix:verifyInstrumentationFix)(env,actor,p);return redirect(`/app/sites/${encodeURIComponent(p.siteId)}?${new URLSearchParams({section:'settings',notice:result.state==='unverified'?result.missing.join(' '):result.state==='verified'?'Instrumentation fix verified.':p.operation==='instrumentation.run'?'Investigation complete; review the evidence and unknowns.':'Fix prepared for owner approval.'})}#instrumentation`)}
     if(p.operation==='install.scan'){await scan(env,actor,{siteId:p.siteId,pageLimit:p.pageLimit});return redirect(`/app/sites/${encodeURIComponent(p.siteId)}?section=settings`)}
     if(p.operation==='chat.slack.begin')return view(p.siteId,{section:'settings',chatAuthorize:await chat.begin(request,env,actor,p)});

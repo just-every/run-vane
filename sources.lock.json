@@ -219,7 +219,7 @@
       "executable": false
     },
     "docs/agents.md": {
-      "sha256": "9d9b4954bd333bd9f88ee7b7076aa8cdf4e3cbbab67bae7fb12dcb99cfd4412c",
+      "sha256": "94d7949756362098792c039aceca56fcd91ced8e093ad5cb48cc3084ba98091e",
       "executable": false
     },
     "docs/approvals.md": {
@@ -279,7 +279,7 @@
       "executable": false
     },
     "docs/instrumentation.md": {
-      "sha256": "a5fab6addc3ca5bfc536891223e35404408c9d2a5780544009b68ad95cd2461c",
+      "sha256": "334dc9df3c6bc592330b268b5a86ae047570b2ed5fc98c71f79044c75a04bb87",
       "executable": false
     },
     "docs/movement.md": {
@@ -3643,7 +3643,7 @@
       "executable": false
     },
     "src/vane/agent/results.ts": {
-      "sha256": "f0a1bd52b50da53f391bd2956a6ccc0f338145fd06d6973f1d22aedfd1ab8af3",
+      "sha256": "7ae06cd39a01e20c9ccd00bdda4b6a55eed07fbd00a228a5d7186c578cb5a45b",
       "executable": false
     },
     "src/vane/alert-baseline.ts": {
@@ -3927,7 +3927,7 @@
       "executable": false
     },
     "src/vane/commands.ts": {
-      "sha256": "b24bac4b1200d0ef1298878625d9c214e37db5331a6198bde6ad78263c230d56",
+      "sha256": "d268cfe040ebaff50feae5e8024aff2dc8c9c373d18925519a928d875ba3b917",
       "executable": false
     },
     "src/vane/consent.ts": {
@@ -3999,7 +3999,7 @@
       "executable": false
     },
     "src/vane/exclusions.ts": {
-      "sha256": "037b6e3f81e8c30abbbf4164a7c00484eca19c45d607e02436f6ea937eba6072",
+      "sha256": "f114c3e0176eb0c5cb1338093391a315064e830e9c11828313b8180ffe8699a9",
       "executable": false
     },
     "src/vane/experiment-stats.ts": {
@@ -4115,7 +4115,7 @@
       "executable": false
     },
     "src/vane/instrumentation/index.ts": {
-      "sha256": "b314673b331ccb735b9b7e7ab7a51f4046665a91760a27a9590d7bb48ea8e59c",
+      "sha256": "c3b207c9cf1ad828260c650298b60f5968c51fa2acae69763f9b5a8731a0d529",
       "executable": false
     },
     "src/vane/instrumentation/page.ts": {
@@ -4447,7 +4447,7 @@
       "executable": false
     },
     "src/vane/routes.ts": {
-      "sha256": "06eed57bcb4b757fca865deb9074911db6c6a9a9b4702e2d44d6690cc5ec8701",
+      "sha256": "7a7e22865a5e7f35f331a2d0a3e56c9c591b672d48037e11781bef22cbc8eed1",
       "executable": false
     },
     "src/vane/sealed.ts": {
@@ -4707,7 +4707,7 @@
       "executable": false
     },
     "src/vane/views/instrumentation.ts": {
-      "sha256": "bd6f911dd9a71edf493e404733a969c4d27fb5e8c57a5499434fe2a63ea69947",
+      "sha256": "f8b2391be3e989326aa569bbffdde14b1d79f44f48da116f84d9e21073d463cb",
       "executable": false
     },
     "src/vane/views/locations.ts": {
@@ -4859,7 +4859,7 @@
       "executable": false
     },
     "tests/agent-work.test.mjs": {
-      "sha256": "d555ab6828de8f21ed913f55dfa9f07fa0084586043f57e3c4e1ae912033c0a3",
+      "sha256": "572f10c38d2eb16dd88086750b0ab10f95e8c50fe9d9a087640f3f5a8d8c9e85",
       "executable": false
     },
     "tests/apps-script.mjs": {

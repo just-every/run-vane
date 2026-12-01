@@ -138,6 +138,136 @@ test('A tagged newsletter above its site average produces one local resend draft
  assert.equal(await review.count(),0)
  assert.equal(await page.getByText('This newsletter resend draft is no longer available.').count(),1)
 })
+test('A verified tracking fix shows the same lift with stable consent and an inconclusive verdict after a consent drop',async t=>{
+ const a=await installation();t.after(()=>a.close())
+ const origin='http://127.0.0.1:9137',at=(day)=>Date.parse(day+'T12:00:00Z')
+ await a.clock(at('2026-10-04'))
+ const id=await a.addSite({origin,paths:[],consent:'required',declinedCounter:true,goals:{},customGoals:{signup:{event:'Signup',revenue:false,currency:'USD'}}})
+ let fixed=false
+ a.fixtureSites[origin]=request=>{
+  const path=new URL(request.url).pathname
+  if(path==='/robots.txt')return new Response('User-agent: *')
+  if(path==='/sitemap.xml')return new Response(`<urlset><url><loc>${origin}/</loc></url></urlset>`)
+  return new Response(`<!doctype html><title>Tracking fixture</title>${fixed?`<script defer src="${a.origin}/vane.js" data-site="${id}"></script>`:''}`,{headers:{'content-type':'text/html'}})
+ }
+ const load=async i=>{
+  const event=a.event(id,{consent:'granted'})
+  assert.equal((await a.post('/api/vane/collect',event,'',{origin,'cf-connecting-ip':`198.51.100.${i}`})).status,202)
+  return event
+ }
+ async function traffic(day,conversions,declined,visitors=40){
+  await a.clock(at(day))
+  for(let i=1;i<=visitors;i++){
+   const page=await load(i)
+   if(i<=conversions)assert.equal((await a.post('/api/vane/custom',{id:crypto.randomUUID(),siteId:id,page:page.id,name:'Signup',consent:'granted'},'',{origin})).status,202)
+  }
+  for(let i=0;i<declined;i++){
+   assert.equal((await a.request('/api/vane/declined/'+id,{method:'POST',headers:{origin},body:''})).status,202)
+  }
+ }
+ await traffic('2026-10-05',10,10)
+ await a.clock(at('2026-10-08'))
+ const run=await json(await a.post('/api/vane/instrumentation/run',{siteId:id,from:'2026-10-05',to:'2026-10-06'},a.owner))
+ const fix=await json(await a.post('/api/vane/instrumentation/prepare',{siteId:id,runId:run.id,confirm:'on'},a.owner),201)
+ assert.equal((await a.form({operation:'proposal.approve',id:fix.proposalId},a.owner)).status,303)
+ const hook=await a.form({operation:'annotation-hook.create',siteId:id},a.owner)
+ assert.equal(hook.status,200)
+ const key=(await hook.text()).match(/data-annotation-secret>(vane_ah_[0-9a-f]{64})</)[1]
+ const deployedAt=at('2026-10-08')+60000
+ await a.clock(deployedAt)
+ const deployed=await a.request('/api/vane/annotations',{method:'POST',headers:{authorization:'Bearer '+key,'content-type':'application/json'},
+  body:JSON.stringify({siteId:id,id:'measurement-fixture-deployment',kind:'deploy',at:deployedAt,title:'Fixture tracking fix'})})
+ assert.equal(deployed.status,201)
+ fixed=true
+ await a.clock(deployedAt+1000)
+ await load(1)
+ const verified=await json(await a.post('/api/vane/instrumentation/verify',{siteId:id,fixId:fix.id},a.owner))
+ assert.equal(verified.state,'verified',JSON.stringify(verified.missing))
+ await traffic('2026-10-12',30,10)
+ await traffic('2026-10-19',30,40)
+ await traffic('2026-10-26',3,1,4)
+ await a.clock(at('2026-10-27'))
+ const measure='/api/vane/agent/measure',input={siteId:id,fixId:fix.id,comparedFrom:'2026-10-05',comparedTo:'2026-10-06',from:'2026-10-12',to:'2026-10-13'}
+ const viewer=await a.invite('measurement-viewer@example.test','member')
+ const other=await a.addSite({origin:'https://other.example'})
+ assert.equal((await a.post(measure,input,viewer)).status,403)
+ assert.equal((await a.post(measure,input)).status,401)
+ assert.equal((await a.post(measure,input,a.owner,{origin:'https://foreign.example'})).status,403)
+ assert.equal((await a.form({operation:'instrumentation.measure',...input},viewer)).status,403)
+ assert.equal((await a.post(measure,{...input,siteId:other},a.owner)).status,409)
+ assert.equal((await a.post(measure,{...input,from:'2026-10-13',to:'2026-10-14'},a.owner)).status,400)
+ assert.equal((await a.post(measure,{...input,comparedFrom:'2026-10-12',comparedTo:'2026-10-13',from:'2026-10-19',to:'2026-10-20'},a.owner)).status,400)
+
+ const stable=await json(await a.post(measure,input,a.owner))
+ assert.equal(stable.verdict,'measured improvement')
+ assert.deepEqual(stable.conversion,{before:{visitors:40,conversions:10},after:{visitors:40,conversions:30},difference:.5})
+ assert.deepEqual(stable.interval.map(x=>Number(x.toFixed(3))),[.285,.653])
+ assert.deepEqual(stable.guardrails.consent,{status:'measured',before:{accepted:40,declined:10,rate:.8},after:{accepted:40,declined:10,rate:.8}})
+ assert.equal(typeof stable.guardrails.bounceRate,'number')
+ assert.equal(typeof stable.guardrails.previousBounceRate,'number')
+
+ const submission=await a.form({operation:'instrumentation.measure',...input,from:'2026-10-19',to:'2026-10-20'},a.owner)
+ assert.equal(submission.status,303,await submission.clone().text())
+ const location=submission.headers.get('location'),dropId=location.split('#measurement-')[1]
+ assert.ok(dropId)
+ const [drop]=await json(await a.request(`/api/vane/agent/work?siteId=${id}&id=${dropId}`,{headers:{cookie:a.owner}}))
+ assert.equal(drop.verdict,'inconclusive because of coverage')
+ assert.deepEqual(drop.conversion,stable.conversion)
+ assert.deepEqual(drop.interval,stable.interval)
+ assert.deepEqual(drop.guardrails.consent.after,{accepted:40,declined:40,rate:.5})
+ assert.match(drop.coverageIssues.join(' '),/consent coverage shifted/)
+ const small=await json(await a.post(measure,{...input,from:'2026-10-26',to:'2026-10-27'},a.owner))
+ assert.equal(small.verdict,'inconclusive because of sample size')
+
+ const settings=await a.request(location.split('#')[0],{headers:{cookie:a.owner}})
+ assert.equal(settings.status,200)
+ const html=await settings.text(),card=(id)=>html.split(`id="measurement-${id}"`)[1]?.split('</article>')[0]??''
+ assert.match(html,/Compare conversion rates/)
+ assert.match(card(stable.id),/Measured improvement/)
+ const shown=card(dropId)
+ for(const text of ['Inconclusive because of coverage','+50.0 percentage points','95% confidence interval','Bounce rate','80.0% (40 accepted, 10 declined) → 50.0% (40 accepted, 40 declined)']) {
+  assert.ok(shown.includes(text),text)
+ }
+ const otherPage=await a.request(`/app/sites/${other}?section=settings`,{headers:{cookie:a.owner}})
+ assert.equal(otherPage.status,200)
+ assert.doesNotMatch(await otherPage.text(),/data-instrumentation-measurement/)
+
+ const archive=await a.archive(),restored=await installation()
+ t.after(()=>restored.close())
+ await json(await restored.post('/api/vane/restore',{archive},restored.owner))
+ const restoredTables=(await restored.archive()).payload.tables
+ assert.deepEqual(restoredTables.vane_agent_work,archive.payload.tables.vane_agent_work)
+ assert.deepEqual(restoredTables.vane_instrumentation_fixes,archive.payload.tables.vane_instrumentation_fixes)
+ await restored.clock(at('2026-10-27'))
+ const replay=await json(await restored.post(measure,input,restored.owner))
+ assert.deepEqual(replay.conversion,stable.conversion)
+ assert.deepEqual(replay.guardrails,stable.guardrails)
+ assert.equal(replay.verdict,stable.verdict)
+
+ // Seed the existing counter close to its storage limit, then reach it through collection.
+ await traffic('2026-11-02',30,1)
+ await a.inspectDb.prepare("UPDATE vane_exclusions SET count=99999 WHERE site_id=? AND day=? AND reason='consent-declined'").bind(id,'2026-11-02').run()
+ assert.equal((await a.request('/api/vane/declined/'+id,{method:'POST',headers:{origin},body:''})).status,202)
+ await a.clock(at('2026-11-03'))
+ const capped=await json(await a.post(measure,{...input,from:'2026-11-02',to:'2026-11-03'},a.owner))
+ assert.equal(capped.verdict,'inconclusive because of coverage')
+ assert.deepEqual(capped.guardrails.consent,{status:'unknown'})
+ assert.match(capped.coverageIssues.join(' '),/counter reached its limit/)
+
+ const settingsBefore=(await json(await a.request('/api/vane/sites',{headers:{cookie:a.owner}}))).find(site=>site.id===id)
+ const proposal=await json(await a.post('/api/vane/commands',{command:'site.configure',input:{
+  siteId:id,name:settingsBefore.name,origin,config:{...settingsBefore.config,visitTimeout:15},
+ }},a.owner),201)
+ assert.equal((await a.form({operation:'proposal.approve',id:proposal.id},a.owner)).status,303)
+ await traffic('2026-11-09',30,10)
+ await a.clock(at('2026-11-10'))
+ const changedDefinition=await json(await a.post(measure,{...input,from:'2026-11-09',to:'2026-11-10'},a.owner))
+ assert.deepEqual(changedDefinition.conversion,stable.conversion)
+ assert.deepEqual(changedDefinition.guardrails.consent,stable.guardrails.consent)
+ assert.equal(changedDefinition.verdict,'inconclusive because of coverage')
+ assert.match(changedDefinition.coverageIssues.join(' '),/metric definitions changed/)
+})
+
 test('Anomaly pursuit attaches movement evidence, preserves the open item and waits for a person to confirm expected traffic',async t=>{
  const a=await installation();t.after(()=>a.close());const id=await a.addSite(),made={id:'synthetic-vane-3'}
  assert.equal((await a.post('/api/vane/agent/pursue',{siteId:id,itemId:made.id},a.owner)).status,404)
