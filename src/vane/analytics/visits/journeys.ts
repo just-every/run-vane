@@ -9,6 +9,8 @@ export interface JourneyRow {
  n:number
 }
 
+const anchorPage = `${dimension('path')}=?4 AND (?5 IS NULL OR ${dimension('hostname')}=?5)`
+
 // Resolve full-token order only inside one indexed prefix. For a relative
 // lookup, exhaust the anchor prefix first, then seek the strict neighboring
 // prefix. This avoids filtering every later occurrence by its full token.
@@ -30,16 +32,16 @@ function canonicalOccurrence(point:string,after:boolean,relative:boolean) {
 // Fetch one candidate per metadata group before ordering across groups. A
 // canonical chain seeks the indexed four-byte token prefix, then resolves every
 // prefix tie using the full token. Legacy chains use decoded logical-ID order.
-function candidate(point:string,after:boolean,canonical:boolean,timestamp:string,relative=false,path=false) {
+function candidate(point:string,after:boolean,canonical:boolean,timestamp:string,relative=false,matchAnchor=false) {
  const direction=after?'ASC':'DESC',comparison=after?'>':'<'
  const key=(alias:string)=>canonical?`${alias}.token`:unpackedIdSql(`${alias}.token`,`${point}.site_id`)
  const occurrence=canonical?canonicalOccurrence(point,after,relative):`(SELECT occurrence.raw_id FROM vane_raw_occurrences occurrence
   WHERE occurrence.group_id=g.group_id ${relative?`AND ${key('occurrence')}${comparison}${point}.id`:''}
   ORDER BY ${key('occurrence')} ${direction} LIMIT 1)`
  return `(SELECT e.raw_id FROM vane_raw_groups g
-  ${path?'CROSS JOIN vane_raw_contexts c ON c.context=g.context':''}
+  ${matchAnchor?'CROSS JOIN vane_raw_contexts c ON c.context=g.context':''}
   CROSS JOIN vane_raw_occurrences e ON e.raw_id=${occurrence}
-  WHERE g.visit_id=${point}.visit AND g.at_offset=${timestamp} ${path?`AND ${dimension('path')}=?4`:''}
+  WHERE g.visit_id=${point}.visit AND g.at_offset=${timestamp} ${matchAnchor?`AND ${anchorPage}`:''}
   ORDER BY ${key('e')} ${direction} LIMIT 1)`
 }
 
@@ -68,7 +70,7 @@ function point(name:string) {
 // Native whole-day membership already carries the exact visit partition.
 // Only its first matching page and six neighbors are needed, rather than
 // reconstructing and numbering every page in the reporting period again.
-export async function readJourneyRows(env:Env,scope:string,from:string,to:string,path:string,entry:boolean):Promise<JourneyRow[]> {
+export async function readJourneyRows(env:Env,scope:string,from:string,to:string,path:string,hostname:string|null,entry:boolean):Promise<JourneyRow[]> {
  await refreshVisitFacts(env,scope,from,to)
  const range="s.site_id IN (SELECT value FROM json_each(?1)) AND f.day>=?2 AND f.day<?3"
  // Every timed text-ID page marks this whole site/day/visitor chain legacy,
@@ -81,12 +83,12 @@ export async function readJourneyRows(env:Env,scope:string,from:string,to:string
   CROSS JOIN vane_raw_occurrences e ON e.raw_id=f.first_raw
   CROSS JOIN vane_raw_groups g ON g.group_id=e.group_id
   CROSS JOIN vane_raw_contexts c ON c.context=g.context
-  WHERE ${range} AND ${dimension('path')}=?4
+  WHERE ${range} AND ${anchorPage}
  )`:`buckets AS MATERIALIZED (
   SELECT f.visit,s.site_id,${legacy} AS legacy,(
    SELECT g.at_offset FROM vane_raw_groups g
    CROSS JOIN vane_raw_contexts c ON c.context=g.context
-   WHERE g.visit_id=f.visit AND g.at_offset IS NOT NULL AND ${dimension('path')}=?4
+   WHERE g.visit_id=f.visit AND g.at_offset IS NOT NULL AND ${anchorPage}
    AND EXISTS(SELECT 1 FROM vane_raw_occurrences e WHERE e.group_id=g.group_id)
    ORDER BY g.at_offset LIMIT 1
   ) AS at_offset FROM vane_raw_sites s
@@ -106,6 +108,6 @@ export async function readJourneyRows(env:Env,scope:string,from:string,to:string
  const result=await env.DB.prepare(`WITH ${anchors},${point('anchor')},${neighbors.join(',')}
   SELECT ${names.map(name=>`${name}.path AS ${name}`).join(',')},COUNT(*) AS n FROM anchor a
   ${names.map(name=>`LEFT JOIN ${name} ON ${name}.visit=a.visit`).join(' ')}
-  GROUP BY ${names.map(name=>`${name}.path`).join(',')}`).bind(scope,from,to,path).all<JourneyRow>()
+  GROUP BY ${names.map(name=>`${name}.path`).join(',')}`).bind(scope,from,to,path,hostname).all<JourneyRow>()
  return result.results
 }

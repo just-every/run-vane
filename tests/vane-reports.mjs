@@ -354,6 +354,10 @@ test('DASH-013 www and blog hostnames keep their pages apart, the Hostnames repo
  const summary=async(query='')=>{const r=await a.request(`/api/vane/summary?siteId=${id}${query}`,owner);assert.equal(r.status,200,query);return r.json()}
  const all=await summary()
  assert.deepEqual(all.topPages.map(p=>p.path).sort(),['blog.fern.example/','blog.fern.example/pricing','blog.fern.example/thanks','www.fern.example/','www.fern.example/pricing','www.fern.example/thanks'])
+ for(const mode of ['page','entry']){
+  const {journey}=await summary(`&journey=blog.fern.example%2F&journeyMode=${mode}`)
+  assert.deepEqual([journey.path,journey.visits,journey.next.map(row=>[row.steps,row.visits])],['blog.fern.example/',1,[[['(exit)'],1]]])
+ }
  assert.deepEqual(all.hostnames.map(h=>[h.path,h.visitors,h.visits,h.pageviews,h.bounceRate,h.conversions]),[['blog.fern.example',3,3,3,100,1],['www.fern.example',3,3,3,100,0]])
  assert.deepEqual(all.goalBreakdown.map(g=>[g.label,g.count]),[['blog-thanks',1]],'the scoped goal converts only on its hostname')
  const shape=r=>[r.pageviews,r.visitors,r.goals,r.topPages.length,r.automaticEvents.reduce((sum,e)=>sum+Number(e.count),0),[...new Set(r.topPages.map(p=>p.path.split('/')[0]))].sort().join(' ')]

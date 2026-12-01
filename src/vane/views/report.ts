@@ -90,8 +90,13 @@ function limits(data: ViewData): string {
 }
 
 // DASH-011: journeys through or entering at a page: the next and previous three steps with counts and drop-off.
-function journeyLink(report: any, path: string, mode: string): string {
+function journeyQuery(report: any): URLSearchParams {
   const query = reportQuery(report, report.filterParams ?? [])
+  query.set('interval', report.interval)
+  return query
+}
+function journeyLink(report: any, path: string, mode: string): string {
+  const query = journeyQuery(report)
   query.set('journey', path)
   query.set('journeyMode', mode)
   return `?${query}#journeys`
@@ -101,7 +106,7 @@ function journeyPanel(report: any): string {
   if (!j) return panel('Journeys', '<p class="vane-empty">No timed visits in this period, so there are no journeys yet.</p>')
   const paths = (title: string, rows: any[], arrow: string) => `<div class="vane-table-scroll" role="region" aria-label="${escape(title)}" tabindex="0"><table><caption class="vane-sr-only">${escape(title)}</caption><thead><tr><th scope="col">${escape(title)}</th><th scope="col" class="vane-number">Visits</th>${changeHead}</tr></thead><tbody>${rows.map(row => `<tr><th scope="row">${escape(row.steps.join(arrow))}</th><td class="vane-number">${count(row.visits)}</td>${change(row.visits, row.previous)}</tr>`).join('')}</tbody></table></div>`
   const steps = (title: string, rows: any[]) => `<div class="vane-table-scroll" role="region" aria-label="${escape(title)}" tabindex="0"><table><caption class="vane-sr-only">${escape(title)}</caption><thead><tr><th scope="col">${escape(title)}</th><th scope="col" class="vane-number">Visits reaching it</th><th scope="col" class="vane-number">Continuing</th><th scope="col" class="vane-number">Drop-off</th>${changeHead}</tr></thead><tbody>${rows.map(row => `<tr><th scope="row">Step ${row.step}</th><td class="vane-number">${count(row.reached)}</td><td class="vane-number">${count(row.continuing)}</td><td class="vane-number">${count(row.dropOff)}</td>${change(row.reached, row.previous)}</tr>`).join('')}</tbody></table></div>`
-  const carried = [...reportQuery(report, report.filterParams ?? [])].map(([key, value]) => hidden(key, value)).join('')
+  const carried = [...journeyQuery(report)].map(([key, value]) => hidden(key, value)).join('')
   const form = `<form method="get" class="vane-filter" action="#journeys">${carried}${field('Journey page', 'journey', j.path, 'placeholder="/pricing"')}<label>Journey<select name="journeyMode" aria-label="Journey">${Object.entries(JOURNEY_MODES).map(([key, title]) => `<option value="${key}"${key === j.mode ? ' selected' : ''}>${escape(title)}</option>`).join('')}</select></label><button type="submit">Show journeys</button></form>`
   return `<section class="vane-panel" id="journeys"><h2>Journeys</h2>${form}<p>${count(j.visits)} ${Number(j.visits) === 1 ? 'visit' : 'visits'} ${j.mode === 'entry' ? 'entered at' : 'passed through'} ${escape(j.path)}.</p><div class="vane-breakdowns">${paths(`Next steps from ${j.path}`, j.next, ' → ')}${paths(`Previous steps to ${j.path}`, j.previous, ' ← ')}${steps('Next steps', j.nextSteps)}${steps('Previous steps', j.previousSteps)}</div><p class="vane-help">Counts are visits, in aggregate; no single visit is shown. A visit passes through a page at its first load of it, and each page load is a step. Drop-off at a step is the visits that left before it.</p></section>`
 }
