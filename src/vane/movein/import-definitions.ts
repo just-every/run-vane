@@ -4,15 +4,32 @@ import { prepare } from '../commands'
 import { eventName } from '../properties'
 import { plausibleCurrency } from './plausible-definitions'
 import type { PlausibleDefinition, RecoveredDefinition } from './plausible-types'
+import { fathomSource } from './fathom'
 
 type DefinitionConfig=Config
 export async function importedDefinitions(env:Env,actor:Actor,siteId:string):Promise<RecoveredDefinition[]> {
  allow(actor,'viewer');inScope(actor,siteId);const current=await site(env,siteId);
- const [reports,events]=await Promise.all([rows<any>(env,"SELECT id,provider,definitions_json,metrics_json FROM vane_import_reports WHERE site_id=? AND provider IN ('plausible','matomo','ga4') ORDER BY day DESC,id",siteId),rows<{name:string,count:number,revenue_events:number,currencies:string|null}>(env,'SELECT name,COUNT(*) AS count,COUNT(revenue_micros) AS revenue_events,group_concat(DISTINCT currency) AS currencies FROM vane_custom_events WHERE site_id=? GROUP BY name',siteId)]);
+ const [reports,events]=await Promise.all([rows<any>(env,"SELECT id,provider,definitions_json,metrics_json FROM vane_import_reports WHERE site_id=? AND (provider IN ('plausible','matomo','ga4') OR report='Fathom.events') ORDER BY day DESC,id",siteId),rows<{name:string,count:number,revenue_events:number,currencies:string|null}>(env,'SELECT name,COUNT(*) AS count,COUNT(revenue_micros) AS revenue_events,group_concat(DISTINCT currency) AS currencies FROM vane_custom_events WHERE site_id=? GROUP BY name',siteId)]);
  const observed=new Map(events.map(e=>[e.name,e])),by=new Map<string,RecoveredDefinition>();
- for(const r of reports)for(const raw of JSON.parse(r.definitions_json) as any[]){const d:PlausibleDefinition=r.provider==='matomo'?{...raw,source:'Matomo Goals.getGoals',...(['event','revenue'].includes(raw.kind)?{event:raw.pattern??raw.name,pattern:undefined}:{})}:raw;const key=r.provider+':'+(d.kind==='property'?'property:'+d.name:'goal:'+d.name);if(by.has(key))continue;const evidence=observed.get(d.event??d.name),liveEvents=evidence?.count??0,currencies=evidence?.currencies?.split(',')??[];let resolved:PlausibleDefinition=d;if(d.requiresObservation&&liveEvents>0){resolved={...d,incomplete:undefined,kind:evidence!.revenue_events?'revenue':'event',...(evidence!.revenue_events?{currency:currencies.length===1?currencies[0]!:d.currency,currencyConfirmation:true,...(currencies.length!==1?{incomplete:'Matching revenue events use multiple or unknown currencies. Complete the currency explicitly.'}:{})}:{})}}by.set(key,{...resolved,recordId:r.id,liveEvents,...(d.requiresObservation?{liveRevenueCurrencies:currencies}:{}),importedConversions:Number(JSON.parse(r.metrics_json).total_conversions??JSON.parse(r.metrics_json).keyEvents??0)})}
+ for(const r of reports)for(const raw of JSON.parse(r.definitions_json) as any[]){
+  const d:PlausibleDefinition=r.provider==='matomo'?{...raw,source:'Matomo Goals.getGoals',...(['event','revenue'].includes(raw.kind)?{event:raw.pattern??raw.name,pattern:undefined}:{})}:raw;
+  const key=r.provider+':'+(d.kind==='property'?'property:'+d.name:'goal:'+d.name);
+  const previous=by.get(key),metrics=JSON.parse(r.metrics_json);
+  if(previous){
+   if(r.provider==='fathom'){
+    previous.importedConversions+=metrics.completions;
+    if(d.kind==='revenue'&&previous.kind==='event')Object.assign(previous,d,{recordId:r.id});
+    if(d.kind==='revenue'&&d.currency!==previous.currency)previous.incomplete='Imported rows use multiple currencies. Confirm the live goal currency.';
+   }
+   continue;
+  }
+  const evidence=observed.get(d.event??d.name),liveEvents=evidence?.count??0,currencies=evidence?.currencies?.split(',')??[];
+  let resolved:PlausibleDefinition=d;
+  if(d.requiresObservation&&liveEvents>0){resolved={...d,incomplete:undefined,kind:evidence!.revenue_events?'revenue':'event',...(evidence!.revenue_events?{currency:currencies.length===1?currencies[0]!:d.currency,currencyConfirmation:true,...(currencies.length!==1?{incomplete:'Matching revenue events use multiple or unknown currencies. Complete the currency explicitly.'}:{})}:{})}}
+  by.set(key,{...resolved,recordId:r.id,liveEvents,...(d.requiresObservation?{liveRevenueCurrencies:currencies}:{}),importedConversions:Number(metrics.total_conversions??metrics.keyEvents??metrics.completions??0)});
+ }
  const pages=(await scans(env,actor,siteId)).flatMap(s=>s.pages);
- return [...by.values()].map(value=>{const d={...value,callSites:pages.flatMap(p=>p.findings.filter(f=>f.name===(value.event??value.name)||value.kind==='property'&&f.properties?.includes(value.name)).map(f=>({url:p.url,at:p.at,kind:f.kind,rewrite:f.rewrite})))};const goal=current.config.customGoals?.[d.name];if(d.kind==='property')return {...d,approved:current.config.propertySources?.[d.name]===d.source};if(goal?.source!==d.source)return d;return {...d,kind:goal.depth?'scroll':goal.path?'pageview':goal.revenue?'revenue':'event',event:goal.path?undefined:goal.event,pattern:goal.path,depth:goal.depth,props:goal.props,currency:goal.currency??d.currency,incomplete:undefined,currencyConfirmation:false,requiresObservation:false,approved:true}})
+ return [...by.values()].map(value=>{const d={...value,callSites:pages.flatMap(p=>p.findings.filter(f=>(value.source!==fathomSource||f.provider==='Fathom')&&(f.name===(value.event??value.name)||value.kind==='property'&&f.properties?.includes(value.name))).map(f=>({url:p.url,at:p.at,kind:f.kind,rewrite:f.rewrite})))};const goal=current.config.customGoals?.[d.name];if(d.kind==='property')return {...d,approved:current.config.propertySources?.[d.name]===d.source};if(goal?.source!==d.source)return d;return {...d,kind:goal.depth?'scroll':goal.path?'pageview':goal.revenue?'revenue':'event',event:goal.path?undefined:goal.event,pattern:goal.path,depth:goal.depth,props:goal.props,currency:goal.currency??d.currency,incomplete:undefined,currencyConfirmation:false,requiresObservation:false,approved:true}})
 }
 function native(config:DefinitionConfig,d:PlausibleDefinition) {
  if(d.kind==='property'){config.propertyNames=[...new Set([...(config.propertyNames??[]),d.name])];config.propertySources={...config.propertySources,[d.name]:d.source};return}

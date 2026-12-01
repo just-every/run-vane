@@ -1,4 +1,6 @@
-export type PlausibleSource = 'GA4 Admin keyEvents' | 'Matomo Goals.getGoals' | 'Plausible dashboard conversions.csv' | 'Plausible dashboard custom_props.csv' | 'Plausible Sites API (Stats key)' | 'Plausible Sites API (Enterprise key)'
+import type { fathomSource } from './fathom'
+
+export type PlausibleSource = typeof fathomSource | 'GA4 Admin keyEvents' | 'Matomo Goals.getGoals' | 'Plausible dashboard conversions.csv' | 'Plausible dashboard custom_props.csv' | 'Plausible Sites API (Stats key)' | 'Plausible Sites API (Enterprise key)'
 export interface PlausibleDefinition {
  name:string; kind:'pageview'|'scroll'|'event'|'revenue'|'property'; currency:string;
  pattern?:string; event?:string; depth?:number; props?:Record<string,string>;

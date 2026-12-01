@@ -1,0 +1,131 @@
+import test from 'node:test'
+import { assert, browse, withApp } from './vane-helpers.mjs'
+
+const from = '2026-10-01'
+const to = '2026-10-04'
+const traffic = '\uFEFFDate,Pageviews,Site Visitors\r\n2026-10-01,40,28\r\n2026-10-02,20,14\r\n'
+const breakdown = [
+  'Date,Page,Referrer,UTM Source,UTM Campaign,Country,Region,City,Device Type,Operating System,Browser,Pageviews',
+  '2026-10-01,/pricing,https://news.example/private-path?private-query=x,newsletter,autumn,CA,Ontario,"Toronto, ON",Mobile,iOS,Safari,17',
+].join('\n')
+const events = [
+  'Date,Event Name,Completions,Unique Completions,_value,Currency',
+  '2026-10-01,"Signup, newsletter",8,7,,',
+  '2026-10-01,Purchase,2,2,4999,EUR',
+  '2026-10-02,Purchase,3,2,2501,EUR',
+  '2026-10-03,Purchase,1,1,,',
+].join('\n')
+const document = { format: 'vane-fathom-csv/1', traffic, breakdown, events, currency: 'USD' }
+
+test('IMPORT-004 Fathom CSV previews source totals, prepares named goals for approval, applies once and undoes through History', async t => {
+  const app = await withApp(t)
+  const owner = { headers: { cookie: app.owner } }
+  const siteId = await app.addSite({ paths: [], goals: {}, retainForever: true })
+  const otherSite = await app.addSite({ origin: 'https://oak.example', paths: [], goals: {}, retainForever: true })
+  const history = `${app.origin}/app/sites/${siteId}?section=history&from=${from}&to=${to}`
+  const summary = async (id = siteId, query = '') => {
+    const response = await app.request(`/api/vane/summary?siteId=${id}&from=${from}&to=${to}${query}`, owner)
+    assert.equal(response.status, 200, await response.clone().text())
+    return response.json()
+  }
+  const preview = (doc, cookie = app.owner) => app.post('/api/vane/import-preview', { siteId, document: doc }, cookie)
+  const admin = await app.invite('admin@example.test', 'admin')
+  assert.equal((await preview(document, admin)).status, 403)
+  assert.equal((await preview(document, '')).status, 401)
+  for (const bad of [
+    { ...document, traffic: traffic.replace('Site Visitors', 'Visitor ID') },
+    { ...document, traffic: traffic.replace('2026-10-01', '2026-02-30') },
+    { ...document, breakdown: breakdown.replace('/pricing', '/checkout/private%40example.test') },
+    { ...document, events: events.replace('4999', '49.99') },
+    { ...document, events: events + '\n2026-10-01,Purchase,2,2,4999,USD' },
+  ]) assert.equal((await preview(bad)).status, 400)
+
+  const response = await preview(document)
+  assert.equal(response.status, 200, await response.clone().text())
+  const reviewed = await response.json()
+  assert.deepEqual(reviewed.normalized, [])
+  assert.equal(reviewed.aggregates.length, 7)
+  const details = reviewed.aggregates.find(row => row.report === 'Fathom.breakdown')
+  assert.deepEqual(details.dimensions, {
+    page: '/pricing', referrer: 'news.example', utm_source: 'newsletter', utm_campaign: 'autumn',
+    country: 'CA', region: 'Ontario', city: 'Toronto, ON', device_type: 'Mobile', operating_system: 'iOS', browser: 'Safari',
+  })
+  assert.equal(details.metrics.pageviews, 17)
+  assert.doesNotMatch(JSON.stringify(reviewed), /private-path|private-query/)
+  assert.deepEqual((await summary()).importedReports, [], 'preview leaves the report untouched')
+  const forged = structuredClone(reviewed.carry)
+  forged.document.records.find(row => row.report === 'Fathom.events').dimensions.visitor_id = 'private'
+  assert.equal((await preview(forged)).status, 400)
+  const upload = { siteId, document: reviewed.carry, fingerprint: reviewed.fingerprint }
+  const apply = (input = upload) => app.post('/api/vane/import-apply', input, app.owner)
+  assert.equal((await apply({ ...upload, siteId: otherSite })).status, 409, 'review is bound to the selected site')
+
+  const { context } = await browse(t, app, {}, { viewport: { width: 390, height: 900 } })
+  await context.addCookies(app.owner.split('; ').map(pair => {
+    const [name, ...value] = pair.split('=')
+    return { name, value: value.join('='), url: app.origin }
+  }))
+  const page = await context.newPage()
+  await page.goto(history)
+  for (const [label, csv] of [['traffic', traffic], ['traffic breakdown', breakdown], ['events', events]]) {
+    await page.getByLabel(`Fathom ${label} CSV`, { exact: true }).setInputFiles({
+      name: `${label}.csv`, mimeType: 'text/csv', buffer: Buffer.from(csv),
+    })
+  }
+  await page.getByRole('button', { name: 'Preview Fathom CSV' }).click()
+  await page.getByRole('heading', { name: 'Review import', exact: true }).waitFor({ timeout: 10_000 })
+  const panel = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Imported Fathom reports' }) })
+  const numbers = await panel.locator('dl').innerText()
+  assert.equal(numbers, 'Pageviews\n60\nSum of daily visitors\n42\nEvent completions\n14\nEvent value in EUR\n75.00')
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `preview at ${width}px`)
+  }
+  const publication = page.waitForResponse(r => new URL(r.url()).pathname === '/app/action' && r.request().method() === 'POST')
+  await page.getByRole('button', { name: 'Apply import', exact: true }).click()
+  assert.equal((await publication).status(), 303)
+  const replay = await apply()
+  assert.equal(replay.status, 200, await replay.clone().text())
+  const { job, complete } = await replay.json()
+  assert.equal(complete, true)
+  const stored = await summary()
+  assert.equal(stored.pageviews, 0, 'the import does not create individual visits')
+  assert.equal(stored.importedReports.length, 7)
+  assert.equal(stored.importedReports.filter(r => r.report === 'Fathom.traffic').reduce((n, r) => n + r.metrics.pageviews, 0), 60)
+  assert.equal(stored.importedReports.filter(r => r.report === 'Fathom.events').reduce((n, r) => n + Math.round((r.metrics.revenue ?? 0) * 100), 0), 7500)
+  assert.deepEqual((await summary(otherSite)).importedReports, [])
+  assert.deepEqual((await summary(siteId, '&imported=off')).importedReports, [])
+  const journal = await (await app.request(`/api/vane/import-journal?siteId=${siteId}&jobId=${job.id}`, owner)).json()
+  assert.equal(journal.job.state, 'completed')
+  assert.equal(journal.provenance.length, 7)
+  assert.equal(journal.approval.fingerprint, reviewed.fingerprint)
+
+  const recovered = async () => (await app.request(`/api/vane/import-definitions?siteId=${siteId}`, owner)).json()
+  assert.deepEqual((await recovered()).map(d => [d.name, d.kind, d.currency, d.importedConversions]).sort(), [
+    ['Purchase', 'revenue', 'EUR', 6], ['Signup, newsletter', 'event', 'USD', 8],
+  ])
+  for (const name of ['Signup, newsletter', 'Purchase']) {
+    await page.goto(history)
+    await page.getByRole('button', { name: `Prepare ${name} goal`, exact: true }).click()
+    const proposals = await (await app.request('/api/vane/proposals', owner)).json()
+    const pending = proposals.find(p => p.state === 'pending')
+    assert.ok(pending, `${name} has a pending proposal`)
+    const goal = JSON.parse(pending.payload_json).config.customGoals[name]
+    assert.equal(goal.event, name)
+    assert.equal(goal.revenue, name === 'Purchase')
+    assert.equal(goal.currency, name === 'Purchase' ? 'EUR' : 'USD')
+    assert.equal(goal.source, 'Fathom Events CSV')
+    assert.ok(!(await recovered()).find(d => d.name === name).approved)
+    assert.equal((await app.form({ operation: 'proposal.approve', id: pending.id }, app.owner)).status, 303)
+    assert.equal((await recovered()).find(d => d.name === name).approved, true)
+  }
+  await page.goto(history)
+  const reversal = page.waitForResponse(r => new URL(r.url()).pathname === '/app/action' && r.request().method() === 'POST')
+  await page.getByRole('button', { name: 'Undo import ' + job.id, exact: true }).click()
+  assert.equal((await reversal).status(), 303)
+  assert.deepEqual((await summary()).importedReports, [])
+  assert.deepEqual(await recovered(), [])
+  const undone = await (await app.request(`/api/vane/import-journal?siteId=${siteId}&jobId=${job.id}`, owner)).json()
+  assert.equal(undone.job.state, 'undone')
+  assert.match(await (await app.request(`/app/sites/${siteId}?section=settings`, owner)).text(), /Purchase: Purchase \(revenue in EUR\)/)
+})

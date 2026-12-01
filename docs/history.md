@@ -8,6 +8,33 @@ Open a site's **History**, choose an **Analytics document**, and select **Previe
 
 The **Import journal** records approval, checkpoints and committed records. **Undo import** removes that import's unchanged contributions. Repeat apply or undo while processing remains. Imported consent and sampling stay unknown.
 
+## Move in from Fathom
+
+In the destination site's **History**, open **Import Fathom CSV**. In Fathom's
+[Custom Export](https://usefathom.com/docs/features/exporting), choose **Daily**
+grouping and the date range you want. Upload any of these reports:
+
+| Fathom export | Fields to select |
+| --- | --- |
+| Pageviews, site traffic | Pageviews and Site Visitors, with no dimensions |
+| Pageviews, traffic breakdown | Pageviews and the dimensions to keep, such as Page, Referrer, UTM Campaign, Country, Browser or Device Type |
+| Events | Event Name and Completions, plus Unique Completions and values when available |
+
+You can review up to 500 report rows at once. For an undated single-day
+dashboard CSV, enter its source date. Event values in `_value` or a cents
+column are divided by 100. Plain Value and Revenue columns carry amounts in
+currency units. Supply the source currency if the CSV has no currency column.
+When currencies vary by event, include the currency with each valued event
+or review separate CSVs by currency.
+
+Check the totals and separate breakdowns, then apply the reviewed import.
+The visitor total sums Fathom's daily visitor counts. Vane retains Fathom's
+aggregates separately from live metrics and keeps only the hostname from
+referrer URLs. In **Recovered definitions**, prepare a goal under each
+source event's name. Events with recorded values are eligible for revenue
+goals. The owner approves those settings in **Approvals**. **Undo import**
+removes the source history and keeps any separately approved settings.
+
 ## Whole event exports
 
 For a complete Umami `website_event` CSV, Simple Analytics data-point CSV or
