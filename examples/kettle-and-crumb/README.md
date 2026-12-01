@@ -46,6 +46,15 @@ data and existing sites can change them through their normal approval.
    destination, sign in separately as both people and check the same boundary
    before switching the tracking script or team over.
 
+With the profile in place, stop dev, build the Worker and run the focused
+example checks:
+
+```sh
+rer dev --stop
+rer build
+VANE_PROFILE_SMOKE=kettle-and-crumb node --test tests/business-profile.test.mjs
+```
+
 To remove the example presentation in a test checkout, remove
 `src/vane.profile.json` and restart. The approved site settings are part of
 the data. Commit the profile alongside your own business code when adapting a

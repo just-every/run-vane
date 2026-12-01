@@ -271,7 +271,7 @@
       "executable": false
     },
     "docs/upgrading.md": {
-      "sha256": "1671bf73d7043b8565709e1734116379ffd406d00748092666b171554258cbd8",
+      "sha256": "051a5d94c36d4d2fbd341ebe70b899253a1627b63664cbb7754bfe67031d8f73",
       "executable": false
     },
     "edition.json": {
@@ -279,7 +279,7 @@
       "executable": false
     },
     "examples/kettle-and-crumb/README.md": {
-      "sha256": "b3532ecbd3fc3f35afdf084fb4fb107c99f144e97b7372e32f4528aa5e192bbe",
+      "sha256": "85086ba2b323faab6bf9fe3542e131a2c150b80b2ffc53c552815bd46da63b3b",
       "executable": false
     },
     "examples/kettle-and-crumb/vane.profile.json": {
@@ -1075,7 +1075,7 @@
       "executable": false
     },
     "RUN-LOCALLY.md": {
-      "sha256": "865e5631768831084716360d83177daafa5fd2b7dc70f27d3e333ebb0e80d8b2",
+      "sha256": "f4dce4b2f90b7b8adcbbb3abf52229318b679641de70b16505d258b7e9461647",
       "executable": false
     },
     "scripts/build-deployment-spec.mjs": {
