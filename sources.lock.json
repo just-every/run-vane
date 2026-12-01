@@ -215,7 +215,7 @@
       "executable": false
     },
     "docs/agents.md": {
-      "sha256": "fa8ad3ff28c79b5eb0d56e6808ab40c45c6fb7ec233a84262fd737789e5c5f09",
+      "sha256": "90be4dd6adbe7e5bb9602c2a9e31178466dbdac2483e5293608394c90f940ad7",
       "executable": false
     },
     "docs/approvals.md": {
@@ -255,7 +255,7 @@
       "executable": false
     },
     "docs/instrumentation.md": {
-      "sha256": "a5fab6addc3ca5bfc536891223e35404408c9d2a5780544009b68ad95cd2461c",
+      "sha256": "334dc9df3c6bc592330b268b5a86ae047570b2ed5fc98c71f79044c75a04bb87",
       "executable": false
     },
     "docs/movement.md": {
