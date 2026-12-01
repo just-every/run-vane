@@ -16,6 +16,8 @@ function analystChange(value:Site,input:any) {
  for(const key of ['funnels','eventDefinitions','propertyNames','propertySources'])if(key in input)config[key]=input[key];
  return {name:value.name,origin:value.origin,config};
 }
+// Settings history and native measurements use the same product clock.
+const proposalTime=(command:string)=>command==='site.create'||command==='site.configure'?clock():Date.now();
 // The command API is the agent door: proposals it prepares are audited as agent actions.
 export async function prepare(env:Env,actor:Actor,command:string,input:any,channel:'app'|'command API'|`key:${string}`,definitionEvidence?:{name:string;callSites:{url:string;at:number;kind:string;rewrite:string}[]}[],instrumentationApproval?:{diffHash:string;files:string[]}) {
  allow(actor,'analyst');
@@ -31,14 +33,14 @@ export async function prepare(env:Env,actor:Actor,command:string,input:any,chann
  if(instrumentationApproval){allow(actor,'owner');payload.instrumentationApproval=instrumentationApproval}
  if(definitionEvidence?.length)payload.definitionEvidence=definitionEvidence;
  const id=uid();
- await atomic(env,actor,[statement(env,"INSERT INTO vane_proposals(id,command,payload_json,state,prepared_by,created_at) VALUES(?,?,?,'pending',?,?)",id,command,JSON.stringify(payload),actor.id,Date.now()),auditStatement(env,actor.id,channel==='command API'?'agent.prepare':'proposal.prepare',id,`${command} for site ${payload.siteId} via ${channel}`)],actor.access==='analyst'?['owner','admin','member']:['owner','admin']);
+ await atomic(env,actor,[statement(env,"INSERT INTO vane_proposals(id,command,payload_json,state,prepared_by,created_at) VALUES(?,?,?,'pending',?,?)",id,command,JSON.stringify(payload),actor.id,proposalTime(command)),auditStatement(env,actor.id,channel==='command API'?'agent.prepare':'proposal.prepare',id,`${command} for site ${payload.siteId} via ${channel}`)],actor.access==='analyst'?['owner','admin','member']:['owner','admin']);
  return {id,command,payload,state:'pending'};
 }
 export async function decide(env:Env,actor:Actor,id:string,approve:boolean) {
  role(actor);
  const p=(await rows(env,'SELECT * FROM vane_proposals WHERE id=?',id))[0];
  insist(p&&p.state==='pending','proposal','This proposal is no longer awaiting approval.',409);
- const payload=JSON.parse(p.payload_json),at=Date.now();
+ const payload=JSON.parse(p.payload_json),at=proposalTime(p.command);
  const guard=statement(env,"INSERT INTO vane_guard(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM vane_proposals WHERE id=? AND state='pending') THEN 1 ELSE 0 END",id);
  const change=statement(env,"UPDATE vane_proposals SET state=?,approved_by=?,approved_at=? WHERE id=? AND state='pending'",approve?'approved':'rejected',actor.id,at,id);
  if(approve&&p.command==='metro.names')return approveMetroNames(env,actor,p,payload);
