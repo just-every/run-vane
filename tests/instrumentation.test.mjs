@@ -1,6 +1,12 @@
 import test from 'node:test'
-import { mkdir } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { transform } from 'esbuild'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { assert, installation, browse } from './vane-helpers.mjs'
 import { githubFixture } from './instrumentation-github-fixture.mjs'
 const origin='http://127.0.0.1:9137',DAY=86400000
@@ -23,6 +29,104 @@ async function deploy(a,id,at,key){
  return key
 }
 async function newLoad(a,id,path,at,name){await a.clock(at);const p=a.event(id,{path});assert.equal((await a.collect(p,origin)).status,202);if(name)assert.equal((await a.post('/api/vane/custom',{id:crypto.randomUUID(),siteId:id,page:p.id,name,consent:'not-required'},'',{origin})).status,202);return p}
+
+test('The owner downloads a React pricing repair that restores exactly one accepted pageview and the draft refuses ambiguous source', async t => {
+ const a = await installation(); t.after(() => a.close())
+ const id = await a.addSite({ origin, paths: [], goals: {}, signalCounter: true })
+ const now = Date.now() + 60000; await a.clock(now)
+ website(a, id, { broken: true })
+ const run = await result(await a.post('/api/vane/instrumentation/run', { siteId: id, ...windowOf(now), pageLimit: 10 }, a.owner))
+ assert.deepEqual(run.problems.filter(p => p.kind === 'missing-script').map(p => p.page), ['/pricing'])
+ const settings = `/app/sites/${id}?section=settings`
+ const admin = await a.invite('synthetic-react-admin@example.test', 'admin')
+ assert.doesNotMatch(await (await a.request(settings, { headers: { cookie: admin } })).text(), /data-react-repair/)
+
+ const filePath = 'src/pages/pricing.tsx'
+ const source = `type Plan = 'Starter' | 'Studio'
+export default function Pricing() {
+  const plans: Plan[] = ['Starter', 'Studio']
+  return (
+    <main>
+      <h1>Pricing</h1>
+      {plans.map(plan => { return <p key={plan}>{plan}</p> })}
+    </main>
+  )
+}
+`
+ const pages = {}, { context } = await browse(t, a, pages)
+ await context.addCookies(a.owner.split('; ').map(pair => {
+  const i = pair.indexOf('='); return { name: pair.slice(0, i), value: pair.slice(i + 1), url: a.origin }
+ }))
+ const page = await context.newPage()
+ await page.setViewportSize({ width: 390, height: 900 })
+ await page.goto(a.origin + settings)
+ const investigation = page.locator(`[data-instrumentation-run="${run.id}"]`)
+ await investigation.getByText('Draft a React tracking repair', { exact: true }).click()
+ assert.equal(await investigation.getByLabel('Page missing the tracker').inputValue(), '/pricing')
+ const file = investigation.getByLabel('React source file (.tsx)')
+ const status = investigation.locator('[data-repair-status]')
+ const diff = investigation.locator('[data-repair-diff]')
+ const preview = investigation.getByRole('button', { name: 'Preview patch' })
+ const download = investigation.getByRole('link', { name: 'Download patch' })
+ const draftRequests = [], recordRequest = request => draftRequests.push({ method: request.method(), url: request.url() })
+ const failures = []
+ context.on('requestfailed', request => failures.push(`${request.url()} ${request.failure()?.errorText}`))
+ page.on('pageerror', error => failures.push(error.message))
+ page.on('console', message => { if (message.type() === 'error') failures.push(message.text()) })
+ context.on('request', recordRequest)
+ async function draft(contents) {
+  await file.setInputFiles({ name: 'pricing.tsx', mimeType: 'text/plain', buffer: Buffer.from(contents) })
+  await investigation.getByLabel('Repository-relative file path').fill(filePath)
+  await preview.click()
+ }
+ await draft(source)
+ await page.waitForFunction(() => [...document.querySelectorAll('[data-repair-status]')].some(el => el.textContent && el.textContent !== 'Preparing patch…'))
+ assert.match(await status.textContent(), /Draft for \/pricing/, failures.join('\n'))
+ assert.equal(await diff.isVisible(), true)
+ assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+ const downloading = page.waitForEvent('download')
+ await download.click()
+ const saved = await downloading
+ assert.equal(saved.suggestedFilename(), 'vane-tracking-repair.patch')
+ const dir = await mkdtemp(join(tmpdir(), 'vane-react-repair-'))
+ t.after(() => rm(dir, { recursive: true, force: true }))
+ const patchPath = join(dir, 'repair.patch'), pricingFile = join(dir, filePath)
+ await saved.saveAs(patchPath)
+ assert.equal(await readFile(patchPath, 'utf8'), await diff.textContent())
+ await mkdir(join(dir, 'src/pages'), { recursive: true })
+ await writeFile(pricingFile, source)
+ execFileSync('git', ['apply', patchPath], { cwd: dir })
+ const repaired = await readFile(pricingFile, 'utf8')
+ assert.equal(repaired.replace(/^ +<script defer .*\n/m, ''), source, 'the patch only inserts the tracker')
+
+ await draft(repaired)
+ await investigation.getByText(/may already contain a tracker/).waitFor()
+ assert.equal(await download.count(), 0)
+ await draft(`export default function Pricing({ trial }: { trial: boolean }) {
+   if (trial) return <main>Trial pricing</main>
+   return <main>Standard pricing</main>
+ }`)
+ await investigation.getByText(/insertion point is ambiguous/).waitFor()
+ assert.equal(await diff.isVisible(), false)
+ assert.equal(await download.count(), 0)
+ context.off('request', recordRequest)
+ assert.ok(draftRequests.every(r => r.method === 'GET' && !r.url.includes('pricing')), 'local source and file path are never sent')
+
+ const { code } = await transform(repaired, { loader: 'tsx', jsx: 'automatic', format: 'cjs' })
+ const module = { exports: {} }
+ new Function('require', 'module', code)(createRequire(import.meta.url), module)
+ const html = renderToStaticMarkup(createElement(module.exports.default))
+ assert.match(html, /<script\b[^>]* data-count-signals=""/)
+ pages[origin + '/pricing'] = '<!doctype html>' + html
+ const pricing = await context.newPage()
+ const collected = pricing.waitForResponse(r => new URL(r.url()).pathname === '/api/vane/collect')
+ await pricing.goto(origin + '/pricing')
+ await pricing.getByRole('heading', { name: 'Pricing' }).waitFor()
+ assert.equal(await pricing.locator('script[data-site]').count(), 1)
+ assert.equal((await collected).status(), 202)
+ const pageviews = (await a.dump()).vane_events.filter(r => r.site_id === id && r.kind === 'pageview')
+ assert.deepEqual(pageviews.map(r => r.path), ['/pricing'])
+})
 
 test('Instrumentation investigation compares a renamed signup control and missing template script, prepares a reviewed no-code fix and PR draft, then verifies deployed pages and real payloads once',async t=>{
  const a=await installation();t.after(()=>a.close());const now=Date.now()+60000;await a.clock(now)

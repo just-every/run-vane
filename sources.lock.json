@@ -255,7 +255,7 @@
       "executable": false
     },
     "docs/instrumentation.md": {
-      "sha256": "a5fab6addc3ca5bfc536891223e35404408c9d2a5780544009b68ad95cd2461c",
+      "sha256": "d88a224c5e8c3fd257256ea20c9a550c391426d36fd3dcd2c7e3031638e76436",
       "executable": false
     },
     "docs/movement.md": {
@@ -727,7 +727,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "1745bc3433f5f32cd7094376760660c982a589097bac18ec52c66a954a4cbc36",
+      "sha256": "53d4d9dcb4575e076bc697438f90b66c3518a78fa0c65749a2a33b9bf7729429",
       "executable": false
     },
     "packaging.json": {
@@ -735,7 +735,7 @@
       "executable": false
     },
     "pnpm-lock.yaml": {
-      "sha256": "eb144906219b5601512b07d2d666e4f14cd9dd9b47d5acd1c19c55474627ac85",
+      "sha256": "a1d499aafe7882d6727e88b892029d3680b00f276913c96c0ef7ae3120183b49",
       "executable": false
     },
     "public/apple-touch-icon.png": {
@@ -4070,6 +4070,10 @@
       "sha256": "7f041828b1ce144ff247aad0fb4e78b743330d4c8fd98b3f1136e1e9c7b9318d",
       "executable": false
     },
+    "src/vane/instrumentation/react-repair.worker.ts": {
+      "sha256": "3cc4ecc6855a9434ed504db76d8411e5496034aaea19bdf2da6c041e2926826c",
+      "executable": false
+    },
     "src/vane/inventory.ts": {
       "sha256": "3dd0a09df8a114f2652368ec2d61b43e9008560359f86cee772db49f689fe8bb",
       "executable": false
@@ -4635,11 +4639,11 @@
       "executable": false
     },
     "src/vane/views/index.ts": {
-      "sha256": "ad46ca359d060253415013134ad6b248e2750f20f828b45934ae5325df55764d",
+      "sha256": "dd8f17474c399a8b0aabef59ef0f8c79204aa4cc66acb45c8e99b26f22fc7f3e",
       "executable": false
     },
     "src/vane/views/instrumentation.ts": {
-      "sha256": "bd6f911dd9a71edf493e404733a969c4d27fb5e8c57a5499434fe2a63ea69947",
+      "sha256": "eec7398ba251454a83f990cb402ba7c1548115f0a5394ed84cbabe17563ca8c7",
       "executable": false
     },
     "src/vane/views/locations.ts": {
@@ -4676,6 +4680,10 @@
     },
     "src/vane/views/push.ts": {
       "sha256": "5ead024fce7ef2f6d3a542f304afe39af099d4acee6f914b87a5604d7df69d67",
+      "executable": false
+    },
+    "src/vane/views/react-repair.ts": {
+      "sha256": "fb97c1dd4721e76ee4293d0d78deb3578a62db938793d8001e67603938cc4f44",
       "executable": false
     },
     "src/vane/views/realtime.ts": {
@@ -4967,7 +4975,7 @@
       "executable": false
     },
     "tests/instrumentation.test.mjs": {
-      "sha256": "d21f9dbfb4ea8f69a18abbc9130459acc6238ddd1df165608e27ff044c34cc51",
+      "sha256": "713f35584ed68749c4bc17b25d6cbb02d6093a6116b35cbbc683bb5aab029ec6",
       "executable": false
     },
     "tests/locations.journey.mjs": {
@@ -5099,7 +5107,7 @@
       "executable": false
     },
     "vite.config.ts": {
-      "sha256": "7ae71c6a48cf8181c014ddc48f784967f683d4947714b16c3998575cb47c8a29",
+      "sha256": "90faf581c92b2946cf490e2a936bd3afc4770e8c8c432c23f2670c74702639f7",
       "executable": false
     },
     "wrangler.jsonc": {
