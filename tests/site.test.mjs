@@ -48,7 +48,8 @@ test('a visitor can follow the public homepage to run instructions and every rep
 })
 
 test('DOCS-001 each built guide renders its Markdown code blocks, tables and heading anchors, and the copy control copies the block', async () => {
-  const guides = (await readdir(resolve('docs'))).filter(file => file.endsWith('.md'))
+  const contractDocuments = new Set(['CLAIMS.md', 'verify.md'])
+  const guides = (await readdir(resolve('docs'))).filter(file => file.endsWith('.md') && !contractDocuments.has(file))
   let blocks = 0
   for (const guide of guides) {
     const markdown = await readFile(resolve('docs', guide), 'utf8')

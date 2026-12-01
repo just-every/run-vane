@@ -86,6 +86,10 @@
 .vane-chart-compare-dot { stroke: #b9cff8; stroke-width: 6; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .vane-chart-point, .vane-chart-compare-point { fill: transparent; }
 .vane-chart-annotation { stroke: #7f9bd6; stroke-width: 1.2; stroke-dasharray: 3 4; vector-effect: non-scaling-stroke; }
+.vane-chart-outage { fill: var(--coral-tint); }
+.vane-chart-outage-compared { fill: var(--coral); }
+.vane-chart-coverage { margin: 6px 0; padding: 0; list-style: none; color: var(--body); font-size: 13px; }
+.vane-chart-coverage strong { color: var(--coral-ink); }
 .vane-chart-x { display: flex; justify-content: space-between; margin-top: 8px; color: var(--body); font-size: 12px; line-height: 1.35; text-align: center; }
 .vane-chart-x span { display: flex; justify-content: center; width: 0; white-space: nowrap; }
 .vane-chart-x span.is-flagged { color: var(--coral-ink); font-weight: 600; }

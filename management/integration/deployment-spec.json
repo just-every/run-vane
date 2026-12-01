@@ -666,6 +666,12 @@
       "name": "0124_vane_launch_annotations.sql",
       "sha256": "0866166e42c13f791e4163b9506c2bf7a6c8768eada3cbab327ba05b86418a93",
       "sql": "-- AGENT-002: an owner-recorded launch post matches a collected source or UTM campaign.\nALTER TABLE vane_annotations ADD COLUMN launch_dimension TEXT CHECK(launch_dimension IN ('source','campaign'));\nALTER TABLE vane_annotations ADD COLUMN launch_value TEXT;\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0125_vane_tracking_outages.sql",
+      "sha256": "2834da8e5de07de0f377f48f6abfdfb302741c043d572f7334f777c410aaa986",
+      "sql": "-- COVERAGE-001: owner-reported tracking gaps, stored as half-open UTC intervals.\nCREATE TABLE vane_tracking_outages (\n  id TEXT PRIMARY KEY,\n  site_id TEXT NOT NULL REFERENCES vane_sites(id) ON DELETE CASCADE,\n  start_at INTEGER NOT NULL,\n  end_at INTEGER NOT NULL CHECK (end_at > start_at),\n  UNIQUE (site_id, start_at, end_at)\n);\n"
     }
   ],
   "compatibilityDate": "2026-09-08",

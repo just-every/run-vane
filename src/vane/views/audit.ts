@@ -9,6 +9,7 @@ const ACTIONS: Record<string, string> = {
   'history.erase': 'Erased site history', 'history.export': 'Exported all history', 'history.restore': 'Restored history', 'history.retention': 'Ran retention',
   'import.apply': 'Imported history', 'import.undo': 'Undid an import', 'annotation.add': 'Added a note', 'annotation.delete': 'Deleted a note',
   'annotation.launch.add': 'Recorded a launch post', 'annotation.launch.delete': 'Deleted a launch post',
+  'tracking-outage.record': 'Recorded a tracking outage', 'tracking-outage.remove': 'Removed a tracking outage',
   'annotation-hook.create': 'Created the annotation secret', 'annotation-hook.revoke': 'Revoked the annotation secret', 'annotation-github.create': 'Created the GitHub key', 'annotation-github.revoke': 'Revoked the GitHub key',
   'apikey.create': 'Created an API key', 'apikey.revoke': 'Revoked an API key', 'segment.save': 'Saved a segment', 'segment.delete': 'Deleted a segment', 'rollup.create': 'Created a roll-up',
   'share.create': 'Created a shared link', 'share.revoke': 'Revoked a shared link', 'export.configure': 'Set up the scheduled export', 'export.delete': 'Removed the scheduled export', 'scheduled-export': 'Scheduled export ran',
