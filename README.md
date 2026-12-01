@@ -53,7 +53,7 @@ roles. Never use the review identity as your production owner.
    Vane's origin in `script-src` and `connect-src`.
 4. Visit a page, then `/thanks?utm_campaign=launch`. **Report** shows
    page loads, the matching goal, sources and campaigns, and compares the current
-   seven UTC days against the preceding seven days.
+   seven days against the preceding seven days in the site's time zone.
 
 For a real local website, save an `index.html` containing the tag in a separate
 folder outside this checkout and serve it with
@@ -217,8 +217,8 @@ and [source attribution](SOURCES.md). MIT licensed.
 ## Run site and documentation
 
 `rer build --site` writes the static run site to `dist/site`: the Vane
-homepage approved on the design desk (17 Oct 2026), `/run`, `/docs`, six
-Markdown guides and a not-found page. The homepage, docs and `/run` share the
+homepage approved on the design desk (17 Oct 2026), `/run`, `/docs`, the
+guides in the docs manifest and a not-found page. The homepage, docs and `/run` share the
 installed app's tokens (`public/rer-theme.css`), Inter Tight and Inter type and
 the swallow mark; the painted hero, interlude and closing are local AVIF/WebP
 files in `public/site/art/`. All fonts and artwork are served locally.
