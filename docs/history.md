@@ -13,23 +13,32 @@ The **Import journal** records approval, checkpoints and committed records. **Un
 In Fathom, open the site's **Custom Export**, choose **Pageviews**, and set
 date grouping to **Daily**. Leave dimensions empty for site totals, or select
 breakdowns such as Page, Referrer, UTM Campaign, Country or Device Type.
-To bring over historical goal counts, export **Events** separately with
-**Event Name** and **Completions** or **Unique Completions**. Download each CSV
+To bring over historical conversions, export **Events** separately. Include
+**Event Name** for a per-event breakdown and select **Completions** and
+**Unique Completions** to bring both counts. Download each CSV
 as described in [Fathom’s export guide](https://usefathom.com/docs/features/exporting).
 
 In the matching Vane site's **History → Import a document**, upload the CSV,
 select **Preview import**, then **Apply import** after checking the dates and
 counts. The limit is 500 data rows and 2 MB per file. Use smaller date ranges
 for larger exports. Choose the same cut-over date when reimporting overlapping
-ranges. Exact duplicates count once. If two rows describe the same group with
-different values, or if redaction makes groups collide, Vane reports the
-conflicting row before importing that file.
+ranges. Select all the measures you want to keep in one export per breakdown.
+Exact duplicates count once. If groups collide during redaction, Vane reports
+the conflicting row. If a new file changes an imported group's measures or
+values, undo the earlier import before applying the replacement.
 
 Dates retain the export's local calendar day. Counts and breakdowns appear
-under **Imported Fathom reports** with unknown coverage. Event completions
-remain historical counts, and live goals are configured in Vane settings.
-Use **Custom Export** for dated history. The **Download Dashboard** ZIP contains
-period summaries.
+under **Imported Fathom reports** with unknown coverage. Vane keeps redacted
+page paths and referrer hostnames. It discards page origins, query strings,
+fragments, referrer URL details and legacy goal codes. An unsupported column
+stops the review so you can adjust the export.
+
+After applying a named event export, use **Recovered definitions** in
+**History** to prepare each event name that Vane supports as a live goal.
+An export carrying event values provides a revenue goal for review. Confirm
+its currency before preparing it. The owner approves the goal in **Approvals**.
+Counts remain in the historical source reports. The **Download Dashboard**
+ZIP contains period summaries. Use **Custom Export** for dated history.
 
 ## Whole event exports
 

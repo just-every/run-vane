@@ -16,10 +16,12 @@ const columns: Record<string, string> = {
   'utm source': 'utm_source', 'utm campaign': 'utm_campaign', 'utm medium': 'utm_medium',
   'utm term': 'utm_term', 'utm content': 'utm_content',
   'event name': 'event_name', 'goal name': 'event_name', 'goal code': 'discarded_goal_code',
+  currency: 'currency',
   pageviews: 'pageviews', 'page views': 'pageviews', views: 'pageviews',
   'site visitors': 'visitors', visitors: 'visitors', uniques: 'visitors', visits: 'visits',
   'bounce rate': 'bounce_rate', 'avg time on site': 'avg_time_on_site', 'avg duration': 'avg_time_on_site',
-  completions: 'completions', 'unique completions': 'unique_completions', value: 'event_value',
+  completions: 'completions', 'unique completions': 'unique_completions',
+  value: 'event_value', 'event value': 'event_value', 'total value': 'event_value',
 }
 const countMetrics = new Set(['pageviews', 'visitors', 'visits', 'completions', 'unique_completions'])
 const pageMetrics = new Set(['pageviews', 'visitors', 'visits', 'bounce_rate', 'avg_time_on_site'])
@@ -32,8 +34,9 @@ function column(name: string) {
 }
 const dailyDate = /^(\d{4}-\d{2}-\d{2})(?:[T ]00:00(?::00(?:\.0+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/
 
-function reportName(keys: string[]) {
+function reportName(keys: string[], isEvent: boolean) {
   const suffix = keys.slice().sort().map(key => key.split('_').map(word => word[0]!.toUpperCase() + word.slice(1)).join('')).join('And')
+  if (isEvent && !keys.includes('event_name')) return 'Fathom.' + (suffix ? 'eventsBy' + suffix : 'eventTotals')
   return 'Fathom.' + (suffix ? 'by' + suffix : 'totals')
 }
 
@@ -42,7 +45,17 @@ function dimension(key: string, value: string, policy: SitePolicy, fail: (code: 
     if (key === 'event_name' || key === 'page') return fail('MISSING_DIMENSION')
     return value
   }
+  if (key === 'currency') {
+    if (!/^[a-z]{3}$/i.test(value)) return fail('INVALID_CURRENCY')
+    return value.toUpperCase()
+  }
   if (key === 'page') {
+    if (/^https?:\/\//i.test(value)) {
+      let url: URL
+      try { url = new URL(value) } catch { return fail('INVALID_OR_EXCLUDED_PAGE') }
+      if (url.username || url.password) return fail('INVALID_OR_EXCLUDED_PAGE')
+      value = url.pathname
+    }
     const path = redactPath(value.split(/[?#]/, 1)[0]!)
     if (!/^\/(?!\/)[^<>@\u0000-\u001f\\]{0,199}$/.test(path) || /%40/i.test(path) || !pathAllowed(policy, path)) {
       return fail('INVALID_OR_EXCLUDED_PAGE')
@@ -70,7 +83,7 @@ function dimension(key: string, value: string, policy: SitePolicy, fail: (code: 
 
 function validMetrics(keys: string[], isEvent: boolean) {
   const allowed = isEvent ? eventMetrics : pageMetrics
-  return keys.some(key => key !== 'event_value') && keys.every(key => allowed.has(key))
+  return keys.length > 0 && keys.every(key => allowed.has(key))
 }
 
 function metric(key: string, value: number, fail: (code: string) => never) {
@@ -85,7 +98,9 @@ export function validateFathomRecord(row: AggregateRecord, policy: SitePolicy): 
   const fail = () => { throw new MoveinError('INVALID_FATHOM_REPORT') }
   const keys = Object.keys(row.dimensions)
   const metrics = Object.keys(row.metrics)
-  if (Array.isArray(row.dimensions) || Array.isArray(row.metrics) || row.report !== reportName(keys) || row.definitions.length || !validMetrics(metrics, keys.includes('event_name')) ||
+  const isEvent = metrics.some(key => eventMetrics.has(key))
+  if (Array.isArray(row.dimensions) || Array.isArray(row.metrics) || row.report !== reportName(keys, isEvent) ||
+      (!isEvent && (keys.includes('event_name') || keys.includes('currency'))) || row.definitions.length || !validMetrics(metrics, isEvent) ||
       !keys.every(key => dimensionKeys.has(key))) return fail()
   for (const [key, value] of Object.entries(row.dimensions)) {
     if (dimension(key, value, policy, fail) !== value) return fail()
@@ -111,13 +126,15 @@ export function readFathomCsv(text: string, policy: SitePolicy): AggregateRecord
   const header = rows.shift()!.map(column)
   const keys = header.filter(key => dimensionKeys.has(key))
   const measures = header.filter(key => pageMetrics.has(key) || eventMetrics.has(key))
+  const isEvent = measures.some(key => eventMetrics.has(key))
   if (header.some(key => !key) || new Set(header).size !== header.length ||
-      !validMetrics(measures, keys.includes('event_name'))) {
-    throw new MoveinError('FATHOM_DAILY_PAGEVIEWS_OR_NAMED_EVENTS_CSV_REQUIRED')
+      (!isEvent && (keys.includes('event_name') || keys.includes('currency'))) || !validMetrics(measures, isEvent)) {
+    throw new MoveinError('FATHOM_UNSUPPORTED_OR_DUPLICATE_CSV_COLUMNS', 400,
+      'Choose a daily Fathom Custom Export with one type of data, Pageviews or Events, and no unsupported or duplicate columns.')
   }
   if (!rows.length || rows.length > 500) throw new MoveinError('FATHOM_CSV_REQUIRES_1_TO_500_ROWS')
 
-  const report = reportName(keys)
+  const report = reportName(keys, isEvent)
   const records = new Map<string, { record: AggregateRecord; sourceGroup: string }>()
   for (const [index, cells] of rows.entries()) {
     const fail = (code: string): never => { throw new MoveinError(`FATHOM_ROW_${index + 2}_${code}`) }
@@ -137,7 +154,7 @@ export function readFathomCsv(text: string, policy: SitePolicy): AggregateRecord
       if (!/^-?\d+(?:\.\d+)?$/.test(numeric)) fail('INVALID_METRIC')
       metrics[key] = metric(key, Number(numeric), fail)
     }
-    if (!validMetrics(Object.keys(metrics), keys.includes('event_name'))) fail('MISSING_METRICS')
+    if (!validMetrics(Object.keys(metrics), isEvent)) fail('MISSING_METRICS')
     const id = canonicalJson([day, dimensions])
     const sourceGroup = canonicalJson(header.filter(key => keys.includes(key) || key.startsWith('discarded_')).map(key => fields[key]!))
     const prior = records.get(id)

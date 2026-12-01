@@ -12,6 +12,7 @@ import { context, jobContext, loadSite, namespace, requireOwner } from './policy
 import { mapping, normalize } from './normalize.ts';
 import { heldByOthers } from './overlap.ts';
 import { cutoverInput, cutoverSource, liveOverlap } from './cutover.ts';
+import { canonicalJson } from '../../modules/import-kit/src/provenance/identity.ts';
 export type { MoveinActor, MoveinEnvironment } from './types.ts';
 export { MoveinError } from './types.ts';
 export { importTables as archiveTables } from './tables.ts';
@@ -29,6 +30,16 @@ async function planned(env: MoveinEnvironment, actor: MoveinActor, input: Docume
     if (held.length && !preferNew) normalized = normalize(document, site, policy, held);
   }
   if(!cutover){const last=normalized.candidates.days.slice().sort().at(-1)!;cutover=new Date(Date.parse(last)+86400000).toISOString().slice(0,10);}
+  if ('aggregates' in normalized && normalized.candidates.provider === 'fathom') {
+    // Different selections of measures can describe the same source group.
+    // Flag changed rows in review before creating a job or applying a subset.
+    const wanted = Object.fromEntries(normalized.aggregates.map(row => [row.id, canonicalJson(row.metrics)]));
+    const conflict = await env.DB.prepare(`SELECT 1 FROM json_each(?2) wanted
+      CROSS JOIN vane_import_reports i ON i.id=wanted.key AND i.site_id=?1
+      WHERE i.metrics_json != wanted.value LIMIT 1`).bind(site.id, JSON.stringify(wanted)).first();
+    if (conflict) throw new MoveinError('FATHOM_CHANGED_GROUP_REQUIRES_UNDO', 409,
+      'A Fathom row for the same day and breakdown already has different measures or values. Undo the earlier import, then upload a CSV with all the measures you want to keep.');
+  }
   // A date cannot silently change the policy of records already held by a prior job.
   if(cutover){
     const ids=JSON.stringify(normalized.source.records.map(r=>r.sourceId));

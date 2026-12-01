@@ -34,10 +34,12 @@ function preview(data: ViewData): string {
   const held = item.skipped?.length ? `<p data-overlap-skipped>These days are already held by another import and are skipped, so nothing counts twice:</p><ul data-overlap-days>${item.skipped.map(s => `<li>${escape(s.day)}: held by ${escape(sources[s.provider] ?? s.provider)}</li>`).join('')}</ul>` : ''
   const preference=item.preferNew?'<p>Owner choice: this import replaces earlier sources on its dates in reports. Earlier history and undo remain intact.</p>':'';
   const cutover=item.cutover?`<p data-import-cutover>Cut-over: ${escape(item.cutover)}. Only earlier imported dates appear in reports; any earlier date with live data uses live data alone. Source reports retain their own definitions and remain separate from native totals. Full imported history remains available for undo and installation archives.</p>${item.overlap?.length?`<p>Live data wins on: ${item.overlap.map(escape).join(', ')}.</p>`:''}`:''
+  const fathom = item.aggregates?.some(row => row.provider === 'fathom')
+    ? '<p>Fathom import keeps redacted page paths and referrer hostnames. It discards page origins, query strings, fragments, referrer URL details and legacy goal codes.</p>' : ''
   const apply = data.actor.role === 'owner' && !errors.length && item.fingerprint && data.importCarry
     ? `<form method="post" action="/app/action">${operation('import.apply', data.site.id)}${hidden('document', data.importCarry)}${hidden('fingerprint', item.fingerprint)}<p>Apply the reviewed document to this site. You can undo this import from its journal below.</p><button type="submit">Apply import</button></form>`
     : '<p class="vane-help">Only the owner can apply a validated import.</p>'
-  return panel('Review import', details + held + cutover + preference + apply)+importedReportsPanel(item.aggregates??[])
+  return panel('Review import', details + held + cutover + preference + fathom + apply)+importedReportsPanel(item.aggregates??[])
 }
 
 function journals(data: ViewData): string {
