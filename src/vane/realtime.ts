@@ -13,7 +13,7 @@ import { leadingPlace, metroNaming, named, type MetroNaming, type Place } from '
 // city most of its current visitors are in, for display only). DASH-008: everything is compared with the same window
 // 30 minutes earlier.
 export const CURRENT_MS=300000
-const MINUTE=60000,WINDOW=30*MINUTE
+const MINUTE=60000,BUCKETS=30,WINDOW=BUCKETS*MINUTE
 export interface LiveRow { label:string; visitors:number; previous:number; metro_code?:string|null; metro_name?:string|null; place?:Place|null }
 const current=`SELECT DISTINCT day,visitor FROM vane_events WHERE site_id=?1 AND kind='pageview' AND visitor IS NOT NULL AND day>=?2 AND ((at>?3 AND at<=?4) OR (engaged_at>?3 AND engaged_at<=?4))`
 // The rail's live count beside the site name: the current visitors alone.
@@ -40,11 +40,37 @@ const merged=(now:{label:string,visitors:number}[],then:{label:string,visitors:n
  return labels.map(label=>({label,visitors:find(now,label),previous:find(then,label)})).sort((a,b)=>b.visitors-a.visitors||b.previous-a.previous||a.label.localeCompare(b.label))
 }
 const metroRows=(now:{label:string,visitors:number,place:Place|null}[],then:{label:string,visitors:number,place:Place|null}[],naming:MetroNaming):LiveRow[]=>merged(now,then).map(row=>{const n=named(row.label,naming),place=now.find(r=>r.label===row.label)?.place??then.find(r=>r.label===row.label)?.place??null;return {...row,...n,place:n.metro_code&&!n.metro_name?place:null}})
+
+async function visitorsByMinute(env:Env,value:Site,start:number,now:number,zone:string) {
+ const earliest=start-CURRENT_MS
+ // A signal makes its visitor active at the end of its own minute and the next four.
+ // Deduplicate overlapping page loads and retained engagement timestamps by day and visitor,
+ // the same identity used by the live count. Only aggregate counts leave D1.
+ const buckets=await rows<{b:number,n:number}>(env,`WITH RECURSIVE recent AS MATERIALIZED (
+  SELECT day,visitor,at,engaged_at FROM vane_events
+  WHERE site_id=?1 AND kind='pageview' AND visitor IS NOT NULL AND day>=?2
+    AND ((at BETWEEN ?3 AND ?4) OR (engaged_at BETWEEN ?3 AND ?4))
+ ), activity AS (
+  SELECT day,visitor,at AS signal FROM recent WHERE at BETWEEN ?3 AND ?4
+  UNION ALL SELECT day,visitor,engaged_at FROM recent WHERE engaged_at BETWEEN ?3 AND ?4
+ ), offsets(i) AS (
+  SELECT 0 UNION ALL SELECT i+1 FROM offsets WHERE i+1<${CURRENT_MS/MINUTE}
+ ), active AS (
+  SELECT DISTINCT CAST((signal-?3)/${MINUTE} AS INTEGER)+i-${CURRENT_MS/MINUTE} AS b,day,visitor
+  FROM activity CROSS JOIN offsets
+ ) SELECT b,COUNT(*) AS n FROM active WHERE b>=0 AND b<${2*BUCKETS} GROUP BY b`,value.id,localDay(start-86400000,zone),earliest,now)
+ return new Map(buckets.map(({b,n})=>[b,Number(n)]))
+}
+
 export async function realtime(env:Env,value:Site,now:number) {
- const hosts=(value.config.origins??[]).length>0,zone=value.config.timeZone??'UTC',start=Math.floor(now/MINUTE)*MINUTE-29*MINUTE
- const [present,past,naming,minutes]=await Promise.all([live(env,value,now,hosts),live(env,value,now-WINDOW,hosts),metroNaming(env,[value.id]),
+ const hosts=(value.config.origins??[]).length>0,zone=value.config.timeZone??'UTC',start=Math.floor(now/MINUTE)*MINUTE-(BUCKETS-1)*MINUTE
+ const [present,past,naming,visitors,minutes]=await Promise.all([live(env,value,now,hosts),live(env,value,now-WINDOW,hosts),metroNaming(env,[value.id]),visitorsByMinute(env,value,start-WINDOW,now,zone),
   rows<{b:number,n:number}>(env,`SELECT CAST((at-?2)/${MINUTE} AS INTEGER) AS b,COUNT(*) AS n FROM vane_events WHERE site_id=?1 AND kind='pageview' AND at>=?2 AND at<=?3 GROUP BY b`,value.id,start-WINDOW,now)])
  const format=new Intl.DateTimeFormat('en-US',{timeZone:zone,hourCycle:'h23',hour:'2-digit',minute:'2-digit'}),at=(b:number)=>Number(minutes.find(r=>Number(r.b)===b)?.n??0)
- const series=Array.from({length:30},(_,i)=>({label:format.format(start+i*MINUTE),pageviews:at(i+30),previousLabel:format.format(start-WINDOW+i*MINUTE),previous:at(i)}))
+ const series=Array.from({length:BUCKETS},(_,i)=>({
+  label:format.format(start+i*MINUTE),pageviews:at(i+BUCKETS),visitors:i===BUCKETS-1?present.current:visitors.get(i+BUCKETS)??0,
+  previousLabel:format.format(start-WINDOW+i*MINUTE),previous:at(i),previousVisitors:i===BUCKETS-1?past.current:visitors.get(i)??0,
+ }))
  return {now,timeZone:zone,currentVisitors:present.current,previousCurrentVisitors:past.current,pageviews:series.reduce((n,m)=>n+m.pageviews,0),previousPageviews:series.reduce((n,m)=>n+m.previous,0),minutes:series,pages:merged(present.pages,past.pages),sources:merged(present.sources,past.sources),locations:merged(present.locations,past.locations),metros:metroRows(present.metros,past.metros,naming),metroLabels:naming.labels}
 }
+export type Realtime = Awaited<ReturnType<typeof realtime>>

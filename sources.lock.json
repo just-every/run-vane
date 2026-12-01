@@ -4363,7 +4363,7 @@
       "executable": false
     },
     "src/vane/realtime.ts": {
-      "sha256": "aec03b4286fc5e63ef1f749cfa00d69206766e8f37402136a277754d345f7cb1",
+      "sha256": "f62a48446ad3ce69e31c19bdddcbdb4b3b5e49038c90c1ad1c9616e4c3598953",
       "executable": false
     },
     "src/vane/reports.ts": {
@@ -4679,7 +4679,7 @@
       "executable": false
     },
     "src/vane/views/realtime.ts": {
-      "sha256": "01714c95819a5ad51fe0204ed0b73d5f1828ca2dcef07cdce21e1eed4495a896",
+      "sha256": "b34f39b29174ac7f68084767a7591bc537faff66a88948385cbcff8229a1649b",
       "executable": false
     },
     "src/vane/views/report-settings.ts": {
