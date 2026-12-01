@@ -23,7 +23,9 @@ test('Weekly local opportunities cite exact native figures and linked drafts and
   assert.equal((await a.post('/api/vane/collect',a.event(id,{path}),'',{'origin':'https://fern.example','cf-connecting-ip':`198.51.100.${i+1+['/','/pricing','/guide'].indexOf(path)*5}`})).status,202)
  }
  await a.clock(Date.parse('2026-10-20T12:00:00Z'))
- const r=await json(await a.post('/api/vane/agent/brief',{siteId:id,to:'2026-10-12'},a.owner))
+ const requestBrief=()=>a.post('/api/vane/agent/brief',{siteId:id,to:'2026-10-12'},a.owner).then(response=>json(response))
+ const [r,concurrent]=await Promise.all([requestBrief(),requestBrief()])
+ assert.equal(concurrent.id,r.id)
  assert.equal(r.opportunities.length,3);assert.equal(r.shortfall,null)
  for(const o of r.opportunities){assert.equal(o.type,'entry-exit');assert.deepEqual(o.figures,{entries:5,exits:5});const linked=await json(await a.request(o.draft,{headers:{cookie:a.owner}}));assert.equal(linked[0].id,o.draftId);assert.equal(linked[0].state,'draft-only')}
  const repeat=await json(await a.post('/api/vane/agent/brief',{siteId:id,to:'2026-10-12'},a.owner));assert.equal(repeat.id,r.id)
@@ -37,6 +39,104 @@ test('Result assessment refuses local drafts as shipped changes',async t=>{
  const a=await installation();t.after(()=>a.close());const id=await a.addSite();await a.clock(Date.parse('2026-10-20T12:00:00Z'))
  const made=await json(await a.post('/api/vane/agent/draft',draft(id),a.owner),201)
  const r=await json(await a.post('/api/vane/agent/measure',{siteId:id,fixId:made.id,from:'2026-10-12',to:'2026-10-19',comparedFrom:'2026-10-05',comparedTo:'2026-10-12'},a.owner),409);assert.equal(r.error,'change')
+})
+
+test('A tagged newsletter above its site average produces one local resend draft linked from the owner’s weekly report',async t=>{
+ const a=await installation();t.after(()=>a.close())
+ const id=await a.addSite({paths:[],timeZone:'America/New_York'}),otherSite=await a.addSite({name:'Other business',origin:'https://other.example'})
+ const owner={headers:{cookie:a.owner}},viewer=await a.invite('reader@example.test','member')
+ await a.clock(Date.parse('2026-10-06T12:00:00Z'))
+ const schedule={operation:'report.subscribe',siteId:id,frequency:'weekly',weekday:'1',hour:'8'}
+ assert.equal((await a.form(schedule,a.owner)).status,303)
+ assert.equal((await a.form({...schedule,email:'stakeholder@example.test'},a.owner)).status,303)
+ const newsletter='october-news <fall>'
+ let visitor=0
+ for(const {campaign,medium,visits,conversions} of [
+  {campaign:newsletter,medium:'email',visits:5,conversions:4},
+  {campaign:newsletter,medium:'cpc',visits:2,conversions:0},
+  {campaign:'paid-offer',medium:'cpc',visits:5,conversions:4},
+  {campaign:'slow-news',medium:'newsletter',visits:5,conversions:0},
+  {campaign:null,medium:'email',visits:3,conversions:3},
+ ])for(let i=0;i<visits;i++){
+  const headers={origin:'https://fern.example','cf-connecting-ip':`198.51.100.${++visitor}`},at=Date.parse('2026-10-06T13:00:00Z')+visitor*60000
+  await a.clock(at)
+  assert.equal((await a.post('/api/vane/collect',a.event(id,{path:'/campaign',campaign,utm:{medium}}),'',headers)).status,202)
+  if(i<conversions){
+   await a.clock(at+1000)
+   assert.equal((await a.post('/api/vane/collect',a.event(id,{path:'/thanks'}),'',headers)).status,202)
+  }
+ }
+ const before=a.sentMail.length
+ await a.clock(Date.parse('2026-10-12T12:01:00Z'));await a.scheduled()
+ const work=()=>a.request('/api/vane/agent/work?siteId='+id,owner).then(json)
+ const records=await work(),brief=records.find(w=>w.kind==='brief'),resends=brief.opportunities.filter(o=>o.resend)
+ assert.equal(resends.length,1)
+ const [opportunity]=resends,[saved]=await json(await a.request(opportunity.draft,owner))
+ assert.equal(saved.state,'draft-only')
+ assert.equal(saved.target,'mango')
+ assert.deepEqual(saved.figures,{visits:5,conversions:4,rate:80,siteRate:55})
+ const sendAt=Date.parse('2026-10-15T13:00:00Z')
+ assert.deepEqual(saved.resend,opportunity.resend)
+ assert.equal(saved.resend.campaign,newsletter)
+ assert.equal(saved.resend.timeZone,'America/New_York')
+ assert.equal(saved.resend.sendAt,sendAt)
+ assert.match(saved.resend.audience,/only recipients of the original campaign with no recorded open/)
+ assert.match(saved.resend.audience,/Exclude unsubscribed and suppressed addresses/)
+ assert.deepEqual(await json(await a.request('/api/vane/agent/work?'+new URLSearchParams({siteId:otherSite,id:saved.id}),owner)),[])
+ assert.equal((await a.request(opportunity.draft,{headers:{cookie:viewer}})).status,403)
+
+ const mails=a.sentMail.slice(before)
+ assert.deepEqual(mails.map(m=>m.to[0]).sort(),['owner@example.test','stakeholder@example.test'])
+ assert.ok(mails.every(m=>m.subject.includes('weekly report, ')))
+ const ownerMail=mails.find(m=>m.to[0]==='owner@example.test'),otherMail=mails.find(m=>m.to[0]==='stakeholder@example.test')
+ const link=ownerMail.text.match(/Review newsletter resend draft: (\S+)/)?.[1]
+ const reviewPath=`/app/sites/${id}?section=settings&brief=${brief.id}&resend=${saved.id}#newsletter-resend-${saved.id}`
+ assert.equal(link,a.origin+reviewPath)
+ assert.ok(ownerMail.html.includes(`href="${link.replaceAll('&','&amp;')}">Review newsletter resend draft</a>`))
+ assert.doesNotMatch(otherMail.text+otherMail.html,/newsletter-resend-|Review newsletter resend draft/)
+ assert.doesNotMatch(await (await a.request(reviewPath.split('#')[0],{headers:{cookie:viewer}})).text(),/newsletter-resend-|october-news/)
+
+ await a.scheduled()
+ await a.clock(sendAt+60000);await a.scheduled()
+ assert.deepEqual((await work()).filter(w=>w.kind==='draft'&&w.resend).map(w=>w.id),[saved.id])
+ assert.equal(a.sentMail.length,before+2,'only the two weekly reports were sent')
+
+ const {context}=await browse(t,a)
+ const {pathname,search,hash}=new URL(link)
+ const page=await context.newPage(),review=page.locator(hash)
+ const signInRedirect=await a.request(pathname+search)
+ assert.equal(signInRedirect.status,303)
+ const signInUrl=new URL(signInRedirect.headers.get('location'),a.origin)
+ assert.equal(signInUrl.pathname,'/signin')
+ await page.goto(signInUrl.href)
+ const returnTo=await page.locator('form[action="/auth/magic-link"] input[name="returnTo"]').inputValue()
+ assert.equal(returnTo,reviewPath)
+ const email='owner@example.test'
+ assert.equal((await a.post('/auth/magic-link',{email,returnTo})).status,202)
+ const signIn=a.sentMail.at(-1).html.match(/href="([^"]*\/auth\/confirm\?token=[^"]+)"/)?.[1]
+ assert.ok(signIn,'the owner receives the sign-in email')
+ const token=new URL(signIn,a.origin).searchParams.get('token')
+ const confirmed=await a.post('/auth/confirm',{token})
+ assert.equal(confirmed.status,303)
+ assert.equal(confirmed.headers.get('location'),reviewPath)
+ await context.addCookies(a.cookieOf(confirmed).split('; ').map(pair=>{const i=pair.indexOf('=');return {name:pair.slice(0,i),value:pair.slice(i+1),url:a.origin}}))
+ for(const width of [1440,390]){
+  await page.setViewportSize({width,height:1000});await page.goto(link)
+  assert.equal(await review.getByRole('heading',{name:`Draft a newsletter resend for ${newsletter}`}).count(),1)
+  assert.match(await review.locator('dl').innerText(),/Visits\s+5\s+Converting visits\s+4\s+Conversion rate \(%\)\s+80\s+Site conversion rate \(%\)\s+55/)
+  assert.equal(await review.locator('time').innerText(),'Thu, Oct 15, 9:00 AM (America/New_York)')
+  assert.match(await review.innerText(),/no recorded open/)
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
+ }
+ const restored=await installation();t.after(()=>restored.close())
+ await json(await restored.post('/api/vane/restore',{archive:await a.archive()},restored.owner))
+ assert.deepEqual(await json(await restored.request(opportunity.draft,{headers:{cookie:restored.owner}})),[saved])
+ assert.match(await (await restored.request(pathname+search,{headers:{cookie:restored.owner}})).text(),/Draft a newsletter resend for october-news &lt;fall&gt;/)
+
+ await json(await a.post('/api/vane/agent/dismiss',{siteId:id,type:'campaign'},a.owner))
+ await page.reload()
+ assert.equal(await review.count(),0)
+ assert.equal(await page.getByText('This newsletter resend draft is no longer available.').count(),1)
 })
 test('Anomaly pursuit attaches movement evidence, preserves the open item and waits for a person to confirm expected traffic',async t=>{
  const a=await installation();t.after(()=>a.close());const id=await a.addSite(),made={id:'synthetic-vane-3'}
