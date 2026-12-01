@@ -3915,7 +3915,7 @@
       "executable": false
     },
     "src/vane/custom-events.ts": {
-      "sha256": "3e60e6e9b710bb576c6ac9038a27e41010ac59f41f8c05a8f3e2a670502718e8",
+      "sha256": "e262be1735a82139241da726499c714118774ee764dda9762c4cc3fa2cba887c",
       "executable": false
     },
     "src/vane/custom-reports.ts": {
@@ -5083,7 +5083,7 @@
       "executable": false
     },
     "tests/vane-conversions.mjs": {
-      "sha256": "2e07d28d04108d5f3cd835f163e9e393c7748c233fbac5782270171c3be9014b",
+      "sha256": "bef93a8fd855995354c2a039ee03a97557a89a4c4a3a7954e1ea7ea3a5e20d51",
       "executable": false
     },
     "tests/vane-helpers.mjs": {

@@ -202,6 +202,18 @@ test('CONV-007 a test purchase through the standard ecommerce events fills the r
  const html=unlinked(await (await a.request(`/app/sites/${id}?section=report&from=${day}&to=${to}`,owner)).text())
  for(const row of ['<th scope="row">Fern tee</th><td>TEE-1</td><td>Shirts</td><td class="vane-number">2</td>','$50.00','€20.00','$12.50','data-funnel="Ecommerce"','<th scope="row">4. event:Purchase</th><td class="vane-number">1</td>'])assert.ok(html.includes(row),row)
  assert.ok((await (await a.request('/api/vane/inventory?siteId='+id,owner)).json()).fields.some(f=>f.table==='vane_ecommerce_lines'))
+ const concurrentId=crypto.randomUUID()
+ const attempts=Array.from({length:8},(_,i)=>({
+  id:concurrentId,page:i%2?pageId:retriedPage,name:'Purchase',currency:'USD',
+  items:i%2?[tee(),mug]:[tee()],props:{['attempt-'+i]:'checkout',discarded:'https://example.test'},
+ }))
+ const results=await Promise.all(attempts.map(custom))
+ assert.deepEqual(results.map(r=>r.status).sort(),[200,200,200,200,200,200,200,202])
+ const winner=results.findIndex(r=>r.status===202),stored=await a.dump(),eventId=id+':'+concurrentId
+ assert.equal(stored.vane_custom_events.find(e=>e.id===eventId).page_id,id+':'+attempts[winner].page)
+ assert.deepEqual(stored.vane_event_props.filter(p=>p.event_id===eventId).map(p=>p.key),['attempt-'+winner])
+ assert.deepEqual(stored.vane_ecommerce_lines.filter(l=>l.event_id===eventId).map(l=>l.sku).sort(),attempts[winner].items.map(l=>l.sku).sort())
+ assert.equal(stored.vane_exclusions.find(e=>e.site_id===id&&e.reason==='dropped-property').count,1)
 })
 test('EXPERIMENT-001 a seeded 20% lift reaches significance with the expected interval once powered, a null test never does, a skewed exposure split triggers the mismatch warning, and the script applies and reports its variant',async t=>{
  const a=await withApp(t),owner={headers:{cookie:a.owner}},id=await a.addSite({paths:[],goals:{signup:'/signup',demo:'/demo'},experiments:'lift = /pricing > signup : control, cheaper\nnull = /pricing > demo : a, b\nskew = /pricing > signup : left, right'})
