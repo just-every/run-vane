@@ -167,11 +167,11 @@
       "executable": false
     },
     "base-copies.json": {
-      "sha256": "8173fa57499f730df952c500e0487a33341b71f4a8adfa76d49e3c343dc60758",
+      "sha256": "78f7b347b39307c38e5a0e5f1e27fb68364d6b6f60e5ae438ce26456d7fd6c56",
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "f7e62be1cb098bc52435a192e3afeede25effd31e00c821b4c774bb633ea18d6",
+      "sha256": "5fea5c84d67831961e931e47270f961694e7ad8339d12b48ea33f5eb426da0a9",
       "executable": false
     },
     "CLAUDE.md": {
@@ -731,7 +731,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "1745bc3433f5f32cd7094376760660c982a589097bac18ec52c66a954a4cbc36",
+      "sha256": "505594e6b8c3c4d64d22601b3968e8f12b7afa5b9b0f9910495e85e7236029cc",
       "executable": false
     },
     "packaging.json": {
@@ -739,7 +739,7 @@
       "executable": false
     },
     "pnpm-lock.yaml": {
-      "sha256": "eb144906219b5601512b07d2d666e4f14cd9dd9b47d5acd1c19c55474627ac85",
+      "sha256": "fdb69d0f9857ad1ced73eba123f8f19624387b394a0ab26ad825c77f687822b1",
       "executable": false
     },
     "public/apple-touch-icon.png": {
@@ -1055,7 +1055,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "e8d8c0915c9b8bb4d1dba842cf926941fe1f4f008269a57fcf5a2c05742e7142",
+      "sha256": "981a9204ed7958901df8cd8a961400b59626176613678c17fbf6f301f96c941d",
       "executable": false
     },
     "rer-project.json": {
@@ -1271,7 +1271,7 @@
       "executable": false
     },
     "scripts/installer/remote-import.mjs": {
-      "sha256": "0836e9aeac4e7ed469c318a9b56de407032a1dad26355d3bb1ebd2a6e554675a",
+      "sha256": "7b9b6e583871e3b1a530fff165f08c78c19a2cd824bcf73a20147935cf20f78c",
       "executable": false
     },
     "scripts/installer/seed.mjs": {
@@ -1455,7 +1455,7 @@
       "executable": false
     },
     "src/modules/agent-door/ADOPTING.md": {
-      "sha256": "d97158c4d9af9a00a83b0f8a0dc52b80272858f5bea6ac509c4d093f67e7fb55",
+      "sha256": "01cf396d792a748386c72cefb89f48a4454db48752e42fe35c5bb0153d487506",
       "executable": false
     },
     "src/modules/agent-door/approval-execution.ts": {
@@ -1483,7 +1483,7 @@
       "executable": false
     },
     "src/modules/agent-door/CLAUSES.md": {
-      "sha256": "ff30ac96f6113acccb8e382e340521c82bd13befdee0ed0114025735f1d2d4d6",
+      "sha256": "62281acddb1dccf99acc264b1415ea83d2d9716bbffbd3f2c5fd9868764be4e6",
       "executable": false
     },
     "src/modules/agent-door/company-policy.ts": {
@@ -1531,7 +1531,7 @@
       "executable": false
     },
     "src/modules/agent-door/conformance/index.mjs": {
-      "sha256": "c2a966a064e2d288bbb1242cbaf11d87d3104901a886b97493e7ecb21d4f50f0",
+      "sha256": "642d1208bd4d7c4e9c8d5414bc372be40ff8ed8215453ae9a6f3a394bb4be585",
       "executable": false
     },
     "src/modules/agent-door/conformance/injection.mjs": {
@@ -1567,7 +1567,7 @@
       "executable": false
     },
     "src/modules/agent-door/conformance/policy-phases.mjs": {
-      "sha256": "143cab8fb590e754bb544fbff411432e5501004bef876ab656cfa49b3c300adc",
+      "sha256": "e3f6b7fd4321ce7435cb9ee6078114ba57366ae11c4adca553ccdb8be884f96d",
       "executable": false
     },
     "src/modules/agent-door/conformance/protocol.mjs": {
@@ -1639,7 +1639,7 @@
       "executable": false
     },
     "src/modules/agent-door/credentials.ts": {
-      "sha256": "3ba1d15f58c9ccbe69825a24abd1bfb82efffb299e0204109b4f8a1c68066500",
+      "sha256": "32c3b0f70ddaf5ef4d5725f90053e6ca083758e30007e00a05025b3f010ff43b",
       "executable": false
     },
     "src/modules/agent-door/erasure.ts": {
@@ -1675,7 +1675,7 @@
       "executable": false
     },
     "src/modules/agent-door/operator-people.ts": {
-      "sha256": "9878f26eebeca27cb7f4e10040ee48d307167e018f68f83ed5119e7b0c1e1517",
+      "sha256": "c07a80ef6acac4c105d8672af5cce121642b0a1e3532e72eeaf54066db7a9aae",
       "executable": false
     },
     "src/modules/agent-door/page-style.ts": {
@@ -1739,7 +1739,7 @@
       "executable": false
     },
     "src/modules/agent-door/README.md": {
-      "sha256": "2e3481a3e08210c92adfed6e33389553ff6ed74ff4518b49f29d6c1d3e3e6efd",
+      "sha256": "dd854afd1e1de7cf1201c9450295fbe1745616129ede066454d9bfe9d6da3478",
       "executable": false
     },
     "src/modules/agent-door/registry.ts": {

@@ -1,7 +1,6 @@
 import { RerError } from '@runeditrun/rer/errors';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
-import { getPlatformProxy, unstable_splitSqlQuery } from 'wrangler';
 import { parseJsonc } from '@runeditrun/rer/jsonc';
 import { createPortability, readArchive, PortabilityError } from '@runeditrun/rer/modules/portability';
 import { fileRecords, importArchive } from '@runeditrun/rer/modules/portability/files';
@@ -36,6 +35,8 @@ export async function remoteImport({ root, path, journal, platform, legacyRecove
  }), { mode: 0o600, flag: 'wx' });
  let proxy;
  try {
+  // Loading Wrangler with proxy settings changes the process-wide fetch dispatcher.
+  const { getPlatformProxy, unstable_splitSqlQuery } = await import('wrangler');
   proxy = await getPlatformProxy({ configPath, remoteBindings: true });
   const declaration = platformMigrationDeclaration();
   const plan = await appliedMigrations(root, proxy.env.DB, 'DB', declaration, unstable_splitSqlQuery);

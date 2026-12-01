@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2 — 2026-12-01
+
+Cloudflare deploys can upload D1 migrations behind an HTTPS proxy and install the five-minute schedule for email reports and daily salt cleanup. Redeploy the existing Worker to apply the trigger.
+
 ## 0.1.1 — 2026-11-30
 
 A company's own agent can now connect to Vane: the agent door lists the sites its person may open and queries their statistics exactly as the Stats API answers, under company policy, Pause, audit and idempotency. Adds migrations 0117 to 0121; no shipped migration changes.
