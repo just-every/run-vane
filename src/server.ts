@@ -9,6 +9,7 @@ import { sync as syncBing } from './vane/bing'
 import { withDemo } from './modules/demo/index.mjs'
 import { seedDemo } from './demo'
 import { collector } from './vane/collect'
+import { wordpressPluginResponse } from './vane/wordpress'
 import { perfResponse } from './vane/performance'
 import { methodologyResponse } from './vane/methodology'
 import { publicStatsResponse } from './vane/public'
@@ -77,6 +78,8 @@ export default withDemo({
     const collected = await collector(request, env)
     if (collected) return collected
     if (proxied) return new Response(null, {status:404})
+    const plugin = wordpressPluginResponse(request)
+    if (plugin) return plugin
     const evidence = await evidenceDoor(request, runtimeBindings(env))
     if (evidence) return evidence
     const annotated = await annotationDoor(request, runtimeBindings(env))
