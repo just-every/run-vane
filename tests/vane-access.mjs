@@ -189,7 +189,9 @@ test('INSTALL-001 Verify installation names the exact cause of each failure and 
  a.fixtureSites['https://fern.example']=home(script(),{'content-security-policy':`default-src 'self'; script-src 'self' ${a.origin}`})
  assert.match(await verify(),/Content Security Policy does not allow connections to http:\/\/127\.0\.0\.1:8787/)
  a.fixtureSites['https://fern.example']=()=>new Response(null,{status:301,headers:{location:'https://www.fern.example/'}});a.fixtureSites['https://www.fern.example']=home(script())
+ const beforeRedirect=a.egress.length
  assert.match(await verify(),/moved to https:\/\/www\.fern\.example, but this site is registered for https:\/\/fern\.example/)
+ assert.deepEqual(a.egress.slice(beforeRedirect),['https://fern.example/'],'an unregistered redirect is never fetched')
  const consentSite=await a.addSite({origin:'https://consent.example',consent:'required'}),pathSite=await a.addSite({origin:'https://paths.example',paths:['/thanks'],goals:{}})
  a.fixtureSites['https://consent.example']=home(script(consentSite));a.fixtureSites['https://paths.example']=home(script(pathSite))
  assert.match(await verify(consentSite),/requires consent, but https:\/\/consent\.example\/ never sets window\.vaneConsent/)
@@ -199,6 +201,20 @@ test('INSTALL-001 Verify installation names the exact cause of each failure and 
  assert.equal((await a.collect(a.event(id))).status,202)
  assert.match(await pending,/^Installation verified: the script is on https:\/\/fern\.example\/ and its first event has arrived\.$/)
  assert.equal((await (await a.request('/api/vane/sites',owner)).json()).find(site=>site.id===id).awaitingFirstEvent,false)
+ const serveHome=a.fixtureSites['https://fern.example']
+ a.fixtureSites['https://fern.example']=request=>{
+  const path=new URL(request.url).pathname
+  if(path==='/')return serveHome()
+  const remaining=Number(path.slice('/redirect-'.length))
+  return new Response(null,{status:302,headers:{location:remaining===1?'/':'/redirect-'+(remaining-1)}})
+ }
+ const check=async path=>(await a.post('/api/vane/install-check',{siteId:id,path},a.owner)).json()
+ const beforeChain=a.egress.length
+ assert.equal((await check('/redirect-5')).state,'verified')
+ assert.deepEqual(a.egress.slice(beforeChain).map(url=>new URL(url).pathname),['/redirect-5','/redirect-4','/redirect-3','/redirect-2','/redirect-1','/'])
+ const beforeLimit=a.egress.length
+ assert.equal((await check('/redirect-6')).cause,'unreachable')
+ assert.deepEqual(a.egress.slice(beforeLimit).map(url=>new URL(url).pathname),['/redirect-6','/redirect-5','/redirect-4','/redirect-3','/redirect-2','/redirect-1'])
 })
 test('PRIVACY-002 GPC and DNT stop collection, an owner-enabled field-free counter shows their share, and settings and the methodology page state the stance',async t=>{
  const a=await withApp(t),owner={headers:{cookie:a.owner}},counted=await a.addSite({signalCounter:true}),quiet=await a.addSite({origin:'https://quiet.example'})

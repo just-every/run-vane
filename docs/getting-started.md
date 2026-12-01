@@ -42,7 +42,9 @@ When consent is required, load the script after consent and set `window.vaneCons
 
 `rer dev` runs Vane on your own computer at `http://127.0.0.1`. Chrome does not let a page served from a public website send requests to `127.0.0.1` or `localhost` (Local Network Access) unless the visitor allows it, so a tag pasted into your live website does not reach a local Vane, and the page shows no error. To try the script locally, serve a test page from your computer as well: for example, put the tag in an `index.html` in an empty folder, run `npx serve` there, and add a site whose origin is that page's exact address, such as `http://localhost:3000`. For your live website, deploy Vane and copy the tag from the deployed installation.
 
-Owners and administrators can then choose **Verify installation**. Vane loads your homepage, checks the script, its site ID, your origin, your Content Security Policy, the consent flag and the path, and names the exact cause of any failure. It then waits up to 60 seconds for the homepage's first page load, so open it in another tab while it waits. Until a first page load arrives, the site shows **Awaiting first event** on the sites overview.
+Owners and administrators can then choose **Verify installation**. Enter a path on your registered site or leave the default `/` for the homepage. Vane checks the script, its site ID, your origin, your Content Security Policy, the consent flag and the path. It then waits up to 60 seconds for a tracked pageview, so open the page in another tab while it waits. Until a first page load arrives, the site shows **Awaiting first event** on the sites overview.
+
+The **Static site setup** links in Settings show how to install the tag and count form submissions on Netlify, Vercel and GitHub Pages. For a GitHub Pages project at `https://you.github.io/repository/`, register `https://you.github.io` and verify `/repository/`.
 
 Visit a page, then `/thanks?utm_campaign=launch`. A load of `/thanks` counts as the `signup` goal. You do not need a second event script.
 

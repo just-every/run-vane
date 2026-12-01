@@ -1,8 +1,9 @@
 import test from 'node:test'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
+import { setTimeout as delay } from 'node:timers/promises'
 import { chromium, expect } from '@playwright/test'
-import { assert, DESKTOP_CHROME, installation } from './vane-helpers.mjs'
+import { assert, DESKTOP_CHROME, fixture, installation, movein } from './vane-helpers.mjs'
 
 async function listen(t, handler, hostname = '127.0.0.1') {
   const server = createServer(handler)
@@ -35,12 +36,15 @@ test('INSTALL-004: copy each static host guide into a fixture, verify its first 
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
   const context = await browser.newContext({ userAgent: DESKTOP_CHROME })
+  const visitorContext = await browser.newContext({ userAgent: DESKTOP_CHROME })
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: app.origin })
   const [name, value] = app.owner.split('=')
   await context.addCookies([{ name, value, url: app.origin }])
 
   for (const [host, path] of [['Netlify', '/'], ['Vercel', '/'], ['GitHub Pages', '/repository/']]) {
     await t.test(host, async t => {
+      const projectSite = host === 'GitHub Pages'
+      const alternateOrigin = 'https://alternate.example'
       let html = ''
       const checks = []
       const submissions = []
@@ -64,9 +68,12 @@ test('INSTALL-004: copy each static host guide into a fixture, verify its first 
       }, 'localhost')
       app.fixtureSites[origin] = request => fetch(request.url, { headers: request.headers, redirect: 'manual' })
 
-      const id = await app.addSite({ name: `${host} fixture`, origin, paths: [path], goals: {} })
+      const id = await app.addSite({
+        name: `${host} fixture`, origin, paths: [projectSite ? '/repository/**' : path], goals: {},
+        origins: projectSite ? [alternateOrigin] : [],
+      })
       const settings = await context.newPage()
-      const visitor = await context.newPage()
+      const visitor = await visitorContext.newPage()
       t.after(() => Promise.all([settings.close(), visitor.close()]))
 
       await settings.goto(`${app.origin}/app/sites/${id}?section=settings`)
@@ -74,6 +81,8 @@ test('INSTALL-004: copy each static host guide into a fixture, verify its first 
       const heading = settings.getByRole('heading', { name: `Install Vane on ${host}`, exact: true })
       await expect(heading).toBeVisible()
       const guide = heading.locator('..')
+      await guide.getByRole('link', { name: 'this site’s consent settings' }).click()
+      await expect(settings.locator('#install-consent')).toBeInViewport()
       const copy = async label => {
         const button = guide.getByRole('button', { name: label, exact: true })
         await button.click()
@@ -85,23 +94,47 @@ test('INSTALL-004: copy each static host guide into a fixture, verify its first 
       const form = await copy('Copy form example')
       if (host === 'Netlify') assert.match(form, /name="contact".*data-netlify="true"/)
       else assert.match(form, /action="https:\/\/forms\.example\/submit"/)
+      const reportLink = async name => {
+        const url = new URL(await guide.getByRole('link', { name }).getAttribute('href'), app.origin)
+        url.searchParams.set('from', '2026-10-05')
+        url.searchParams.set('to', '2026-10-06')
+        return url.href
+      }
+      const pagesReport = await reportLink('Report → Pages')
+      const goalsReport = await reportLink('Report → Goals')
       html = `<!doctype html><html lang="en"><head><title>${host} fixture</title>${script}</head><body>${form.replace('https://forms.example/submit', origin + '/submit')}</body></html>`
 
-      if (host === 'GitHub Pages') {
+      if (projectSite) {
         const check = async path => (await app.post('/api/vane/install-check', { siteId: id, path }, app.owner)).json()
         assert.equal((await check()).cause, 'unreachable', 'the project has no site at the host root')
+        const egressBefore = app.egress.length
         assert.equal((await check('//other.example/repository/')).cause, 'invalid_path')
-        assert.ok(!app.egress.includes('http://other.example/repository/'))
+        assert.equal(app.egress.length, egressBefore)
+
+        const history = [{ ...fixture.data[0], urlPath: path }]
+        const { applied } = await movein(app, id, { data: history, count: 1, page: 1, pageSize: 1 })
+        assert.equal(applied.complete, true)
+        await app.clock(Date.parse('2026-10-01T12:00:00Z'))
+        assert.equal((await app.collect(app.event(id, { path }), alternateOrigin)).status, 202)
+        await app.clock(Date.parse('2026-10-05T12:00:00Z'))
       }
 
       const pageview = visitor.waitForResponse(r => r.url() === app.origin + '/api/vane/collect' && r.request().method() === 'POST')
-      const checkResponse = settings.waitForResponse(r => r.url() === app.origin + '/app/action' && r.request().method() === 'POST')
+      let checkFinished = false
+      const checkResponse = settings.waitForResponse(r => r.url() === app.origin + '/app/action' && r.request().method() === 'POST').then(response => {
+        checkFinished = true
+        return response
+      })
       await guide.getByRole('link', { name: 'Verify installation' }).click()
       await settings.getByRole('textbox', { name: 'Page path to verify' }).fill(path)
       await Promise.all([
         settings.getByRole('button', { name: 'Verify installation' }).click(),
         (async () => {
           await expect.poll(() => checks.length).toBe(1)
+          if (projectSite) {
+            await delay(1_100)
+            assert.equal(checkFinished, false, 'imported and other-host pageviews do not verify this page')
+          }
           await visitor.goto(origin + path)
         })(),
       ])
@@ -120,13 +153,15 @@ test('INSTALL-004: copy each static host guide into a fixture, verify its first 
       await expect.poll(() => siteForms().map(event => event.status)).toEqual([202])
       assert.ok(!siteForms()[0].body.includes('fixture-only form content'))
 
-      await settings.goto(`${app.origin}/app/sites/${id}?section=report&from=2026-10-05&to=2026-10-06`)
-      const pages = settings.getByRole('table', { name: 'Top pages', exact: true })
-      const row = pages.getByRole('row').filter({ has: settings.getByRole('rowheader', { name: path, exact: true }) })
+      await settings.goto(pagesReport)
+      const pages = settings.locator('#pages').getByRole('table', { name: 'Top pages', exact: true })
+      const pageLabel = projectSite ? new URL(origin).hostname + path : path
+      const row = pages.getByRole('row').filter({ has: settings.getByRole('rowheader', { name: pageLabel, exact: true }) })
       const pageviewsColumn = (await pages.getByRole('columnheader').allTextContents()).indexOf('Pageviews')
       assert.ok(pageviewsColumn >= 0)
       await expect(row.locator('td, th').nth(pageviewsColumn)).toHaveText('1')
-      const event = settings.getByRole('table', { name: 'Custom events', exact: true }).getByRole('row', { name: /^Contact submitted/ })
+      await settings.goto(goalsReport)
+      const event = settings.locator('#goals').getByRole('table', { name: 'Custom events', exact: true }).getByRole('row', { name: /^Contact submitted/ })
       await expect(event.getByRole('cell').first()).toHaveText('1')
     })
   }
