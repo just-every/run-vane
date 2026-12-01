@@ -4819,7 +4819,7 @@
       "executable": false
     },
     "tests/demo.journey.mjs": {
-      "sha256": "62c8960dc88c61cfaa1b785a10efba9f3cec42a2609c60ed70326e3b4fe61dca",
+      "sha256": "756ba2a74af8780c3bef61cab617423d7293113725598799a21e9335fbede772",
       "executable": false
     },
     "tests/email-link.mjs": {
