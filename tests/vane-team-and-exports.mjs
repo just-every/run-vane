@@ -226,6 +226,30 @@ test('API-002 site search and page performance CSV links match the rows and comp
  }
 })
 
+test('API-002 search terms remain private and export formula-like text as literal CSV data',async t=>{
+ const a=await withApp(t),owner={headers:{cookie:a.owner}},id=await a.addSite({paths:[],searchParam:'q'})
+ const start=Date.parse('2026-03-10T10:00:00Z')
+ for(const [i,search] of ['=1+1','＝"tea, coffee"','=1+1','＝"tea, coffee"','one visitor only'].entries()){
+  await a.clock(start+i*1000)
+  const headers={origin:'https://fern.example','cf-connecting-ip':`192.0.2.${i<2?1:2}`,'user-agent':DESKTOP_CHROME}
+  assert.equal((await a.post('/api/vane/collect',a.event(id,{path:'/search',search}),'',headers)).status,202)
+ }
+ const report=await a.request(`/app/sites/${id}?section=report&from=2026-03-10&to=2026-03-11`,owner)
+ assert.equal(report.status,200)
+ const html=await report.text()
+ assert.ok(!html.includes('one visitor only'))
+ const link=html.match(/href="([^"]+)" data-csv="searchTerms"/)?.[1]
+ assert.ok(link)
+ const response=await a.request(link.replaceAll('&amp;','&'),owner)
+ assert.equal(response.status,200)
+ assert.equal(await response.text(),[
+  'term,searches,visitors,previous',
+  "'=1+1,2,2,0",
+  `"'＝""tea, coffee""",2,2,0`,
+  '',
+ ].join('\r\n'))
+})
+
 const sumBy=(rows,key,field)=>rows.reduce((m,r)=>({...m,[r[key]]:(m[r[key]]??0)+Number(r[field])}),{})
 test('API-002 a whole-site ZIP in Plausible\'s layout, the Looker Studio connector and a scheduled R2 export each match the dashboard and the declared schema; only the owner sets the export, with a sealed key, a public https endpoint and every run audited',async t=>{
  const a=await withApp(t),owner={headers:{cookie:a.owner}},id=await a.addSite({paths:[],goals:{signup:'/thanks'}}),other=await a.addSite({name:'Oak Store',origin:'https://oak.example'})
