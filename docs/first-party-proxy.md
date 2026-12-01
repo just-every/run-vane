@@ -8,7 +8,7 @@ Create a proxy connection for the site in Vane, select the public hostname and p
 <script defer src="/insights/script.js" data-site="YOUR_SITE_ID" data-api="/insights"></script>
 ```
 
-The public prefix is configurable. Keep `data-api` and the script URL on the same proxy. For a collection subdomain both values must be absolute, for example `https://stats.example.com/insights`. Keep the registered site origin as the website's origin, not the collection host.
+The public prefix is configurable. Set `data-api` to that path, such as `/insights`. For a collection subdomain, use an absolute script URL such as `https://stats.example.com/insights/script.js`. Keep the website's origin registered so the proxy can accept requests from it.
 
 ## The server credential
 
@@ -58,6 +58,8 @@ All upstream requests go to `INSTALLATION_ORIGIN/api/vane/proxy/CONNECTION_ID/SU
 
 Visitor country is a two-letter uppercase code. Region is a subdivision code; region and city headers are percent-encoded UTF-8, decoded once by the installation before normal derivation. The adapter has no logging or persistent visitor storage. Disable hosting-provider request logs, HTTP logs, drains, traces, analytics, Tail/Logpush and request inspection covering this route as well; disabling application console output alone does not disable provider access logs. The generated Worker configuration disables its own observability. The raw IP, user agent and location exist only while handling the request; the installation derives the ordinary report values before persistence.
 
-Verify every request uses the public path and that accepted events are labeled proxy traffic in Vane. Account-free adapter checks cover local HTTP forwarding and generated setup execution. The Cloudflare API-edge test covers same-account one-click routing and dedicated-host collision refusals, and the production Next journey executes the downloaded setup through a real browser. Live provider deployment and Chromium with default uBlock Origin/EasyPrivacy require separate evidence. Adapter success alone does not establish blocker resilience.
+In **Settings → First-party proxy**, select **Verify first-party collection** on the connection you set up. Open a page that uses its script, then select **refresh status** in Settings. The check stays pending until Vane accepts a fresh pageview through that connection. Use the coverage report to see the share of pageviews collected through a proxy.
+
+Account-free adapter checks cover local HTTP forwarding and generated setup execution. The Cloudflare API-edge test covers same-account one-click routing and dedicated-host collision refusals, and the production Next journey executes the downloaded setup through a real browser. Live provider deployment and Chromium with default uBlock Origin/EasyPrivacy require separate evidence. Adapter success alone does not establish blocker resilience.
 
 Forwarded region metadata is the country subdivision code used for regional consent. A region name unavailable from the trusted edge stays unknown; Vane never stores that raw code as a location name.
