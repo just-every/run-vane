@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { createServer } from 'node:http'
 import { assert, readFile, createHash, createHmac, crc32, createRequire, installation, appsScript, fixture, unlinked, withApp, DESKTOP_CHROME, browse, movein } from './vane-helpers.mjs'
 
 test('DASH-003 seeded visits give top, entry and exit pages with visitors, pageviews, bounce rate, time on page and conversion rate, and grouping by /blog/* sums the posts',async t=>{
@@ -422,6 +423,99 @@ test('DASH-002 events either side of the November daylight-saving change and mid
  const page=await context.newPage();await page.goto(a.origin+'/app',{waitUntil:'networkidle'})
  assert.equal(await page.getByRole('textbox',{name:'Time zone'}).inputValue(),'America/Chicago')
 })
+test('COVERAGE-001 an owner-recorded outage breaks the hourly goal chart between signup bursts while a tracked hour still shows zero',async t=>{
+ // A native HTTP bridge lets Chromium follow the form's ordinary redirects.
+ const server=createServer(async(req,res)=>{
+  try{
+   const chunks=[];for await(const chunk of req)chunks.push(chunk)
+   const response=await a.request(req.url,{method:req.method,headers:req.headers,...(req.method==='POST'?{body:Buffer.concat(chunks)}:{})})
+   res.writeHead(response.status,Object.fromEntries(response.headers))
+   res.end(Buffer.from(await response.arrayBuffer()))
+  }catch(error){res.destroy(error)}
+ })
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+ t.after(()=>new Promise(resolve=>{server.close(resolve);server.closeAllConnections()}))
+ const a=await installation({origin:`http://127.0.0.1:${server.address().port}`}),owner={headers:{cookie:a.owner}}
+ a.servesHttp=true
+ t.after(()=>a.close())
+ await a.clock(Date.parse('2026-10-12T12:00:00Z'))
+ const id=await a.addSite({timeZone:'America/Chicago'}),other=await a.addSite({origin:'https://oak.example',timeZone:'America/Chicago'})
+ const load=async(time,path)=>{
+  await a.clock(Date.parse(`2026-10-13T${time}:00Z`))
+  const response=await a.collect(a.event(id,{path}))
+  assert.equal(response.status,202,await response.clone().text())
+ }
+ for(const time of ['18:02','18:04','19:02','21:15','21:17','21:19'])await load(time,'/thanks')
+ await load('22:10','/')
+ await a.clock(Date.parse('2026-10-15T12:00:00Z'))
+ const {context}=await browse(t,a)
+ await context.addCookies(a.owner.split('; ').map(pair=>{const [name,...value]=pair.split('=');return {name,value:value.join('='),url:a.origin}}))
+ const page=await context.newPage()
+ await page.goto(a.origin+`/app/sites/${id}?section=settings`)
+ const outages=page.locator('#tracking-outages')
+ const submit=async name=>{
+  const [response]=await Promise.all([
+   page.waitForResponse(response=>new URL(response.url()).pathname==='/app/action'&&response.request().method()==='POST'),
+   outages.getByRole('button',{name}).click(),
+  ])
+  assert.equal(response.status(),303)
+ }
+ await outages.getByLabel('Outage starts (UTC)').fill('2026-10-13T19:12')
+ await outages.getByLabel('Outage ends (UTC)').fill('2026-10-13T20:05')
+ await submit('Record tracking outage')
+ await page.getByRole('status').filter({hasText:'Tracking outage recorded.'}).waitFor()
+ await outages.getByRole('table',{name:'Recorded tracking outages'}).waitFor()
+
+ const range='from=2026-10-13&to=2026-10-14&interval=hour&metric=conversions'
+ await page.goto(a.origin+`/app/sites/${id}?section=report&from=2026-10-13&to=2026-10-14&interval=hour`)
+ await page.getByRole('link',{name:'Chart goal conversions'}).click()
+ const chart=page.getByRole('img',{name:/Goal conversions by hour/})
+ const gaps=chart.locator('.vane-chart-outage')
+ assert.deepEqual(await gaps.evaluateAll(nodes=>nodes.map(node=>node.dataset.bucket)),['2026-10-13 14:00 CDT','2026-10-13 15:00 CDT'])
+ assert.ok(await gaps.first().isVisible())
+ assert.match(await page.getByRole('list',{name:'Tracking outages'}).innerText(),/Coverage gap.*2:12 PM CDT.*3:05 PM CDT/)
+ assert.equal(await chart.locator('polyline.vane-chart-line').count(),2,'the current line has separate runs on either side')
+ const point=hour=>chart.locator(`.vane-chart-point[data-bucket="2026-10-13 ${hour}:00 CDT"]`)
+ assert.equal(await point('13').getAttribute('data-value'),'2')
+ assert.equal(await point('14').count(),0,'a partially tracked hour can contain a signup and still be a gap')
+ assert.equal(await point('15').count(),0)
+ assert.equal(await point('16').getAttribute('data-value'),'3')
+ assert.equal(await point('17').getAttribute('data-value'),'0')
+
+ await page.getByText('Data table and notes',{exact:true}).click()
+ const table=page.getByRole('region',{name:'Chart data'})
+ const conversion=hour=>table.getByRole('rowheader',{name:`Oct 13, ${hour} PM CDT`,exact:true}).locator('..').locator('[data-metric="conversions"]')
+ for(const [hour,value] of [[1,'2'],[2,'Coverage gap'],[3,'Coverage gap'],[4,'3'],[5,'0']])assert.equal(await conversion(hour).innerText(),value)
+
+ const summary=async(siteId,query=range)=>(await a.request(`/api/vane/summary?siteId=${siteId}&${query}`,owner)).json()
+ const byHour=report=>report.series.slice(13,18).map(bucket=>bucket.conversions)
+ const report=await summary(id)
+ assert.deepEqual(byHour(report),[2,null,null,3,0])
+ assert.equal(report.goals,6,'a gap preserves the conversions that actually arrived')
+ assert.deepEqual(byHour(await summary(other)),[0,0,0,0,0],'another site does not inherit the outage')
+ const archive=await (await a.request(`/api/vane/export?siteId=${id}`,owner)).json()
+ assert.deepEqual(archive.payload.tables.vane_tracking_outages.map(outage=>[outage.site_id,outage.start_at,outage.end_at]),[
+  [id,Date.parse('2026-10-13T19:12Z'),Date.parse('2026-10-13T20:05Z')],
+ ])
+ const compared=await summary(id,'from=2026-10-14&to=2026-10-15&interval=hour')
+ assert.deepEqual(compared.previousSeries.slice(13,18).map(bucket=>bucket.conversions),[2,null,null,3,0])
+
+ await page.goto(a.origin+`/app/sites/${id}?section=settings`)
+ await submit(/Remove tracking outage/)
+ await page.getByRole('status').filter({hasText:'Tracking outage removed.'}).waitFor()
+ assert.deepEqual(byHour(await summary(id)),[2,1,0,3,0])
+})
+
+test('COVERAGE-001 the outage action requires a signed-in site owner and valid increasing UTC times',async t=>{
+ const a=await withApp(t),id=await a.addSite(),admin=await a.invite('admin@example.test','admin')
+ const form={operation:'tracking-outage.record',siteId:id,start:'2026-10-13T19:12',end:'2026-10-13T20:05'}
+ for(const [cookie,status] of [['',401],[admin,403]])assert.equal((await a.form(form,cookie)).status,status)
+ for(const input of [{start:form.end},{end:'2026-10-13T18:00'},{start:'2026-02-30T19:12'},{start:'2026-10-13T19:12Z'}]){
+  assert.equal((await a.form({...form,...input},a.owner)).status,400,JSON.stringify(input))
+ }
+ assert.deepEqual((await a.archive()).payload.tables.vane_tracking_outages,[])
+})
+
 test('DASH-008 a day still running is compared like with like: at 6:30 AM, 9:30 AM and 4 PM Central flat weeks read flat, and Today stops at the current hour without being judged',async t=>{
  const a=await withApp(t),owner={headers:{cookie:a.owner}}
  await a.clock(Date.parse('2026-10-04T12:00:00Z'));const id=await a.addSite({timeZone:'America/Chicago'})

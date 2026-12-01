@@ -648,6 +648,12 @@
       "name": "0121_business_retired.sql",
       "sha256": "1bfc79bfe6432e03a4eba9843ab10fae6a501e7ac5b9fd98caf42054c9f36c0c",
       "sql": "-- Value-free tombstones of people erased from the installation: domain-separated SHA-256 digests of the roster\n-- address and the Business member id, with the invite number they had. Never a name, address or id.\nCREATE TABLE bs_retired (\n  digest TEXT PRIMARY KEY,\n  invite INTEGER NOT NULL CHECK(invite >= 0),\n  erasure_id TEXT NOT NULL\n);\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0122_vane_tracking_outages.sql",
+      "sha256": "2834da8e5de07de0f377f48f6abfdfb302741c043d572f7334f777c410aaa986",
+      "sql": "-- COVERAGE-001: owner-reported tracking gaps, stored as half-open UTC intervals.\nCREATE TABLE vane_tracking_outages (\n  id TEXT PRIMARY KEY,\n  site_id TEXT NOT NULL REFERENCES vane_sites(id) ON DELETE CASCADE,\n  start_at INTEGER NOT NULL,\n  end_at INTEGER NOT NULL CHECK (end_at > start_at),\n  UNIQUE (site_id, start_at, end_at)\n);\n"
     }
   ],
   "compatibilityDate": "2026-09-08",
