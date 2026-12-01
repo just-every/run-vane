@@ -43,7 +43,7 @@ test('DASH-007 filtering the report by Organic Search, mobile and not /blog/* ke
  const a=await withApp(t),owner={headers:{cookie:a.owner}},id=await a.addSite({paths:[],goals:{signup:'/thanks'},funnels:'buy=/ > /pricing'})
  const desktop='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36',iphone='Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1'
  const start=Date.parse('2026-03-03T10:00:00Z'),google={referrer:'https://www.google.com/'},email={campaign:'spring',utm:{source:'newsletter',medium:'email'}}
- const visit=async(n,agent,first,paths)=>{for(const [i,path] of paths.entries()){await a.clock(start+n*600000+i*60000);assert.equal((await a.post('/api/vane/collect',a.event(id,{source:undefined,campaign:undefined,...(i?{}:first),path}),'',{origin:'https://fern.example','cf-connecting-ip':'203.0.113.'+n,'user-agent':agent})).status,202)}}
+ const visit=async(n,agent,first,paths,day=start)=>{for(const [i,path] of paths.entries()){await a.clock(day+n*600000+i*60000);assert.equal((await a.post('/api/vane/collect',a.event(id,{source:undefined,campaign:undefined,...(i?{}:first),path}),'',{origin:'https://fern.example','cf-connecting-ip':'203.0.113.'+n,'user-agent':agent})).status,202)}}
  // Organic Search + mobile + not /blog/* keeps visits 1, 5 and 6: 2 has /blog/a, 3 is desktop, 4 came from email, and /blog/* (one segment) does not match /blog/deep/post.
  await visit(1,iphone,google,['/','/pricing','/thanks']);await visit(2,iphone,google,['/blog/a','/pricing']);await visit(3,desktop,google,['/','/thanks'])
  await visit(4,iphone,email,['/','/pricing']);await visit(5,iphone,google,['/pricing']);await visit(6,iphone,google,['/','/blog/deep/post'])
@@ -70,6 +70,44 @@ test('DASH-007 filtering the report by Organic Search, mobile and not /blog/* ke
  const kept=await summary('segment='+segment);assert.deepEqual(totals(kept),[3,6,1,3]);assert.deepEqual(kept.channels.map(r=>[r.label,r.visits]),[['Organic Search',3]]);assert.deepEqual(kept.devices.map(r=>r.label),['mobile'])
  assert.deepEqual(kept.funnels[0].steps.map(s=>s.visits),[2,1],'the funnel counts visits 1 and 6 entering and visit 1 reaching /pricing')
  assert.deepEqual(totals(await summary(`segment=${segment}&filter=${encodeURIComponent('page:is:/pricing')}`)),[2,4,1,2],'an added filter narrows the segment')
+
+ // On the next day, visit 7 matches both selections, 8 matches only the segment, and 9 matches only the page filter.
+ const nextDay=Date.parse('2026-03-04T10:00:00Z')
+ await visit(7,iphone,google,['/pricing','/thanks'],nextDay)
+ await visit(8,iphone,google,['/'],nextDay)
+ await visit(9,iphone,email,['/pricing'],nextDay)
+ await a.clock(Date.parse('2026-03-05T12:00:00Z'))
+ await tab.goto(`${a.origin}/app/sites/${id}?section=report&${range}#filters`)
+ await tab.getByLabel('Saved segment').selectOption({label:'Organic mobile'})
+ await Promise.all([tab.waitForURL(url=>url.searchParams.get('segment')===segment),tab.getByRole('button',{name:'Apply segment'}).click()])
+ await tab.getByLabel('Filter dimension').selectOption('page')
+ await tab.getByLabel('Filter comparison').selectOption('is')
+ await tab.getByLabel('Filter value').fill('/pricing')
+ await Promise.all([tab.waitForURL(url=>url.searchParams.get('filterValue')==='/pricing'),tab.getByRole('button',{name:'Add filter'}).click()])
+
+ const reportForm=tab.getByRole('form',{name:'Reporting period'}),more=reportForm.getByText('More options',{exact:true}),update=reportForm.getByRole('button',{name:'Update report'})
+ const visits=tab.locator('.vane-kpi').filter({has:tab.getByRole('heading',{name:'Visits',exact:true})})
+ const assertFilteredReport=async()=>{
+  const chips=tab.locator('.vane-chips')
+  assert.ok(await chips.getByText('Segment: Organic mobile',{exact:true}).isVisible(),'the saved segment is visible after updating the report')
+  assert.ok(await chips.getByRole('link',{name:/^Page is \/pricing/}).isVisible(),'the added page filter is visible after updating the report')
+  assert.equal(await visits.locator('.vane-metric').textContent(),'1','only visit 7 matches both filters in the new range')
+  assert.equal(await tab.locator('.vane-metrics-more .vane-metric').first().textContent(),'2','the two pageviews of visit 7 count')
+ }
+ await more.click()
+ await reportForm.getByLabel('From',{exact:true}).fill('2026-03-04')
+ await reportForm.getByLabel('Until (exclusive)',{exact:true}).fill('2026-03-05')
+ await Promise.all([tab.waitForURL(url=>url.searchParams.get('from')==='2026-03-04'&&url.searchParams.get('to')==='2026-03-05'),update.click()])
+ await assertFilteredReport()
+
+ await reportForm.getByLabel('Compare with').selectOption('custom')
+ await more.click()
+ await reportForm.getByLabel('Compared from').fill('2026-03-03')
+ await reportForm.getByLabel('Compared until (exclusive)').fill('2026-03-04')
+ await Promise.all([tab.waitForURL(url=>url.searchParams.get('compare')==='custom'),update.click()])
+ await assertFilteredReport()
+ assert.match(await visits.locator('.vane-delta').textContent(),/compared with the custom period \(2\)/,'only visits 1 and 5 match both filters in the compared range')
+
  // Members apply saved segments; only the owner and administrators save or delete them, and each change is audited.
  assert.equal((await a.form({operation:'team.invite',email:'viewer@example.test',role:'viewer',scope:'all'},a.owner)).status,303);const viewer=await a.accept('viewer@example.test')
  assert.equal((await (await a.request(`/api/vane/summary?siteId=${id}&${range}&segment=${segment}`,{headers:{cookie:viewer}})).json()).visits,3)
