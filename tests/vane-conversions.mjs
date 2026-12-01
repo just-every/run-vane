@@ -188,7 +188,12 @@ test('CONV-007 a test purchase through the standard ecommerce events fills the r
  const {context:other}=await browse(t,a,pages,{extraHTTPHeaders:{'cf-connecting-ip':'198.51.100.7'}}),two=await other.newPage();await visit(two,'https://fern.example/product');await send(two,'Product view',[tee()]);await send(two,'Add to cart',[tee()])
  // Through the public door: a euro purchase keeps its own currency, rounded to its minor units; malformed or personal lines are refused.
  const pageId=(await a.dump()).vane_events.find(e=>e.kind==='pageview'&&e.path==='/thanks').id.split(':')[1],custom=body=>a.post('/api/vane/custom',{id:crypto.randomUUID(),siteId:id,page:pageId,consent:'not-required',...body},'',{origin:'https://fern.example'})
- assert.equal((await custom({name:'Purchase',items:[{...tee(),price:19.999}],currency:'eur'})).status,202)
+ const purchase={id:crypto.randomUUID(),name:'Purchase',items:[{...tee(),price:19.999}],currency:'eur'}
+ assert.equal((await custom(purchase)).status,202)
+ const retriedPage=(await a.dump()).vane_events.find(e=>e.kind==='pageview'&&e.path==='/cart').id.split(':')[1]
+ const replay=await custom({...purchase,page:retriedPage})
+ assert.equal(replay.status,200)
+ assert.deepEqual(await replay.json(),{accepted:true,duplicate:true},'another page load can retry the same purchase')
  for(const [body,why] of [[{name:'Signup',items:[tee()],currency:'USD'},'only the standard events carry lines'],[{name:'Purchase',items:[{...tee(),name:'jo@example.com'}],currency:'USD'},'an email address refuses the event'],[{name:'Purchase',items:[tee(0)],currency:'USD'},'a quantity is at least 1'],[{name:'Purchase',items:[tee()],currency:'XYZ'},'an unknown currency'],[{name:'Purchase',items:[tee()]},'lines need a currency'],[{name:'Purchase',items:[{...tee(),email:'x'}],currency:'USD'},'only the declared line fields'],[{name:'Purchase',items:Array.from({length:51},tee),currency:'USD'},'at most 50 lines']])assert.equal((await custom(body)).status,400,why)
  assert.ok(!JSON.stringify(await a.dump()).includes('jo@example.com'),'the refused line is not stored')
  const day=(await a.dump()).vane_events[0].day,to=new Date(Date.parse(day)+86400000).toISOString().slice(0,10),summary=await (await a.request(`/api/vane/summary?siteId=${id}&from=${day}&to=${to}`,owner)).json()

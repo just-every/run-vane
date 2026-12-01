@@ -101,6 +101,13 @@ add_action('wp_dashboard_setup', function () {
     });
 });
 
+function print_calls(array $calls): void {
+    wp_print_inline_script_tag(
+        'window.vane=window.vane||function(){(window.vane.q=window.vane.q||[]).push(arguments)};'
+        . '(' . wp_json_encode($calls, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . ').forEach(call=>window.vane(...call));'
+    );
+}
+
 function enabled(array $config): bool {
     return $config['tracker'] && $config['site'] && !($config['exclude_admins'] && current_user_can('manage_options'));
 }
@@ -123,18 +130,14 @@ add_action('wp_head', function () {
     if ($config['count_signals']) {
         $attributes['data-count-signals'] = true;
     }
-    if (function_exists('WC')) {
+    if (function_exists('WC') && store_visible()) {
         $receipt_path = receipt_path();
         if ($receipt_path !== null) {
             $attributes['data-manual'] = true;
         }
         // The receipt's pageview uses a fixed path without its order number or key.
         $calls = $receipt_path === null ? [] : [['pageview', ['url' => $receipt_path]]];
-        $calls = array_merge($calls, ecommerce_calls());
-        wp_print_inline_script_tag(
-            'window.vane=window.vane||function(){(window.vane.q=window.vane.q||[]).push(arguments)};'
-            . '(' . wp_json_encode($calls, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . ').forEach(call=>window.vane(...call));'
-        );
+        print_calls(array_merge($calls, ecommerce_calls()));
         if (!isset($attributes['data-manual'])) {
             wp_print_script_tag([
                 'src' => plugins_url('cart.js', __FILE__), 'defer' => true,

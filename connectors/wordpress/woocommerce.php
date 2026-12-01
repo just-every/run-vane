@@ -4,6 +4,10 @@ namespace Vane\WordPress;
 
 defined('ABSPATH') || exit;
 
+function store_visible(): bool {
+    return get_option('woocommerce_coming_soon') !== 'yes';
+}
+
 /** Product metadata only. Cart, order and customer fields never become analytics properties. */
 function product_line($product, int $quantity, ?float $price = null, string $order_name = '', int $fallback_id = 0): ?array {
     if ((!$product && !$fallback_id) || $quantity < 1 || $quantity > 10000) {
@@ -39,7 +43,7 @@ function cart_events(): array {
 }
 
 add_action('woocommerce_add_to_cart', function ($cart_key, $product_id, $quantity, $variation_id) {
-    if (!enabled(settings()) || !WC()->session) {
+    if (!store_visible() || !enabled(settings()) || !WC()->session) {
         return;
     }
     $line = product_line(wc_get_product($variation_id ?: $product_id), (int) $quantity);
@@ -56,7 +60,7 @@ add_action('wc_ajax_vane_cart_events', function () {
     if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || ($_SERVER['HTTP_ORIGIN'] ?? '') !== $home) {
         wp_send_json([], 403);
     }
-    wp_send_json(enabled(settings()) ? cart_events() : []);
+    wp_send_json(store_visible() && enabled(settings()) ? cart_events() : []);
 });
 
 function receipt_path(): ?string {
@@ -67,14 +71,14 @@ function receipt_path(): ?string {
     return trailingslashit($checkout) . 'order-received/';
 }
 
-function purchase(): ?array {
-    $order_id = absint(get_query_var('order-received'));
-    $order = $order_id ? wc_get_order($order_id) : false;
-    $key = isset($_GET['key']) && is_string($_GET['key']) ? wc_clean(wp_unslash($_GET['key'])) : '';
-    if (!$order || !$key || !hash_equals($order->get_order_key(), $key)
-        || !$order->has_status(['processing', 'completed', 'on-hold'])
-        || ($order->get_customer_id() && $order->get_customer_id() !== get_current_user_id())) {
-        return null;
+// WooCommerce runs this hook after authorizing receipt details in both checkout types.
+add_action('woocommerce_thankyou', function ($order_id) {
+    if (!store_visible() || !is_order_received_page() || !enabled(settings())) {
+        return;
+    }
+    $order = wc_get_order($order_id);
+    if (!$order || !$order->has_status(['processing', 'completed', 'on-hold'])) {
+        return;
     }
     $items = [];
     foreach ($order->get_items() as $item) {
@@ -82,44 +86,47 @@ function purchase(): ?array {
         $line = product_line($item->get_product(), $quantity, (float) $item->get_total() / max(1, $quantity),
             $item->get_name(), $item->get_variation_id() ?: $item->get_product_id());
         if (!$line) {
-            return null;
+            return;
         }
         $items[] = $line;
     }
     if (!$items || count($items) > 50) {
-        return null;
+        return;
     }
     // Use the order key locally to derive the same opaque UUID on every receipt view.
-    $hash = hash_hmac('sha256', 'vane-woocommerce-purchase:' . $order->get_id(), $key);
+    $hash = hash_hmac('sha256', 'vane-woocommerce-purchase:' . $order->get_id(), $order->get_order_key());
     $id = substr($hash, 0, 8) . '-' . substr($hash, 8, 4) . '-4' . substr($hash, 13, 3)
         . '-8' . substr($hash, 17, 3) . '-' . substr($hash, 20, 12);
-    return ['Purchase', ['items' => $items, 'currency' => $order->get_currency(), 'eventId' => $id]];
-}
+    print_calls([['Purchase', ['items' => $items, 'currency' => $order->get_currency(), 'eventId' => $id]]]);
+});
 
 function ecommerce_calls(): array {
     $calls = cart_events();
-    if (is_order_received_page()) {
-        $purchase = purchase();
-        if ($purchase) {
-            $calls[] = $purchase;
-        }
-    } elseif (is_product()) {
+    if (is_product()) {
         $line = product_line(wc_get_product(get_queried_object_id()), 1);
         if ($line) {
             $calls[] = ['Product view', ['items' => [$line], 'currency' => get_woocommerce_currency()]];
         }
-    } elseif (is_checkout() && !is_wc_endpoint_url() && WC()->cart) {
-        $items = [];
-        foreach (WC()->cart->get_cart() as $item) {
-            $line = product_line($item['data'], (int) $item['quantity']);
-            if (!$line) {
-                return $calls;
-            }
-            $items[] = $line;
-        }
-        if ($items && count($items) <= 50) {
-            $calls[] = ['Begin checkout', ['items' => $items, 'currency' => get_woocommerce_currency()]];
-        }
     }
     return $calls;
 }
+
+// After the checkout renders, WooCommerce has loaded and calculated the cart.
+add_action('wp_footer', function () {
+    if (!function_exists('WC') || !store_visible() || !enabled(settings())
+        || !(is_page(wc_get_page_id('checkout')) || is_checkout())
+        || is_order_received_page() || is_checkout_pay_page() || !WC()->cart) {
+        return;
+    }
+    $items = [];
+    foreach (WC()->cart->get_cart() as $item) {
+        $line = product_line($item['data'], (int) $item['quantity']);
+        if (!$line) {
+            return;
+        }
+        $items[] = $line;
+    }
+    if ($items && count($items) <= 50) {
+        print_calls([['Begin checkout', ['items' => $items, 'currency' => get_woocommerce_currency()]]]);
+    }
+}, 5);

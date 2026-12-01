@@ -199,11 +199,11 @@
       "executable": false
     },
     "connectors/wordpress/vane.php": {
-      "sha256": "66fbbda766c0bc2289d568efe3a4cbfed88df6fc5f08ef35067334feb3a22527",
+      "sha256": "5fe255c376e9505bb76e8308229ef7102979fba57e82e70ac885d0c9fd9365db",
       "executable": false
     },
     "connectors/wordpress/woocommerce.php": {
-      "sha256": "ab21edd2164d5270d50e80786dd11241c47f2c61e6b6178bf16d5512980caf94",
+      "sha256": "b0cea6d5f06e759fa8b73a6edce0238b69f333db0a75af51147da81d51181a90",
       "executable": false
     },
     "CONTRACT.md": {
@@ -4527,7 +4527,7 @@
       "executable": false
     },
     "src/vane/tracker.ts": {
-      "sha256": "090605e3b9decae779b202968785ef3b957f6939797e33cebd1c5786083fb961",
+      "sha256": "6022224da224288d2802494e6ecf17800d403ec341469b1e2caee8e2f1223b48",
       "executable": false
     },
     "src/vane/tracking-health.ts": {
@@ -4787,7 +4787,7 @@
       "executable": false
     },
     "src/vane/wordpress.ts": {
-      "sha256": "b70f08ee0a8b4f652fc0e23805acf4af5b2d5c09024af6066fd466aba6d5d87c",
+      "sha256": "d773eec5b355beff15d11d12f951f51f6f964f893d3fbb323aa568252368a548",
       "executable": false
     },
     "src/vane/zip.ts": {
@@ -4919,7 +4919,7 @@
       "executable": false
     },
     "tests/fixtures/wordpress/setup.php": {
-      "sha256": "20541ade8ea813343d23d902552ae5800ae7f6cbcbcccfeeb570cb3b1ebcd6d8",
+      "sha256": "f6e0c85c37117a669fb2242c77b7e1dc4fa5678b61aba58d6ba0cbbc5df6d969",
       "executable": false
     },
     "tests/ga4.test.mjs": {
@@ -5083,7 +5083,7 @@
       "executable": false
     },
     "tests/vane-conversions.mjs": {
-      "sha256": "16e1b9afddc55461f6b0c64be97801ff70415906f202aaafa0761854946dc519",
+      "sha256": "2e07d28d04108d5f3cd835f163e9e393c7748c233fbac5782270171c3be9014b",
       "executable": false
     },
     "tests/vane-helpers.mjs": {
@@ -5119,7 +5119,7 @@
       "executable": false
     },
     "tests/wordpress.journey.mjs": {
-      "sha256": "06f241d63e252771ffc8230bcb2b2f2081e04a788a4ddedc170a46a35c546a40",
+      "sha256": "876d4f5032a5cc1e27fa491cead16add8e275e53b74aa24cd393c9925e96889b",
       "executable": false
     },
     "tsconfig.json": {

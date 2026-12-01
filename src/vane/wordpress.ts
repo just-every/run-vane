@@ -11,7 +11,7 @@ const bundle = zip([
   { name: 'vane-analytics/vane.php', text: plugin },
   { name: 'vane-analytics/woocommerce.php', text: commerce },
   { name: 'vane-analytics/cart.js', text: cart },
-], Date.UTC(2026, 11, 1))
+], Date.UTC(1980, 0, 1))
 
 export function wordpressPluginResponse(request: Request): Response | null {
   if (new URL(request.url).pathname !== wordpressDownload) return null
