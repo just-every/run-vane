@@ -45,3 +45,7 @@ Use the original order's date in the Vane site's time zone and the original curr
 Open **Goals → Confirmed orders and refunds** in the site report. Confirmed means the browser purchase matched a checkout payment for the same site. Unconfirmed means Vane saw a browser purchase and has no matching payment. Server-only means the checkout reported a payment but Vane saw no matching browser purchase. The panel shows net revenue after refunds by checkout currency. It assigns a source to matched orders using their browser purchase. Traffic filters only include orders with an eligible browser purchase. Paid orders and their refunds appear under the original order date, and unconfirmed orders appear under their browser event date.
 
 Vane stores a site-scoped digest of the order ID alongside the currency, date and amounts. The webhook refuses extra fields and discards the original ID and request body.
+
+Under **Settings → Traffic alerts**, choose **Tracking health: browser and checkout orders diverge** to receive an alert when a daily check finds an unconfirmed or server-only order. The alert includes the four order counts. It sends again after a daily check finds that orders match and a later check finds another gap.
+
+History exports and site transfers carry the recorded orders, refunds and matches. After restoring or transferring a site, enable its checkout webhook and update the checkout server with the new signing key.

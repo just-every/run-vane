@@ -70,7 +70,12 @@ export async function checkoutWebhook(request: Request, env: Env): Promise<Respo
   const mac = Uint8Array.from(signature.match(/../g)!, byte => parseInt(byte, 16))
   insist(await crypto.subtle.verify('HMAC', verifier, mac, body), 'unauthorized', 'Sign with this site’s current checkout key.', 401)
 
-  const payload = JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(body))
+  let payload
+  try {
+   payload = JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(body))
+  } catch {
+   throw new VaneError('invalid_delivery', 'Send valid UTF-8 JSON.')
+  }
   insist(payload && typeof payload === 'object' && !Array.isArray(payload) &&
    Object.keys(payload).every(key => ['type', 'orderId', 'orderDay', 'currency', 'amountMinor'].includes(key)),
    'fields', 'Send only type, orderId, orderDay, currency and amountMinor.')
@@ -107,7 +112,7 @@ export async function checkoutWebhook(request: Request, env: Env): Promise<Respo
   insist(result.meta.changes === 1, 'conflict', 'The delivery conflicts with the order or site settings, or the order date was erased.', 409)
   return Response.json({accepted: true}, {status: 202, headers})
  } catch (error) {
-  const failure = error instanceof VaneError ? error : new VaneError('invalid_delivery', 'The checkout delivery could not be accepted.')
+  const failure = error instanceof VaneError ? error : new VaneError('checkout_unavailable', 'The checkout delivery could not be processed. Retry later.', 500)
   return Response.json({error: failure.code, message: failure.message}, {status: failure.status, headers})
  }
 }

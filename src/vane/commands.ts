@@ -55,7 +55,7 @@ export async function decide(env:Env,actor:Actor,id:string,approve:boolean) {
   // counters and salts. Import custody checks the site at the end of its erasure, so the site goes in a second batch;
   // until it commits the proposal stays pending and approving again finishes the deletion.
   if(p.command==='history.erase'||p.command==='site.delete') {
-   const remove=p.command==='site.delete';
+   const remove=p.command==='site.delete',erasedThrough=localDay(clock(),current.config.timeZone??'UTC');
    await eraseSite(env,actor,current.id,[
     ...await deletionFence(env),
     {sql:"INSERT INTO vane_guard(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM vane_proposals WHERE id=? AND state='pending') THEN 1 ELSE 0 END",params:[id]},
@@ -72,7 +72,7 @@ export async function decide(env:Env,actor:Actor,id:string,approve:boolean) {
     {sql:'DELETE FROM vane_exposures WHERE site_id=?',params:[current.id]},
     ...['vane_checkout_orders','vane_agent_work','vane_instrumentation_prs','vane_movement_investigations','vane_agent_evidence','vane_instrumentation_fixes','vane_instrumentation_runs','vane_cutover_scans','vane_bing_rows','vane_search_rows','vane_search_days'].map(table=>({sql:`DELETE FROM ${table} WHERE site_id=?`,params:[current.id]})),
     ...(remove?[]:[auditSql(actor.id,'proposal.approve',id,`history.erase for site ${current.id}`),auditSql(actor.id,'history.erase',current.id,`version ${payload.version}`),{sql:"UPDATE vane_proposals SET state='approved',approved_by=?,approved_at=? WHERE id=? AND state='pending'",params:[actor.id,at,id]}]),
-    {sql:'INSERT INTO vane_deletions(id,site_id,before_day,at,actor,reason) VALUES(?,?,?,?,?,?)',params:[uid(),current.id,day(at+86400000),at,actor.id,remove?'site-deletion':'owner-erasure']},
+    {sql:'INSERT INTO vane_deletions(id,site_id,before_day,at,actor,reason) VALUES(?,?,?,?,?,?)',params:[uid(),current.id,day(Date.parse(erasedThrough)+86400000),at,actor.id,remove?'site-deletion':'owner-erasure']},
     {sql:'DELETE FROM vane_guard',params:[]},
    ]);
    if(!remove)return {id,state:'approved',siteId:current.id};

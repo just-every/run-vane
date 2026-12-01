@@ -1,5 +1,5 @@
 import test from 'node:test'
-import { assert, browse, createHmac, withApp } from './vane-helpers.mjs'
+import { assert, browse, createHash, createHmac, withApp } from './vane-helpers.mjs'
 
 const DAY = '2026-11-24'
 const RANGE = `from=${DAY}&to=2026-11-25`
@@ -43,10 +43,13 @@ test('CONV-008 a self-hosted checkout reconciles matched, browser-blocked and br
  const id = await app.addSite({publicReports: ['totals', 'revenue']})
  const other = await app.addSite({name: 'Other shop', origin: 'https://other.example'})
  const settings = `/app/sites/${id}?section=settings`
+ await app.clock(at('2026-10-27'))
+ await expectStatus(await app.collect(app.event(id)), 202)
  await app.clock(at(DAY, '23:00'))
  const key = await enable(app, id)
  const otherKey = await enable(app, other)
  assert.ok(!(await (await app.request(settings, owner)).text()).includes(key), 'a later settings visit hides the key')
+ await expectStatus(await app.form({operation: 'alert.create', siteId: id, metric: 'checkout-divergence'}, app.owner), 303)
 
  const matched = purchase(crypto.randomUUID(), 7500)
  const blocked = purchase(crypto.randomUUID(), 4500)
@@ -129,6 +132,17 @@ test('CONV-008 a self-hosted checkout reconciles matched, browser-blocked and br
  await expectStatus(publicPage, 200)
  assert.ok(!(await publicPage.text()).includes('data-checkout-counts'), 'public revenue reports do not expose checkout reconciliation')
 
+ await app.clock(at('2026-11-25', '08:55'))
+ await app.scheduled()
+ const alerts = () => app.sentMail.filter(mail => /browser and checkout orders diverge/.test(mail.subject))
+ assert.equal(alerts().length, 0)
+ await app.clock(at('2026-11-25', '09:00'))
+ await app.scheduled()
+ await app.scheduled()
+ assert.equal(alerts().length, 1)
+ assert.match(alerts()[0].text, /2 unmatched checkout orders.*2 browser-reported, 1 matched, 1 unconfirmed and 1 server-only/)
+ assert.match(alerts()[0].text, /What moved against the same window a week before/)
+
  const customer = 'checkout-privacy-marker@example.test'
  const privatePayload = purchase(crypto.randomUUID(), 5000, {customer: {email: customer}})
  await expectStatus(await send(app, id, key, privatePayload), 400)
@@ -185,4 +199,55 @@ test('CONV-008 authorizes checkout settings and keeps cumulative refunds idempot
  assert.deepEqual((await summary()).revenue, [])
  await expectStatus(await send(app, id, active, order), 409)
  assert.equal((await app.dump()).vane_checkout_orders.length, 0)
+})
+
+test('CONV-008 archives and site transfers preserve matches and refunds, and site-local erasure blocks replays', async t => {
+ const app = await withApp(t), restored = await withApp(t), transferred = await withApp(t)
+ const id = await app.addSite({timeZone: 'Pacific/Kiritimati'})
+ // At 13:00 UTC the site's calendar is already one day ahead.
+ const time = at(DAY, '13:00'), orderDay = '2026-11-25'
+ await app.clock(time)
+ const key = await enable(app, id)
+ const order = purchase(crypto.randomUUID(), 7500, {orderDay})
+ await expectStatus(await send(app, id, key, order), 202)
+ await expectStatus(await send(app, id, key, {...order, type: 'refund', amountMinor: 2000}), 202)
+ const page = app.event(id)
+ await expectStatus(await app.collect(page), 202)
+ await expectStatus(await app.post('/api/vane/custom', {
+  id: crypto.randomUUID(), siteId: id, page: page.id, name: 'Purchase', orderId: order.orderId, consent: 'not-required',
+ }, '', {origin: 'https://fern.example'}), 202)
+
+ const archive = await app.archive(), headers = {cookie: app.owner}
+ const siteExport = await app.request(`/api/vane/export?siteId=${id}`, {headers})
+ await expectStatus(siteExport, 200)
+ const siteArchive = await siteExport.json()
+ const unsupported = structuredClone(siteArchive)
+ unsupported.payload.tables.vane_future_outcomes = [{site_id: id}]
+ unsupported.sha256 = createHash('sha256').update(JSON.stringify(unsupported.payload)).digest('hex')
+ await expectStatus(await transferred.post('/api/vane/site-import', {archive: unsupported}, transferred.owner), 400)
+ await expectStatus(await restored.post('/api/vane/restore', {archive}, restored.owner), 200)
+ await expectStatus(await transferred.post('/api/vane/site-import', {archive: siteArchive}, transferred.owner), 201)
+ for (const destination of [restored, transferred]) {
+  await destination.clock(time)
+  const copied = await destination.archive()
+  for (const table of ['vane_checkout_orders', 'vane_custom_events'])
+   assert.deepEqual(copied.payload.tables[table], archive.payload.tables[table])
+  await expectStatus(await send(destination, id, key, order), 401)
+  const report = await destination.request(`/api/vane/summary?siteId=${id}&from=${orderDay}&to=2026-11-26`, {headers: {cookie: destination.owner}})
+  await expectStatus(report, 200)
+  const {checkoutOrders} = await report.json()
+  assert.deepEqual(checkoutOrders.totals, {browserReported: 1, confirmed: 1, unconfirmed: 0, serverOnly: 0})
+  assert.deepEqual(checkoutOrders.revenue, [{currency: 'USD', gross: 75, refunds: 20, net: 55}])
+ }
+
+ const proposal = await app.post('/api/vane/commands', {command: 'history.erase', input: {siteId: id}}, app.owner)
+ await expectStatus(proposal, 201)
+ await expectStatus(await app.form({operation: 'proposal.approve', id: (await proposal.json()).id}, app.owner), 303)
+ await expectStatus(await send(app, id, key, order), 409)
+ await expectStatus(await send(app, id, key, {...order, type: 'refund', amountMinor: 2000}), 409)
+ const erased = await app.archive()
+ assert.deepEqual(erased.payload.tables.vane_checkout_orders, [])
+ assert.deepEqual(erased.payload.tables.vane_custom_events, [])
+ await app.clock(time + 86400000)
+ await expectStatus(await send(app, id, key, purchase(crypto.randomUUID(), 2500, {orderDay: '2026-11-26'})), 202)
 })

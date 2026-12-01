@@ -27,6 +27,8 @@ export async function importSite(env:Env,actor:Actor,input:any) {
  insist(input?.payload?.format==='vane-site/1'&&input.payload.site&&input.payload.tables&&typeof input.sha256==='string','archive','Select a Vane site archive.');
  insist(await digest(JSON.stringify(input.payload))===input.sha256,'integrity','Archive integrity check failed.');
  const {site:value,tables,exportedAt}=input.payload as Payload,id=String(value.id);
+ insist(Object.keys(tables).every(name=>name==='vane_import_revisions'||(TABLES as readonly string[]).includes(name)),
+  'schema','This Vane release cannot import every table in the site archive.');
  cleanSite({...value,config:JSON.parse(value.config_json)});
  insist((await rows(env,'SELECT 1 FROM vane_sites WHERE id=? OR origin=?',id,value.origin)).length===0,'site_exists','This installation already has this site or its origin. Delete it first to replace it.',409);
  // A site deleted or erased here after the archive was made never comes back from it.
