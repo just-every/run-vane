@@ -146,12 +146,23 @@ Point an MCP client at `POST <installation>/api/v1/mcp` with the header `Authori
 
 ## Commands and roles
 
-[Agent command protocol](docs/commands.md): authenticated administrators prepare
-`site.create`, `site.configure` and `history.erase`; the owner reviews and decides
-in the UI. No approval command is exposed by the agent protocol. Every private
-handler enforces native sessions and roles. Members read reports; owners import,
-export, restore and approve deletion. Base's `/auth/invite` supports real member
-and administrator invitations through ordinary email links.
+[Agent command protocol](docs/commands.md) documents how an administrator
+prepares changes for owner approval. Every private handler checks the signed-in
+account and its role and site access.
+
+For a colleague who needs reports for one site, open **Menu → Team → Invite a
+person**, select **Viewer**, tick the site under **Only the sites ticked**, and
+send the invitation. **Every site** includes sites added later. The colleague
+accepts the ordinary sign-in link in their own browser profile. For local
+testing, open the private outbox as the operator and give the colleague’s
+invitation to that browser. The built-in member persona is an installation-wide
+review identity. Use a real invitation to rehearse a site grant.
+
+Viewer can open reports, download report CSVs and add chart notes on the granted
+site. Owner approval, whole-installation archives and team management stay out
+of reach. From the colleague's session, check the site list and try a direct URL
+for a second site. From the owner's **Team** page, change or remove the grant and
+check the same session again.
 
 ## Deploy
 

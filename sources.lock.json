@@ -1047,7 +1047,7 @@
       "executable": false
     },
     "README.md": {
-      "sha256": "cb4aa7039a9b3da721a16a49214a453c183068d7e4342762937e2f4a67a472eb",
+      "sha256": "9e76afb1fb3ad610d71eb9eb18c003c0d3b69c9e96d52d5e823ab265b365f9a7",
       "executable": false
     },
     "RELEASE.json": {
@@ -4735,7 +4735,7 @@
       "executable": false
     },
     "src/vane/views/team.ts": {
-      "sha256": "7e440d694976cdc4b3e472f0ea2f8f534c03466e69cef523786af5b82dc3f4dc",
+      "sha256": "a1f9496a37cc9d2acd27d98aaca5f5b076ce32e988a1ddfbca2629a3031aafc2",
       "executable": false
     },
     "src/vane/views/types.ts": {
