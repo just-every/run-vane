@@ -10,10 +10,17 @@ import { archiveOutputGuard } from '@runeditrun/rer/archive-output'
 const local = (name: string) => process.env[name] ? { [name]: process.env[name] } : {}
 const serve = { main: './src/server.dev.ts', vars: { ...local('RER_DEV_ORIGIN'), ...local('RER_DEV_KEY'), ...local('RER_DEV_IDENTITY'), ...local('RER_MODELS_SERVICE'), ...local('RER_MODELS_KEY'), ...local('RER_DEMO'), ...local('RER_DEMO_EXPIRES') } }
 
-// `vite dev` serves only the folders the app is built from (and what they
-// import, plus the public run site declaration its identity reads), never the rest of the checkout: not rer's private folders (the dev
-// key, installer state), export archives, settings or local data.
-const server = { fs: { allow: ['src', 'public', 'node_modules', 'deploy-site.json'], deny: ['**/.rer/**', '**/.seed/**', '**/exports/**', '**/*.rer'] } }
+// Keep the dev allowlist limited to app sources, public configuration and the
+// connector directories the Worker packages as downloads.
+const server = {
+ fs: {
+  allow: [
+   'src', 'public', 'node_modules', 'deploy-site.json',
+   'connectors/gtm', 'connectors/wordpress',
+  ],
+  deny: ['**/.rer/**', '**/.seed/**', '**/exports/**', '**/*.rer'],
+ },
+}
 
 export default defineConfig(({ command, isPreview }) => {
  // A local visitor has no Cloudflare edge metadata. Miniflare must not fetch
