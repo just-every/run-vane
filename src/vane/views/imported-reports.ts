@@ -3,12 +3,17 @@ import type { AggregateRecord } from '../movein/aggregate-types'
 
 export function importedReportsPanel(records:AggregateRecord[],siteId?:string,prepare=false) {
  if(!records.length)return ''
+ const fathom = records.filter(row => row.provider === 'fathom')
+ if (fathom.length && fathom.length < records.length) {
+  return importedReportsPanel(fathom) + importedReportsPanel(records.filter(row => row.provider !== 'fathom'),siteId,prepare)
+ }
  const groups=new Map<string,AggregateRecord[]>()
  for(const r of records){const group=groups.get(r.report)??[];group.push(r);groups.set(r.report,group)}
  const tables=[...groups].map(([report,rows])=>{
   const dimensions=[...new Set(rows.flatMap(r=>Object.keys(r.dimensions)))],metrics=[...new Set(rows.flatMap(r=>Object.keys(r.metrics)))]
-  return `<h3>${escape(report)}</h3><div class="vane-table-scroll" role="region" aria-label="${escape(report)} imported report" tabindex="0"><table><caption>${escape(rows[0]!.report.startsWith('UA.')?'Universal Analytics':({plausible:'Plausible',matomo:'Matomo',ga4:'Google Analytics 4'} as const)[rows[0]!.provider])} · ${escape(report)}</caption><thead><tr><th scope="col">Date</th>${[...dimensions,...metrics].map(c=>`<th scope="col">${escape(c.replaceAll('_',' '))}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr><th scope="row">${escape(r.day)}</th>${dimensions.map(k=>`<td>${escape(r.dimensions[k]??'—')}</td>`).join('')}${metrics.map(k=>`<td class="vane-number">${r.metrics[k]===undefined?'—':escape(r.metrics[k])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
+  return `<h3>${escape(report)}</h3><div class="vane-table-scroll" role="region" aria-label="${escape(report)} imported report" tabindex="0"><table><caption>${escape(rows[0]!.report.startsWith('UA.')?'Universal Analytics':({plausible:'Plausible',matomo:'Matomo',ga4:'Google Analytics 4',fathom:'Fathom'} as const)[rows[0]!.provider])} · ${escape(report)}</caption><thead><tr><th scope="col">Date</th>${[...dimensions,...metrics].map(c=>`<th scope="col">${escape(c.replaceAll('_',' '))}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr><th scope="row">${escape(r.day)}</th>${dimensions.map(k=>`<td>${escape(r.dimensions[k]??'—')}</td>`).join('')}${metrics.map(k=>`<td class="vane-number">${r.metrics[k]===undefined?'—':escape(r.metrics[k])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
  }).join('')
+ if (fathom.length) return panel('Imported Fathom reports', `<p>${count(fathom.length)} source report rows. Coverage is unknown. Dates use the export’s time zone. Each breakdown keeps Fathom’s measures and is shown separately from native totals.</p>${tables}`)
  const definitions=[...new Map(records.filter(r=>r.provider==='matomo').flatMap(r=>r.definitions.map(d=>[d.name,{...d,recordId:r.id}] as const))).values()]
  const goals=definitions.length?`<h3>Goals from Matomo</h3><ul>${definitions.map(d=>`<li><strong>${escape(d.name)}</strong> · ${escape(d.kind)}${d.pattern?` · ${escape(d.pattern)}`:''} · ${escape(d.currency)}${d.incomplete?` · Needs completion: ${escape(d.incomplete)}`:prepare&&siteId?`<form method="post" action="/app/action">${operation('import.goal.prepare',siteId)}${hidden('recordId',d.recordId)}${hidden('name',d.name)}<button type="submit">Prepare ${escape(d.name)} goal</button></form>`:' · Proposed; review after applying the import.'}</li>`).join('')}</ul>`:''
  const google=records.every(r=>r.provider==='ga4');

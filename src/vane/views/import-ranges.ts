@@ -1,5 +1,5 @@
 import { escape } from './html'
-const names:Record<string,string>={umami:'Umami',simple:'Simple Analytics',posthog:'PostHog',ga4:'Google Analytics 4',plausible:'Plausible',matomo:'Matomo'}
+const names:Record<string,string>={umami:'Umami',simple:'Simple Analytics',posthog:'PostHog',ga4:'Google Analytics 4',plausible:'Plausible',matomo:'Matomo',fathom:'Fathom'}
 export function importRangeLabels(report:any) {
  const ranges=report.importedRanges??[]
  if(!ranges.length||report.importedOff)return ''
