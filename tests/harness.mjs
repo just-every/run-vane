@@ -1,4 +1,4 @@
-import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
+import { localWorker } from './local-worker.mjs'
 import { readFile, readdir } from 'node:fs/promises'
 import { resolve, join } from 'node:path'
 import { createRequire } from 'node:module'
@@ -31,21 +31,24 @@ export async function installation({setup=true,vars:extra={},origin='http://127.
  // The ingress passes the request's cf fields (bot score, ASN, as Cloudflare's edge sets them) through to the app.
  // Every outbound request from the Worker is recorded; only the fake mail edge and fixture websites answer.
  const mailEdge=async request=>{egress.push(request.url);const site=fixtureSites[new URL(request.url).origin];if(site)return site(request);if(new URL(request.url).hostname!=='api.resend.com')throw new Error('Unexpected test egress');sentMail.push(await request.json());return Response.json({id:crypto.randomUUID()})}
- const mf=new Miniflare(convertV4MiniflareOptions({host:'127.0.0.1',port:0,cf:false,workers:[{name:'ingress',modules:true,script:`export default {fetch(request,env){const url=new URL(request.headers.get('x-original-url')),headers=new Headers(request.headers);headers.delete('x-original-url');headers.set('host',url.host);return env.APP.fetch(new Request(url,{method:request.method,headers,redirect:'manual',cf:request.cf,...(!['GET','HEAD'].includes(request.method)?{body:request.body}:{})}))}}`,serviceBindings:{APP:'app'}},{name:'app',outboundService:mailEdge,modules,modulesRoot:root,compatibilityDate:config.compatibility_date,compatibilityFlags:config.compatibility_flags,bindings:vars,d1Databases:{DB:'test-vane'},assets:{directory:resolve('dist/client'),binding:'ASSETS',routerConfig:{has_user_worker:true,invoke_user_worker_ahead_of_assets:true}}}]}))
+ const worker=localWorker({host:'127.0.0.1',port:0,cf:false,workers:[{name:'ingress',modules:true,script:`export default {fetch(request,env){const url=new URL(request.headers.get('x-original-url')),headers=new Headers(request.headers);headers.delete('x-original-url');headers.set('host',url.host);return env.APP.fetch(new Request(url,{method:request.method,headers,redirect:'manual',cf:request.cf,...(!['GET','HEAD'].includes(request.method)?{body:request.body}:{})}))}}`,serviceBindings:{APP:'app'}},{name:'app',outboundService:mailEdge,modules,modulesRoot:root,compatibilityDate:config.compatibility_date,compatibilityFlags:config.compatibility_flags,bindings:vars,d1Databases:{DB:'test-vane'},assets:{directory:resolve('dist/client'),binding:'ASSETS',routerConfig:{has_user_worker:true,invoke_user_worker_ahead_of_assets:true}}}]}),mf=worker.mf
  try {
- await mf.ready
- const db=await mf.getD1Database('DB','app')
- for(const file of (await readdir('migrations/core')).filter(p=>p.endsWith('.sql')).sort())for(const [index,sql] of split(await readFile(join('migrations/core',file),'utf8')).entries())try{await db.prepare(sql).run()}catch(error){throw new Error(`Migration ${file}, statement ${index+1}: ${error.message}`,{cause:error})}
+ await worker.ready()
+ const db=await worker.step('opening the D1 database',()=>mf.getD1Database('DB','app'))
+ // One batch per migration file, as D1 applies a file: a statement per round trip took minutes on a busy computer.
+ const files=(await readdir('migrations/core')).filter(p=>p.endsWith('.sql')).sort()
+ for(const [n,file] of files.entries()){const statements=split(await readFile(join('migrations/core',file),'utf8'));if(statements.length)await worker.step(`applying migrations/core/${file} (${n+1} of ${files.length})`,()=>db.batch(statements.map(sql=>db.prepare(sql))))}
  // Workerd reads its CF blob header as UTF-8. Keep the fixture wire ASCII so
  // Node's Latin-1 HTTP headers cannot corrupt non-ASCII platform place names.
  const request=(path,options={})=>{const {cf,...init}=options;return mf.dispatchFetch(origin+path,{redirect:'manual',...init,headers:{'x-original-url':origin+path,...options.headers,...(cf===undefined?{}:{'MF-CF-Blob':JSON.stringify(cf).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'))})}})}
  const post=(path,body,cookie='',extra={})=>request(path,{method:'POST',headers:{origin,'content-type':'application/json',cookie,...extra},body:JSON.stringify(body)})
  const form=(body,cookie)=>request('/app/action',{method:'POST',headers:{origin,'content-type':'application/x-www-form-urlencoded',cookie},body:new URLSearchParams(body).toString()})
- const bootstrap=await post('/auth/bootstrap',{token:vars.SETUP_TOKEN,displayName:'Site owner'})
+ const bootstrap=await worker.step('signing in the owner (/auth/bootstrap)',()=>post('/auth/bootstrap',{token:vars.SETUP_TOKEN,displayName:'Site owner'}))
  assert.equal(bootstrap.status,303,await bootstrap.clone().text())
  const cookieOf=response=>response.headers.getSetCookie().map(line=>line.split(';')[0]).join('; ')
  const owner=cookieOf(bootstrap)
- if(setup)await request('/setup',{method:'POST',headers:{origin,'content-type':'application/x-www-form-urlencoded',cookie:owner},body:'confirm=yes'})
+ if(setup)await worker.step('finishing first-run setup (/setup)',()=>request('/setup',{method:'POST',headers:{origin,'content-type':'application/x-www-form-urlencoded',cookie:owner},body:'confirm=yes'}))
+ worker.done()
  async function invite(email,role) {
   const response=await post('/auth/invite',{email,role,displayName:role},owner);assert.equal(response.status,202,await response.text())
   return accept(email)
@@ -71,5 +74,5 @@ export async function installation({setup=true,vars:extra={},origin='http://127.
  const clock=async at=>{const r=await request('/__dev/clock',{method:'POST',headers:{'x-rer-dev-key':vars.RER_DEV_KEY,'content-type':'application/json'},body:JSON.stringify({at})});assert.equal(r.status,200,await r.clone().text())}
  const archive=async()=>{const r=await request('/api/vane/export',{headers:{cookie:owner}});assert.equal(r.status,200);return r.json()}
  return {inspectDb:db,dump,scheduled,clock,origin,cookieOf,request,post,form,owner,invite,accept,sentMail,egress,fixtureSites,addSite,event,collect,archive,close:()=>mf.dispose()}
- } catch(error) {await mf.dispose();throw error}
+ } catch(error) {throw await worker.failure(error)}
 }
