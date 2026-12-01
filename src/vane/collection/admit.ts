@@ -94,9 +94,12 @@ export async function admitPageviews(request: Request, env: Env, validated: Vali
   SELECT json_extract(row.value,'$.site'),json_extract(row.value,'$.day'),'dropped-property',SUM(json_extract(row.value,'$.dropped'))
   ${admitted} WHERE json_extract(row.value,'$.dropped')>0 GROUP BY 1,2
   ON CONFLICT(site_id,day,reason) DO UPDATE SET count=count+excluded.count`, metadata, batchId))
+ // Only a new pageview received after a pending check started can complete it.
+ // Committing both together keeps retries and failed writes from becoming proof.
  const proxy = proxyReceipt(request)
  if (proxy) statements.push(statement(env, `UPDATE vane_proxy_connections SET last_pageview_at=?
-  WHERE id=? AND site_id=? AND revoked_at IS NULL AND (last_pageview_at IS NULL OR last_pageview_at<?)
+  WHERE id=? AND site_id=? AND revoked_at IS NULL AND verification_started_at<?
+   AND (last_pageview_at IS NULL OR last_pageview_at<=verification_started_at)
    AND EXISTS(SELECT 1 FROM vane_collection_batch_admitted WHERE batch_id=?)`,
   proxy.receivedAt, proxy.connectionId, proxy.siteId, proxy.receivedAt, batchId))
  const resultIndex = statements.length

@@ -3839,7 +3839,7 @@
       "executable": false
     },
     "src/vane/collection/admit.ts": {
-      "sha256": "62f4d98d8c1d76780dedbf5c5f5c3a89d0100987ba8524aeeb60a16d8b47b01b",
+      "sha256": "f232507a814bbd9c1080a5c463be67cadc4d2996c76711e6280f65bdf093ae38",
       "executable": false
     },
     "src/vane/collection/batch.ts": {
@@ -4055,7 +4055,7 @@
       "executable": false
     },
     "src/vane/install-check.ts": {
-      "sha256": "b013aecc5d2db15c85145aa7d4b40dd3359fdf252a36749f2b5a2f65a5bbd2b7",
+      "sha256": "86500df6634b185c25a5b22a86324ee9194f209b551643e14c782f010d000853",
       "executable": false
     },
     "src/vane/instrumentation/github-source.ts": {
@@ -4075,7 +4075,7 @@
       "executable": false
     },
     "src/vane/inventory.ts": {
-      "sha256": "808531336f89c3069cffb496639cc08fe9057b33f45db99cbff4c2fb5f5ddae7",
+      "sha256": "c402e477772c42b394fdbb99d4a3dec4ef72f391d667ade3dc2e1935a27d904d",
       "executable": false
     },
     "src/vane/journeys.ts": {
@@ -4279,7 +4279,7 @@
       "executable": false
     },
     "src/vane/proxy/ingress.ts": {
-      "sha256": "067c939b9820daee8e16151c82e0cdbd2d54b6b7535b598ad3b9492d829494c1",
+      "sha256": "1255920149e1cbfb2a2a1985744d369992ff4b49423cb1abdfa1aacea70bcdeb",
       "executable": false
     },
     "src/vane/proxy/management.ts": {
@@ -5011,7 +5011,7 @@
       "executable": false
     },
     "tests/proxy.test.mjs": {
-      "sha256": "a79f2cf98fd7b759b4f86a34bcda0562f5a05dc0ceda213a61615a13295ce582",
+      "sha256": "163f2724e0baed7a4933f7514f687b0e87e0633d213f4fac58f865891860b527",
       "executable": false
     },
     "tests/raw-storage.test.mjs": {

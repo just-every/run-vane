@@ -96,7 +96,11 @@ export async function resolveProxy(request:Request,env:Env):Promise<ProxyResolut
    if(door.empty)insist(body==='','proxy_fields','The counter carries no fields.')
    else {
     let payload:any;try{payload=JSON.parse(body)}catch{throw new VaneError('proxy_body','Invalid proxy body.')}
-    insist(payload&&typeof payload==='object'&&!Array.isArray(payload)&&payload.siteId===connection.site_id,'proxy_site','This proxy sends only to its registered site.',403)
+    const expectedSite=connection.site_id
+    const scoped=door.path==='/api/vane/collect-batch'
+     ? Array.isArray(payload?.events)&&payload.events.every((event:any)=>event?.siteId===expectedSite)
+     : payload&&typeof payload==='object'&&!Array.isArray(payload)&&payload.siteId===expectedSite
+    insist(scoped,'proxy_site','This proxy sends only to its registered site.',403)
     // Original collectors enforce their complete field and property allowlists.
    }
   }

@@ -16,15 +16,19 @@ test('INSTALL-006 Settings keeps verification pending until the selected proxy a
  const selected=await create('/selected'),other=await create('/other')
  const verify=(siteId=id,cookie=a.owner)=>a.form({operation:'proxy.verify',siteId,connectionId:selected.connection.id},cookie)
  const status=async()=>Object.fromEntries((await json(await a.request(`${api}?siteId=${id}`,owner))).map(c=>[c.id,c.verification]))
- const collect=(proxy,event,extra={})=>a.post(`/api/vane/proxy/${proxy.connection.id}/collect`,event,'',{
+ const collect=(proxy,event,extra={},door='collect')=>a.post(`/api/vane/proxy/${proxy.connection.id}/${door}`,event,'',{
   origin,authorization:'Bearer '+proxy.credential,'x-vane-proxy-ip':'198.51.100.77','user-agent':userAgent,...extra,
  })
- const oldPage=a.event(id),now=Date.parse('2026-10-05T12:00:00Z')
+ const receipt=async()=>(await a.inspectDb.prepare('SELECT last_pageview_at FROM vane_proxy_connections WHERE id=?')
+  .bind(selected.connection.id).first()).last_pageview_at
+ const oldDirect=a.event(id),oldPage=a.event(id),now=Date.parse('2026-10-05T12:00:00Z')
  await a.clock(now)
- assert.equal((await a.collect(a.event(id),origin)).status,202)
+ assert.equal((await a.collect(oldDirect,origin)).status,202)
  assert.equal((await collect(selected,oldPage)).status,202)
  assert.equal((await status())[selected.connection.id],'unchecked')
+ assert.equal(await receipt(),null,'traffic before the owner starts a check is not recorded on the connection')
  const admin=await a.invite('proxy-check-admin@example.test','admin')
+ assert.equal((await verify(id,'')).status,401)
  assert.equal((await verify(id,admin)).status,403)
  assert.equal((await verify(otherSite)).status,404)
 
@@ -41,16 +45,36 @@ test('INSTALL-006 Settings keeps verification pending until the selected proxy a
  assert.equal((await a.collect(a.event(id),origin)).status,202)
  assert.equal((await collect(other,a.event(id))).status,202)
  await pending('fresh direct traffic and a second proxy on the same site leave it pending')
+ assert.equal((await collect(selected,oldDirect)).status,200)
  assert.equal((await collect(selected,oldPage)).status,200)
+ assert.equal((await collect(selected,a.event(otherSite))).status,403)
  assert.equal((await collect(selected,a.event(id),{'sec-gpc':'1'})).status,403)
  await pending('a replay and a refused pageview through the selected proxy leave it pending')
 
  assert.equal((await collect(selected,a.event(id,{path:'/thanks'}))).status,202)
  assert.deepEqual(await status(),{[selected.connection.id]:'verified',[other.connection.id]:'unchecked'})
  assert.match(await settings(),/Verified\. A fresh pageview arrived through this connection\./)
+ const firstReceipt=await receipt()
+ assert.ok(firstReceipt>=now+120000)
  await a.clock(now+180000)
+ assert.equal((await collect(selected,a.event(id))).status,202)
+ assert.equal(await receipt(),firstReceipt,'later traffic does not update a completed check')
  assert.equal((await verify()).status,303)
  await pending('verifying again requires another fresh pageview')
+ assert.equal(await receipt(),null)
+
+ const batch=events=>collect(selected,{events},{},'collect-batch')
+ await a.clock(now+240000)
+ const duplicate=await batch([oldPage])
+ assert.equal(duplicate.status,202)
+ assert.equal((await duplicate.json()).accepted,0)
+ const fresh=a.event(id)
+ assert.equal((await batch([fresh,a.event(otherSite)])).status,403)
+ await pending('a duplicate-only batch and a batch naming another site leave the check pending')
+ const admitted=await batch([fresh])
+ assert.equal(admitted.status,202)
+ assert.equal((await admitted.json()).accepted,1)
+ assert.deepEqual(await status(),{[selected.connection.id]:'verified',[other.connection.id]:'unchecked'})
 })
 
 test('owner first-party proxy setup verifies installation and keeps every tracker door, regional consent, transport coverage, credential revocation and browser requests within the declared boundary',async t=>{
@@ -120,23 +144,12 @@ test('owner first-party proxy setup verifies installation and keeps every tracke
  const proxyScript=(src=origin+'/insights/script.js',api='/insights',siteId=id)=>`<script defer src="${src}" data-site="${siteId}"${api===null?'':` data-api="${api}"`}></script>`
  const directScript=siteId=>`<script defer src="${a.origin}/vane.js" data-site="${siteId}"></script>`
  let homepageScripts=directScript(regional)+proxyScript(),homepagePolicy="default-src 'self'"
- const homepage=()=>new Response(`<!doctype html><title>synthetic-vane-1</title>${homepageScripts}`,{headers:{'content-type':'text/html','content-security-policy':homepagePolicy}})
- a.fixtureSites[origin]=homepage
+ a.fixtureSites[origin]=()=>new Response(`<!doctype html><title>synthetic-vane-1</title>${homepageScripts}`,{headers:{'content-type':'text/html','content-security-policy':homepagePolicy}})
  const homepageAccepted=tab.waitForResponse(r=>new URL(r.url()).pathname==='/insights/collect'&&r.status()===202);await tab.goto(origin+'/');await homepageAccepted
  const verify=async(cookie=a.owner)=>json(await a.post('/api/vane/install-check',{siteId:id},cookie))
  assert.equal((await a.post('/api/vane/install-check',{siteId:id})).status,401)
- await a.clock(now+60000)
- for(const cookie of [a.owner,admin]){
-  const loaded=Promise.withResolvers()
-  a.fixtureSites[origin]=()=>{loaded.resolve();return homepage()}
-  const check=verify(cookie)
-  await loaded.promise
-  await a.clock(now+(cookie===admin?180000:120000))
-  assert.equal((await call('collect',a.event(id))).status,202)
-  const result=await check
-  assert.equal(result.state,'verified',result.message)
- }
- a.fixtureSites[origin]=homepage
+ assert.equal((await verify()).state,'verified','the matching proxy script verifies with a self-only CSP even when another site script appears first')
+ assert.equal((await verify(admin)).state,'verified','admins retain installation-check access without proxy-management access')
  homepagePolicy=`script-src 'self'; connect-src ${a.origin}`
  assert.equal((await verify()).cause,'csp_blocked','connect-src must permit the selected proxy origin')
  homepagePolicy="default-src 'self'"
