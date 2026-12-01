@@ -1367,7 +1367,7 @@
       "executable": false
     },
     "scripts/installer/portability-policy.mjs": {
-      "sha256": "0b8edd308f24f5e9513f25a3af95f9f5aaeb6980083195b78309b1df71be4671",
+      "sha256": "a9ba1e81fc44ddc24302de6ec29348c2d3419be0839111d956f3a3a40747cba2",
       "executable": false
     },
     "scripts/installer/portability.mjs": {
@@ -4987,7 +4987,7 @@
       "executable": false
     },
     "tests/checkout-orders.test.mjs": {
-      "sha256": "fa7270b2438cb1dbf38c10eb30aca34d817466b273d23c319ff18102c0ba3e56",
+      "sha256": "c566551bdc1aad8be38bf9c3e9263218a8de86e22c113a2a3085d511e48a3891",
       "executable": false
     },
     "tests/collection-batch.test.mjs": {

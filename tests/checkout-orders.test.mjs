@@ -1,4 +1,6 @@
 import test from 'node:test'
+import { excludedTable } from '@runeditrun/rer/modules/portability/catalogue'
+import { installationPolicy } from '../scripts/installer/portability-policy.mjs'
 import { assert, browse, createHash, createHmac, withApp } from './vane-helpers.mjs'
 
 const DAY = '2026-11-24'
@@ -215,6 +217,8 @@ test('CONV-008 authorizes checkout settings and keeps cumulative refunds idempot
 })
 
 test('CONV-008 archives and site transfers preserve matches and refunds, and site-local erasure blocks replays', async t => {
+ assert.equal(excludedTable('vane_checkout_keys', installationPolicy), true, 'RER installation archives omit signing credentials')
+ assert.equal(excludedTable('vane_checkout_orders', installationPolicy), false, 'RER installation archives retain orders')
  const app = await withApp(t), restored = await withApp(t), transferred = await withApp(t)
  const id = await app.addSite({timeZone: 'Pacific/Kiritimati'})
  // At 13:00 UTC the site's calendar is already one day ahead.
