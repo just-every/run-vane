@@ -259,7 +259,7 @@
       "executable": false
     },
     "docs/movement.md": {
-      "sha256": "564bc22ab3780bef7ab8b3672373dc593da1e0d1a99e03e706fcb3cb732f7ff6",
+      "sha256": "197b5af7d5852b3a8e040e655e79e2228ab642cc2d35b2c1440041af0b128900",
       "executable": false
     },
     "docs/sign-in-security.md": {
@@ -4227,7 +4227,7 @@
       "executable": false
     },
     "src/vane/movement/index.ts": {
-      "sha256": "51067c5da6fea8f9b010242fa09f2cb88b8ad8b8d68967e890b4b4ba9679ff09",
+      "sha256": "9676f2cf983c396f5100e2af4b23cfd509736921028febce63ee59ed92db9cc4",
       "executable": false
     },
     "src/vane/movement/launch.ts": {
@@ -4663,7 +4663,7 @@
       "executable": false
     },
     "src/vane/views/movement.ts": {
-      "sha256": "6999e883439ce022929c9ccd8fe24bb3d2c816ffb4573612f953984a87a25058",
+      "sha256": "42cd401041c61540d15745bf7d3bd19bb199b66007195939edc589fa416324f5",
       "executable": false
     },
     "src/vane/views/parallel.ts": {
@@ -4987,7 +4987,7 @@
       "executable": false
     },
     "tests/movement.test.mjs": {
-      "sha256": "78452860035a73194383162671722f99bdb4836a8f19212123f9d1f43a67d0d6",
+      "sha256": "abadcbc534517a4a023e2d6fc2ee63b1ae657b4edd8818b68515662abfe6df9d",
       "executable": false
     },
     "tests/plausible-definitions.test.mjs": {

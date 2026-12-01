@@ -2,7 +2,7 @@ import test from 'node:test'
 import { mkdir } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
-import { assert, installation, browse } from './vane-helpers.mjs'
+import { assert, installation, browse, withApp } from './vane-helpers.mjs'
 const DAY=86400000,BASE='2026-09-07',BASE_END='2026-09-14',NOW=Date.parse('2026-10-10T12:00:00Z')
 const dates=(from,to)=>Array.from({length:(Date.parse(to)-Date.parse(from))/DAY},(_,i)=>new Date(Date.parse(from)+i*DAY).toISOString().slice(0,10))
 async function result(r,status=200){assert.equal(r.status,status,await r.clone().text());return r.json()}
@@ -203,7 +203,29 @@ test('Recorded launch posts explain only the matching increase in native traffic
  assert.deepEqual(source.evidence.map(e=>[e.then,e.now,e.denominatorThen,e.denominatorNow]),[[1,4,10,30]])
  assert.match(source.limitation,/3 of the 20 net additional accepted page loads \(15%\)/)
 
- const unrelated=await result(await a.post('/api/vane/movement',{...params,from:'2026-09-21',to:'2026-09-23'},a.owner))
+ const restored=await withApp(t)
+ const fullArchive=await a.archive()
+ await result(await restored.post('/api/vane/restore',{archive:fullArchive},restored.owner))
+ const restoredArchive=await restored.archive()
+ const orderedAnnotations=archive=>archive.payload.tables.vane_annotations.toSorted((a,b)=>a.id.localeCompare(b.id))
+ assert.deepEqual(orderedAnnotations(restoredArchive),orderedAnnotations(fullArchive))
+ const restoredHistory=await result(await restored.request('/api/vane/movement?siteId='+id,{headers:{cookie:restored.owner}}))
+ assert.deepEqual(restoredHistory,history)
+
+ const transferred=await withApp(t)
+ const siteArchive=await result(await a.request('/api/vane/export?siteId='+id,{headers:{cookie:a.owner}}))
+ await result(await transferred.post('/api/vane/site-import',{archive:siteArchive},transferred.owner),201)
+ const exportedAgain=await result(await transferred.request('/api/vane/export?siteId='+id,{headers:{cookie:transferred.owner}}))
+ assert.deepEqual(orderedAnnotations(exportedAgain),orderedAnnotations(siteArchive))
+ assert.equal(siteArchive.payload.tables.vane_annotations.some(note=>note.site_id===other),false)
+ await transferred.clock(NOW)
+ const transferredResult=await result(await transferred.post('/api/vane/movement',{...params,from,to},transferred.owner))
+ const transferredCampaign=transferredResult.hypotheses.find(h=>h.title.includes(campaignPost.text))
+ const campaign=history[0].hypotheses.find(h=>h.title.includes(campaignPost.text))
+ assert.deepEqual(transferredCampaign,campaign)
+
+ const unrelatedWindow={...params,from:'2026-09-21',to:'2026-09-23'}
+ const unrelated=await result(await a.post('/api/vane/movement',unrelatedWindow,a.owner))
  assert.ok(unrelated.annotations.some(note=>note.text===unrelatedPost.text))
  assert.equal(unrelated.annotations.some(note=>note.text===otherPost.text),false)
  assert.ok(unrelated.hypotheses.some(h=>h.category==='channel-mix'))
@@ -220,9 +242,16 @@ test('Recorded launch posts explain only the matching increase in native traffic
  await annotation.getByRole('button',{name:/Delete the launch post/}).click()
  await page.waitForURL(url=>url.hash==='#notes'&&url.searchParams.get('from')===unrelated.from)
  assert.equal(await annotation.count(),0)
- const afterDeletion=await result(await a.post('/api/vane/movement',{...params,from:unrelated.from,to:unrelated.to},a.owner))
+ assert.match(await page.locator('#movement').textContent(),/Launch posts in this window changed/)
+ assert.equal(await unsupported.count(),0)
+ const afterDeletion=await result(await a.post('/api/vane/movement',unrelatedWindow,a.owner))
  assert.equal(afterDeletion.launchChecks,undefined)
  assert.equal(afterDeletion.annotations.some(note=>note.text===unrelatedPost.text),false)
+ await page.reload()
+ assert.equal(await view.getAttribute('data-movement-result'),afterDeletion.id)
+ assert.equal((await a.form({...unrelatedPost,text:'New post in the same window'},a.owner)).status,303)
+ await page.reload()
+ assert.match(await page.locator('#movement').textContent(),/Launch posts in this window changed/)
 })
 
 test('Aggregate evidence is off until explicit owner consent, shown once and hashed, scoped, revision-safe, revocable and limited, and never grants native or annotation authority',async t=>{
