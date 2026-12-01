@@ -15,8 +15,16 @@ import { clock } from './clock'
 import { ENGAGED_AFTER_MS, ENGAGEMENT_WINDOW_MS } from './visits'
 import { goalApplies } from './goals'
 import { propertiesMatch } from './properties'
+import gtmTemplate from '../../connectors/gtm/template.tpl?raw'
 export async function collector(request:Request,env:Env):Promise<Response|null> {
  const url=new URL(request.url);
+ if(url.pathname==='/connectors/gtm/template.tpl'&&(request.method==='GET'||request.method==='HEAD')){
+  return new Response(request.method==='HEAD'?null:gtmTemplate,{headers:{
+   'content-type':'text/plain; charset=utf-8',
+   'content-disposition':'attachment; filename="vane-gtm.tpl"',
+   'x-content-type-options':'nosniff',
+  }});
+ }
  const batch=await collectionBatchResponse(request,env);if(batch)return batch;
  const signal=await signalResponse(request,env)??await declinedResponse(request,env);if(signal)return signal;
  if(url.pathname==='/vane.js')return new Response(request.method==='HEAD'?null:tracker,{headers:{'content-type':'application/javascript; charset=utf-8','cache-control':'public,max-age=300','x-content-type-options':'nosniff'}});

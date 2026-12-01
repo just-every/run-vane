@@ -182,6 +182,10 @@
       "sha256": "c5ea8bc710e34685cf2d19cb46fbd92425f7fe4f33752680727a90b9084eee9b",
       "executable": false
     },
+    "connectors/gtm/template.tpl": {
+      "sha256": "acb8063d1d607c8c2567517ecda7bf8628d76b6fdedff69c0e68e232ef6274a6",
+      "executable": false
+    },
     "connectors/looker-studio/appsscript.json": {
       "sha256": "57c2ecb4df85fdac92efa7526e529508a8e8ee43eae98507d31ebab6fed2fd36",
       "executable": false
@@ -243,7 +247,11 @@
       "executable": false
     },
     "docs/getting-started.md": {
-      "sha256": "fbfc1c67c99c1f14e9341e1eb33b55bb5d133c1985221221fbbdd4818ac29f5b",
+      "sha256": "bf34e4549e2b3ef74d1c7a3f78ad48f1604a94794ac7ffc4e6645fe338af5b42",
+      "executable": false
+    },
+    "docs/google-tag-manager.md": {
+      "sha256": "1f2f9ee39d7be3c7a6f2ba62ac4d013b784015c1b7c3280a1109e2d37760a99b",
       "executable": false
     },
     "docs/history.md": {
@@ -3455,7 +3463,7 @@
       "executable": false
     },
     "src/site/docs/manifest.ts": {
-      "sha256": "3daeb7ed303689a2cdbafa2534eb8c33cd69a30d630d4127777345a8942d8c30",
+      "sha256": "e64558c94ba8a0e991eaccb79171615bc4b6eae3a387a734e4076ec8586b48ea",
       "executable": false
     },
     "src/site/docs/pages.ts": {
@@ -3831,7 +3839,7 @@
       "executable": false
     },
     "src/vane/collect.ts": {
-      "sha256": "772163e356012905aae762626e462b4fc580de5064d4fcb43c8aa7874966d3b6",
+      "sha256": "cea1aa26d1a3935e734714278ee28848454a06e052922fdef80eec5bd575bb74",
       "executable": false
     },
     "src/vane/collection/admit.ts": {
@@ -4004,6 +4012,10 @@
     },
     "src/vane/goals.ts": {
       "sha256": "8f3ff5dd51126fdc3ebb293fcbdb710c69e061d0cacf009df181ad0ae93dcb91",
+      "executable": false
+    },
+    "src/vane/gtm-template.d.ts": {
+      "sha256": "3bf61e13241a92c545125179fc6f142b1ccfd1aef013b7b00b924f0c56bf0faa",
       "executable": false
     },
     "src/vane/heat/browser.ts": {
@@ -4511,7 +4523,7 @@
       "executable": false
     },
     "src/vane/tracker.ts": {
-      "sha256": "5495daf993133da6a236c9657325bed77129ab37f4052b80c487e660231441ac",
+      "sha256": "a11a43c3552466db2bcea2d6659c00d1d56bb18d33a19bd83eebd0d9e5964a06",
       "executable": false
     },
     "src/vane/tracking-health.ts": {
@@ -4711,7 +4723,7 @@
       "executable": false
     },
     "src/vane/views/settings.ts": {
-      "sha256": "2996ebeaf3422c49b460d2ba86783fe122cd6d669c12f3c291b516e0c2fdbe6b",
+      "sha256": "f1f7996b5ff0e025d6f1cd0d2a6a68803f5133755cbc1926d0a9caeac9c454bb",
       "executable": false
     },
     "src/vane/views/share-settings.ts": {
