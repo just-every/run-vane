@@ -18,6 +18,14 @@ export async function teamActor(env:Env,operator:{id:string;role:string;displayN
  const sites=grant?.site_ids?JSON.parse(grant.site_ids) as string[]:provisioned?[]:null;
  return {...operator,access:operator.role==='admin'?'admin':grant?.role==='analyst'?'analyst':'viewer',sites};
 }
+export async function siteOperators(env:Env,siteId:string) {
+ const people=await rows<{id:string;email:string;name:string;role:string}>(env,"SELECT id,email,COALESCE(NULLIF(display_name,''),email) AS name,role FROM oa_operators WHERE status='active' ORDER BY display_name,email")
+ const access=await Promise.all(people.map(person=>teamActor(env,person)))
+ return people.flatMap((person,index)=>{
+  const actor=access[index]!
+  return !actor.sites||actor.sites.includes(siteId)?[{...person,access:actor.access}]:[]
+ })
+}
 const ROLES:Record<string,{base:'admin'|'member',access:Access}>={admin:{base:'admin',access:'admin'},analyst:{base:'member',access:'analyst'},viewer:{base:'member',access:'viewer'}};
 // The chosen sites (site_<id>=on) or the whole installation (scope=all). An admin grants only within their own sites,
 // and only the owner or an installation-wide admin grants the whole installation.

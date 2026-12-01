@@ -93,9 +93,15 @@ export async function runHealth(env:Env,now=clock()) {
   const zone=value.config.timeZone??'UTC',today=localDay(now,zone),state=(await rows<{check_minute:number,checked_day:string|null}>(env,'SELECT check_minute,checked_day FROM vane_health WHERE site_id=?',value.id))[0],minute=state?.check_minute??DEFAULT_MINUTE
   if(state?.checked_day===today||localMinute(now,zone)<minute)continue
   const result=await checkHealth(env,value,now)
-  await statement(env,'INSERT INTO vane_health(site_id,check_minute,checked_day,checked_at,result_json) VALUES(?,?,?,?,?) ON CONFLICT(site_id) DO UPDATE SET checked_day=excluded.checked_day,checked_at=excluded.checked_at,result_json=excluded.result_json',value.id,minute,today,now,JSON.stringify(result)).run()
+  const saved=await statement(env,`INSERT INTO vane_health(site_id,check_minute,checked_day,checked_at,result_json) VALUES(?,?,?,?,?)
+   ON CONFLICT(site_id) DO UPDATE SET checked_day=excluded.checked_day,checked_at=excluded.checked_at,result_json=excluded.result_json
+   WHERE vane_health.checked_day IS NULL OR (vane_health.checked_day<>excluded.checked_day AND vane_health.checked_at<excluded.checked_at)`,value.id,minute,today,now,JSON.stringify(result)).run()
+  if(!saved.meta.changes)continue
   const from=instant(result.day,0,zone),to=instant(shift(result.day,1),0,zone)
-  for(const alert of await rows<Alert>(env,'SELECT * FROM vane_alerts WHERE site_id=? AND metric IN (SELECT value FROM json_each(?)) ORDER BY created_at',value.id,metrics))await raiseHealth(env,alert,value,finding(alert,result,zone),now,from,to)
+  for(const alert of await rows<Alert>(env,'SELECT * FROM vane_alerts WHERE site_id=? AND metric IN (SELECT value FROM json_each(?)) ORDER BY created_at',value.id,metrics)){
+   const outage=alert.metric==='silent-site'&&result.siteSilent?{day:result.day,baseline:result.baseline,version:value.version}:undefined
+   await raiseHealth(env,alert,value,finding(alert,result,zone),now,from,to,outage)
+  }
  }
 }
 // Only the owner sets the daily check's local time; the change is audited.

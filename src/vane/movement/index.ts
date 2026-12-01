@@ -41,7 +41,7 @@ export async function movementHistory(env:Env,actor:Actor,siteId:string) {
  allow(actor,'owner');inScope(actor,siteId);await site(env,siteId)
  return (await rows<{report_json:string}>(env,'SELECT report_json FROM vane_movement_investigations WHERE site_id=? ORDER BY at DESC,rowid DESC LIMIT 10',siteId)).map(r=>JSON.parse(r.report_json) as MovementInvestigation)
 }
-export async function investigateMovement(env:Env,actor:Actor,p:any):Promise<MovementInvestigation> {
+export async function investigateMovement(env:Env,actor:Actor,p:any,attach?:(result:MovementInvestigation)=>D1PreparedStatement[]):Promise<MovementInvestigation> {
  allow(actor,'owner');const siteId=String(p.siteId??'');inScope(actor,siteId);const value=await site(env,siteId)
  insist(Object.keys(p).every(k=>['siteId','from','to','comparedFrom','comparedTo'].includes(k)),'fields','Choose a site and two date windows only.')
  const from=localDate(p.from),to=localDate(p.to),comparedFrom=localDate(p.comparedFrom),comparedTo=localDate(p.comparedTo),span=Date.parse(to)-Date.parse(from),beforeSpan=Date.parse(comparedTo)-Date.parse(comparedFrom)
@@ -117,6 +117,6 @@ export async function investigateMovement(env:Env,actor:Actor,p:any):Promise<Mov
  hypotheses.push(...launches.hypotheses)
  hypotheses.sort((a,b)=>b.score-a.score||a.title.localeCompare(b.title))
  const result:MovementInvestigation={id:uid(),siteId,at:clock(),nativeOnly:true,from,to,comparedFrom,comparedTo,timeZone:value.config.timeZone??'UTC',hypotheses,unknown:[...new Set(unknown)],annotations:notes,...(launches.checks.length?{launchChecks:launches.checks}:{}),context,sourceCoverage,statement:'These are ranked, falsifiable hypotheses from the cited observations. Correlation is not proof of causality. Missing coverage is unknown and is never ranked as a cause.'}
- await atomic(env,actor,[agentCommitGuard(env,value,stamp),statement(env,'INSERT INTO vane_movement_investigations(id,site_id,actor_id,at,from_day,to_day,compared_from,compared_to,report_json) VALUES(?,?,?,?,?,?,?,?,?)',result.id,siteId,actor.id,result.at,from,to,comparedFrom,comparedTo,JSON.stringify(result)),auditStatement(env,actor.id,'agent.movement',siteId,result.id)])
+ await atomic(env,actor,[agentCommitGuard(env,value,stamp),statement(env,'INSERT INTO vane_movement_investigations(id,site_id,actor_id,at,from_day,to_day,compared_from,compared_to,report_json) VALUES(?,?,?,?,?,?,?,?,?)',result.id,siteId,actor.id,result.at,from,to,comparedFrom,comparedTo,JSON.stringify(result)),auditStatement(env,actor.id,'agent.movement',siteId,result.id),...(attach?.(result)??[])])
  return result
 }

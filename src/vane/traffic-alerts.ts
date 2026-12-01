@@ -3,7 +3,8 @@ import { allow, inScope, insist, rows, site, statement, uid, type Actor, type En
 import { auditStatement } from './audit'
 import { clock } from './clock'
 import { keptVisits } from './segments'
-import { openItem } from './follow-up'
+import { openItem, type TrackingOutage } from './follow-up'
+import { siteOperators } from './team'
 import { currentVisitors } from './realtime'
 import { sendPush } from './push'
 import { operatorMail } from '../mail.server.mjs'
@@ -33,7 +34,7 @@ type Traffic=Exclude<Metric,keyof typeof HEALTH_METRICS>
 export interface Alert { id:string; site_id:string; metric:Metric; condition:'threshold'|'anomaly'; direction:'above'|'below'; threshold:number; cooldown_hours:number; crossed:number; last_sent_at:number|null; judged_hour:number|null; recipients_json:string; quiet_from:number|null; quiet_to:number|null; segment_id:string|null; goal:string|null; created_by:string; created_at:number }
 // Active people who can open a site (TEAM-001): the owner, admins and members granted every site or this one.
 export async function sitePeople(env:Env,siteId:string) {
- return (await rows<{id:string,email:string,display_name:string,role:string,site_ids:string|null}>(env,"SELECT o.id,o.email,o.display_name,o.role,g.site_ids FROM oa_operators o LEFT JOIN vane_grants g ON g.operator_id=o.id WHERE o.status='active' ORDER BY o.display_name,o.email")).filter(p=>p.role==='owner'||!p.site_ids||(JSON.parse(p.site_ids) as string[]).includes(siteId)).map(p=>({id:p.id,email:p.email,name:p.display_name||p.email}))
+ return (await siteOperators(env,siteId)).map(({id,email,name})=>({id,email,name}))
 }
 const minutesOf=(text:unknown)=>{const m=/^(\d{2}):(\d{2})$/.exec(String(text??''));return m&&+m[1]!<24&&+m[2]!<60?+m[1]!*60+ +m[2]!:NaN}
 export const clockText=(m:number)=>`${String(Math.floor(m/60)).padStart(2,'0')}:${String(m%60).padStart(2,'0')}`
@@ -130,14 +131,14 @@ export async function runAlerts(env:Env,now=clock()) {
 // finds it, again only after a check no longer does; inside quiet hours or the cool-down it is held and logged, not sent
 // later (maintenance windows hold hourly drops, not a whole judged day). Its message explains the judged day as every
 // alert does, and a sent one opens a follow-up item. A day the check does not judge changes nothing.
-export async function raiseHealth(env:Env,alert:Alert,value:Site,found:{value:number,text:string,bound:string}|null|undefined,now:number,from:number,to:number) {
+export async function raiseHealth(env:Env,alert:Alert,value:Site,found:{value:number,text:string,bound:string}|null|undefined,now:number,from:number,to:number,outage?:TrackingOutage) {
  if(found===undefined)return
  if(!found){if(alert.crossed)await statement(env,'UPDATE vane_alerts SET crossed=0 WHERE id=?',alert.id).run();return}
  if(alert.crossed)return
  const zone=value.config.timeZone??'UTC',reason=await held(env,alert,value,now,localDay(now,zone),localHour(now,zone),undefined,undefined,false)
  const outcome=reason??await notify(env,alert,value,`${found.text} ${await alertExplanation(env,value,from,to)}`,now,found.value,found.bound)
  await env.DB.batch([statement(env,'UPDATE vane_alerts SET crossed=1,last_sent_at=? WHERE id=?',reason?alert.last_sent_at:now,alert.id),log(env,alert,found.value,0,now,!reason,`${outcome}; ${found.bound}`,null)])
- if(!reason)await openItem(env,value,alert.id,alertName(alert),alert.created_by,now)
+ if(!reason)await openItem(env,value,alert.id,alertName(alert),alert.created_by,now,outage)
 }
 export const siteAlerts=(env:Env,siteId:string)=>rows<Alert>(env,'SELECT * FROM vane_alerts WHERE site_id=? ORDER BY created_at',siteId)
 export const alertLog=(env:Env,siteId:string)=>rows<{metric:Metric,condition:string,direction:string,threshold:number,value:number,seen_at:number,sent_at:number|null,outcome:string,currency:string|null}>(env,'SELECT metric,condition,direction,threshold,value,seen_at,sent_at,outcome,currency FROM vane_alert_log WHERE site_id=? ORDER BY seen_at DESC LIMIT 20',siteId)
