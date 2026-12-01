@@ -5,6 +5,22 @@ the exact pnpm version declared in `package.json` when it is missing, using
 `$HOME/.rer/pnpm`; no global pnpm installation or sudo is needed.
 Package-mode seeds pin an exact `@runeditrun/rer` devDependency. The checkout's `OPERATIONS.json` argv and `package.json` aliases select the version that `rer VERB` runs.
 
+## Runtime downloads
+
+If automatic downloads fail but the npm registry is reachable, install the
+exact versions from `package.json` in user-local directories and put them on
+`PATH` for this shell. For the current Vane pins, run from the checkout root:
+
+```sh
+npm install --prefix "$HOME/.rer/pnpm/manual-10.12.4" --no-save pnpm@10.12.4
+npm install --prefix "$HOME/.rer/node/manual-22.20.0" --no-save node@22.20.0
+export PATH="$HOME/.rer/node/manual-22.20.0/node_modules/.bin:$HOME/.rer/pnpm/manual-10.12.4/node_modules/.bin:$HOME/.local/bin:$PATH"
+rer dev
+```
+
+Use the same `PATH` for later commands in new shells. If you already have one
+of the exact versions, you only need to install the missing tool.
+
 ## Launch with one command
 
 From a runnable edition's root, `rer dev` is the whole launch. It installs

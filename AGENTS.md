@@ -24,6 +24,8 @@ rer dev
 Without `rer` on PATH, install it once with `npx -y @runeditrun/rer cli install`
 or the installer script: `curl -fsSL https://runeditrun.com/install.sh | sh`.
 For the current shell, run `export PATH="$HOME/.local/bin:$PATH"` after installing.
+If automatic pnpm or Node downloads fail, follow the user-local npm fallback
+in [Run locally](RUN-LOCALLY.md#runtime-downloads), then repeat `rer dev`.
 
 ## Run it locally
 

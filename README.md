@@ -21,7 +21,11 @@ rer dev just-every/run-vane
 
 If the installer prints an `export PATH=…` line, run it before the second line.
 Already have Node 22 or later? `npx -y @runeditrun/rer dev just-every/run-vane`
-does both in one line. To start it again later, run `cd run-vane && rer dev`. `rer dev`
+does both in one line. If you already cloned this repository, or are working on
+a branch, run `rer dev` from that checkout. If `rer` is missing, run
+`npx -y @runeditrun/rer cli install` once and put `~/.local/bin` on `PATH`.
+See [local runtime downloads](RUN-LOCALLY.md#runtime-downloads) if the runner
+cannot fetch pinned tools. `rer dev`
 installs pinned dependencies, selects Node 22.20.0, and prepares a local owner
 and D1 database. The first launch takes a few minutes and prints progress. Open
 `RER_OPEN` on this computer, confirm the owner on **Finish setup**, then open
