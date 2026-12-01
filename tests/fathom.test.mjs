@@ -56,6 +56,12 @@ test('IMPORT-004 Fathom CSV previews source totals, prepares named goals for app
   const forged = structuredClone(reviewed.carry)
   forged.document.records.find(row => row.report === 'Fathom.events').dimensions.visitor_id = 'private'
   assert.equal((await preview(forged)).status, 400)
+  const dashboard = { format: document.format, events: 'Event Name,Completions,Value\nPurchase,2,4999', currency: 'CAD', valueUnit: 'cents' }
+  assert.equal((await preview(dashboard)).status, 400, 'a dashboard CSV needs its source date')
+  const singleDay = await preview({ ...dashboard, day: from })
+  assert.equal(singleDay.status, 200, await singleDay.clone().text())
+  const [dashboardRow] = (await singleDay.json()).aggregates
+  assert.deepEqual([dashboardRow.day, dashboardRow.metrics.revenue, dashboardRow.dimensions.currency], [from, 49.99, 'CAD'])
   const upload = { siteId, document: reviewed.carry, fingerprint: reviewed.fingerprint }
   const apply = (input = upload) => app.post('/api/vane/import-apply', input, app.owner)
   assert.equal((await apply({ ...upload, siteId: otherSite })).status, 409, 'review is bound to the selected site')
@@ -95,6 +101,12 @@ test('IMPORT-004 Fathom CSV previews source totals, prepares named goals for app
   assert.equal(stored.importedReports.filter(r => r.report === 'Fathom.events').reduce((n, r) => n + Math.round((r.metrics.revenue ?? 0) * 100), 0), 7500)
   assert.deepEqual((await summary(otherSite)).importedReports, [])
   assert.deepEqual((await summary(siteId, '&imported=off')).importedReports, [])
+  const csv = await app.request(`/api/vane/csv?siteId=${siteId}&from=${from}&to=${to}&table=importedSourceRows`, owner)
+  assert.equal(csv.status, 200)
+  const exported = await csv.text()
+  assert.ok(exported.split('\r\n').some(line =>
+    ['Fathom.events', ',Purchase,', ',EUR,', ',49.99,'].every(value => line.includes(value))))
+  assert.doesNotMatch(exported, /private-path|private-query/)
   const journal = await (await app.request(`/api/vane/import-journal?siteId=${siteId}&jobId=${job.id}`, owner)).json()
   assert.equal(journal.job.state, 'completed')
   assert.equal(journal.provenance.length, 7)
@@ -119,6 +131,16 @@ test('IMPORT-004 Fathom CSV previews source totals, prepares named goals for app
     assert.equal((await app.form({ operation: 'proposal.approve', id: pending.id }, app.owner)).status, 303)
     assert.equal((await recovered()).find(d => d.name === name).approved, true)
   }
+  await app.clock(Date.parse('2026-10-05T12:00:00Z'))
+  const load = app.event(siteId)
+  assert.equal((await app.collect(load)).status, 202)
+  for (const name of ['Signup, newsletter', 'Purchase']) {
+    const values = name === 'Purchase' ? { revenue: { amount: 49.99, currency: 'EUR' } } : {}
+    const collected = await app.post('/api/vane/custom', {
+      id: crypto.randomUUID(), siteId, page: load.id, name, consent: 'not-required', ...values,
+    }, '', { origin: 'https://fern.example' })
+    assert.equal(collected.status, 202, await collected.clone().text())
+  }
   await page.goto(history)
   const reversal = page.waitForResponse(r => new URL(r.url()).pathname === '/app/action' && r.request().method() === 'POST')
   await page.getByRole('button', { name: 'Undo import ' + job.id, exact: true }).click()
@@ -128,4 +150,6 @@ test('IMPORT-004 Fathom CSV previews source totals, prepares named goals for app
   const undone = await (await app.request(`/api/vane/import-journal?siteId=${siteId}&jobId=${job.id}`, owner)).json()
   assert.equal(undone.job.state, 'undone')
   assert.match(await (await app.request(`/app/sites/${siteId}?section=settings`, owner)).text(), /Purchase: Purchase \(revenue in EUR\)/)
+  const live = await (await app.request(`/api/vane/summary?siteId=${siteId}&from=2026-10-05&to=2026-10-06`, owner)).json()
+  assert.deepEqual(live.goalBreakdown.map(g => [g.label, g.count]).sort(), [['Purchase', 1], ['Signup, newsletter', 1]])
 })

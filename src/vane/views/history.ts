@@ -58,6 +58,7 @@ function fathomImportPanel(siteId: string, currency: string): string {
 <label>Fathom events CSV<input type="file" name="events" accept=".csv,text/csv"></label>
 <label>Source date for undated dashboard CSVs<input type="date" name="day"></label>
 ${field('Source currency for event values without a currency column', 'currency', currency, 'maxlength="3" pattern="[A-Za-z]{3}"')}
+<label>Units for a plain Value or Revenue column<select name="valueUnit"><option value="currency">Currency units (49.99)</option><option value="cents">Cents (4999)</option></select></label>
 <p>Choose at least one CSV. For undated dashboard CSVs, export a single day and enter its date. After applying the reviewed history, prepare named goals in Recovered definitions.</p>
 <button type="submit">Preview Fathom CSV</button></form>`)
 }

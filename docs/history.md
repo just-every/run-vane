@@ -10,9 +10,10 @@ The **Import journal** records approval, checkpoints and committed records. **Un
 
 ## Move in from Fathom
 
-In the destination site's **History**, open **Import Fathom CSV**. In Fathom's
-[Custom Export](https://usefathom.com/docs/features/exporting), choose **Daily**
-grouping and the date range you want. Upload any of these reports:
+In the destination site's **History**, open **Import Fathom CSV**. Choose
+**Daily** grouping and your date range in Fathom. [Fathom Custom Export instructions](https://usefathom.com/docs/features/exporting)
+
+Upload the reports you want to move.
 
 | Fathom export | Fields to select |
 | --- | --- |
@@ -22,8 +23,8 @@ grouping and the date range you want. Upload any of these reports:
 
 You can review up to 500 report rows at once. For an undated single-day
 dashboard CSV, enter its source date. Event values in `_value` or a cents
-column are divided by 100. Plain Value and Revenue columns carry amounts in
-currency units. Supply the source currency if the CSV has no currency column.
+column are divided by 100. For a plain Value or Revenue column, choose the
+units used in the CSV. Supply the source currency if the CSV has no currency column.
 When currencies vary by event, include the currency with each valued event
 or review separate CSVs by currency.
 

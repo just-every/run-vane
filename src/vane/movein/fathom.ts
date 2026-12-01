@@ -26,7 +26,7 @@ const aliases: Record<string, string> = {
   path: 'page', pathname: 'page', referrer_hostname: 'referrer', country_code: 'country',
   device: 'device_type', os: 'operating_system',
   name: 'event_name', event: 'event_name', event_completions: 'completions', conversions: 'completions',
-  unique_conversions: 'unique_completions', value_in_cents: 'value_cents',
+  unique_conversions: 'unique_completions', value_in_cents: 'value_cents', event_value_in_cents: 'value_cents',
   value: 'revenue', event_value: 'revenue', revenue_cents: 'value_cents', currency_code: 'currency',
 }
 const invalid = (message: string): never => { throw new VaneError('INVALID_FATHOM_CSV', message) }
@@ -91,7 +91,7 @@ function row(report: Report, day: unknown, rawDimensions: unknown, rawMetrics: u
   return { provider: 'fathom', report, day: sourceDay(day), dimensions: cleanDimensions, metrics, definitions }
 }
 
-function readCsv(csv: unknown, report: Report, fallbackDay: unknown, currency: unknown, policy: SitePolicy): Row[] {
+function readCsv(csv: unknown, report: Report, options: Record<string, unknown>, policy: SitePolicy): Row[] {
   if (csv === undefined || csv === '') return []
   if (typeof csv !== 'string') return invalid('Upload a Fathom CSV file.')
   const [header, ...data] = csvRows(csv.replace(/^\uFEFF/, ''))
@@ -111,7 +111,7 @@ function readCsv(csv: unknown, report: Report, fallbackDay: unknown, currency: u
   return data.map(cells => {
     if (cells.length !== keys.length) return invalid('A Fathom CSV row does not match its header.')
     const values = Object.fromEntries(keys.map((key, i) => [key, cells[i]!.trim()]))
-    const day = keys.includes('date') ? values.date : fallbackDay
+    const day = keys.includes('date') ? values.date : options.day
     const details: Record<string, unknown> = {}
     const metrics: Record<string, number> = {}
     for (const key of keys) {
@@ -127,17 +127,18 @@ function readCsv(csv: unknown, report: Report, fallbackDay: unknown, currency: u
         continue
       }
       if (value === '') continue
+      const cents = key === 'value_cents' || key === 'revenue' && options.valueUnit === 'cents'
       if (!/^\d+(?:\.\d+)?%?$/.test(value) ||
           (value.endsWith('%') && !key.endsWith('_rate')) ||
-          (key === 'value_cents' && !/^\d+$/.test(value)))
+          (cents && !/^\d+$/.test(value)))
         return invalid('Use numeric counts and values in the Fathom CSV.')
       const number = Number(value.replace(/%$/, ''))
       // Fathom tracking values are in cents. Plain Value/Revenue columns use
       // currency units unless the upload identifies them as cents.
       if (key === 'value_cents' || key === 'revenue') {
         if (number > 0 || values.currency || key === 'value_cents') {
-          details.currency = values.currency || currency
-          metrics.revenue = key === 'value_cents' ? number / 100 : number
+          details.currency = values.currency || options.currency
+          metrics.revenue = cents ? number / 100 : number
         }
       } else metrics[key] = number
     }
@@ -155,11 +156,13 @@ export function normalizeFathom(input: unknown, policy: SitePolicy): Row[] | nul
     })
   }
   if (input.format !== 'vane-fathom-csv/1') return null
-  const { day, currency } = input
+  const { valueUnit } = input
+  if (valueUnit !== undefined && valueUnit !== 'currency' && valueUnit !== 'cents')
+    return invalid('Choose currency units or cents for the Fathom Value column.')
   const rows = [
-    ...readCsv(input.traffic, 'Fathom.traffic', day, currency, policy),
-    ...readCsv(input.breakdown, 'Fathom.breakdown', day, currency, policy),
-    ...readCsv(input.events, 'Fathom.events', day, currency, policy),
+    ...readCsv(input.traffic, 'Fathom.traffic', input, policy),
+    ...readCsv(input.breakdown, 'Fathom.breakdown', input, policy),
+    ...readCsv(input.events, 'Fathom.events', input, policy),
   ]
   if (!rows.length || rows.length > 500) return invalid('Upload between 1 and 500 Fathom report rows per review.')
   return rows

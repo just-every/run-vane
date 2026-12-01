@@ -247,7 +247,7 @@
       "executable": false
     },
     "docs/history.md": {
-      "sha256": "3b8d8ee0fe6ed5d91004cec957044da2674b90955cc9a1ae3b95b12f7d1ab86a",
+      "sha256": "f1cb31a20895eb3074dc718bb7b3f31cd292c62902cbf25afe74dc6482c85a96",
       "executable": false
     },
     "docs/hosting-cost.md": {
@@ -4131,7 +4131,7 @@
       "executable": false
     },
     "src/vane/movein/fathom.ts": {
-      "sha256": "ca17d55c04b05d078b6c4c62a0e4010889513ff213794aa0cbf30bb565179a17",
+      "sha256": "f9d6c4e8051b7ceecbf56c4380336dd7a34f8a372079dc604620776fbbdd9ea1",
       "executable": false
     },
     "src/vane/movein/ga4.ts": {
@@ -4387,7 +4387,7 @@
       "executable": false
     },
     "src/vane/routes.ts": {
-      "sha256": "18b773fe761d6997cb425b6d900e28e82f34fc3934131f818c9f67c58beb1aad",
+      "sha256": "64e2f6b6685e98df7211c2290a943d649dc3360e521438637171e90d0bdfa479",
       "executable": false
     },
     "src/vane/sealed.ts": {
@@ -4611,7 +4611,7 @@
       "executable": false
     },
     "src/vane/views/history.ts": {
-      "sha256": "a823d56b73055808d59fb7fb267f70d24e7096d9457fd7e8bcbf2e4942d0eee0",
+      "sha256": "13b3f12ed4ccc27c46d423fcdfcb1a3e1ade72604a40fd180078f6920c13118e",
       "executable": false
     },
     "src/vane/views/hosting.ts": {
@@ -4839,7 +4839,7 @@
       "executable": false
     },
     "tests/fathom.test.mjs": {
-      "sha256": "176acfbefa1880617b15245ecb96e45fc5e9bbeb79984614e6bca3fa636802fb",
+      "sha256": "9716b065f9bf7ec354bae8e25740e4787ec75c92500340b45e9738e37ef64fa4",
       "executable": false
     },
     "tests/fixtures/matomo-reports.json": {

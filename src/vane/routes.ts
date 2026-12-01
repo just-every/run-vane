@@ -213,7 +213,7 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
       case 'import.plausible.api.preview':document=await (p.history?readPlausibleHistory:readPlausible)(env,actor,p);break;
       case 'import.matomo.preview':document=await readMatomo(env,actor,p);break;
       case 'import.matomo.csv.preview':document={format:'vane-matomo-reports/1',day:p.day,currency:p.currency,reports:{[String(p.report)]:p.document}};break;
-      case 'import.fathom.preview':document={format:'vane-fathom-csv/1',traffic:p.traffic,breakdown:p.breakdown,events:p.events,day:p.day,currency:p.currency};break;
+      case 'import.fathom.preview':document={format:'vane-fathom-csv/1',traffic:p.traffic,breakdown:p.breakdown,events:p.events,day:p.day,currency:p.currency,valueUnit:p.valueUnit};break;
      }
      const result=await preview(env,actor,{siteId:p.siteId,cutover:p.cutover,preferNew:p.preferNew,document});
      return view(p.siteId,{section:'history',importPreview:{fingerprint:result.fingerprint,count:result.normalized.length+result.aggregates.length,aggregates:result.aggregates,skipped:result.skipped,cutover:result.cutover,overlap:result.overlap,preferNew:result.preferNew,warnings:['Visitor identifiers, titles and raw URLs were discarded before custody. Historical consent and sampling are unknown.'],rows:result.normalized.map(e=>({date:e.day,path:e.path,visits:e.kind==='pageview'?1:0,source:e.source,campaign:e.campaign,goal:e.kind==='pageview'?'':e.kind}))},importCarry:JSON.stringify(result.carry)});
