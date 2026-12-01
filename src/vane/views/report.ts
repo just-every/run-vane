@@ -43,7 +43,7 @@ function annotationsPanel(data: ViewData, report: any): string {
     <div class="vane-form-grid">${dateField}${field('Post title', 'text', '', 'required maxlength="280"')}
     ${field('Public post URL', 'url', '', 'type="url" required maxlength="500"')}
     <label>Match traffic by<select name="dimension"><option value="source">Source</option><option value="campaign">UTM campaign</option></select></label>
-    ${field('Exact match value', 'match', '', 'required maxlength="100" aria-describedby="launch-match-help"')}</div>
+    ${field('Exact match value', 'match', '', 'required maxlength="253" aria-describedby="launch-match-help"')}</div>
     <p id="launch-match-help" class="vane-help">Use the referring hostname or source tag exactly as collected, such as news.ycombinator.com, or the value of utm_campaign. Then investigate a period that includes the launch date.</p>
     <button>Save launch post</button></form></details>` : ''
   return panel('Annotations', `${list}${form}${launchForm}`)

@@ -10,7 +10,11 @@ import { plainText } from './annotations'
 // ALERT-001: an Uptime maintenance window arrives the same way, as kind maintenance with an `until` time (at most 7 days
 // after `at`); it becomes one-off maintenance windows, one per local day it covers, that hold drop alerts.
 export const HOOK_KINDS=['deploy','release','incident','error-spike','campaign','maintenance'] as const
-export const HOOK_LIMIT_PER_HOUR=60
+const HOOK_LIMIT_PER_HOUR=60
+export async function checkAnnotationHookLimit(env:Env,siteId:string,now:number) {
+ const [recent]=await rows<{n:number}>(env,"SELECT COUNT(*) AS n FROM vane_annotations WHERE site_id=? AND kind NOT IN ('note','launch') AND at>?",siteId,now-3600000)
+ insist(recent.n<HOOK_LIMIT_PER_HOUR,'rate_limited','This site accepts at most 60 integration annotations an hour.',429)
+}
 const headers={'cache-control':'no-store','x-content-type-options':'nosniff'}
 const fail=(error:unknown)=>{const e=error instanceof VaneError?error:new VaneError('invalid_annotation','The annotation could not be accepted.');return Response.json({error:e.code,message:e.message},{status:e.status,headers})}
 // The local days a window covers, each with its local start and end minute (a day it runs through is 00:00-24:00).
@@ -38,8 +42,7 @@ export async function annotationDoor(request:Request,env:Env):Promise<Response|n
   if(p.url!==undefined){let u:URL|null=null;try{u=new URL(String(p.url))}catch{}insist(u&&['http:','https:'].includes(u.protocol)&&!u.username&&!u.password&&String(p.url).length<=500,'url','Send a web address without credentials.');url=u!.origin+u!.pathname}
   const id=`${value.id}:hook:${p.id}`;
   if((await rows(env,'SELECT 1 FROM vane_annotations WHERE id=?',id)).length)return Response.json({accepted:true,duplicate:true},{headers});
-  const recent=Number((await rows(env,"SELECT COUNT(*) AS n FROM vane_annotations WHERE site_id=? AND kind NOT IN ('note','launch') AND at>?",value.id,now-3600000))[0].n);
-  insist(recent<HOOK_LIMIT_PER_HOUR,'rate_limited','This site accepts at most 60 integration annotations an hour.',429);
+  await checkAnnotationHookLimit(env,value.id,now);
   const until=p.kind==='maintenance'?(typeof p.until==='number'?p.until:Date.parse(String(p.until))):null
   insist(p.kind==='maintenance'?Number.isSafeInteger(until)&&until!>at&&until!-at<=7*86400000:p.until===undefined,'until','A maintenance window needs an until time after at, at most 7 days later; other kinds take none.')
   await env.DB.batch([env.DB.prepare('INSERT OR IGNORE INTO vane_annotations(id,site_id,day,kind,text,url,author,at) VALUES(?,?,?,?,?,?,NULL,?)').bind(id,value.id,localDay(at,value.config.timeZone??'UTC'),p.kind,title,url,now),...(until?maintenanceDays(value.config.timeZone??'UTC',at,until).map(w=>env.DB.prepare("INSERT INTO vane_maintenance(id,site_id,kind,weekday,day,start_minute,end_minute,created_by,created_at) VALUES(?,?,'once',NULL,?,?,?,'uptime',?)").bind(`${id}:${w.day}`,value.id,w.day,w.start,w.end,now)):[])]);

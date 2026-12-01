@@ -19,11 +19,15 @@ export async function launchEvidence(env:Env,siteId:string,annotations:Annotatio
     json_extract(value,'$.baselineDay') AS baseline, json_extract(value,'$.dimension') AS dimension,
     json_extract(value,'$.value') AS match
    FROM json_each(?1)
+  ), periods AS (
+   SELECT position, dimension, match, start, ?3 AS end, 1 AS current FROM launches
+   UNION ALL
+   SELECT position, dimension, match, baseline, ?4, 0 FROM launches
   ), observations AS (
-   SELECT l.position, c.day>=l.start AS current, c.n,
-    CASE l.dimension WHEN 'source' THEN ${dimensionSql('source','c.')} ELSE ${dimensionSql('campaign','c.')} END=l.match AS matched
-   FROM launches l LEFT JOIN vane_analytics_cells c ON c.site_id=?2 AND c.kind='pageview'
-    AND ((c.day>=l.start AND c.day<?3) OR (c.day>=l.baseline AND c.day<?4))
+   SELECT p.position, p.current, c.n,
+    CASE p.dimension WHEN 'source' THEN ${dimensionSql('source','c.')} ELSE ${dimensionSql('campaign','c.')} END=p.match AS matched
+   FROM periods p LEFT JOIN vane_analytics_cells c
+    ON c.site_id=?2 AND c.day>=p.start AND c.day<p.end AND c.kind='pageview'
   )
   SELECT position, COALESCE(SUM(n) FILTER (WHERE current AND matched),0) AS now,
    COALESCE(SUM(n) FILTER (WHERE NOT current AND matched),0) AS previous,

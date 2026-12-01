@@ -3739,11 +3739,11 @@
       "executable": false
     },
     "src/vane/annotation-door.ts": {
-      "sha256": "77c571f21c1e9b90b3bea436925fdc193667741404bcdd47c5cb84427dbde002",
+      "sha256": "ba15bb797599b6bdc0f6cfd2ba7da4fc9937f5fc107e1dd7317d7f45c593531e",
       "executable": false
     },
     "src/vane/annotations.ts": {
-      "sha256": "7728a66b0962d767251b67707207e28af6bb36cdf4bb4fc05b5fd94866971e0c",
+      "sha256": "e07a00f6aa58567e3d15edd4e0fb68f469d29444847294cb77eb6158ef4a15c1",
       "executable": false
     },
     "src/vane/api-door.ts": {
@@ -4003,7 +4003,7 @@
       "executable": false
     },
     "src/vane/github-releases.ts": {
-      "sha256": "42ec10c8367638bc4f4785850f8d9a56eb38e8ad26e42696d4c0f918156b2723",
+      "sha256": "cbc48a6da5c605003bdb0fd99d08b8b8989c90187291394bb43a36044332a49e",
       "executable": false
     },
     "src/vane/goals.ts": {
@@ -4075,7 +4075,7 @@
       "executable": false
     },
     "src/vane/inventory.ts": {
-      "sha256": "3dd0a09df8a114f2652368ec2d61b43e9008560359f86cee772db49f689fe8bb",
+      "sha256": "8d31c5e6ca2c6fdabb25442c7a55151b8c3c68d078afb266af5365b969f0c225",
       "executable": false
     },
     "src/vane/journeys.ts": {
@@ -4231,7 +4231,7 @@
       "executable": false
     },
     "src/vane/movement/launch.ts": {
-      "sha256": "0fcf283bed97c00af5742f359e0b07c39d6a08f29f39182e1aef3741ed15aa53",
+      "sha256": "e65414aa8f4cc0d9bf8a8f376a80422b4bc0e59ab1be9c187fbb36fba0d53adb",
       "executable": false
     },
     "src/vane/overview.ts": {
@@ -4695,7 +4695,7 @@
       "executable": false
     },
     "src/vane/views/report.ts": {
-      "sha256": "c95036c1f590c4214e929f9a47671c1265b3e2f5207ad79c6e2d4975086fbdf7",
+      "sha256": "bdb643e63fd4d1fa346d442de87f8a55dd266383c7e5dbd1948dcfd602169795",
       "executable": false
     },
     "src/vane/views/revenue.ts": {
@@ -4987,7 +4987,7 @@
       "executable": false
     },
     "tests/movement.test.mjs": {
-      "sha256": "0daff355292b1b84beb16422ef8961f1e58beac6412a50a45501ac51ae3f3fb7",
+      "sha256": "78452860035a73194383162671722f99bdb4836a8f19212123f9d1f43a67d0d6",
       "executable": false
     },
     "tests/plausible-definitions.test.mjs": {

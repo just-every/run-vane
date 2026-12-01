@@ -4,9 +4,9 @@ import { auditStatement } from './audit'
 import { clock } from './clock'
 import { definitionAnnotations, type Annotation } from './definitions'
 import { localDay } from './visitors'
-import { keptValue } from './paths'
-// DASH-009: the dated annotations of a set of sites over local dates [from, to): team members' notes and
-// integration events stored in vane_annotations, approved settings changes and completed imports and undos from the
+import { keptValue, visitSource } from './paths'
+// DASH-009: the dated annotations of a set of sites over local dates [from, to): team members' notes,
+// launch posts and integration events in vane_annotations, approved settings changes and completed imports and undos from the
 // audit trail, and visit-definition versions (METRIC-004). Every kind marks every chart of its site except a
 // definition version, which marks only the charts of visits, bounce rate and visit duration.
 export const ANNOTATION_KINDS={note:'Note',launch:'Launch post',settings:'Settings change',definition:'Definition change',import:'Import',deploy:'Deploy',release:'Release',incident:'Uptime incident','error-spike':'Spool error spike',campaign:'Mango campaign send',maintenance:'Uptime maintenance','alert-held':'Held alert'} as const
@@ -19,8 +19,11 @@ function launchPostUrl(value:unknown):string|null {
  try{url=new URL(value)}catch{return null}
  if(url.protocol!=='https:'||url.username||url.password)return null
  // Hacker News identifies a public post by query parameter; discard every other query value.
- const item=url.hostname==='news.ycombinator.com'&&url.pathname==='/item'?url.searchParams.get('id'):null
- return url.origin+url.pathname+(item&&/^\d{1,12}$/.test(item)?'?id='+item:'')
+ if(url.hostname==='news.ycombinator.com'&&url.pathname==='/item'){
+  const item=url.searchParams.get('id')
+  return item&&/^\d{1,12}$/.test(item)?url.origin+url.pathname+'?id='+item:null
+ }
+ return url.origin+url.pathname
 }
 
 export async function annotationsFor(env:Env,sites:{id:string,name:string,config:Config}[],from:string,to:string,named:boolean):Promise<Annotation[]> {
@@ -65,8 +68,9 @@ export async function addLaunch(env:Env,actor:Actor,input:any) {
  insist(url,'url','Enter a public HTTPS link to the launch post, without credentials.')
  const dimension=input.dimension
  insist(dimension==='source'||dimension==='campaign','launch','Match traffic by source or UTM campaign.')
- const match=plainText(input.match,100,'launch','Enter the exact source or UTM campaign value, up to 100 characters.')
- insist(keptValue(match)===match&&match!==(dimension==='source'?'direct':'none'),'launch','Use a named source or campaign value collected by Vane.')
+ const match=plainText(input.match,dimension==='source'?253:100,'launch','Enter the exact source or UTM campaign value. Campaign values can have up to 100 characters.')
+ const referrer=dimension==='source'&&visitSource(null,null,match,[])===match
+ insist((referrer||keptValue(match)===match)&&match!==(dimension==='source'?'direct':'none'),'launch','Use a named source or campaign value collected by Vane.')
  const id=uid()
  await atomic(env,actor,[
   statement(env,'INSERT INTO vane_guard(value) SELECT EXISTS(SELECT 1 FROM vane_sites WHERE id=?)',value.id),

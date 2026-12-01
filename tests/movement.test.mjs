@@ -134,11 +134,12 @@ test('Recorded launch posts explain only the matching increase in native traffic
  const collect=async(siteId,siteOrigin,day,groups)=>{
   await a.clock(Date.parse(day+'T12:00:00Z'))
   for(const [n,ref,campaign] of groups)for(let i=0;i<n;i++){
-   const response=await a.post('/api/vane/collect',a.event(siteId,{ref,campaign}),'',{origin:siteOrigin})
+   const source=ref.includes('.')?{referrer:'https://'+ref+'/'}:{ref}
+   const response=await a.post('/api/vane/collect',a.event(siteId,{source:undefined,...source,campaign}),'',{origin:siteOrigin})
    assert.equal(response.status,202)
   }
  }
- const hn='news.ycombinator.com',ph='producthunt.com',tag='fall-launch'
+ const hn='news.ycombinator.com',ph='www.producthunt.com',tag='fall-launch'
  await collect(id,origin,'2026-09-08',[[2,hn,tag],[3,hn,'other'],[1,ph,''],[4,'','']])
  await collect(id,origin,'2026-09-14',[[12,hn,tag]]) // Before the post, outside the aligned comparison.
  await collect(id,origin,'2026-09-15',[[10,hn,tag],[8,hn,'other'],[4,ph,''],[2,hn,'Fall-launch'],[6,'','']])
@@ -151,6 +152,7 @@ test('Recorded launch posts explain only the matching increase in native traffic
   url:'https://news.ycombinator.com/item?id=12345678&utm_campaign=ignore#fragment',dimension:'campaign',match:tag}
  assert.equal((await a.form(campaignPost,viewer)).status,403)
  assert.equal((await a.form({...campaignPost,url:'javascript:alert(1)'},a.owner)).status,400)
+ assert.equal((await a.form({...campaignPost,url:'https://news.ycombinator.com/item?id=invalid'},a.owner)).status,400)
  assert.equal((await a.form({...campaignPost,match:'none'},a.owner)).status,400)
 
  const {context}=await browse(t,a)
@@ -169,6 +171,9 @@ test('Recorded launch posts explain only the matching increase in native traffic
  await page.waitForURL(url=>url.hash==='#notes'&&url.searchParams.get('from')===from&&url.searchParams.has('notice'))
  const postLink='https://news.ycombinator.com/item?id=12345678'
  assert.equal(await page.locator('[data-annotation-kind="launch"]').getByRole('link',{name:'Open post'}).getAttribute('href'),postLink)
+ const archive=await a.archive()
+ const stored=archive.payload.tables.vane_annotations.find(row=>row.text===campaignPost.text)
+ assert.deepEqual([stored.site_id,stored.url,stored.launch_dimension,stored.launch_value],[id,postLink,'campaign',tag])
 
  const sourcePost={...campaignPost,text:'Our Product Hunt launch',url:'https://www.producthunt.com/posts/new-product',dimension:'source',match:ph}
  assert.equal((await a.form(sourcePost,a.owner)).status,303)
@@ -183,7 +188,7 @@ test('Recorded launch posts explain only the matching increase in native traffic
  const investigationSubmit=page.waitForResponse(r=>new URL(r.url()).pathname==='/app/action'&&r.request().method()==='POST')
  await page.getByRole('button',{name:'Investigate why numbers moved',exact:true}).click()
  const submitted=await investigationSubmit
- assert.equal(submitted.status(),303,submitted.status()===303?'':await submitted.text())
+ assert.equal(submitted.status(),303,'investigating the saved post returns to the selected report')
  await page.waitForURL(url=>url.hash==='#movement'&&url.searchParams.get('compareFrom')===comparedFrom)
  const view=page.locator('[data-movement-result]')
  const launchView=view.locator('[data-movement-category="external-events"]').filter({hasText:campaignPost.text})
@@ -205,6 +210,19 @@ test('Recorded launch posts explain only the matching increase in native traffic
  assert.equal(unrelated.hypotheses.some(h=>h.title.includes('Launch post')),false)
  assert.deepEqual(unrelated.launchChecks.map(({evidence:e})=>[e.then,e.now,e.denominatorThen,e.denominatorNow]),[[2,2,10,30]])
  assert.match(unrelated.launchChecks[0].reason,/Matching traffic did not increase/)
+ await page.goto(`${a.origin}/app/sites/${id}?${new URLSearchParams({
+  from:unrelated.from,to:unrelated.to,compare:'custom',compareFrom:comparedFrom,compareTo:comparedTo,
+ })}#movement`)
+ const unsupported=page.locator('[data-movement-launch-checks]')
+ assert.match(await unsupported.textContent(),/2 → 2 matching page loads \(10 → 30 accepted page loads\)/)
+ assert.match(await unsupported.textContent(),/Matching traffic did not increase/)
+ const annotation=page.locator('[data-annotation-kind="launch"]').filter({hasText:unrelatedPost.text})
+ await annotation.getByRole('button',{name:/Delete the launch post/}).click()
+ await page.waitForURL(url=>url.hash==='#notes'&&url.searchParams.get('from')===unrelated.from)
+ assert.equal(await annotation.count(),0)
+ const afterDeletion=await result(await a.post('/api/vane/movement',{...params,from:unrelated.from,to:unrelated.to},a.owner))
+ assert.equal(afterDeletion.launchChecks,undefined)
+ assert.equal(afterDeletion.annotations.some(note=>note.text===unrelatedPost.text),false)
 })
 
 test('Aggregate evidence is off until explicit owner consent, shown once and hashed, scoped, revision-safe, revocable and limited, and never grants native or annotation authority',async t=>{

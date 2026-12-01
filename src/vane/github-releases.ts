@@ -2,7 +2,7 @@ import { insist, role, rows, site, statement, VaneError, type Actor, type Env } 
 import { auditStatement } from './audit'
 import { clock } from './clock'
 import { localDay } from './visitors'
-import { HOOK_LIMIT_PER_HOUR } from './annotation-door'
+import { checkAnnotationHookLimit } from './annotation-door'
 import { seal as sealWith, unseal as unsealWith } from './sealed'
 // DASH-009: GitHub releases as chart annotations (ct 06:40Z). GitHub signs each delivery with X-Hub-Signature-256, an
 // HMAC that needs the key itself, so the site's GitHub key is a separate owner-created secret kept encrypted with
@@ -30,7 +30,7 @@ export async function githubReleaseDoor(request:Request,env:Env):Promise<Respons
   insist(release&&Number.isSafeInteger(release.id)&&typeof release.tag_name==='string','release','The release payload is incomplete.');
   const value=await site(env,match[1]!),now=clock(),id=`${value.id}:github:${release.id}`;
   if((await rows(env,'SELECT 1 FROM vane_annotations WHERE id=?',id)).length)return Response.json({accepted:true,duplicate:true},{headers});
-  insist(Number((await rows(env,"SELECT COUNT(*) AS n FROM vane_annotations WHERE site_id=? AND kind<>'note' AND at>?",value.id,now-3600000))[0].n)<HOOK_LIMIT_PER_HOUR,'rate_limited','This site accepts at most 60 integration annotations an hour.',429);
+  await checkAnnotationHookLimit(env,value.id,now);
   const at=Date.parse(String(release.published_at??''))||now,title=`Release ${String(release.name||release.tag_name)}`.replace(/[\u0000-\u001f\u007f<>]/g,' ').trim().slice(0,120);
   let url:string|null=null;try{const u=new URL(String(release.html_url));if(['http:','https:'].includes(u.protocol))url=u.origin+u.pathname}catch{}
   await env.DB.prepare("INSERT OR IGNORE INTO vane_annotations(id,site_id,day,kind,text,url,author,at) VALUES(?,?,?,'release',?,?,NULL,?)").bind(id,value.id,localDay(at,value.config.timeZone??'UTC'),title,url,now).run();
