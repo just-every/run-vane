@@ -3,6 +3,7 @@ import { importRangeLabels } from './import-ranges'
 import { breakdown, count, escape, panel } from './html'
 import { revenuePanel } from './revenue'
 import { publicLocationTables } from './locations'
+import { sparkline, sparklineTable } from './sparkline'
 import { conversionTable, dimensionTable, pageTable, percent, tile } from './tables'
 // SHARE-002: only the reports the owner chose, for a signed-out reader. Revenue (CONV-006) appears only in the revenue
 // report, when the owner chose it; the other reports' rows carry no revenue column.
@@ -23,6 +24,11 @@ const importSwitch=(report:any)=>{
  const query=new URLSearchParams({from:report.from,to:report.to,...(report.importedOff?{}:{imported:'off'})})
  return `<p class="vane-help" data-imported-state="${report.importedOff?'off':'on'}">${report.importedOff?'Imported history is left out.':'Imported history is included and counts as unknown coverage.'} <a href="?${escape(query.toString())}" data-imported-switch>${report.importedOff?'Include imported history':'Leave imported history out'}</a></p>`
 }
-export function publicStats(site:{name:string},keys:string[],report:any,installationOrigin=''):string {
-  return `<h1>${escape(site.name)}</h1>${panel('Reporting period',`<p>${escape(report.from)} to ${escape(report.to)} (end exclusive, ${escape(report.timeZone)}).</p>${importSwitch(report)}${importRangeLabels(report)}`)}${keys.map(key=>sections[key]!(report)).join('')}<dl>${proxyCoverage(report.transport)}</dl><p class="vane-help">Counts come from Vane’s cookie-free collection: <a href="${escape(installationOrigin)}/methodology">how Vane measures</a>.</p>`
+function weeklyTrend(visitors: {label:string;visitors:number}[],timeZone:string):string {
+ const values=visitors.map(day=>day.visitors),labels=visitors.map(day=>day.label);
+ return panel('Visitors in the last 7 days',`<p class="vane-help">Daily unique visitors in ${escape(timeZone)}.</p><div class="vane-weekly-trend">${sparkline(values)}</div><details><summary>Daily visitor counts</summary>${sparklineTable(values,labels)}</details>`);
+}
+
+export function publicStats(site:{name:string},keys:string[],report:any,installationOrigin='',weeklyVisitors?:{label:string;visitors:number}[]):string {
+  return `<h1>${escape(site.name)}</h1>${panel('Reporting period',`<p>${escape(report.from)} to ${escape(report.to)} (end exclusive, ${escape(report.timeZone)}).</p>${importSwitch(report)}${importRangeLabels(report)}`)}${keys.map(key=>sections[key]!(report)+(key==='totals'&&weeklyVisitors?weeklyTrend(weeklyVisitors,report.timeZone):'')).join('')}<dl>${proxyCoverage(report.transport)}</dl><p class="vane-help">Counts come from Vane’s cookie-free collection: <a href="${escape(installationOrigin)}/methodology">how Vane measures</a>.</p>`
 }

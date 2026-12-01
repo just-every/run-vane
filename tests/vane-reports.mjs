@@ -138,6 +138,51 @@ test('SHARE-002 a site made public with two reports shows only those to a signed
  assert.equal((await stats()).status,404,'turning it off returns 404');assert.equal((await a.request('/stats/no-such-site')).status,404)
  assert.equal((await a.post('/api/vane/commands',{command:'site.configure',input:{siteId:id,name:'Fern Studio',origin:'https://fern.example',paths:['/'],goals:{},consent:'not-required',publicReports:['search-terms']}},a.owner)).status,400,'only listed reports can be public')
 })
+test('SHARE-002 the signed-out weekly visitor trend counts seven local days and needs the Totals report',async t=>{
+ const a=await withApp(t),timeZone='America/Los_Angeles';
+ await a.clock(Date.parse('2026-03-07T07:30:00Z'));
+ const id=await a.addSite({timeZone,publicReports:['totals','pages']}),other=await a.addSite({name:'Oak Books',origin:'https://oak.example',timeZone});
+ const load=async(n,siteId=id,origin='https://fern.example')=>{
+  const response=await a.post('/api/vane/collect',a.event(siteId),'',{origin,'cf-connecting-ip':`203.0.113.${n}`,'user-agent':'Synthetic Browser'});
+  assert.equal(response.status,202);
+ };
+ await load(9); // March 6 locally, just outside the week.
+ const traffic=[
+  ['2026-03-08T07:50:00Z',[1,1,2]], // March 7 locally, with a repeat pageview.
+  ['2026-03-08T08:10:00Z',[1]],
+  ['2026-03-09T18:00:00Z',[1,2,3]],
+  ['2026-03-11T19:00:00Z',[1,2]],
+  ['2026-03-12T19:00:00Z',[1,2,3,4]],
+  ['2026-03-14T06:15:00Z',[1]], // March 13 locally, after the DST change.
+ ];
+ for(const [at,people] of traffic){
+  await a.clock(Date.parse(at));
+  for(const n of people)await load(n);
+ }
+ await load(5,other,'https://oak.example');
+ await a.clock(Date.parse('2026-03-14T06:30:00Z'));
+
+ const open=async(query='')=>{
+  const response=await a.request(`/stats/${id}${query}`);
+  assert.equal(response.status,200);
+  assert.equal(response.headers.getSetCookie().length,0);
+  return response.text();
+ };
+ const html=await open(),expected=[['2026-03-07',2],['2026-03-08',1],['2026-03-09',3],['2026-03-10',0],['2026-03-11',2],['2026-03-12',4],['2026-03-13',1]];
+ const rows=page=>Array.from(page.match(/<table data-sparkline-table>[\s\S]*?<\/table>/)?.[0].matchAll(/<tr><th scope="row">([^<]+)<\/th><td>(\d+)<\/td><\/tr>/g)??[],([,date,visitors])=>[date,Number(visitors)]);
+ assert.match(html,/<h2>Visitors in the last 7 days<\/h2>/);
+ assert.match(html,/class="vane-sparkline"[^>]+aria-label="Visitors trend: 2, 1, 3, 0, 2, 4, 1"/);
+ assert.deepEqual(rows(html),expected);
+ assert.deepEqual(rows(await open('?from=2026-03-08&to=2026-03-10')),expected,'the headline week stays current on a custom report range');
+
+ const input={siteId:id,name:'Fern Studio',origin:'https://fern.example',timeZone,paths:['/','/thanks'],goals:{signup:'/thanks'},consent:'not-required',sampleRate:100,retentionDays:90,publicReports:['pages']};
+ const proposal=await a.post('/api/vane/commands',{command:'site.configure',input},a.owner);
+ assert.equal(proposal.status,201);
+ assert.equal((await a.form({operation:'proposal.approve',id:(await proposal.json()).id},a.owner)).status,303);
+ const pages=await open();
+ assert.match(pages,/<h2>Top pages<\/h2>/);
+ assert.doesNotMatch(pages,/Visitors in the last 7 days|vane-sparkline|data-sparkline-table/);
+})
 test('SHARE-001 a password-protected link that hides revenue and a dark segment link open signed out with the dashboard figures, embed only on allowed origins, refuse wrong passwords, expire, and answer 404 once revoked',async t=>{
  const a=await withApp(t),owner={headers:{cookie:a.owner}},start=Date.parse('2026-03-10T12:00:00Z'),id=await a.addSite({paths:[]});await a.addSite({name:'Oak Books',origin:'https://oak.example',paths:[]})
  await a.clock(start)
