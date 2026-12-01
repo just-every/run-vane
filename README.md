@@ -11,8 +11,9 @@ The public site is at https://run-vane.com.
 
 ## Run locally
 
-Two lines, the same as the [Run page](https://run-vane.com/run). Install rer once
-per computer; it brings its own Node when you have none:
+From an existing checkout, run `rer dev` at its root to launch the revision
+you checked out. From an empty folder, install rer once and name the seed as
+shown on the [Run page](https://run-vane.com/run):
 
 ```sh
 curl -fsSL https://runeditrun.com/install.sh | sh

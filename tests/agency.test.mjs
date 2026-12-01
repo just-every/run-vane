@@ -64,7 +64,12 @@ test('AGENCY-001 two clients isolate every site door; agency and client brands r
  // Oak's own unsubscribe stops its B subscription before the later site move.
  const oakMail=reports.find(m=>m.to.includes('oak@client.example')),unsubscribe=new URL(oakMail.text.match(/Unsubscribe with one click: (\S+)/)[1]);assert.equal((await domain(agencyOrigin,unsubscribe.pathname)).status,200)
  await brand(fern.id,'Fern Creative',clientOrigin,{accent:'#693f91',background:'#fcf9ff'});assert.equal((await upload(fern.id,logo(105,63,145))).status,303)
- assert.match(await(await domain(clientOrigin,'/stats/'+A)).text(),/Fern Creative logo/);assert.equal((await domain(clientOrigin,'/stats/'+B)).status,404)
+ const clientReport=await(await domain(clientOrigin,'/stats/'+A)).text()
+ assert.match(clientReport,/Fern Creative logo/)
+ assert.match(clientReport,/href="\/rer-theme\.css"/)
+ assert.equal((await domain(clientOrigin,'/rer-theme.css')).status,200)
+ assert.equal((await domain(clientOrigin,'/vane-profile.css')).status,404)
+ assert.equal((await domain(clientOrigin,'/stats/'+B)).status,404)
  const created=await op('share.create',{siteId:A,label:'Fern board',share_totals:'on',password:'synthetic-vane-password'}),html=await created.text(),shared=html.match(/\/share\/vane_s_[0-9a-f]{64}/)[0]
  assert.ok(html.includes(clientOrigin+shared))
  assert.equal((await domain(clientOrigin,shared)).status,401)

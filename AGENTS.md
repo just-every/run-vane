@@ -114,11 +114,13 @@ For intentional tracked changes, stage sources, inspect
 updated source lock. Use `rer verify` for full verification or
 `VANE_VERIFY_SHARD=foundation rer verify` for the foundation shard.
 
-## Work on this foundation
+## Work on Vane
 
-Choose and verify the edition UX before adding product functionality. This
-source includes minimal real owner/operator auth, D1 and local development
-outbox mail. It has no product domain or background jobs.
+Start with [the contract](CONTRACT.md) and the relevant Vane tests before
+changing a product flow. Use [the business profile example](examples/kettle-and-crumb/README.md)
+for installed branding, site categories and new-site collection defaults.
+The analytics Worker routes and jobs live in `src/server.ts` and `src/vane/`.
+The public run site is built separately from `src/site/`.
 
 When adding private HTTP routes or Start functions, reuse native sessions and
 enforce authorization in every server function handler, including direct

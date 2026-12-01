@@ -199,7 +199,7 @@ test('CONV-003 in a browser an outbound link, a PDF link, a marked 404 page and 
  await context.close()
 })
 test('SITE-001 a site with apex and www origins counts both, changes time zone and currency through approval, transfers by site archive, and deletion leaves no history',async t=>{
- const a=await withApp(t),b=await withApp(t),id=await a.addSite({origins:['https://www.fern.example'],currency:'eur'}),get=(app,path)=>app.request(path,{headers:{cookie:app.owner}})
+ const a=await withApp(t),b=await withApp(t),id=await a.addSite({origins:['https://www.fern.example'],currency:'eur',category:'Wholesale'}),get=(app,path)=>app.request(path,{headers:{cookie:app.owner}})
  for(const origin of ['https://fern.example','https://www.fern.example'])assert.equal((await a.collect(a.event(id),origin)).status,202,origin)
  assert.equal((await a.collect(a.event(id),'https://shop.fern.example')).status,403)
  await movein(a,id)
@@ -212,6 +212,7 @@ test('SITE-001 a site with apex and www origins counts both, changes time zone a
  assert.equal((await config(a)).currency,'EUR')
  assert.equal((await a.form({operation:'proposal.approve',id:change.id},a.owner)).status,303)
  assert.deepEqual([(await config(a)).currency,(await config(a)).timeZone],['USD','America/Chicago'])
+ assert.equal((await config(a)).category,'Wholesale','settings callers may omit the category')
  assert.match(await (await get(a,`/app/sites/${id}?section=settings`)).text(),/name="currency"[^>]*value="USD"/)
  // Transfer: the site archive carries settings, native and imported history into another installation.
  const admin=await a.invite('admin@example.test','admin'),member=await a.invite('member@example.test','member')
@@ -220,10 +221,18 @@ test('SITE-001 a site with apex and www origins counts both, changes time zone a
  assert.equal((await b.post('/api/vane/site-import',{archive},(await b.invite('admin@example.test','admin')))).status,403)
  const corrupt=structuredClone(archive);corrupt.payload.tables.vane_events[0].path='/changed'
  assert.equal((await b.post('/api/vane/site-import',{archive:corrupt},b.owner)).status,400)
+ const newer=structuredClone(archive);newer.payload.tables.vane_future_settings=[{site_id:id}]
+ newer.sha256=createHash('sha256').update(JSON.stringify(newer.payload)).digest('hex')
+ const unsupported=await b.post('/api/vane/site-import',{archive:newer},b.owner)
+ assert.equal(unsupported.status,400)
+ assert.match(await unsupported.text(),/Unsupported site archive tables: vane_future_settings/)
+ assert.equal(await config(b),undefined)
  assert.equal((await b.post('/api/vane/site-import',{archive},b.owner)).status,201)
  const moved=await summary(b),after=await summary(a);assert.deepEqual([moved.pageviews,moved.imported,moved.goals],[after.pageviews,after.imported,after.goals])
  assert.ok(archive.payload.tables.vane_import_events.length>0);assert.deepEqual((await b.dump()).vane_import_events,archive.payload.tables.vane_import_events)
  assert.deepEqual(await config(b),await config(a))
+ const transferred=await (await get(b,'/api/vane/export?siteId='+id)).json()
+ assert.equal(transferred.payload.site.config_json,archive.payload.site.config_json)
  assert.equal((await b.collect(b.event(id),'https://www.fern.example')).status,202)
  assert.equal((await b.post('/api/vane/site-import',{archive},b.owner)).status,409)
  // Deletion through approval removes the site and every row of its history; only journals naming the ID remain.

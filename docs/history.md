@@ -130,7 +130,7 @@ Use an unformatted daily CSV with a `Date` column; period-only summaries do not 
 | --- | --- | --- |
 | Analyse or leave for another product | **Download site list as CSV**, report CSVs, or **Whole site as a ZIP of CSVs** | The visible site directory with category, a report table, or aggregate tables for all dates in one site. |
 | Move one site to another Vane installation | **History → Download site archive** | The site's approved settings in `site.config_json`, its history, and imported rows as settled history. |
-| Move all analytics to another Vane installation | **Data history → Download installation archive** | Site settings in `payload.tables.vane_sites[].config_json`, events, proposals, deletion journal and import custody. Restore after setting up a destination owner. Browser restores cap the upload at 10 MB and 50,000 rows. |
+| Move all analytics to another Vane installation | **Data history → Download installation archive** | Site settings in `payload.tables.vane_sites[].config_json`, events, proposals, deletion journal and import custody. Team accounts, grants and sign-in state are omitted. Restore after setting up a destination owner. Browser restores cap the upload at 10 MB and 50,000 rows. |
 | Rebuild a local installation with its team | `rer export` | The installation's managed database and migration history, including operators and site grants. Dev identities are suspended. The archive receipt identifies the excluded tables and configuration needed at the destination. |
 
 Keep the files private and record the source commit. Save the business profile
@@ -140,6 +140,11 @@ again. The CLI archive covers stopped local data. For hosted D1, take a backup
 through the account's database tooling and keep a separate analytics export as
 needed. CSV and ZIP exports are useful outside Vane and cannot rebuild an
 installation.
+
+A site archive keeps its approved settings, including the category, when
+restored on a compatible version. The importer refuses tables or columns it
+does not recognize. Use the source version to restore a backup before upgrading
+if the available destination cannot read its schema.
 
 ## Restore on a fresh checkout
 

@@ -1,9 +1,9 @@
-# Foundation setup adapter
+# Vane setup adapter
 
-First-party setup runs through `rer setup`. To set up a fresh clone in one line,
-run `npx -y @runeditrun/rer setup just-every/run-foundation` (`dev` in place of
-`setup` also starts the app; without Node, `curl -fsSL https://runeditrun.com/install.sh | sh -s -- setup just-every/run-foundation`).
-Inside the checkout, the bare `rer setup` does the same. The public
+From an existing Vane checkout, run `rer dev` to install dependencies, prepare
+a local owner and start the app. From an empty folder, run
+`npx -y @runeditrun/rer dev just-every/run-vane`. For setup without starting
+development, use `rer setup` from the checkout. The public
 command's flags, effects, state handling and exits are defined in
 `SEED-COMMAND-CONTRACT.md`; use `RUN-LOCALLY.md` for the owner workflow. The
 onboarding package supplies the shared lifecycle used by the command adapter.
@@ -11,7 +11,7 @@ It is not a separate first-party setup command.
 
 ## Edition-owned inputs
 
-The foundation edition owns:
+The Vane edition owns:
 
 - `rer-setup.json`, the single source of setup fields, groups, defaults,
   managed secrets and ordered setup steps;
@@ -19,7 +19,13 @@ The foundation edition owns:
   migration, start, health, owner, sign-in, deployment and portability behavior;
 - `scripts/installer/ui/seed.mjs` and its background artwork, which describe
   the product presentation for setup surfaces;
-- `src/branding.json`, which stores the app's actual name and color.
+- `src/branding.json`, which stores the setup name and color, and
+  `public/rer-theme.css`, which declares the stock theme.
+
+Vane reads an optional `src/vane.profile.json` at build time. This
+downstream-owned file can override the installed name and accent and supply
+site overview copy, a category label and path exclusions for new sites. See the
+[business profile example](examples/kettle-and-crumb/README.md) for the fields.
 
 The current manifest collects `APP_NAME`, `PRIMARY_COLOR`, `OWNER_EMAIL`,
 `SESSION_SECRET` and `SETUP_TOKEN`. The owner email is required; the local CLI

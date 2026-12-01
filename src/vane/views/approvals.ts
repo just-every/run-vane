@@ -40,8 +40,9 @@ function values(data: ViewData, proposal: any): string {
   const rows: [string, string][] = [...(site && !parsed.name ? [['Site', site.name] as [string, string]] : []), ...(['name', 'origin'] as const).filter(k => parsed?.[k] !== undefined).map(k => [label(k), plain(k, parsed[k])] as [string, string])]
   // A settings change lists what differs from the site's settings now first; every value stays one fold away.
   const current = site?.config ?? {}, keys = Object.keys(config)
-  if (current.category && !keys.includes('category')) keys.push('category')
-  const changed = proposal.command.includes('config') || proposal.command === 'site.configure' ? keys.filter(k => JSON.stringify(config[k]) !== JSON.stringify(current[k])) : []
+  const configuring = proposal.command === 'site.configure' || proposal.command === 'config.prepare'
+  const reviewed = configuring ? [...new Set([...keys, ...['category', 'excludePaths'].filter(key => current[key] !== undefined)])] : keys
+  const changed = configuring ? reviewed.filter(k => JSON.stringify(config[k]) !== JSON.stringify(current[k])) : []
   const list = (pairs: [string, string][]) => `<dl>${pairs.map(([k, v]) => `<dt>${escape(k)}</dt><dd>${escape(v)}</dd>`).join('')}</dl>`
   const evidence=(parsed.definitionEvidence??[]).map((d:any)=>`<h4>Call-site evidence for ${escape(d.name)}</h4>${d.callSites.map((c:any)=>`<p>${escape(c.kind)} on ${escape(c.url)} · ${escape(new Date(c.at).toISOString())}</p><pre class="vane-code"><code>${escape(c.rewrite)}</code></pre>`).join('')}`).join('');
   const source=parsed.instrumentationApproval?`<h4>Approved source diff</h4><p>Script-only edit in ${escape(parsed.instrumentationApproval.files.join(', '))}. Any diff change voids this approval.</p><pre class="vane-code"><code>SHA-256: ${escape(parsed.instrumentationApproval.diffHash)}</code></pre>`:''

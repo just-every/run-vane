@@ -52,6 +52,7 @@ example checks:
 ```sh
 rer dev --stop
 rer build
+pnpm exec playwright install chromium
 VANE_PROFILE_SMOKE=kettle-and-crumb node --test tests/business-profile.test.mjs
 ```
 
