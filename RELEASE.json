@@ -1,14 +1,8 @@
 {
-  "version": "0.1.1",
-  "previousVersion": "0.1.0",
-  "publicReleaseNotes": "A company's own agent can now connect to Vane: the agent door lists the sites its person may open and queries their statistics exactly as the Stats API answers, under company policy, Pause, audit and idempotency. Adds migrations 0117 to 0121; no shipped migration changes.",
-  "migrations": [
-    "migrations/core/0117_business_settings.sql",
-    "migrations/core/0118_business_people.sql",
-    "migrations/core/0119_agent_door.sql",
-    "migrations/core/0120_agent_door_replay_aliases.sql",
-    "migrations/core/0121_business_retired.sql"
-  ],
+  "version": "0.1.2",
+  "previousVersion": "0.1.1",
+  "publicReleaseNotes": "Cloudflare deploys can upload D1 migrations behind an HTTPS proxy and install the five-minute schedule for email reports and daily salt cleanup.",
+  "migrations": [],
   "breaking": false,
-  "agentUpdateInstructions": "Install dependencies with the pinned toolchain, build, check the deployment specification and run verification. Configure mail through the selected provider. Preserve the analytics project identity and existing migration bytes."
+  "agentUpdateInstructions": "Install dependencies with the pinned toolchain and redeploy the existing Worker to apply the scheduled trigger. Preserve the project identity, mail configuration and applied migrations."
 }
