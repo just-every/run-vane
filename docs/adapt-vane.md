@@ -44,17 +44,19 @@ also carries it in each site record. These are the archive formats for site
 configuration. Report CSVs and ZIPs export analytics.
 
 The category lives in the existing site configuration, so older sites need
-no migration. Archived categories remain readable across profiles. If you
-remove an option from your profile, existing sites keep their saved category
-until their next explicit category change.
+no migration. If an imported site's category is missing from the destination's
+profile, Vane still displays it and can find it in search. In **Collection
+settings**, keep the saved category, clear it, or pick an available option,
+then submit the change for owner approval.
 
 ## Set a new-site default
 
 Set `newSiteRetention` to `"30"`, `"90"`, `"365"`, `"13m"`, `"25m"` or
 `"forever"` in the same file. **Add a site** opens with that choice, and a
 `site.create` command without a retention value gets the same default.
-An explicit value takes precedence. Prior sites keep their approved settings.
-Retention is applied from **History** through **Apply retention**.
+An explicit value takes precedence. A site settings update that omits retention
+keeps the site's approved window. Apply retention from **History** through
+**Apply retention**.
 
 For a different extension, follow the existing path through
 `src/vane/views/settings.ts` for forms and the list,

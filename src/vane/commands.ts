@@ -8,6 +8,7 @@ import { localDay } from './visitors'
 import { clock } from './clock'
 import { approveMetroNames } from './metro-names'
 import { categoryLabel, customization } from './customization'
+import { retentionChoice } from './retention'
 // TEAM-001: an analyst's settings proposal changes only goals (with scroll goals), funnels and no-code events; every
 // other setting is carried over from the site as it stands. The owner still approves it.
 function analystChange(value:Site,input:any) {
@@ -19,14 +20,11 @@ function analystChange(value:Site,input:any) {
 }
 
 function proposedSite(input:any,current?:Site) {
- const proposed=cleanSite(input,current?undefined:customization.newSiteRetention);
+ const proposed=cleanSite(input,current?retentionChoice(current.config):customization.newSiteRetention);
  const previous=current?.config.siteCategory;
  if(previous&&!Object.hasOwn(input.config??input,'siteCategory'))proposed.config.siteCategory=previous;
  const category=proposed.config.siteCategory;
- if(category!==previous){
-  const field=customization.siteCategory;
-  insist(field&&(!category||field.options.includes(category)),'site_category',`Choose a configured ${categoryLabel} or leave it empty.`);
- }
+ if(category&&category!==previous)insist(customization.siteCategory?.options.includes(category),'site_category',`Choose a configured ${categoryLabel} or leave it empty.`);
  return proposed;
 }
 // The command API is the agent door: proposals it prepares are audited as agent actions.

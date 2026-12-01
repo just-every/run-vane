@@ -17,7 +17,8 @@ An installation with a [site category configured](adapt-vane.md#add-a-website-ca
 accepts one configured option as `input.siteCategory`. Set it to an empty
 string to clear the category. Omit it in `site.configure` to preserve the
 saved value. If `site.create` omits retention, the installation's new-site
-default applies.
+default applies. If `site.configure` omits retention, the site's approved
+window stays in effect.
 
 GET `/api/vane/sites`, `/api/vane/summary?siteId=...` and
 `/api/vane/proposals` provide evidence (proposals require administrator/owner).
