@@ -43,7 +43,7 @@ async function notify(env:Env,value:Site,to:string,subject:string,item:Item) {
  const person=(await people(env,value.id)).find(p=>p.id===to);if(!person)return 'not sent: the person can no longer open the site'
  const link=`${env.AUTH_ORIGIN.replace(/\/$/,'')}/app/sites/${encodeURIComponent(value.id)}?section=settings#follow-up`,mail=operatorMail(env)
  let emailed=false;if(mail)try{const r=await mail.send({deliveryId:uid(),from:env.MAIL_FROM!,to:[person.email],subject:`${value.name}: ${subject}`,text:`${value.name}: ${subject}: ${item.title}. Next: ${item.next_action}.\n\nOpen Vane: ${link}`} as any);emailed=r.status==='accepted'||r.status==='development'}catch{}
- const pushed=await sendPush(env,[person.id],{title:subject,site:value.name,link})
+ const {accepted:pushed}=await sendPush(env,[person.id],{title:subject,site:value.name,link})
  return `to ${person.name}: email ${emailed?'accepted':'not sent'}, push accepted by ${pushed} ${pushed===1?'browser':'browsers'}`
 }
 export async function runFollowUps(env:Env,now=clock()) {

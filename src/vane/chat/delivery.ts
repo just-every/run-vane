@@ -32,11 +32,13 @@ export async function unsubscribe(env:Env,actor:Actor,id:string) {
 async function deliver(env:Env,c:Connection,kind:string,period:string,text:string,link:string) {
  const id=uid(),now=clock(),hooks=kind==='report'?await rows<{id:string}>(env,"SELECT w.id FROM vane_webhooks w JOIN oa_operators o ON o.id=w.created_by WHERE w.site_id=? AND o.status='active' AND o.role='owner' AND EXISTS(SELECT 1 FROM json_each(w.events_json) WHERE value='report.generated')",c.site_id):[]
  const claimed=await env.DB.batch([statement(env,"INSERT OR IGNORE INTO vane_chat_log VALUES(?,?,?,?,?,?,?,?,'uncertain','No confirmed provider result; not retried')",id,c.site_id,c.id,c.provider,c.label,kind,period,now),...hooks.map(h=>statement(env,"INSERT INTO vane_webhook_deliveries(id,webhook_id,site_id,event,payload,state,attempts,next_at,created_at) SELECT ?,?,?,'report.generated',?,'pending',0,?,? WHERE EXISTS(SELECT 1 FROM vane_chat_log WHERE id=?)",uid(),h.id,c.site_id,JSON.stringify({event:'report.generated',site_id:c.site_id,report_id:id,kind:'chat',generated_at:new Date(now).toISOString()}),now,now,id))])
- if(!claimed[0]!.meta.changes)return
+ if(!claimed[0]!.meta.changes)return null
  let state='failed',reason='The connection owner is no longer active for this site; not sent'
+ let dispatchedAt:number|null=null
  if(await creatorActive(env,c.created_by,c.site_id,true)){
   try{
    const secret=await unseal(env,PURPOSE,c.id,c.sealed_secret)
+   dispatchedAt=clock()
    if(c.provider==='slack'){
     const r=await slack('chat.postMessage',secret,{channel:c.channel!,text:text+'\nOpen Vane: '+link,unfurl_links:false,unfurl_media:false} as any);state=r.ok?'accepted':'failed';reason=r.ok?'accepted by Slack; channel delivery unconfirmed':'Slack refused: '+r.error
    }else if(c.provider==='nook'){
@@ -50,6 +52,7 @@ async function deliver(env:Env,c:Connection,kind:string,period:string,text:strin
   }catch{state='uncertain';reason='No confirmed provider result; check the connection. Not retried.'}
  }
  await env.DB.batch([statement(env,'UPDATE vane_chat_log SET state=?,reason=? WHERE id=?',state,reason,id),auditStatement(env,'chat-delivery','chat.'+state,c.site_id,`${kind}: ${c.provider}; ${reason}`)])
+ return state==='accepted'?dispatchedAt:null
 }
 async function report(env:Env,c:Connection,kind:string,period:string,from:string,to:string,segment:string|null) {
  const value=await site(env,c.site_id)
@@ -80,8 +83,13 @@ export async function alertDestinations(env:Env,actor:Actor,siteId:string,p:any)
  insist(ids.every(id=>available.some(c=>c.id===id)),'chat','Choose an owner-connected destination for this site.');return ids
 }
 export async function sendChatAlert(env:Env,alert:{id:string;site_id:string;created_by:string;segment_id:string|null;recipients_json:string},title:string,count:number,bound:string,now:number) {
- const ids=JSON.parse(alert.recipients_json).chat??[];if(!ids.length||!await creatorActive(env,alert.created_by,alert.site_id))return
+ const ids=JSON.parse(alert.recipients_json).chat??[];if(!ids.length||!await creatorActive(env,alert.created_by,alert.site_id))return null
  const available=await connections(env,alert.site_id),value=await site(env,alert.site_id),day=localDay(now,value.config.timeZone??'UTC')
  const link=env.AUTH_ORIGIN+'/app/sites/'+encodeURIComponent(alert.site_id)+'?'+new URLSearchParams({from:day,to:shift(day,1),...(alert.segment_id?{segment:alert.segment_id}:{})})
- for(const c of available.filter(c=>ids.includes(c.id)))await deliver(env,c,'alert',alert.id+':'+Math.floor(now/300000),`${value.name}: ${title}\nValue: ${count}; bound: ${bound}.\nCoverage: partial.`,link)
+ let dispatchedAt:number|null=null
+ for(const c of available.filter(c=>ids.includes(c.id))){
+  const sent=await deliver(env,c,'alert',alert.id+':'+Math.floor(now/300000),`${value.name}: ${title}\nValue: ${count}; bound: ${bound}.\nCoverage: partial.`,link)
+  dispatchedAt??=sent
+ }
+ return dispatchedAt
 }

@@ -74,17 +74,29 @@ async function measure(env:Env,value:Site,metric:Traffic,now:number,events:strin
 async function notify(env:Env,alert:Alert,value:Site,text:string,now:number,count:number,bound:string) {
  const title=alertName(alert,value.config.currency??'USD'),link=`${env.AUTH_ORIGIN.replace(/\/$/,'')}/app/sites/${encodeURIComponent(value.id)}?section=${alert.metric==='current'?'realtime':'report'}`
  const chosen=JSON.parse(alert.recipients_json) as {people:string[],webhooks:boolean},people=(await sitePeople(env,value.id)).filter(p=>(chosen.people.length?chosen.people:[alert.created_by]).includes(p.id))
- const pushed=await sendPush(env,people.map(p=>p.id),{title,site:value.name,link}),mail=operatorMail(env),body=`${value.name}: ${title}. ${text}\n\nOpen Vane: ${link}`
+ const {accepted:pushed,dispatchedAt:pushAt}=await sendPush(env,people.map(p=>p.id),{title,site:value.name,link}),mail=operatorMail(env),body=`${value.name}: ${title}. ${text}\n\nOpen Vane: ${link}`
+ let sentAt=pushAt
  let emailed=0
- for(const person of people){if(!mail)break;try{const r=await mail.send({deliveryId:uid(),from:env.MAIL_FROM!,to:[person.email],subject:`${value.name}: ${title}`,text:body,html:`<!doctype html><html><body><p>${escape(body.split('\n')[0])}</p><p><a href="${escape(link)}">Open Vane</a></p></body></html>`} as any);if(r.status==='accepted'||r.status==='development')emailed++}catch{}}
+ for(const person of people){
+  if(!mail)break
+  try{
+   const at=clock(),r=await mail.send({deliveryId:uid(),from:env.MAIL_FROM!,to:[person.email],subject:`${value.name}: ${title}`,text:body,html:`<!doctype html><html><body><p>${escape(body.split('\n')[0])}</p><p><a href="${escape(link)}">Open Vane</a></p></body></html>`} as any)
+   if(r.status==='accepted'||r.status==='development'){emailed++;sentAt??=at}
+  }catch{}
+ }
  // API-003: one signed delivery per webhook that takes traffic alerts, with the alert's figures and no visitor field.
  const hooks=chosen.webhooks?(await rows<{id:string,events_json:string}>(env,'SELECT id,events_json FROM vane_webhooks WHERE site_id=?',value.id)).filter(h=>JSON.parse(h.events_json).includes('traffic.alert')):[]
- if(hooks.length)await env.DB.batch(hooks.map(h=>statement(env,"INSERT INTO vane_webhook_deliveries(id,webhook_id,site_id,event,payload,state,attempts,next_at,created_at) VALUES(?,?,?,'traffic.alert',?,'pending',0,?,?)",uid(),h.id,value.id,JSON.stringify({event:'traffic.alert',site_id:value.id,alert:title,metric:alert.metric,condition:isHealth(alert.metric)?'tracking-health':alert.condition,direction:alert.direction,value:count,bound,...(alert.metric==='revenue'?{currency:value.config.currency??'USD'}:{}),seen_at:new Date(now).toISOString()}),now,now)))
- await sendChatAlert(env,alert,title,count,bound,now)
+ if(hooks.length){
+  const queuedAt=clock()
+  await env.DB.batch(hooks.map(h=>statement(env,"INSERT INTO vane_webhook_deliveries(id,webhook_id,site_id,event,payload,state,attempts,next_at,created_at) VALUES(?,?,?,'traffic.alert',?,'pending',0,?,?)",uid(),h.id,value.id,JSON.stringify({event:'traffic.alert',site_id:value.id,alert:title,metric:alert.metric,condition:isHealth(alert.metric)?'tracking-health':alert.condition,direction:alert.direction,value:count,bound,...(alert.metric==='revenue'?{currency:value.config.currency??'USD'}:{}),seen_at:new Date(now).toISOString()}),queuedAt,queuedAt)))
+  sentAt??=queuedAt
+ }
+ const chatAt=await sendChatAlert(env,alert,title,count,bound,now)
+ sentAt??=chatAt
  const n=(k:number,one:string,many:string)=>k===1?`one ${one}`:`${k} ${many}`
- return `sent: email accepted by the mail provider for ${n(emailed,'person','people')}; push accepted by ${n(pushed,'browser','browsers')}${chosen.webhooks?`; queued for ${n(hooks.length,'webhook','webhooks')}`:''}`
+ return {sentAt,outcome:`${sentAt===null?'not sent':'sent'}: email accepted by the mail provider for ${n(emailed,'person','people')}; push accepted by ${n(pushed,'browser','browsers')}${chosen.webhooks?`; queued for ${n(hooks.length,'webhook','webhooks')}`:''}${chatAt!==null?'; accepted by chat':''}`}
 }
-const log=(env:Env,alert:Alert,value:number,bound:number,now:number,sent:boolean,outcome:string,currency:string|null)=>statement(env,'INSERT INTO vane_alert_log(id,alert_id,site_id,metric,condition,direction,threshold,value,seen_at,sent_at,outcome,currency) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',uid(),alert.id,alert.site_id,alert.metric,alert.condition,alert.direction,bound,value,now,sent?now:null,outcome,currency)
+const log=(env:Env,alert:Alert,value:number,bound:number,now:number,sentAt:number|null,outcome:string,currency:string|null)=>statement(env,'INSERT INTO vane_alert_log(id,alert_id,site_id,metric,condition,direction,threshold,value,seen_at,sent_at,outcome,currency) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',uid(),alert.id,alert.site_id,alert.metric,alert.condition,alert.direction,bound,value,now,sentAt,outcome,currency)
 async function held(env:Env,alert:Alert,value:Site,now:number,d:string,h:number,holidayName?:string,closedName?:string,maintenance=alert.direction==='below') {
  if(alert.quiet_from!==null&&alert.quiet_to!==null){const zone=value.config.timeZone??'UTC',m=localHour(now,zone)*60+Number(new Intl.DateTimeFormat('en-US',{timeZone:zone,minute:'2-digit'}).format(now)),{quiet_from:f,quiet_to:t}=alert
   if(f<t?m>=f&&m<t:m>=f||m<t)return `held: quiet hours (${clockText(f)}–${clockText(t)})`}
@@ -100,8 +112,9 @@ async function anomaly(env:Env,alert:Alert,value:Site,now:number,events:string) 
  if(!j||alert.judged_hour===j.start||!(alert.direction==='above'?j.value>j.high:j.value<j.low))return
  const hours=`${WEEKDAY_NAMES[(new Date(Date.parse(d)).getUTCDay()+6)%7]} ${d} ${String(h).padStart(2,'0')}:00–${String(h+1).padStart(2,'0')}:00`
  const text=`${alertAmount(alert.metric,j.value,value.config.currency??'USD')} ${NAMES[alert.metric].toLowerCase()}${goalOf(alert)} ${alert.direction==='above'?'so far in':'in'} ${hours} (${zone}); the usual range for this weekday and hour is ${alertAmount(alert.metric,j.low,value.config.currency??'USD')} to ${alertAmount(alert.metric,j.high,value.config.currency??'USD')}.`
- const reason=await held(env,alert,value,now,d,h,j.holiday,j.closed),outcome=reason??await notify(env,alert,value,`${text} ${await alertExplanation(env,value,j.start,Math.min(j.start+HOUR,now),events)}`,now,j.value,`${alertAmount(alert.metric,j.low,value.config.currency??'USD')} to ${alertAmount(alert.metric,j.high,value.config.currency??'USD')}`)
- await env.DB.batch([statement(env,'UPDATE vane_alerts SET judged_hour=?,last_sent_at=? WHERE id=?',j.start,reason?alert.last_sent_at:now,alert.id),log(env,alert,j.value,alert.metric==='revenue'?(alert.direction==='above'?j.high:j.low):Math.round(alert.direction==='above'?j.high:j.low),now,!reason,`${outcome}; usual range ${alertAmount(alert.metric,j.low,value.config.currency??'USD')} to ${alertAmount(alert.metric,j.high,value.config.currency??'USD')} for ${hours}`,alert.metric==='revenue'?value.config.currency??'USD':null)])
+ const reason=await held(env,alert,value,now,d,h,j.holiday,j.closed)
+ const {sentAt,outcome}=reason?{sentAt:null,outcome:reason}:await notify(env,alert,value,`${text} ${await alertExplanation(env,value,j.start,Math.min(j.start+HOUR,now),events)}`,now,j.value,`${alertAmount(alert.metric,j.low,value.config.currency??'USD')} to ${alertAmount(alert.metric,j.high,value.config.currency??'USD')}`)
+ await env.DB.batch([statement(env,'UPDATE vane_alerts SET judged_hour=?,last_sent_at=? WHERE id=?',j.start,reason?alert.last_sent_at:sentAt??now,alert.id),log(env,alert,j.value,alert.metric==='revenue'?(alert.direction==='above'?j.high:j.low):Math.round(alert.direction==='above'?j.high:j.low),now,sentAt,`${outcome}; usual range ${alertAmount(alert.metric,j.low,value.config.currency??'USD')} to ${alertAmount(alert.metric,j.high,value.config.currency??'USD')} for ${hours}`,alert.metric==='revenue'?value.config.currency??'USD':null)])
  if(!reason)await openItem(env,value,alert.id,alertName(alert,value.config.currency??'USD'),alert.created_by,now)
 }
 export async function runAlerts(env:Env,now=clock()) {
@@ -120,8 +133,8 @@ export async function runAlerts(env:Env,now=clock()) {
   if(!crossed){if(alert.crossed)await statement(env,'UPDATE vane_alerts SET crossed=0 WHERE id=?',alert.id).run();continue}
   if(alert.crossed)continue
   const reason=await held(env,alert,value,now,localDay(now,zone),localHour(now,zone))
-  const outcome=reason??await notify(env,alert,value,`Now ${alertAmount(alert.metric,count,value.config.currency??'USD')}. ${await alertExplanation(env,value,now-(alert.metric==='current'?300000:HOUR),now,events)}`,now,count,alert.metric==='revenue'?alertAmount(alert.metric,alert.threshold,value.config.currency??'USD'):String(alert.threshold))
-  await env.DB.batch([statement(env,'UPDATE vane_alerts SET crossed=1,last_sent_at=? WHERE id=?',reason?alert.last_sent_at:now,alert.id),log(env,alert,count,alert.threshold,now,!reason,outcome,alert.metric==='revenue'?value.config.currency??'USD':null)])
+  const {sentAt,outcome}=reason?{sentAt:null,outcome:reason}:await notify(env,alert,value,`Now ${alertAmount(alert.metric,count,value.config.currency??'USD')}. ${await alertExplanation(env,value,now-(alert.metric==='current'?300000:HOUR),now,events)}`,now,count,alert.metric==='revenue'?alertAmount(alert.metric,alert.threshold,value.config.currency??'USD'):String(alert.threshold))
+  await env.DB.batch([statement(env,'UPDATE vane_alerts SET crossed=1,last_sent_at=? WHERE id=?',reason?alert.last_sent_at:sentAt??now,alert.id),log(env,alert,count,alert.threshold,now,sentAt,outcome,alert.metric==='revenue'?value.config.currency??'USD':null)])
   if(!reason)await openItem(env,value,alert.id,alertName(alert,value.config.currency??'USD'),alert.created_by,now)
   }finally{await kept?.release()}
  }
@@ -135,8 +148,8 @@ export async function raiseHealth(env:Env,alert:Alert,value:Site,found:{value:nu
  if(!found){if(alert.crossed)await statement(env,'UPDATE vane_alerts SET crossed=0 WHERE id=?',alert.id).run();return}
  if(alert.crossed)return
  const zone=value.config.timeZone??'UTC',reason=await held(env,alert,value,now,localDay(now,zone),localHour(now,zone),undefined,undefined,false)
- const outcome=reason??await notify(env,alert,value,`${found.text} ${await alertExplanation(env,value,from,to)}`,now,found.value,found.bound)
- await env.DB.batch([statement(env,'UPDATE vane_alerts SET crossed=1,last_sent_at=? WHERE id=?',reason?alert.last_sent_at:now,alert.id),log(env,alert,found.value,0,now,!reason,`${outcome}; ${found.bound}`,null)])
+ const {sentAt,outcome}=reason?{sentAt:null,outcome:reason}:await notify(env,alert,value,`${found.text} ${await alertExplanation(env,value,from,to)}`,now,found.value,found.bound)
+ await env.DB.batch([statement(env,'UPDATE vane_alerts SET crossed=1,last_sent_at=? WHERE id=?',reason?alert.last_sent_at:sentAt??now,alert.id),log(env,alert,found.value,0,now,sentAt,`${outcome}; ${found.bound}`,null)])
  if(!reason)await openItem(env,value,alert.id,alertName(alert),alert.created_by,now)
 }
 export const siteAlerts=(env:Env,siteId:string)=>rows<Alert>(env,'SELECT * FROM vane_alerts WHERE site_id=? ORDER BY created_at',siteId)

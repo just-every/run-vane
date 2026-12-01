@@ -66,21 +66,28 @@ async function vapidHeader(env:Env,endpoint:string) {
  return `vapid t=${body}.${b64url(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},signing,utf8.encode(body)))}, k=${key.public_key}`
 }
 // Sends one alert to every browser where these people turned alerts on; returns how many push services accepted it.
-export async function sendPush(env:Env,operatorIds:string[],alert:PushAlert):Promise<number> {
+export async function sendPush(env:Env,operatorIds:string[],alert:PushAlert) {
  await vapidKey(env)
  const targets=await rows<{id:string,endpoint:string,p256dh:string,auth:string}>(env,"SELECT s.id,s.endpoint,s.p256dh,s.auth FROM vane_push_subscriptions s JOIN oa_operators o ON o.id=s.operator_id AND o.status='active' WHERE s.operator_id IN (SELECT value FROM json_each(?))",JSON.stringify(operatorIds))
  const payload=utf8.encode(JSON.stringify({title:alert.title,site:alert.site,link:alert.link}))
- let accepted=0
+ let accepted=0,dispatchedAt:number|null=null
  for(const target of targets){
-  let status=0;try{status=(await fetch(target.endpoint,{method:'POST',headers:{authorization:await vapidHeader(env,target.endpoint),'content-encoding':'aes128gcm','content-type':'application/octet-stream',ttl:'86400',urgency:'high'},body:await encrypt(payload,target.p256dh,target.auth),redirect:'manual'})).status}catch{status=0}
-  if(status>=200&&status<300)accepted++
+  let status=0,at=0
+  try{
+   const headers={authorization:await vapidHeader(env,target.endpoint),'content-encoding':'aes128gcm','content-type':'application/octet-stream',ttl:'86400',urgency:'high'}
+   const body=await encrypt(payload,target.p256dh,target.auth)
+   at=clock()
+   status=(await fetch(target.endpoint,{method:'POST',headers,body,redirect:'manual'})).status
+  }catch{}
+  if(status>=200&&status<300){accepted++;dispatchedAt??=at}
   // The push service says the subscription is gone: forget it.
   if(status===404||status===410)await env.DB.prepare('DELETE FROM vane_push_subscriptions WHERE id=?').bind(target.id).run()
  }
- return accepted
+ return {accepted,dispatchedAt}
 }
 // A test alert for a site the person may open, to their own browsers only.
 export async function testPush(env:Env,actor:Actor,siteId:string) {
  const value=await site(env,siteId)
- return sendPush(env,[actor.id],{title:'Test alert',site:value.name,link:`${env.AUTH_ORIGIN}/app/sites/${encodeURIComponent(value.id)}`})
+ const {accepted}=await sendPush(env,[actor.id],{title:'Test alert',site:value.name,link:`${env.AUTH_ORIGIN}/app/sites/${encodeURIComponent(value.id)}`})
+ return accepted
 }

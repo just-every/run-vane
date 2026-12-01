@@ -1,6 +1,6 @@
 import { change, changeHead, changeText, count, escape, panel } from './html'
 import type { LiveRow, Realtime } from '../realtime'
-import { ALERT_METRICS } from '../traffic-alerts'
+import { alertName } from '../traffic-alerts'
 import { metroLabel, ownerNamesNote } from './metro-names'
 
 // DASH-001: the real-time view. The server draws it; the view's one nonce'd script fetches this same page every
@@ -22,7 +22,7 @@ function minuteChart(live: Realtime, format: Intl.DateTimeFormat): string {
     ...marker,
     minute: minutes[marker.bucket]!.label,
     time: format.format(marker.at),
-    text: marker.kind === 'spike' ? `Spike alert sent · ${ALERT_METRICS[marker.metric]}: ${count(marker.value)}` : marker.text,
+    text: marker.kind === 'spike' ? `Spike alert sent · ${alertName({ ...marker, direction: 'above' })}: ${count(marker.value)}` : marker.text,
   }))
   const pins = markers.map(marker => {
     const px = x(marker.bucket).toFixed(1)

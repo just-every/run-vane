@@ -214,6 +214,11 @@ test('SITE-001 a site with apex and www origins counts both, changes time zone a
  assert.deepEqual([(await config(a)).currency,(await config(a)).timeZone],['USD','America/Chicago'])
  assert.match(await (await get(a,`/app/sites/${id}?section=settings`)).text(),/name="currency"[^>]*value="USD"/)
  // Transfer: the site archive carries settings, native and imported history into another installation.
+ const launchAt=Date.now()-60000
+ const hook=await a.form({operation:'annotation-hook.create',siteId:id},a.owner)
+ assert.equal(hook.status,200)
+ const secret=(await hook.text()).match(/data-annotation-secret>(vane_ah_[0-9a-f]{64})</)[1]
+ assert.equal((await a.post('/api/vane/annotations',{siteId:id,id:'deploy',kind:'deploy',at:launchAt,title:'New storefront',url:'https://fern.example/launch?ref=deploy'},'',{authorization:'Bearer '+secret})).status,201)
  const admin=await a.invite('admin@example.test','admin'),member=await a.invite('member@example.test','member')
  for(const person of [admin,member])assert.equal((await a.request('/api/vane/export?siteId='+id,{headers:{cookie:person}})).status,403)
  const response=await get(a,'/api/vane/export?siteId='+id);assert.equal(response.status,200);const archive=await response.json()
@@ -221,6 +226,9 @@ test('SITE-001 a site with apex and www origins counts both, changes time zone a
  const corrupt=structuredClone(archive);corrupt.payload.tables.vane_events[0].path='/changed'
  assert.equal((await b.post('/api/vane/site-import',{archive:corrupt},b.owner)).status,400)
  assert.equal((await b.post('/api/vane/site-import',{archive},b.owner)).status,201)
+ const sourceAnnotations=archive.payload.tables.vane_annotations
+ assert.equal(sourceAnnotations.find(row=>row.kind==='deploy').occurred_at,launchAt)
+ assert.deepEqual((await b.inspectDb.prepare('SELECT * FROM vane_annotations WHERE site_id=?').bind(id).all()).results,sourceAnnotations)
  const moved=await summary(b),after=await summary(a);assert.deepEqual([moved.pageviews,moved.imported,moved.goals],[after.pageviews,after.imported,after.goals])
  assert.ok(archive.payload.tables.vane_import_events.length>0);assert.deepEqual((await b.dump()).vane_import_events,archive.payload.tables.vane_import_events)
  assert.deepEqual(await config(b),await config(a))
