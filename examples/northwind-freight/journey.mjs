@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import test from 'node:test'
 import { installation } from '../../tests/harness.mjs'
 
@@ -91,12 +92,27 @@ test('Northwind Freight uses its brand, reporting time zone and reviewed site ca
   assert.equal((await destination.post('/api/vane/site-import', { archive }, destination.owner)).status, 201)
   const restored = await destination.request('/api/vane/sites', { headers: { cookie: destination.owner } })
   assert.equal((await restored.json())[0].config_json, archive.payload.site.config_json)
+  const oldArchive = JSON.parse(await read(`/api/vane/export?siteId=${quote}`))
+  const oldConfig = JSON.parse(oldArchive.payload.site.config_json)
+  delete oldConfig.timeZone
+  oldConfig.siteCategory = 'Previous business area'
+  oldArchive.payload.site.config_json = JSON.stringify(oldConfig)
+  oldArchive.sha256 = createHash('sha256').update(JSON.stringify(oldArchive.payload)).digest('hex')
+  assert.equal((await destination.post('/api/vane/site-import', { archive: oldArchive }, destination.owner)).status, 201)
+  const legacySettings = await destination.request(`/app/sites/${quote}?section=settings`, {
+    headers: { cookie: destination.owner },
+  })
+  assert.equal(legacySettings.status, 200)
+  const legacyHtml = await legacySettings.text()
+  assert.match(legacyHtml, /name="timeZone" value="UTC"/)
+  assert.match(legacyHtml, /<option value="Previous business area" selected>/)
   const whole = await app.archive()
   const restoredApp = await installation()
   t.after(() => restoredApp.close())
   assert.equal((await restoredApp.post('/api/vane/restore', { archive: whole }, restoredApp.owner)).status, 200)
   const wholeRestored = await restoredApp.archive()
-  assert.deepEqual(wholeRestored.payload.tables.vane_sites, whole.payload.tables.vane_sites)
+  const sortSites = ({ payload }) => payload.tables.vane_sites.toSorted((a, b) => a.id.localeCompare(b.id))
+  assert.deepEqual(sortSites(wholeRestored), sortSites(whole))
 
   const settings = { ...input, operation: 'config.prepare', siteId: id }
   assert.equal((await app.form(settings, admin)).status, 303)
