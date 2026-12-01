@@ -199,7 +199,7 @@ test('CONV-003 in a browser an outbound link, a PDF link, a marked 404 page and 
  await context.close()
 })
 test('CONV-003 the Automatic events report breaks down each missing path by referring hostname',async t=>{
- const a=await withApp(t),owner={headers:{cookie:a.owner}},id=await a.addSite({paths:[],autoEvents:['404']})
+ const a=await withApp(t),owner={headers:{cookie:a.owner}},id=await a.addSite({paths:[],origins:['https://blog.fern.example'],autoEvents:['404']})
  const other=await a.addSite({name:'Oak Books',origin:'https://oak.example',autoEvents:['404']})
  const first='https://links.example:8443/fixture-sender-one?ref-private=one',second='https://posts.example/fixture-sender-two?ref-private=two'
  const primary='https://fern.example/missing-page',alternate='https://fern.example/missing-other'
@@ -220,15 +220,17 @@ test('CONV-003 the Automatic events report breaks down each missing path by refe
   assert.equal(pageview.request().postDataJSON().referrer,undefined,'the marked pageview also omits the source URL')
  }
  await a.clock(Date.parse('2026-10-16T12:00:00Z'));await follow(first,'Broken link','links.example')
+ await a.clock(Date.parse('2026-10-16T18:00:00Z'));await follow(first,'Broken link','links.example')
  await a.clock(Date.parse('2026-10-17T12:00:00Z'))
  await follow(first,'Broken link','links.example');await follow(first,'Broken link','links.example')
  await follow(second,'Broken link','posts.example');await follow(second,'Other link','posts.example')
  const post=(siteId,origin,extra={})=>a.post('/api/vane/event',{id:crypto.randomUUID(),siteId,kind:'404',prop:'/missing-page',consent:'not-required',...extra},'',{origin})
  assert.equal((await post(id,'https://fern.example')).status,202,'older tracker requests still count')
+ assert.equal((await post(id,'https://blog.fern.example',{referrerHost:'blog-sender.example'})).status,202)
  assert.equal((await post(other,'https://oak.example',{referrerHost:'other-client.example'})).status,202)
  for(const referrerHost of [first,'links.example:8443','links.example/fixture-sender-one','links.example\n'])assert.equal((await post(id,'https://fern.example',{referrerHost})).status,400)
- const range='from=2026-10-17&to=2026-10-18',summary=await (await a.request(`/api/vane/summary?siteId=${id}&${range}`,owner)).json()
- assert.deepEqual(summary.automaticEvents.map(row=>[row.label,row.count,row.previous]),[['/missing-page',4,1],['/missing-other',1,0]])
+ const range='from=2026-10-17&to=2026-10-18&host=fern.example',summary=await (await a.request(`/api/vane/summary?siteId=${id}&${range}`,owner)).json()
+ assert.deepEqual(summary.automaticEvents.map(row=>[row.label,row.count,row.previous]),[['/missing-page',4,1],['/missing-other',1,0]],'the comparison excludes the hit after the matched hour yesterday')
  await context.addCookies(a.owner.split('; ').map(pair=>{const i=pair.indexOf('=');return {name:pair.slice(0,i),value:pair.slice(i+1),url:a.origin}}))
  assert.equal((await tab.goto(`${a.origin}/app/sites/${id}?section=report&${range}`)).status(),200)
  const rows=tab.getByRole('table',{name:'404 hits by referring hostname'}).locator('tbody tr')
@@ -236,14 +238,29 @@ test('CONV-003 the Automatic events report breaks down each missing path by refe
   ['/missing-page','links.example','2','+1 (+100.0%)'],['/missing-page','No referrer recorded','1','+1 (new)'],
   ['/missing-page','posts.example','1','+1 (new)'],['/missing-other','posts.example','1','+1 (new)'],
  ])
+ const csvLink=await tab.locator('[data-csv="missingPathReferrers"]').getAttribute('href')
+ const csv=await a.request(csvLink,owner);assert.equal(csv.status,200)
+ assert.equal(await csv.text(),[
+  'path,hostname,count,previous','/missing-page,links.example,2,1','/missing-page,,1,0',
+  '/missing-page,posts.example,1,0','/missing-other,posts.example,1,0','',
+ ].join('\r\n'))
+ assert.equal((await a.form({operation:'team.invite',email:'oak-viewer@example.test',role:'viewer',scope:'chosen',[`site_${other}`]:'on'},a.owner)).status,303)
+ const viewer={headers:{cookie:await a.accept('oak-viewer@example.test')}}
+ assert.equal((await a.request(csvLink,viewer)).status,403)
+ const otherReport=await (await a.request(`/api/vane/summary?siteId=${other}&from=2026-10-17&to=2026-10-18`,viewer)).json()
+ assert.deepEqual(otherReport.missingPathReferrers,[{path:'/missing-page',hostname:'other-client.example',count:1,previous:0}])
+ const inventory=await (await a.request('/api/vane/inventory?siteId='+id,owner)).json()
+ assert.ok(inventory.fields.some(field=>field.table==='vane_auto_events'&&field.columns.includes('referrer_host')))
+ assert.match(inventory.policyText.join(' '),/pages that were not found \(the missing path and, when available, only the referring hostname\)/)
  const dump=await a.dump(),stored=JSON.stringify([dump,await a.archive()])
- assert.deepEqual([...new Set(dump.vane_auto_events.filter(row=>row.site_id===id).map(row=>row.referrer_host))].sort(),['links.example',null,'posts.example'])
+ assert.deepEqual([...new Set(dump.vane_auto_events.filter(row=>row.site_id===id).map(row=>row.referrer_host))].sort(),['blog-sender.example','links.example',null,'posts.example'])
  for(const value of ['fixture-sender-one','fixture-sender-two','ref-private','links.example:8443'])assert.equal(stored.includes(value),false,value)
  await context.close()
 })
 test('SITE-001 a site with apex and www origins counts both, changes time zone and currency through approval, transfers by site archive, and deletion leaves no history',async t=>{
- const a=await withApp(t),b=await withApp(t),id=await a.addSite({origins:['https://www.fern.example'],currency:'eur'}),get=(app,path)=>app.request(path,{headers:{cookie:app.owner}})
+ const a=await withApp(t),b=await withApp(t),id=await a.addSite({origins:['https://www.fern.example'],currency:'eur',autoEvents:['404']}),get=(app,path)=>app.request(path,{headers:{cookie:app.owner}})
  for(const origin of ['https://fern.example','https://www.fern.example'])assert.equal((await a.collect(a.event(id),origin)).status,202,origin)
+ assert.equal((await a.post('/api/vane/event',{id:crypto.randomUUID(),siteId:id,kind:'404',prop:'/missing',referrerHost:'sender.example',consent:'not-required'},'',{origin:'https://www.fern.example'})).status,202)
  assert.equal((await a.collect(a.event(id),'https://shop.fern.example')).status,403)
  await movein(a,id)
  const summary=async(app,siteId=id)=>(await get(app,'/api/vane/summary?siteId='+siteId)).json(),before=await summary(a);assert.equal(before.pageviews,2)
@@ -266,6 +283,8 @@ test('SITE-001 a site with apex and www origins counts both, changes time zone a
  assert.equal((await b.post('/api/vane/site-import',{archive},b.owner)).status,201)
  const moved=await summary(b),after=await summary(a);assert.deepEqual([moved.pageviews,moved.imported,moved.goals],[after.pageviews,after.imported,after.goals])
  assert.ok(archive.payload.tables.vane_import_events.length>0);assert.deepEqual((await b.dump()).vane_import_events,archive.payload.tables.vane_import_events)
+ assert.equal(archive.payload.tables.vane_auto_events[0].referrer_host,'sender.example')
+ assert.deepEqual((await b.dump()).vane_auto_events,archive.payload.tables.vane_auto_events)
  assert.deepEqual(await config(b),await config(a))
  assert.equal((await b.collect(b.event(id),'https://www.fern.example')).status,202)
  assert.equal((await b.post('/api/vane/site-import',{archive},b.owner)).status,409)

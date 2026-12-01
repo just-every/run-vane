@@ -1,5 +1,5 @@
 import { change, changeHead, count, escape, money, panel } from './html'
-import type { AutomaticEventRow } from '../auto-events'
+import type { AutomaticEventRow, MissingPathReferrer } from '../auto-events'
 // Report tables shared by the signed-in report and the public stats page (SHARE-002).
 // DASH-007: on the signed-in report a row's value links to the same report filtered by it.
 // CONV-006: a row's revenue (for the selected goal) and revenue per visitor, in the report's currency; rows without
@@ -44,11 +44,11 @@ export function pageTable(title: string, rows: any[] = [], journey?: (path: stri
 }
 
 // CONV-003: automatic events by kind and detail, with missing paths broken down by referring hostname.
-export function automaticTable(rows: AutomaticEventRow[] = [], kinds: string[] = []): string {
+export function automaticTable(rows: AutomaticEventRow[] = [], kinds: string[] = [], missingPathReferrers: MissingPathReferrer[] = []): string {
   if (!kinds.length) return ''
   if (!rows.length) return panel('Automatic events', '<p class="vane-empty">No automatic events in this period.</p>')
   const totals = `<div class="vane-table-scroll" role="region" aria-label="Automatic events" tabindex="0"><table><caption class="vane-sr-only">Automatic events</caption><thead><tr><th scope="col">Event</th><th scope="col">Detail</th><th scope="col" class="vane-number">Events</th>${changeHead}</tr></thead><tbody>${rows.map(row => `<tr><th scope="row">${escape(({ outbound: 'Outbound link', download: 'File download', '404': '404 page', form: 'Form submission' } as Record<string, string>)[row.kind] ?? row.kind)}</th><td>${escape(row.label)}</td><td class="vane-number">${count(row.count)}</td>${change(row.count, row.previous)}</tr>`).join('')}</tbody></table></div>`
-  const referrers = rows.flatMap(row => (row.referrers ?? []).map(referrer => `<tr><th scope="row">${escape(row.label)}</th><td>${escape(referrer.hostname ?? 'No referrer recorded')}</td><td class="vane-number">${count(referrer.count)}</td>${change(referrer.count, referrer.previous)}</tr>`)).join('')
+  const referrers = missingPathReferrers.map(row => `<tr><th scope="row">${escape(row.path)}</th><td>${escape(row.hostname ?? 'No referrer recorded')}</td><td class="vane-number">${count(row.count)}</td>${change(row.count, row.previous)}</tr>`).join('')
   const breakdown = referrers ? `<div class="vane-table-scroll" role="region" aria-label="404 hits by referring hostname" tabindex="0"><table><caption>404 hits by referring hostname</caption><thead><tr><th scope="col">Missing path</th><th scope="col">Referring hostname</th><th scope="col" class="vane-number">Hits</th>${changeHead}</tr></thead><tbody>${referrers}</tbody></table></div>` : ''
   return panel('Automatic events', totals + breakdown)
 }

@@ -5,6 +5,7 @@ import { localDay } from './visitors'
 import { excludedTraffic } from './traffic'
 import { REFERRER_HOST } from './paths'
 import { filtered, type HostFilter } from './hosts'
+import { upTo } from './periods'
 // CONV-003: automatic events, each turned on per site. Outbound links record the destination without its
 // query, downloads the file URL for common document and media extensions, 404 pages (marked by the site
 // with <meta name="vane-404">) the missing path and referring hostname, and form submissions the form's ID or action path, never
@@ -46,28 +47,30 @@ export async function autoEventResponse(request:Request,env:Env):Promise<Respons
 }
 
 type AutomaticEventCount = {kind:string;label:string;referrerHost:string|null;count:number;total:number}
-export type AutomaticEventRow = {kind:string;label:string;count:number;previous:number;referrers?:{hostname:string|null;count:number;previous:number}[]}
+export type AutomaticEventRow = {kind:string;label:string;count:number;previous:number}
+export type MissingPathReferrer = {path:string;hostname:string|null;count:number;previous:number}
 
-export async function automaticEventCounts(env:Env,scope:string,from:string,to:string,host:HostFilter|null,hasVisitFilters:boolean):Promise<AutomaticEventCount[]> {
+export async function automaticEventCounts(env:Env,scope:string,from:string,to:string,host:HostFilter|null,hasVisitFilters:boolean,cut?:{day:string;at:number}):Promise<AutomaticEventCount[]> {
  if(hasVisitFilters)return [];
+ const events=filtered('vane_auto_events',host);
  return rows<AutomaticEventCount>(env,`SELECT kind,prop AS label,CASE WHEN kind='404' THEN referrer_host END AS referrerHost,
   COUNT(*) AS count,SUM(COUNT(*)) OVER (PARTITION BY kind,prop) AS total
-  FROM ${filtered('vane_auto_events',host)}
+  FROM ${cut?upTo(events,cut.day,cut.at):events}
   WHERE site_id IN (SELECT value FROM json_each(?)) AND day>=? AND day<?
   GROUP BY kind,prop,referrerHost ORDER BY kind,total DESC,prop,count DESC,referrerHost`,scope,from,to);
 }
 
-export function automaticEventReport(current:AutomaticEventCount[],before:AutomaticEventCount[]):AutomaticEventRow[] {
+export function automaticEventReport(current:AutomaticEventCount[],before:AutomaticEventCount[]) {
  const totalKey=(row:AutomaticEventCount)=>JSON.stringify([row.kind,row.label]);
  const referrerKey=(row:AutomaticEventCount)=>JSON.stringify([row.label,row.referrerHost]);
  const previousTotals=new Map(before.map(row=>[totalKey(row),row.total]));
  const previousReferrers=new Map(before.filter(row=>row.kind==='404').map(row=>[referrerKey(row),row.count]));
  const events=new Map<string,AutomaticEventRow>();
+ const missingPathReferrers:MissingPathReferrer[]=[];
  for(const row of current) {
   const {kind,label,referrerHost,count,total}=row,key=totalKey(row);
-  const event=events.get(key)??{kind,label,count:total,previous:previousTotals.get(key)??0};
-  if(kind==='404')(event.referrers??=[]).push({hostname:referrerHost,count,previous:previousReferrers.get(referrerKey(row))??0});
-  events.set(key,event);
+  if(!events.has(key))events.set(key,{kind,label,count:total,previous:previousTotals.get(key)??0});
+  if(kind==='404')missingPathReferrers.push({path:label,hostname:referrerHost,count,previous:previousReferrers.get(referrerKey(row))??0});
  }
- return [...events.values()];
+ return {automaticEvents:[...events.values()],missingPathReferrers};
 }
