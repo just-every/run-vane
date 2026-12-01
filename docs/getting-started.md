@@ -40,6 +40,16 @@ If your site uses Google Tag Manager, follow [Install with Google Tag Manager](g
 
 When consent is required, load the script after consent and set `window.vaneConsent = true` before it runs. If your website uses a Content Security Policy, allow your Vane origin in `script-src` and `connect-src`.
 
+### WordPress and WooCommerce
+
+1. Register the exact WordPress site origin in Vane. In the site's **Settings**, download the plugin under **WordPress and WooCommerce**.
+2. In wp-admin, open **Plugins → Add New → Upload Plugin**. Upload the ZIP and activate **Vane Analytics**.
+3. Open **Settings → Vane Analytics**, copy the tracker URL, site token and dashboard URL from Vane, then save. The token identifies the site in public pages. The wp-admin widget links to the site's signed-in Vane dashboard.
+4. Keep **Exclude logged-in administrators** selected to skip their visits. When using full-page caching, bypass it for signed-in WordPress users and for WooCommerce cart, checkout and order confirmation pages.
+5. In Vane's **Collection settings**, enable the automatic events you want and have the owner approve the change. The plugin marks WordPress 404 pages automatically. For a first-party proxy, use the absolute tracker URL in your existing proxy snippet.
+
+The plugin uses Vane's usual consent and exclusion rules. For a test order, visit a product, add it to the cart, check out and open the order confirmation as a buyer. Open **Report** to see the Ecommerce funnel and product report. Purchases are recorded when an authorized buyer opens the confirmation for a processing, completed or on-hold order. Reloads reuse the same event ID. Item prices use the order's currency and reflect merchandise after discounts, before tax and shipping. The plugin distributes discounts across units to preserve the merchandise total when those allocations fit within Vane's 50-line limit. Otherwise Vane rounds the average unit price. Browser collection depends on a buyer reaching the confirmation and being eligible for tracking.
+
 ### Trying the script on your computer
 
 `rer dev` runs Vane on your own computer at `http://127.0.0.1`. Chrome does not let a page served from a public website send requests to `127.0.0.1` or `localhost` (Local Network Access) unless the visitor allows it, so a tag pasted into your live website does not reach a local Vane, and the page shows no error. To try the script locally, serve a test page from your computer as well: for example, put the tag in an `index.html` in an empty folder, run `npx serve` there, and add a site whose origin is that page's exact address, such as `http://localhost:3000`. For your live website, deploy Vane and copy the tag from the deployed installation.

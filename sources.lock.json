@@ -194,6 +194,22 @@
       "sha256": "56b9254a9efce0dcf922ef06085156955a6a3924506a56e5ed8b911e48f84aa4",
       "executable": false
     },
+    "connectors/wordpress/cart.js": {
+      "sha256": "ae5421e3a4d858a5d44f5babb4b9ec62ab90227ffe2409148a0bc4e4cf0a65f4",
+      "executable": false
+    },
+    "connectors/wordpress/README.md": {
+      "sha256": "ad9c12d84128237eb00ee4de2e7e0d7c6943bc4df71136c1a16227b7a30528ac",
+      "executable": false
+    },
+    "connectors/wordpress/vane.php": {
+      "sha256": "5fe255c376e9505bb76e8308229ef7102979fba57e82e70ac885d0c9fd9365db",
+      "executable": false
+    },
+    "connectors/wordpress/woocommerce.php": {
+      "sha256": "63717df5e40f396f8148df4047c94a3dcf21a33400b66a3fbf9f63a3dff89738",
+      "executable": false
+    },
     "CONTRACT.md": {
       "sha256": "863cc1ebe187e71e035bcc5513b08a95cc3cf64645df41f59ee5ea25130c5011",
       "executable": false
@@ -259,11 +275,11 @@
       "executable": false
     },
     "docs/first-party-proxy.md": {
-      "sha256": "48956cb6c3652417818b90d6c42a10a7227dd916aa02acef7f8e22f7ea9fb38a",
+      "sha256": "ee73318443c211590572561b091addae7737243b48bccf8962c7551c4dac6de4",
       "executable": false
     },
     "docs/getting-started.md": {
-      "sha256": "809cf4e53ab872bed9024603f005493fabdfbf02f5ba4360afbbf988204b00fa",
+      "sha256": "340cd2ad895f1c3c317d0681491a2cb5023dae86e40b02bfdd733a6b3ab83790",
       "executable": false
     },
     "docs/google-tag-manager.md": {
@@ -779,7 +795,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "505594e6b8c3c4d64d22601b3968e8f12b7afa5b9b0f9910495e85e7236029cc",
+      "sha256": "4ea33e4720373c09aa7f245736a9936f5ad0c8b4351906393cbaec874f783283",
       "executable": false
     },
     "packaging.json": {
@@ -3503,7 +3519,7 @@
       "executable": false
     },
     "src/server.ts": {
-      "sha256": "a79db280fbc378e506e78ba0a2e18b97b4bb313383a6d6d92ff2767cc04aa49c",
+      "sha256": "0001592aeeee0565458bf8c89228033e7901ec58b200ccca050175af91c38dd0",
       "executable": false
     },
     "src/site/docs/manifest.ts": {
@@ -3959,7 +3975,7 @@
       "executable": false
     },
     "src/vane/custom-events.ts": {
-      "sha256": "804f78367939cc7cb9dd89f7a8e1b4515027417f7557876c68f3faebc05635a6",
+      "sha256": "cbca3540092d76815b9cf8ed4f2d391471155d301a7f9a821d883477f347db64",
       "executable": false
     },
     "src/vane/custom-reports.ts": {
@@ -4595,7 +4611,7 @@
       "executable": false
     },
     "src/vane/tracker.ts": {
-      "sha256": "d79d485decf57693354b9028e6adb22cf8b33787cdb4450c38fa2c76c64918bd",
+      "sha256": "d7ab7dc0d309c0fb757afe655f35c328c17a35c57f0d838a8d416f909c5ec956",
       "executable": false
     },
     "src/vane/tracking-health.ts": {
@@ -4755,7 +4771,7 @@
       "executable": false
     },
     "src/vane/views/proxy-settings.ts": {
-      "sha256": "191857518482be9e1d7492144e8ba6bb4a08e9824d309bc70dbffff5bcb279c5",
+      "sha256": "eef1dc19073e49d7e629bdb3eb6eeee0b32f8c94cf6477a64d5bc7ed4f39fac2",
       "executable": false
     },
     "src/vane/views/public.ts": {
@@ -4803,7 +4819,7 @@
       "executable": false
     },
     "src/vane/views/settings.ts": {
-      "sha256": "e12bfb10b1c674e73d1f473018a6b314879d495f70d00c6c4aa5767a7cb63dd0",
+      "sha256": "e338a1f2edc2d219955e77d19aaed8a0660d90607ea588457b3702b9e05a4afe",
       "executable": false
     },
     "src/vane/views/share-settings.ts": {
@@ -4846,6 +4862,10 @@
       "sha256": "1f267d44b540adba3e9f9cb6ef309cbb0c49170352f4bf2cae5fe5e62ef444a3",
       "executable": false
     },
+    "src/vane/views/wordpress.ts": {
+      "sha256": "8eb8e74bf75848368cd69ba5738235b146be2358ad97133967e93c1f266fe802",
+      "executable": false
+    },
     "src/vane/visitor-key.ts": {
       "sha256": "006a1cb17d58a0396c4da968af22c7c00b1328bc180870f2b70bce532f9fe2c3",
       "executable": false
@@ -4864,6 +4884,10 @@
     },
     "src/vane/webhooks.ts": {
       "sha256": "b1825507247bc310e865feae84b6079f1022d1bd404acfd6948f0505e9c1867c",
+      "executable": false
+    },
+    "src/vane/wordpress.ts": {
+      "sha256": "d773eec5b355beff15d11d12f951f51f6f964f893d3fbb323aa568252368a548",
       "executable": false
     },
     "src/vane/zip.ts": {
@@ -5016,6 +5040,10 @@
     },
     "tests/fixtures/umami-events.json": {
       "sha256": "571be062d1bcf1e67d48ab5c87d9604fe1aa91415c243a3a68eb65bd9ea6962a",
+      "executable": false
+    },
+    "tests/fixtures/wordpress/setup.php": {
+      "sha256": "254174999ddbdf7cef8b0a0737c15cbab8c2342c6380fc74ef13cd34f44c527c",
       "executable": false
     },
     "tests/ga4.test.mjs": {
@@ -5187,7 +5215,7 @@
       "executable": false
     },
     "tests/vane-conversions.mjs": {
-      "sha256": "45981375bbfde8038861db94547e7f4a5d167404174658d50932bfe77f2f9fbd",
+      "sha256": "1e826390ed22b026ce3e75f445debc87c948e12f172d8cb4fd391e9763841ba4",
       "executable": false
     },
     "tests/vane-helpers.mjs": {
@@ -5220,6 +5248,10 @@
     },
     "tests/visit-analytics.test.mjs": {
       "sha256": "41421c3be3d92c37924b889a3af5215d6360982ab9dd4f60029258cf65fa1347",
+      "executable": false
+    },
+    "tests/wordpress.journey.mjs": {
+      "sha256": "1e246fd907e737fbe742628c6ef8866053cf370930f476c1e63f9a03bd4f4259",
       "executable": false
     },
     "tsconfig.json": {

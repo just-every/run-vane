@@ -1,6 +1,6 @@
 # Serve Vane through your own domain
 
-A first-party proxy serves the tracker and every tracker request through an owner-selected path such as `/insights`. A dedicated collection host such as `stats.example.com` can use the same path. Your Vane installation remains the only destination behind the proxy. WordPress plugin insertion is future work under INSTALL-002; this guide does not claim a supported WordPress plugin.
+A first-party proxy serves the tracker and every tracker request through an owner-selected path such as `/insights`. A dedicated collection host such as `stats.example.com` can use the same path. Your Vane installation remains the only destination behind the proxy. For WordPress, enter the absolute URL for the registered proxy script as the plugin’s Tracker URL. The plugin derives the collection prefix from that URL.
 
 Create a proxy connection for the site in Vane, select the public hostname and prefix, then download that connection's server setup. Install the generated files on the website server or hosting platform. Copy the generated script tag into the website:
 
@@ -8,7 +8,7 @@ Create a proxy connection for the site in Vane, select the public hostname and p
 <script defer src="/insights/script.js" data-site="YOUR_SITE_ID" data-api="/insights"></script>
 ```
 
-The public prefix is configurable. Keep `data-api` and the script URL on the same proxy. For a collection subdomain both values must be absolute, for example `https://stats.example.com/insights`. Keep the registered site origin as the website's origin, not the collection host.
+The public prefix is configurable. Keep `data-api` and the script URL on the same proxy. For a collection subdomain use an absolute script URL such as `https://stats.example.com/insights/script.js` and keep `data-api="/insights"`. Keep the registered site origin as the website's origin, not the collection host.
 
 ## The server credential
 
