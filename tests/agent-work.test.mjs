@@ -38,6 +38,74 @@ test('Result assessment refuses local drafts as shipped changes',async t=>{
  const made=await json(await a.post('/api/vane/agent/draft',draft(id),a.owner),201)
  const r=await json(await a.post('/api/vane/agent/measure',{siteId:id,fixId:made.id,from:'2026-10-12',to:'2026-10-19',comparedFrom:'2026-10-05',comparedTo:'2026-10-12'},a.owner),409);assert.equal(r.error,'change')
 })
+
+test('A tagged newsletter above its site average produces one local resend draft linked from the owner’s weekly report',async t=>{
+ const a=await installation();t.after(()=>a.close())
+ const id=await a.addSite({paths:[],timeZone:'America/New_York'}),otherSite=await a.addSite({name:'Other business',origin:'https://other.example'})
+ const owner={headers:{cookie:a.owner}},viewer=await a.invite('reader@example.test','member')
+ await a.clock(Date.parse('2026-10-06T12:00:00Z'))
+ const schedule={operation:'report.subscribe',siteId:id,frequency:'weekly',weekday:'1',hour:'8'}
+ assert.equal((await a.form(schedule,a.owner)).status,303)
+ assert.equal((await a.form({...schedule,email:'stakeholder@example.test'},a.owner)).status,303)
+ let visitor=0
+ for(const {campaign,medium,visits,conversions} of [
+  {campaign:'october-news',medium:'email',visits:5,conversions:4},
+  {campaign:'october-news',medium:'cpc',visits:2,conversions:0},
+  {campaign:'paid-offer',medium:'cpc',visits:5,conversions:4},
+  {campaign:'slow-news',medium:'newsletter',visits:5,conversions:0},
+  {campaign:null,medium:'email',visits:3,conversions:3},
+ ])for(let i=0;i<visits;i++){
+  const headers={origin:'https://fern.example','cf-connecting-ip':`198.51.100.${++visitor}`},at=Date.parse('2026-10-06T13:00:00Z')+visitor*60000
+  await a.clock(at)
+  assert.equal((await a.post('/api/vane/collect',a.event(id,{path:'/campaign',campaign,utm:{medium}}),'',headers)).status,202)
+  if(i<conversions){
+   await a.clock(at+1000)
+   assert.equal((await a.post('/api/vane/collect',a.event(id,{path:'/thanks'}),'',headers)).status,202)
+  }
+ }
+ const before=a.sentMail.length
+ await a.clock(Date.parse('2026-10-12T12:01:00Z'));await a.scheduled()
+ const work=()=>a.request('/api/vane/agent/work?siteId='+id,owner).then(json)
+ const records=await work(),brief=records.find(w=>w.kind==='brief'),resends=brief.opportunities.filter(o=>o.resend)
+ assert.equal(resends.length,1)
+ const [opportunity]=resends,[saved]=await json(await a.request(opportunity.draft,owner))
+ assert.equal(saved.state,'draft-only')
+ assert.equal(saved.target,'mango')
+ assert.deepEqual(saved.figures,{visits:5,conversions:4,rate:80,siteRate:55})
+ const sendAt=Date.parse('2026-10-15T13:00:00Z')
+ assert.deepEqual(saved.resend,opportunity.resend)
+ assert.equal(saved.resend.campaign,'october-news')
+ assert.equal(saved.resend.timeZone,'America/New_York')
+ assert.equal(saved.resend.sendAt,sendAt)
+ assert.match(saved.resend.audience,/only recipients of the original campaign with no recorded open/)
+ assert.match(saved.resend.audience,/Exclude unsubscribed and suppressed addresses/)
+ assert.deepEqual(await json(await a.request('/api/vane/agent/work?'+new URLSearchParams({siteId:otherSite,id:saved.id}),owner)),[])
+ assert.equal((await a.request(opportunity.draft,{headers:{cookie:viewer}})).status,403)
+
+ const mails=a.sentMail.slice(before)
+ assert.deepEqual(mails.map(m=>m.to[0]).sort(),['owner@example.test','stakeholder@example.test'])
+ assert.ok(mails.every(m=>m.subject.includes('weekly report, ')))
+ const ownerMail=mails.find(m=>m.to[0]==='owner@example.test'),otherMail=mails.find(m=>m.to[0]==='stakeholder@example.test')
+ const link=ownerMail.text.match(/Review newsletter resend draft: (\S+)/)?.[1]
+ assert.equal(link,`${a.origin}/app/sites/${id}?section=settings#newsletter-resend-${saved.id}`)
+ assert.ok(ownerMail.html.includes(`href="${link}">Review newsletter resend draft</a>`))
+ assert.doesNotMatch(otherMail.text+otherMail.html,/newsletter-resend-|Review newsletter resend draft/)
+
+ const {context}=await browse(t,a);await context.addCookies(a.owner.split('; ').map(pair=>{const i=pair.indexOf('=');return {name:pair.slice(0,i),value:pair.slice(i+1),url:a.origin}}))
+ const page=await context.newPage(),review=page.locator(new URL(link).hash)
+ for(const width of [1440,390]){
+  await page.setViewportSize({width,height:1000});await page.goto(link)
+  assert.equal(await review.getByRole('heading',{name:'Draft a newsletter resend for october-news'}).count(),1)
+  assert.match(await review.locator('dl').innerText(),/Visits\s+5\s+Converting visits\s+4\s+Conversion rate \(%\)\s+80\s+Site conversion rate \(%\)\s+55/)
+  assert.equal(await review.locator('time').innerText(),'Thu, Oct 15, 9:00 AM (America/New_York)')
+  assert.match(await review.innerText(),/no recorded open/)
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
+ }
+ await a.scheduled()
+ await a.clock(sendAt+60000);await a.scheduled()
+ assert.deepEqual((await work()).filter(w=>w.kind==='draft'&&w.resend).map(w=>w.id),[saved.id])
+ assert.equal(a.sentMail.length,before+2,'only the two weekly reports were sent')
+})
 test('Anomaly pursuit attaches movement evidence, preserves the open item and waits for a person to confirm expected traffic',async t=>{
  const a=await installation();t.after(()=>a.close());const id=await a.addSite(),made={id:'synthetic-vane-3'}
  assert.equal((await a.post('/api/vane/agent/pursue',{siteId:id,itemId:made.id},a.owner)).status,404)

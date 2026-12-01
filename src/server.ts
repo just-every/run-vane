@@ -122,6 +122,8 @@ export default withDemo({
     await runExports(runtimeBindings(env), clock())
     // API-003: queue ended minutes' goal conversions and send due webhook deliveries.
     await runWebhooks(runtimeBindings(env), clock())
+    // The owner's weekly report can include the draft prepared on this same tick.
+    const [growth]=await Promise.allSettled([runGrowthBriefs(runtimeBindings(env), clock())])
     // REPORT-001: due email reports and their retries.
     await runReports(runtimeBindings(env), clock())
     await runChatReports(runtimeBindings(env), clock())
@@ -129,7 +131,7 @@ export default withDemo({
     // ALERT-002: each site's daily tracking-health check at the owner's local time.
     await runHealth(runtimeBindings(env), clock())
     await runFollowUps(runtimeBindings(env), clock())
-    await runGrowthBriefs(runtimeBindings(env), clock())
+    if(growth.status==='rejected')throw growth.reason
     } finally {
       const results=await sourceResult;const failed=results.find(r=>r.status==='rejected');if(failed?.status==='rejected')throw failed.reason;
     }

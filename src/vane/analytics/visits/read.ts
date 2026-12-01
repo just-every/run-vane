@@ -105,3 +105,13 @@ export async function readEntryMetrics(env: Env, scope: string, from: string, to
  const tables = Object.fromEntries(names.map((name, i) => [name, results[i]!.results.map((r: any): VisitRow => ({ label: r.label, visitors: Number(r.visitors), visits: Number(r.visits), bounceRate: rate(Number(r.bounces), Number(r.visits)), medianDuration: seconds(r.median), averageDuration: seconds(r.average), conversions: Number(r.conversions), conversionRate: rate(Number(r.conversions), Number(r.visits)), revenue: Number(r.revenue) / 1e6 }))]))
  return { ...tables, sourceReferrers: results[names.length]!.results.map((r: any) => ({ source: r.source, referrer: r.referrer, visits: Number(r.visits) })) } as any
 }
+
+export async function readEmailCampaigns(env: Env, siteId: string, from: string, to: string) {
+ const scope = JSON.stringify([siteId])
+ await refreshVisitFacts(env, scope, from, to)
+ const result = await env.DB.prepare(`${visitScope()}, entry AS (${pointRows('first', ['campaign', 'channel'])})
+  SELECT campaign AS label,COUNT(*) AS visits,SUM(visit_converted) AS conversions FROM entry
+  WHERE channel='Email' AND campaign IS NOT NULL AND campaign<>'none'
+  GROUP BY campaign ORDER BY visits DESC,campaign`).bind(scope, from, to, null).all<{ label: string; visits: number; conversions: number }>()
+ return result.results.map(row => ({ ...row, conversionRate: rate(row.conversions, row.visits)! }))
+}
