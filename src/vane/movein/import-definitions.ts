@@ -4,6 +4,7 @@ import { prepare } from '../commands'
 import { eventName } from '../properties'
 import { plausibleCurrency } from './plausible-definitions'
 import type { PlausibleDefinition, RecoveredDefinition } from './plausible-types'
+import { fathomEventTotals, fathomNamedEventReports } from './fathom'
 import { fathomSource } from './fathom-dashboard'
 
 type DefinitionConfig=Config
@@ -23,12 +24,14 @@ function fathomDefinition(dimensions: Record<string, string>, metrics: Record<st
 export async function importedDefinitions(env:Env,actor:Actor,siteId:string):Promise<RecoveredDefinition[]> {
  allow(actor,'viewer');inScope(actor,siteId);const current=await site(env,siteId);
  const [reports,events]=await Promise.all([
-  rows<{id:string,provider:string,report:string,definitions_json:string,dimensions_json:string,metrics_json:string}>(env,`SELECT id,provider,report,definitions_json,dimensions_json,metrics_json
+  rows<{id:string,provider:string,report:string,day:string,definitions_json:string,dimensions_json:string,metrics_json:string}>(env,`SELECT id,provider,report,day,definitions_json,dimensions_json,metrics_json
    FROM vane_import_reports WHERE site_id=? AND (provider IN ('plausible','matomo','ga4') OR
    (provider='fathom' AND json_type(dimensions_json,'$.event_name') IS NOT NULL))
-   ORDER BY day DESC,id`,siteId),
+   ORDER BY (provider='fathom' AND report IN (SELECT value FROM json_each(?))) DESC,day DESC,(report='Fathom.byEventName') DESC,id`,siteId,JSON.stringify(fathomNamedEventReports)),
   rows<{name:string,count:number,revenue_events:number,currencies:string|null}>(env,'SELECT name,COUNT(*) AS count,COUNT(revenue_micros) AS revenue_events,group_concat(DISTINCT currency) AS currencies FROM vane_custom_events WHERE site_id=? GROUP BY name',siteId),
  ]);
+ const totals = new Set(fathomEventTotals(reports.filter(r => r.provider === 'fathom')
+  .map(r => ({id:r.id, day:r.day, report:r.report, dimensions:JSON.parse(r.dimensions_json)}))).map(r => r.id))
  const observed=new Map(events.map(e=>[e.name,e])),by=new Map<string,RecoveredDefinition>();
  for (const r of reports) {
   const metrics = JSON.parse(r.metrics_json) as Record<string, number>
@@ -43,7 +46,7 @@ export async function importedDefinitions(env:Env,actor:Actor,siteId:string):Pro
    const existing = by.get(key)
    if (existing) {
     if (r.provider === 'fathom') {
-     existing.importedConversions += metrics.completions ?? 0
+     if (totals.has(r.id)) existing.importedConversions += metrics.completions ?? 0
      if (d.kind === 'revenue' && existing.kind === 'event') Object.assign(existing, d, { recordId: r.id })
      if (d.kind === 'revenue' && d.currency !== existing.currency) {
       existing.incomplete = 'Imported rows use multiple currencies. Confirm the live goal currency.'

@@ -4247,7 +4247,7 @@
       "executable": false
     },
     "src/vane/movein/aggregates.ts": {
-      "sha256": "2d6e72373b7ddae350ec25535a6e3d7ed46f9fb9c15bf1d5f54c0c3c691e9072",
+      "sha256": "9cc0587d6ae17921cbbd69dfc78bcb08e22eb25e43085c27bfd508881ba3f349",
       "executable": false
     },
     "src/vane/movein/carry.ts": {
@@ -4271,7 +4271,7 @@
       "executable": false
     },
     "src/vane/movein/fathom.ts": {
-      "sha256": "026a32d4a1d833d9f574d965e8faa5173c9b58856825902313bc0ecf654a8ff3",
+      "sha256": "d41b3c412492899f8c76ca1c9a73dab38930489d22ad5ac6d98a1955761ae134",
       "executable": false
     },
     "src/vane/movein/ga4.ts": {
@@ -4279,11 +4279,11 @@
       "executable": false
     },
     "src/vane/movein/import-definitions.ts": {
-      "sha256": "0f91f0d75db7f623e355ce773470e10b98549e507164809b1bfa6221442eb416",
+      "sha256": "ea5ddcd51791f7204b2c8ca5b2bedce780ce2b66c6cd228213ad55f40d853f1a",
       "executable": false
     },
     "src/vane/movein/index.ts": {
-      "sha256": "f62ca2fc52503947a8c2d16510fe4ec4bd7338e76c69e474953afc7df3efae06",
+      "sha256": "57788b1751c2f764b009967c422325e6e49ae5a9118f54c56410d44441d2526b",
       "executable": false
     },
     "src/vane/movein/matomo-reader.ts": {
@@ -4791,7 +4791,7 @@
       "executable": false
     },
     "src/vane/views/imported-reports.ts": {
-      "sha256": "1b2ea0722d06b1d95358327a4d996801d8eb73be52e7b088f4eedfd402ac2959",
+      "sha256": "f712ea5d9832d4e072344192a0092a393108e91802532d8ec6101187925fb0d3",
       "executable": false
     },
     "src/vane/views/index.ts": {
@@ -5023,7 +5023,7 @@
       "executable": false
     },
     "tests/fathom.test.mjs": {
-      "sha256": "a7526f0cad0d88a8727e5462b22bb28ecc4b0cf7974bf86af52a1c28ddb12945",
+      "sha256": "3d168b71e536967f4088fcba53878e0c1a292b9d997168f8025456050c2c5693",
       "executable": false
     },
     "tests/fixtures/fathom/events.csv": {

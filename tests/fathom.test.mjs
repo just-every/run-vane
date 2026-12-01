@@ -226,4 +226,19 @@ test('Fathom named exports recover approved live goals and preserve event values
   assert.deepEqual(await getDefinitions(), [])
   const [site] = (await a.dump()).vane_sites
   assert.equal(JSON.parse(site.config_json).customGoals.Purchase.event, 'Purchase')
+
+  const split = 'Date,Event Name,Completions,Total Value,Currency\n2026-10-02,Donation,1,500,EUR\n2026-10-02,Donation,2,700,CAD'
+  const importPath = '/api/vane/import-'
+  const reviewedSplit = await json(a.post(importPath + 'preview', { siteId, document: split }, a.owner))
+  assert.deepEqual(reviewedSplit.aggregates.map(row => row.dimensions.currency).sort(), ['CAD', 'EUR'])
+  await json(a.post(importPath + 'apply', { siteId, document: reviewedSplit.carry, fingerprint: reviewedSplit.fingerprint }, a.owner))
+  const dedicated = { format: 'vane-fathom-csv/1', events: 'Date,Event Name,Completions\n2026-10-02,Donation,3' }
+  const overlap = await a.post(importPath + 'preview', { siteId, document: dedicated }, a.owner)
+  assert.equal(overlap.status, 409)
+  assert.equal((await overlap.json()).error, 'FATHOM_CHANGED_GROUP_REQUIRES_UNDO')
+  const grouped = 'Date,Event Name,Country,Completions\n2026-10-02,Donation,CA,2'
+  const reviewedGroup = await json(a.post(importPath + 'preview', { siteId, document: grouped }, a.owner))
+  await json(a.post(importPath + 'apply', { siteId, document: reviewedGroup.carry, fingerprint: reviewedGroup.fingerprint }, a.owner))
+  assert.equal((await getDefinitions())[0].importedConversions, 3)
+
 })

@@ -1,8 +1,9 @@
 import { count, escape, hidden, operation, panel } from './html'
+import { fathomEventTotals } from '../movein/fathom'
 import type { AggregateRecord } from '../movein/aggregate-types'
 
 function fathomTotals(records: AggregateRecord[]): string {
- const traffic=records.filter(r=>['Fathom.traffic','Fathom.totals'].includes(r.report)),events=records.filter(r=>['Fathom.events','Fathom.byEventName','Fathom.byCurrencyAndEventName'].includes(r.report))
+ const traffic=records.filter(r=>['Fathom.traffic','Fathom.totals'].includes(r.report)),events=fathomEventTotals(records)
  const total=(rows:AggregateRecord[],key:string,label:string)=>rows.some(r=>r.metrics[key]!==undefined)
   ? `<dt>${label}</dt><dd>${count(rows.reduce((n,r)=>n+(r.metrics[key]??0),0))}</dd>` : ''
  const revenue=new Map<string,number>()

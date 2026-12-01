@@ -24,6 +24,15 @@ const columns: Record<string, string> = {
   completions: 'completions', 'unique completions': 'unique_completions',
   value: 'event_value', 'event value': 'event_value', 'total value': 'event_value',
 }
+export const fathomNamedEventReports = ['Fathom.events', 'Fathom.byEventName', 'Fathom.byCurrencyAndEventName']
+
+export function fathomEventTotals<T extends Pick<AggregateRecord, 'day' | 'report' | 'dimensions'>>(records: T[]): T[] {
+  const group = (row: T) => canonicalJson([row.day, row.dimensions.event_name])
+  const allCurrencies = new Set(records.filter(row => row.report === 'Fathom.byEventName').map(group))
+  return records.filter(row => fathomNamedEventReports.includes(row.report) &&
+    (row.report !== 'Fathom.byCurrencyAndEventName' || !allCurrencies.has(group(row))))
+}
+
 const countMetrics = new Set(['pageviews', 'visitors', 'uniques', 'visits', 'completions', 'unique_completions'])
 const pageMetrics = new Set(['pageviews', 'visitors', 'uniques', 'visits', 'bounce_rate', 'avg_time_on_site', 'avg_time_on_page'])
 const eventMetrics = new Set(['completions', 'unique_completions', 'event_value'])

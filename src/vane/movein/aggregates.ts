@@ -31,7 +31,7 @@ export function aggregateSource(document:unknown,site:ImportSite,policy:SitePoli
   if(!clean?.length)throw new MoveinError('INVALID_AGGREGATE')
   const value=clean[0]!
   let { report, dimensions } = value
-  if (value.provider === 'fathom' && (isFathomDashboardReport(report) || 'event_name' in dimensions)) {
+  if (value.provider === 'fathom' && isFathomDashboardReport(report)) {
    // The two upload forms share the same source groups. Currency describes an
    // event's value and cannot distinguish otherwise identical event groups.
    const { currency, domain, ...group } = dimensions
