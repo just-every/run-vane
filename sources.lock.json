@@ -5011,7 +5011,7 @@
       "executable": false
     },
     "tests/proxy.test.mjs": {
-      "sha256": "92646708aafa8f9ce79e258640d2ef0a0218b3ffa400c0c3563478b83b2228db",
+      "sha256": "a79f2cf98fd7b759b4f86a34bcda0562f5a05dc0ceda213a61615a13295ce582",
       "executable": false
     },
     "tests/raw-storage.test.mjs": {

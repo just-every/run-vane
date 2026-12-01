@@ -28,7 +28,7 @@ test('INSTALL-006 Settings keeps verification pending until the selected proxy a
  assert.equal((await verify(id,admin)).status,403)
  assert.equal((await verify(otherSite)).status,404)
 
- await a.clock(now+1000)
+ await a.clock(now+60000)
  const started=await verify();assert.equal(started.status,303)
  const settings=async()=>{
   const page=await a.request(started.headers.get('location').split('#')[0],owner)
@@ -37,7 +37,7 @@ test('INSTALL-006 Settings keeps verification pending until the selected proxy a
  assert.match(await settings(),/Verification pending\. Open a page that uses this proxy/)
  const pending=async message=>assert.deepEqual(await status(),{[selected.connection.id]:'pending',[other.connection.id]:'unchecked'},message)
  await pending('older direct and selected-proxy pageviews leave the new check pending')
- await a.clock(now+2000)
+ await a.clock(now+120000)
  assert.equal((await a.collect(a.event(id),origin)).status,202)
  assert.equal((await collect(other,a.event(id))).status,202)
  await pending('fresh direct traffic and a second proxy on the same site leave it pending')
@@ -48,7 +48,7 @@ test('INSTALL-006 Settings keeps verification pending until the selected proxy a
  assert.equal((await collect(selected,a.event(id,{path:'/thanks'}))).status,202)
  assert.deepEqual(await status(),{[selected.connection.id]:'verified',[other.connection.id]:'unchecked'})
  assert.match(await settings(),/Verified\. A fresh pageview arrived through this connection\./)
- await a.clock(now+3000)
+ await a.clock(now+180000)
  assert.equal((await verify()).status,303)
  await pending('verifying again requires another fresh pageview')
 })
@@ -111,7 +111,7 @@ test('owner first-party proxy setup verifies installation and keeps every tracke
    const suffix=url.pathname.slice('/insights/'.length);seen.push(suffix)
    r=await a.request(`/api/vane/proxy/${c.id}/${suffix}`,{method:req.method(),headers:{...req.headers(),...headers},body:req.postDataBuffer()??undefined})
   }else if(url.origin===origin)return route.fulfill({contentType:'text/html',body:`<!doctype html><title>synthetic-vane-1</title><p>Pricing</p><script defer src="${origin}/insights/script.js" data-site="${id}" data-api="/insights"></script>`})
-  else if(url.origin===a.origin)r=await a.request(url.pathname+url.search,{method:req.method(),headers:req.headers(),body:req.postDataBuffer()??undefined})
+  else if(url.origin===a.origin)r=await a.request(url.pathname+url.search,{method:req.method(),headers:await req.allHeaders(),body:req.postDataBuffer()??undefined})
   else return route.abort()
   return route.fulfill({status:r.status,headers:Object.fromEntries(r.headers),body:Buffer.from(await r.arrayBuffer())})
  })
@@ -125,14 +125,16 @@ test('owner first-party proxy setup verifies installation and keeps every tracke
  const homepageAccepted=tab.waitForResponse(r=>new URL(r.url()).pathname==='/insights/collect'&&r.status()===202);await tab.goto(origin+'/');await homepageAccepted
  const verify=async(cookie=a.owner)=>json(await a.post('/api/vane/install-check',{siteId:id},cookie))
  assert.equal((await a.post('/api/vane/install-check',{siteId:id})).status,401)
+ await a.clock(now+60000)
  for(const cookie of [a.owner,admin]){
   const loaded=Promise.withResolvers()
   a.fixtureSites[origin]=()=>{loaded.resolve();return homepage()}
   const check=verify(cookie)
   await loaded.promise
-  await a.clock(now+12000+(cookie===admin?1000:0))
+  await a.clock(now+(cookie===admin?180000:120000))
   assert.equal((await call('collect',a.event(id))).status,202)
-  assert.equal((await check).state,'verified','the matching proxy script verifies with a self-only CSP for owners and admins when a fresh pageview arrives')
+  const result=await check
+  assert.equal(result.state,'verified',result.message)
  }
  a.fixtureSites[origin]=homepage
  homepagePolicy=`script-src 'self'; connect-src ${a.origin}`
@@ -201,10 +203,14 @@ test('owner first-party proxy setup verifies installation and keeps every tracke
  const worker=(suffix,body,extra={})=>a.request('/worker/'+suffix,{method:body===undefined?'GET':'POST',headers:{'x-original-url':origin+'/worker/'+suffix,...(body===undefined?{}:{origin,'content-type':'application/json'}),'cf-connecting-ip':'198.51.100.77','user-agent':userAgent,...extra},cf:{country:'US',regionCode:'CA',city:'San José'},...(body===undefined?{}:{body:JSON.stringify(body)})});
  assert.equal((await worker('script.js')).status,200);assert.equal((await worker('config/'+id)).status,200);
  await tab.goto(`${a.origin}/app/sites/${id}?section=settings`);
- const workerSettings=tab.getByRole('listitem').filter({has:tab.getByRole('heading',{name:new URL(origin).hostname+'/worker',exact:true})});
- await workerSettings.getByRole('button',{name:'Verify first-party collection',exact:true}).click();
- const refresh=workerSettings.getByRole('link',{name:'refresh status',exact:true});await refresh.waitFor();
- await a.clock(now+14000);
+ const workerSettings=page=>page.getByRole('listitem').filter({has:page.getByRole('heading',{name:new URL(origin).hostname+'/worker',exact:true})});
+ const submitted=tab.waitForResponse(r=>new URL(r.url()).pathname==='/app/action'&&r.request().method()==='POST');
+ await workerSettings(tab).getByRole('button',{name:'Verify first-party collection',exact:true}).click();
+ const verification=await submitted;assert.equal(verification.status(),303);
+ // Follow in a new tab because the browser fixture intercepts only the first request in the redirect chain.
+ const checkTab=await context.newPage();await checkTab.goto(new URL(await verification.headerValue('location'),a.origin).href);
+ const refresh=workerSettings(checkTab).getByRole('link',{name:'refresh status',exact:true});await refresh.waitFor();
+ await a.clock(now+240000);
  const ownBefore=await json(await a.request('/api/vane/summary?'+query,{headers:{cookie:a.owner}}));
  assert.equal((await worker('collect',a.event(id,{path:'/worker'}))).status,202);
  assert.equal((await worker('collect',a.event(id),{'sec-gpc':'1'})).status,403);
@@ -213,7 +219,8 @@ test('owner first-party proxy setup verifies installation and keeps every tracke
  for(const door of ['/app','/auth/bootstrap','/health'])assert.equal((await a.request(door,{headers:{'x-original-url':origin+door,cookie:a.owner}})).status,404);
  const ownAfter=await json(await a.request('/api/vane/summary?'+query,{headers:{cookie:a.owner}}));
  assert.deepEqual([ownAfter.transport.proxy,ownAfter.transport.direct],[ownBefore.transport.proxy+1,ownBefore.transport.direct]);
- await refresh.click();await workerSettings.getByText('Verified. A fresh pageview arrived through this connection.',{exact:true}).waitFor();
+ await refresh.click();await workerSettings(checkTab).getByText('Verified. A fresh pageview arrived through this connection.',{exact:true}).waitFor();
+ await checkTab.close();
  // The owner can complete the browser form; the server credential survives only this response.
  await tab.goto(`${a.origin}/app/sites/${id}?section=settings`);
  const createForm=tab.locator('form').filter({has:tab.locator('input[name="operation"][value="proxy.create"]')});
