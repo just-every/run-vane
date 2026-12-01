@@ -51,6 +51,11 @@ export function createInsightsService(env:Env,value:Site,now=clock(),range?:{fro
  if(custom)insist(Boolean(range!.from&&range!.to)&&[range!.from,range!.to].every(x=>/^\d{4}-\d{2}-\d{2}$/.test(x!)&&Number.isFinite(Date.parse(x!))&&day(Date.parse(x!))===x),'range','Choose valid start and end dates.');
  const firstHistoryDay=()=>rows<{d:string|null}>(env,`SELECT MIN(day) AS d FROM ${host?baseSet:`(SELECT site_id,day FROM vane_analytics_cells WHERE n>0${importedOff?'':` UNION ALL SELECT site_id,day FROM ${visibleImports('vane_import_events')}`})`} WHERE site_id IN (SELECT value FROM json_each(?))`,scope);
  const preset=async()=>presetRange(period as Period,now,timeZone,period==='all'?(await firstHistoryDay())[0]?.d??null:null);
+ const dates=async()=>{
+  const bounds=custom?{from:range!.from!,to:range!.to!}:await preset(),start=Date.parse(bounds.from),end=Date.parse(bounds.to);
+  insist(start<end&&end-start<=3660*86400000,'range','The end date must follow the start, within ten years.');
+  return {from:day(start),to:day(end)};
+ };
  const metric=(range?.metric||'visitors') as Metric;insist(Object.hasOwn(METRICS,metric),'metric','Chart one of the listed metrics.');
  // Unique visitors: consented identities once per site across the range, plus cookie-free daily uniques.
  const analyticalRange=(from:string,to:string)=>({siteIds:members??[value.id],from,to});
@@ -60,13 +65,11 @@ export function createInsightsService(env:Env,value:Site,now=clock(),range?:{fro
  const hosts=(value.config.origins??[]).length>0,sourceName=sourceNameSql(value.config.sourceRules),groups=pageGroups(range?.group),goal=range?.goal||null;
  // DASH-004: a selected goal narrows the conversion rate of the page, channel, source and UTM tables.
  insist(goal===null||Object.hasOwn(value.config.goals,goal)||Object.hasOwn(value.config.customGoals??{},goal)||Object.hasOwn(value.config.scrollGoals??{},goal),'goal','Choose one of the site’s goals.');
- return {async list(){
+ return {dates,async list(){
   const saved=range?.segment?await segment(env,value.id,range.segment):null,extra=adHoc.filter(f=>!saved?.filters.some(s=>s.dimension===f.dimension&&s.op===f.op&&s.value===f.value)),filters=[...(saved?.filters??[]),...extra];
   // CONV-006: revenue sums in the site's currency (a roll-up's first site's), converted only at owner-entered rates.
   const scoped=await rows<{id:string,name:string,config_json:string}>(env,'SELECT id,name,config_json FROM vane_sites WHERE id IN (SELECT value FROM json_each(?)) ORDER BY created_at',scope),currency=value.config.currency??'USD',converted=convertedSql(scoped.map(s=>({id:s.id,config:JSON.parse(s.config_json)})),currency),cents=(n:number)=>Math.round(n*10**minorDigits(currency))/10**minorDigits(currency);
-  const bounds=custom?{from:range!.from!,to:range!.to!}:await preset(),start=Date.parse(bounds.from),end=Date.parse(bounds.to);
-  insist(start<end&&end-start<=3660*86400000,'range','The end date must follow the start, within ten years.');
-  const to=day(end),from=day(start),interval=intervalOf(range?.interval,from,to);
+  const {from,to}=await dates(),interval=intervalOf(range?.interval,from,to);
   // DASH-008: the compared period (by default the previous one) feeds every total, breakdown, table and the chart overlay.
   const compare=(range?.compare||'previous') as Comparison;insist(Object.hasOwn(COMPARISONS,compare),'compare','Compare with the previous period, the same period last year or a custom period.');
   if(compare==='custom')insist([range!.compareFrom,range!.compareTo].every(x=>/^\d{4}-\d{2}-\d{2}$/.test(x??'')&&day(Date.parse(x!))===x)&&range!.compareFrom!<range!.compareTo!,'compare','Choose valid start and end dates for the comparison.');

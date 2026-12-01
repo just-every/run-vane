@@ -42,6 +42,9 @@ test('REPORT-001 mail-off installations preview the last full week and refuse su
   'Goal conversions: 1 (0 the period before)','- /sunday: 1 pageviews','Coverage:','What moved:',
  ])assert.ok(preview.includes(line),line)
  assert.doesNotMatch(preview,/\/other-site|\/new-week|Unsubscribe/)
+ const customSettings=await a.request(`/app/sites/${siteId}?section=settings&from=2026-03-02&to=2026-03-03`,{headers:{cookie:a.owner}})
+ assert.equal(customSettings.status,200)
+ assert.equal((await customSettings.text()).match(/data-report-preview>([\s\S]*?)<\/pre>/)?.[1],preview)
  await assertNoDeliveries()
 
  const refused=await a.form({operation:'report.subscribe',siteId,frequency:'weekly',weekday:'1',hour:'8'},a.owner)
@@ -51,6 +54,29 @@ test('REPORT-001 mail-off installations preview the last full week and refuse su
  await a.clock(Date.parse('2026-03-02T13:01:00Z'))
  await a.scheduled()
  await assertNoDeliveries()
+})
+
+test('REPORT-001 subscriptions already in place when mail is turned off record due reports as unsent',async t=>{
+ const a=await installation({vars:{MAIL_PROVIDER:'none',MAIL_API_KEY:'',MAIL_FROM:''}})
+ t.after(()=>a.close())
+ const created=Date.parse('2026-03-02T06:55:00Z'),due=Date.parse('2026-03-02T07:00:00Z')
+ await a.clock(created)
+ const siteId=await a.addSite({timeZone:'UTC'})
+ // Seed the subscription left by a previous mail-enabled configuration.
+ await a.inspectDb.prepare(`INSERT INTO vane_report_subscriptions
+  (id,site_id,email,operator_id,frequency,weekday,hour,token_hash,next_at,created_by,created_at)
+  SELECT ?,?,email,id,'daily',1,7,lower(hex(randomblob(32))),?,id,? FROM oa_operators WHERE role='owner'`)
+  .bind(crypto.randomUUID(),siteId,due,created).run()
+
+ for(const at of ['2026-03-02T07:01:00Z','2026-03-02T07:17:00Z']){
+  await a.clock(Date.parse(at))
+  await a.scheduled()
+ }
+ const settings=await a.request(`/app/sites/${siteId}?section=settings`,{headers:{cookie:a.owner}})
+ assert.equal(settings.status,200)
+ assert.match(await settings.text(),/<td>failed<\/td><td class="vane-number">1<\/td><td>[^<]*\bmail_off\b/)
+ assert.equal(await a.inspectDb.prepare('SELECT COUNT(*) AS n FROM vane_report_sends').first('n'),1)
+ assert.deepEqual(a.egress,[])
 })
 
 test('REPORT-001 two weekly subscribers get the Monday 8:00 New York report once each across a daylight-saving change with the dashboard\'s figures, one-click unsubscribe stops it, temporary failures retry after 15 minutes and 2 hours, four failures show as failed, a rejected message is not retried, and later signed provider bounces and complaints show on the sends and stop further reports to that address',async t=>{
