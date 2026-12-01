@@ -9,7 +9,7 @@ import { fathomSource } from './fathom'
 type DefinitionConfig=Config
 export async function importedDefinitions(env:Env,actor:Actor,siteId:string):Promise<RecoveredDefinition[]> {
  allow(actor,'viewer');inScope(actor,siteId);const current=await site(env,siteId);
- const [reports,events]=await Promise.all([rows<any>(env,"SELECT id,provider,definitions_json,metrics_json FROM vane_import_reports WHERE site_id=? AND (provider IN ('plausible','matomo','ga4') OR report='Fathom.events') ORDER BY day DESC,id",siteId),rows<{name:string,count:number,revenue_events:number,currencies:string|null}>(env,'SELECT name,COUNT(*) AS count,COUNT(revenue_micros) AS revenue_events,group_concat(DISTINCT currency) AS currencies FROM vane_custom_events WHERE site_id=? GROUP BY name',siteId)]);
+ const [reports,events]=await Promise.all([rows<any>(env,"SELECT id,provider,definitions_json,metrics_json FROM vane_import_reports WHERE site_id=? AND (provider IN ('plausible','matomo','ga4') OR (provider='fathom' AND report='Fathom.events')) ORDER BY day DESC,id",siteId),rows<{name:string,count:number,revenue_events:number,currencies:string|null}>(env,'SELECT name,COUNT(*) AS count,COUNT(revenue_micros) AS revenue_events,group_concat(DISTINCT currency) AS currencies FROM vane_custom_events WHERE site_id=? GROUP BY name',siteId)]);
  const observed=new Map(events.map(e=>[e.name,e])),by=new Map<string,RecoveredDefinition>();
  for(const r of reports)for(const raw of JSON.parse(r.definitions_json) as any[]){
   const d:PlausibleDefinition=r.provider==='matomo'?{...raw,source:'Matomo Goals.getGoals',...(['event','revenue'].includes(raw.kind)?{event:raw.pattern??raw.name,pattern:undefined}:{})}:raw;

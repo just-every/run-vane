@@ -30,6 +30,8 @@ For a dashboard download, unzip the files and upload `Summary.csv` as traffic,
 enter its source date for undated files. If a file has an unsupported column,
 Vane refuses the file and leaves history untouched.
 
+If Custom Export only offers completion counts, use the dashboard's
+`Events.csv` for event values.
 Values in `_value` or a cents column are divided by 100. For a plain Value or
 Revenue column, select the units used in the CSV. Enter the Fathom source
 currency if the CSV has monetary values without a currency. If currencies vary
@@ -40,9 +42,11 @@ establish that the event is a revenue goal.
 Check the totals and separate breakdowns, then apply the reviewed import.
 The visitor total sums Fathom's daily visitor counts. Vane retains Fathom's
 aggregates separately from live metrics and keeps only the hostname from
-referrer URLs. A preview that contains multiple referrer rows that would map to
-the same hostname and dimensions is refused rather than combining visitor counts
-or rates. In **Recovered definitions**, prepare a goal under each
+referrer URLs. For each day and grouping, a pageviews-only breakdown combines
+different URLs from the same hostname. If those rows include other metrics,
+Vane asks for a pageviews-only export since it cannot recover hostname-level
+visitor counts or rates. Keep each day's complete breakdown in a single upload.
+In **Recovered definitions**, prepare a goal under each
 source event's name. Events with recorded values are eligible for revenue
 goals. The owner approves those settings in **Approvals**. **Undo import**
 removes the source history and keeps any separately approved settings.

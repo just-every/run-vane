@@ -247,7 +247,7 @@
       "executable": false
     },
     "docs/history.md": {
-      "sha256": "8fa62d395b2d5e0e66aaf807b25a26ec29e8b06f236eda9654a6116a8d441238",
+      "sha256": "ff5a72babd11ab8c6f66b6a6a2d7837d99f195a9357bd1ca9fc677ffbe388705",
       "executable": false
     },
     "docs/hosting-cost.md": {
@@ -4103,7 +4103,7 @@
       "executable": false
     },
     "src/vane/movein/aggregate-reports.ts": {
-      "sha256": "62513c70e59002c52ae79a4096eb3da4162c441a2ffce12439cf71f8486eecc9",
+      "sha256": "149073f8f590a8bd66fdf2f17b9514288b28bd0a5fb88ee3c61f6538953e4db3",
       "executable": false
     },
     "src/vane/movein/aggregate-types.ts": {
@@ -4111,7 +4111,7 @@
       "executable": false
     },
     "src/vane/movein/aggregates.ts": {
-      "sha256": "aca33fc70492b68c4fae9661d7dc3d5aa18117c9466efcda0fd3832d38614b44",
+      "sha256": "344b8a520b9cbd7ac14988ad5718c287359c532ac1392aa5eb7e2e107ce5feae",
       "executable": false
     },
     "src/vane/movein/carry.ts": {
@@ -4131,7 +4131,7 @@
       "executable": false
     },
     "src/vane/movein/fathom.ts": {
-      "sha256": "e420f807dc49fbe2275210a700ef3c40aef29d2cd29b565591288e6fc9fcacbb",
+      "sha256": "d85698df80316f835ede515772fd109fec74a238edca6f0e55b819a2afc9cbb5",
       "executable": false
     },
     "src/vane/movein/ga4.ts": {
@@ -4139,7 +4139,7 @@
       "executable": false
     },
     "src/vane/movein/import-definitions.ts": {
-      "sha256": "9f0de05906e63d35c4995ab5974cb4a6175fe116e3c733e19372478f7b644f0c",
+      "sha256": "f4ba976192446b6fd8eb3e25aa562c036dd2ece9256d530a6592ee89c0dfec3c",
       "executable": false
     },
     "src/vane/movein/index.ts": {
@@ -4635,7 +4635,7 @@
       "executable": false
     },
     "src/vane/views/imported-reports.ts": {
-      "sha256": "72949a3c77c0270e5ee96b31d2d12874e05030fe66d62397151d88d0eca07215",
+      "sha256": "d26a1815440a2b6d438fc869e277ca14c2c76df92ace23cbf9dbd2f1bd1f4c3d",
       "executable": false
     },
     "src/vane/views/index.ts": {
@@ -4839,7 +4839,7 @@
       "executable": false
     },
     "tests/fathom.test.mjs": {
-      "sha256": "33aa7fb9305a15a70898cff5084514c141a763fe2eca3b1ae8818d742e44c34b",
+      "sha256": "7d937b15f0af22e4619d284713cc5e5fac032523de9e42d7a343f0659d5bf28c",
       "executable": false
     },
     "tests/fixtures/matomo-reports.json": {

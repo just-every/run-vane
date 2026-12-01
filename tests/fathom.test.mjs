@@ -6,7 +6,8 @@ const to = '2026-10-04'
 const traffic = '\uFEFFDate,Pageviews,Site Visitors\r\n2026-10-01,40,28\r\n2026-10-02,20,14\r\n'
 const breakdown = [
   'Date,Page,Referrer,UTM Source,UTM Campaign,Country,Region,City,Device Type,Operating System,Browser,Pageviews',
-  '2026-10-01,/pricing,https://news.example/private-path?private-query=x,newsletter,autumn,CA,Ontario,"Toronto, ON",Mobile,iOS,Safari,17',
+  '2026-10-01,/pricing,https://news.example/private-path?private-query=x,newsletter,autumn,CA,Ontario,"Toronto, ON",Mobile,iOS,Safari,14',
+  '2026-10-01,/pricing,https://news.example/another-path,newsletter,autumn,CA,Ontario,"Toronto, ON",Mobile,iOS,Safari,3',
 ].join('\n')
 const events = [
   'Date,Event Name,Completions,Unique Completions,_value,Currency',
@@ -36,10 +37,12 @@ test('IMPORT-004 Fathom CSV previews source totals, prepares named goals for app
     { ...document, traffic: traffic.replace('Site Visitors', 'Visitor ID') },
     { ...document, traffic: traffic.replace('2026-10-01', '2026-02-30') },
     { ...document, breakdown: breakdown.replace('/pricing', '/checkout/private%40example.test') },
+    { ...document, breakdown: breakdown.replace('news.example', '192.0.2.101') },
     { ...document, events: events.replace('4999', '49.99') },
     { ...document, events: events + '\n2026-10-01,Purchase,2,2,4999,USD' },
     { ...document, events: 'Date,Completions,Event Name\n2026-10-01,2,"Unclosed' },
-    { ...document, breakdown: breakdown + '\n' + breakdown.split('\n')[1].replace('private-path', 'another-path') },
+    { ...document, breakdown: breakdown + '\n' + breakdown.split('\n')[1] },
+    { ...document, breakdown: breakdown.split('\n').map((line, i) => line + (i ? ',2' : ',Site Visitors')).join('\n') },
   ]) assert.equal((await preview(bad)).status, 400)
 
   const response = await preview(document)
@@ -53,7 +56,7 @@ test('IMPORT-004 Fathom CSV previews source totals, prepares named goals for app
     country: 'CA', region: 'Ontario', city: 'Toronto, ON', device_type: 'Mobile', operating_system: 'iOS', browser: 'Safari',
   })
   assert.equal(details.metrics.pageviews, 17)
-  assert.doesNotMatch(JSON.stringify(reviewed), /private-path|private-query/)
+  assert.doesNotMatch(JSON.stringify(reviewed), /private-path|private-query|another-path/)
   assert.deepEqual((await summary()).importedReports, [], 'preview leaves the report untouched')
   const forged = structuredClone(reviewed.carry)
   forged.document.records.find(row => row.report === 'Fathom.events').dimensions.visitor_id = 'private'
@@ -64,7 +67,7 @@ test('IMPORT-004 Fathom CSV previews source totals, prepares named goals for app
   const singleDay = await preview({
     ...dashboard, day: from,
     traffic: 'Site Visitors,Pageviews,Bounce Rate,Avg Time on Site\n12,18,27.5%,34.25',
-    breakdown: 'Entry Page,Referrer URL,Device Type,Pageviews\n/pricing,https://news.example/article,Mobile,17',
+    breakdown: 'Entry Page,Domain,Referrer URL,Device Type,Pageviews\n/pricing,www.fern.example,https://news.example/article,Mobile,17',
     events: dashboard.events + '\nNewsletter,12,0',
   })
   assert.equal(singleDay.status, 200, await singleDay.clone().text())
@@ -77,7 +80,7 @@ test('IMPORT-004 Fathom CSV previews source totals, prepares named goals for app
   assert.deepEqual(dashboardRows.find(row => row.report === 'Fathom.traffic').metrics,
     { visitors: 12, pageviews: 18, bounce_rate: 27.5, avg_time_on_site: 34.25 })
   assert.deepEqual(dashboardRows.find(row => row.report === 'Fathom.breakdown').dimensions,
-    { entry_page: '/pricing', referrer: 'news.example', device_type: 'Mobile' })
+    { entry_page: '/pricing', domain: 'www.fern.example', referrer: 'news.example', device_type: 'Mobile' })
   const explicitZero = await preview({ format: document.format, events: 'Date,Event Name,Completions,_value,Currency\n2026-10-01,Free order,1,0,CAD' })
   assert.equal(explicitZero.status, 200, await explicitZero.clone().text())
   assert.equal((await explicitZero.json()).aggregates[0].definitions[0].kind, 'revenue')
@@ -121,12 +124,18 @@ test('IMPORT-004 Fathom CSV previews source totals, prepares named goals for app
   assert.equal(stored.importedReports.filter(r => r.report === 'Fathom.events').reduce((n, r) => n + Math.round((r.metrics.revenue ?? 0) * 100), 0), 7500)
   assert.deepEqual((await summary(otherSite)).importedReports, [])
   assert.deepEqual((await summary(siteId, '&imported=off')).importedReports, [])
+  const email = 'other-site-analyst@example.test'
+  assert.equal((await app.form({ operation: 'team.invite', email, role: 'analyst', scope: 'chosen', [`site_${otherSite}`]: 'on' }, app.owner)).status, 303)
+  const scoped = { headers: { cookie: await app.accept(email) } }
+  for (const path of [`/api/vane/summary?siteId=${siteId}&from=${from}&to=${to}`, `/api/vane/import-definitions?siteId=${siteId}`]) {
+    assert.equal((await app.request(path, scoped)).status, 403)
+  }
   const csv = await app.request(`/api/vane/csv?siteId=${siteId}&from=${from}&to=${to}&table=importedSourceRows`, owner)
   assert.equal(csv.status, 200)
   const exported = await csv.text()
   assert.ok(exported.split('\r\n').some(line =>
     ['Fathom.events', ',Purchase,', ',EUR,', ',49.99,'].every(value => line.includes(value))))
-  assert.doesNotMatch(exported, /private-path|private-query/)
+  assert.doesNotMatch(exported, /private-path|private-query|another-path/)
   const journal = await (await app.request(`/api/vane/import-journal?siteId=${siteId}&jobId=${job.id}`, owner)).json()
   assert.equal(journal.job.state, 'completed')
   assert.equal(journal.provenance.length, 7)
@@ -134,9 +143,13 @@ test('IMPORT-004 Fathom CSV previews source totals, prepares named goals for app
   assert.equal((await app.request(`/api/vane/import-journal?siteId=${otherSite}&jobId=${job.id}`, owner)).status, 404)
 
   const recovered = async () => (await app.request(`/api/vane/import-definitions?siteId=${siteId}`, owner)).json()
-  assert.deepEqual((await recovered()).map(d => [d.name, d.kind, d.currency, d.importedConversions]).sort(), [
+  const definitions = await recovered()
+  assert.deepEqual(definitions.map(d => [d.name, d.kind, d.currency, d.importedConversions]).sort(), [
     ['Purchase', 'revenue', 'EUR', 6], ['Signup, newsletter', 'event', 'USD', 8],
   ])
+  const { recordId, name } = definitions.find(d => d.name === 'Purchase')
+  assert.equal((await app.form({ operation: 'import.goal.prepare', siteId, recordId, name }, app.owner)).status, 404)
+  assert.equal((await app.form({ operation: 'import.definition.prepare', siteId, recordId, name }, scoped.headers.cookie)).status, 403)
   for (const name of ['Signup, newsletter', 'Purchase']) {
     await page.goto(history)
     await page.getByRole('button', { name: `Prepare ${name} goal`, exact: true }).click()

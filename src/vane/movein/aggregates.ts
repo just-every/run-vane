@@ -33,12 +33,7 @@ export function aggregateSource(document:unknown,site:ImportSite,policy:SitePoli
   return {...value,id:sha256(canonicalJson(['vane-report',site.id,value.provider,value.day,value.report,group]))}
  })
  if(records.some(r=>r.provider==='fathom')&&!records.every(r=>r.provider==='fathom'))throw new MoveinError('INVALID_AGGREGATE')
- const ids=new Set<string>();
- for(const record of records){
-  if(ids.has(record.id))throw new MoveinError(record.provider==='fathom'&&record.dimensions.referrer
-   ?'DUPLICATE_FATHOM_REFERRER_HOSTNAME':'DUPLICATE_AGGREGATE_ROW')
-  ids.add(record.id);
- }
+ const ids=new Set(records.map(r=>r.id));if(ids.size!==records.length)throw new MoveinError('DUPLICATE_AGGREGATE_ROW')
  // IMPORT-007: days another source holds are left out of this import; `candidates` are the days its caller asks the store about.
  const all=records,declared=carry?carriedSkips(input):[],held=new Set(skipped.map(s=>s.day))
  records=all.filter(r=>!held.has(r.day))

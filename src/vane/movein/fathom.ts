@@ -28,7 +28,8 @@ const aliases: Record<string, string> = {
   country_code: 'country', device: 'device_type', os: 'operating_system', ai: 'ai_source',
   name: 'event_name', event: 'event_name', event_completions: 'completions', conversions: 'completions',
   unique_conversions: 'unique_completions', value_in_cents: 'value_cents', event_value_in_cents: 'value_cents',
-  value: 'revenue', event_value: 'revenue', total_value: 'revenue', revenue_cents: 'value_cents', currency_code: 'currency',
+  event_value_cents: 'value_cents', total_value_cents: 'value_cents', revenue_cents: 'value_cents',
+  value: 'revenue', event_value: 'revenue', total_value: 'revenue', currency_code: 'currency',
 }
 const breakdownAliases: Record<string, string> = {
   campaign: 'utm_campaign', medium: 'utm_medium', term: 'utm_term', content: 'utm_content',
@@ -51,9 +52,10 @@ function label(key: string, value: unknown, policy: SitePolicy): string {
   if (key === 'page' || key === 'entry_page' || key === 'exit_page') {
     if (!/^\/(?!\/)[^?#\s]*$/.test(value) || !pathAllowed(policy, value) || storedPath(policy, value) !== value)
       return invalid('A Fathom page falls outside this site’s path and privacy settings.')
-  } else if (key === 'referrer' && value && value !== '(direct)' && value !== 'Direct') {
-    if (!/^(?:[a-z0-9-]+\.)+[a-z0-9-]{2,63}$/i.test(value))
-      return invalid('Fathom referrers must be hostnames or web URLs.')
+  } else if (key === 'referrer' || key === 'domain') {
+    if (!value || (key === 'referrer' && /^(?:\(direct\)|direct(?: \/ none)?)$/i.test(value))) return value
+    if (!/^(?:[a-z0-9-]+\.)+[a-z0-9-]{2,63}$/i.test(value) || /^(?:\d+\.){3}\d+$/.test(value))
+      return invalid('Fathom domains and referrers must have a hostname.')
     return value.toLowerCase()
   } else if (value && (!keptValue(value) || redactPath(value) !== value || /[?#]/.test(value))) {
     return invalid('A Fathom breakdown contains an invalid or personal label.')
@@ -120,7 +122,9 @@ function readCsv(csv: unknown, report: Report, options: Record<string, unknown>,
       (keys.includes('revenue') && keys.includes('value_cents')))
     return invalid('The Fathom CSV has unsupported or duplicate columns. No rows were imported. Check the selected report or fields.')
   if (data.length > 500) return invalid('Upload at most 500 Fathom report rows per review.')
-  return data.map(cells => {
+  const rows: Row[] = []
+  const referrers = new Map<string, { row: Row; sourceLabels: Set<string> }>()
+  for (const cells of data) {
     if (cells.length !== keys.length) return invalid('A Fathom CSV row does not match its header.')
     const values = Object.fromEntries(keys.map((key, i) => [key, cells[i]!.trim()]))
     const day = keys.includes('date') ? values.date : options.day
@@ -156,8 +160,28 @@ function readCsv(csv: unknown, report: Report, options: Record<string, unknown>,
         metrics.revenue = cents ? number / 100 : number
       } else metrics[key] = number
     }
-    return row(report, day, details, metrics, policy)
-  })
+    const clean = row(report, day, details, metrics, policy)
+    const sourceReferrer = values.referrer
+    if (sourceReferrer) {
+      const group = JSON.stringify([clean.day, clean.dimensions])
+      const previous = referrers.get(group)
+      if (previous) {
+        if (previous.sourceLabels.has(sourceReferrer)) return invalid('The same Fathom referrer row appears twice.')
+        // Pageviews are additive across referrer URLs. Visitor counts and
+        // rates cannot be reconstructed for the hostname from those rows.
+        const sum = previous.row.metrics.pageviews! + clean.metrics.pageviews!
+        if (Object.keys(previous.row.metrics).length !== 1 || Object.keys(clean.metrics).length !== 1 ||
+            !Number.isSafeInteger(sum))
+          return invalid('Multiple Fathom referrer URLs share a hostname. Export Pageviews alone for this breakdown.')
+        previous.row.metrics.pageviews = sum
+        previous.sourceLabels.add(sourceReferrer)
+        continue
+      }
+      referrers.set(group, { row: clean, sourceLabels: new Set([sourceReferrer]) })
+    }
+    rows.push(clean)
+  }
+  return rows
 }
 
 export function normalizeFathom(input: unknown, policy: SitePolicy): Row[] | null {
