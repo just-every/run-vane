@@ -41,6 +41,7 @@ export interface ViewData {
   webhookSecret?: string
   reportSubscriptions?: import('../email-reports').Subscription[]
   reportSends?: Awaited<ReturnType<typeof import('../email-reports').reportSends>>
+  reportPreview?: string
   mailEvents?: boolean
   alerts?: import('../traffic-alerts').Alert[]
   maintenance?: import('../alert-baseline').Window[]

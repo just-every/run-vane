@@ -1,25 +1,56 @@
 import test from 'node:test'
 import { assert, readFile, createHash, createHmac, crc32, createRequire, installation, appsScript, fixture, unlinked, withApp, DESKTOP_CHROME, browse, movein } from './vane-helpers.mjs'
 
-test('mail-off installations refuse sign-in email and record scheduled reports as unsent', async t => {
+test('REPORT-001 mail-off installations preview the last full week and refuse subscriptions without queuing deliveries', async t => {
  const a=await installation({vars:{MAIL_PROVIDER:'none',MAIL_API_KEY:'',MAIL_FROM:''}})
  t.after(()=>a.close())
  const signIn=await a.post('/auth/magic-link',{email:'owner@example.test'})
  assert.equal(signIn.status,503)
 
- await a.clock(Date.parse('2026-03-02T06:55:00Z'))
- const siteId=await a.addSite({name:'Fern Studio',timeZone:'UTC'})
- const subscribed=await a.form({operation:'report.subscribe',siteId,frequency:'daily',hour:'7'},a.owner)
- assert.equal(subscribed.status,303)
- await a.clock(Date.parse('2026-03-02T07:01:00Z'))
- await a.scheduled()
- await a.clock(Date.parse('2026-03-02T07:17:00Z'))
- await a.scheduled()
-
+ await a.clock(Date.parse('2026-02-16T12:00:00Z'))
+ const siteId=await a.addSite({paths:[],timeZone:'America/New_York'})
+ const otherId=await a.addSite({name:'Other Studio',origin:'https://other.example',paths:[],timeZone:'America/New_York'})
+ for(const [id,origin,at,ip,path] of [
+  [siteId,'https://fern.example','2026-02-19T16:00:00Z',1,'/'],
+  [siteId,'https://fern.example','2026-02-24T16:00:00Z',1,'/pricing'],
+  [siteId,'https://fern.example','2026-02-24T16:02:00Z',1,'/thanks'],
+  [otherId,'https://other.example','2026-02-24T16:02:00Z',2,'/other-site'],
+  [siteId,'https://fern.example','2026-03-02T04:30:00Z',2,'/sunday'],
+  [siteId,'https://fern.example','2026-03-02T05:30:00Z',3,'/new-week'],
+ ]){
+  await a.clock(Date.parse(at))
+  assert.equal((await a.post('/api/vane/collect',a.event(id,{path}),'',{origin,'cf-connecting-ip':`203.0.113.${ip}`,'user-agent':DESKTOP_CHROME})).status,202)
+ }
+ const assertNoDeliveries=async()=>{
+  for(const table of ['vane_report_subscriptions','vane_report_sends']){
+   assert.equal(await a.inspectDb.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first('n'),0,table)
+  }
+  assert.deepEqual(a.egress,[])
+ }
  const settings=await a.request(`/app/sites/${siteId}?section=settings`,{headers:{cookie:a.owner}})
  assert.equal(settings.status,200)
- assert.match(await settings.text(), /<td>failed<\/td><td class="vane-number">1<\/td><td>[^<]*\bmail_off\b/)
- assert.deepEqual(a.egress,[])
+ const html=await settings.text()
+ const unavailable='Outbound mail is off. Enable outbound mail for this installation to subscribe to email reports.'
+ assert.ok(html.includes(unavailable))
+ assert.match(html,/<h3>Weekly report preview<\/h3>/)
+ assert.doesNotMatch(html,/value="report\.subscribe"/)
+ const preview=html.match(/data-report-preview>([\s\S]*?)<\/pre>/)?.[1]
+ assert.ok(preview)
+ for(const line of [
+  'Fern Studio: weekly report, 2026-02-23 to 2026-03-01 (America/New_York)',
+  'Visitors: 2 (+100.0% from 1)','Visits: 2 (+100.0% from 1)','Pageviews: 3 (+200.0% from 1)',
+  'Goal conversions: 1 (0 the period before)','- /sunday: 1 pageviews','Coverage:','What moved:',
+ ])assert.ok(preview.includes(line),line)
+ assert.doesNotMatch(preview,/\/other-site|\/new-week|Unsubscribe/)
+ await assertNoDeliveries()
+
+ const refused=await a.form({operation:'report.subscribe',siteId,frequency:'weekly',weekday:'1',hour:'8'},a.owner)
+ assert.equal(refused.status,503)
+ assert.ok((await refused.text()).includes(unavailable))
+ await assertNoDeliveries()
+ await a.clock(Date.parse('2026-03-02T13:01:00Z'))
+ await a.scheduled()
+ await assertNoDeliveries()
 })
 
 test('REPORT-001 two weekly subscribers get the Monday 8:00 New York report once each across a daylight-saving change with the dashboard\'s figures, one-click unsubscribe stops it, temporary failures retry after 15 minutes and 2 hours, four failures show as failed, a rejected message is not retried, and later signed provider bounces and complaints show on the sends and stop further reports to that address',async t=>{

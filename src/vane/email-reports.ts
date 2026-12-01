@@ -36,8 +36,19 @@ export function nextDue(s:Pick<Subscription,'frequency'|'weekday'|'hour'>,timeZo
  throw new VaneError('schedule','No send date found.')
 }
 const period=(frequency:Frequency,day:string)=>frequency==='daily'?[shift(day,-1),day]:frequency==='weekly'?[shift(day,-7),day]:[new Date(Date.UTC(+day.slice(0,4),+day.slice(5,7)-2,1)).toISOString().slice(0,10),day]
+export const REPORT_MAIL_UNAVAILABLE='Outbound mail is off. Enable outbound mail for this installation to subscribe to email reports.'
+export const reportMailAvailable=(env:Env)=>env.MAIL_PROVIDER!=='none'&&Boolean(env.MAIL_FROM?.trim()&&operatorMail(env))
+
+export async function weeklyReportPreview(env:Env,value:Site,now=clock()) {
+ const today=localDay(now,value.config.timeZone??'UTC')
+ const monday=shift(today,-((new Date(Date.parse(today)).getUTCDay()+6)%7))
+ const [from,to]=period('weekly',monday)
+ return (await render(env,value,now,'weekly',{from,to})).text
+}
+
 export async function subscribe(env:Env,actor:Actor,p:any) {
  allow(actor,'viewer');const value=await site(env,String(p.siteId??''));inScope(actor,value.id)
+ insist(reportMailAvailable(env),'mail_off',REPORT_MAIL_UNAVAILABLE,503)
  const own=(await rows<{email:string}>(env,'SELECT email FROM oa_operators WHERE id=?',actor.id))[0]!.email,email=String(p.email??'').trim().toLowerCase()||own
  insist(/^[^\s@<>()",;]{1,64}@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email)&&email.length<=254,'email','Enter a valid email address.')
  if(email!==own.toLowerCase())allow(actor,'owner')
@@ -66,18 +77,19 @@ export async function unsubscribeResponse(request:Request,env:Env):Promise<Respo
  await env.DB.batch([statement(env,'DELETE FROM vane_report_subscriptions WHERE id=?',found.id),auditStatement(env,'unsubscribe-link','report.unsubscribe',found.site_id,`${found.frequency} report, by its one-click link`)])
  return page(200,`Unsubscribed: ${found.email} no longer gets this ${found.frequency} report.`)
 }
-function render(value:Site,s:Subscription,r:any,from:string,to:string,link:string) {
+async function render(env:Env,value:Site,now:number,frequency:Frequency,{from,to,segment}:{from:string;to:string;segment?:string|null}) {
+ const r=await createInsightsService(env,value,now,{from,to,compare:'previous',segment}).list() as any
+ const subject=`${value.name}: ${FREQUENCIES[frequency].toLowerCase()} report, ${from} to ${shift(to,-1)}`
  const change=(now:number,then:number)=>then?` (${now>=then?'+':''}${((now-then)/then*100).toFixed(1)}% from ${then.toLocaleString('en-US')})`:` (${then.toLocaleString('en-US')} the period before)`
- const lines=[`${value.name}: ${FREQUENCIES[s.frequency].toLowerCase()} report, ${from} to ${shift(to,-1)} (${r.timeZone})${r.segment?`, segment ${r.segment.name}`:''}`,'',
+ const lines=[`${subject} (${r.timeZone})${r.segment?`, segment ${r.segment.name}`:''}`,'',
   `Visitors: ${r.visitors}${change(r.visitors,r.previousVisitors)}`,`Visits: ${r.visits}${change(r.visits,r.previousVisits)}`,`Pageviews: ${r.pageviews}${change(r.pageviews,r.previousPageviews)}`,`Bounce rate: ${r.bounceRate??'none'}${r.bounceRate===null?'':'%'} (${r.previousBounceRate??'none'}${r.previousBounceRate===null?'':'%'} the period before)`,
   `Goal conversions: ${r.goals}${change(r.goals,r.previousGoals)}`,...(r.revenue?.total?[`Revenue: ${r.revenue.total} ${r.revenue.currency}`]:[]),'',
   'Top pages:',...(r.topPages??[]).slice(0,5).map((p:any)=>`- ${p.path}: ${p.pageviews} pageviews`),'','Top sources:',...(r.sourceVisits??[]).slice(0,5).map((p:any)=>`- ${p.label}: ${p.visits} visits`),'',
   'Goals:',...(Object.keys({...value.config.goals,...value.config.customGoals}).length?(r.goalBreakdown??[]).map((g:any)=>`- ${g.label}: ${g.count}`):['- none set']),'',
   `Coverage: ${r.complete===false?'partial; ':''}${(r.explain?.coverage??[]).filter((c:any)=>c.now||c.then).map((c:any)=>`${c.label} ${c.then} → ${c.now}`).join('; ')||'no coverage count changed'}.`,
   transportSummary(r.transport),
-  `What moved: ${(r.explain?.movers??[]).map(moverText).join('; ')||'no channel, page, campaign or device changed'}.`,'',`Unsubscribe with one click: ${link}`]
- const text=lines.join('\n')
- return {subject:`${value.name}: ${FREQUENCIES[s.frequency].toLowerCase()} report, ${from} to ${shift(to,-1)}`,text,html:`<!doctype html><html><body><pre style="font:14px/1.5 system-ui,sans-serif;white-space:pre-wrap">${escape(text.replace(`Unsubscribe with one click: ${link}`,''))}</pre><p><a href="${escape(link)}">Unsubscribe with one click</a></p></body></html>`}
+  `What moved: ${(r.explain?.movers??[]).map(moverText).join('; ')||'no channel, page, campaign or device changed'}.`]
+ return {subject,text:lines.join('\n')}
 }
 async function subscriptionAllowed(env:Env,s:Subscription) {
  const operator=(await rows<{id:string;role:string;status:string}>(env,'SELECT id,role,status FROM oa_operators WHERE '+(s.operator_id?'id=?':'email=?'),s.operator_id??s.email))[0]
@@ -92,14 +104,15 @@ async function deliver(env:Env,send:{id:string,subscription_id:string,site_id:st
  if(!s)return statement(env,"UPDATE vane_report_sends SET state='failed',reason=? WHERE id=?",'unsubscribed before it was sent',send.id).run()
  const stop=await mailStop(env,send.email)
  if(stop)return statement(env,"UPDATE vane_report_sends SET state='failed',next_at=?,reason=? WHERE id=?",now,`not sent: the mail provider reported an earlier report email to this address ${STOPS[stop.status]} on ${new Date(stop.occurred_at).toISOString().slice(0,10)}; reports to it stopped`,send.id).run()
- const value=await site(env,send.site_id),r=await createInsightsService(env,value,now,{from:send.period_from,to:send.period_to,compare:'previous',segment:s.segment_id}).list() as any
+ const value=await site(env,send.site_id)
  // A fresh token per send keeps the link working while only its SHA-256 is stored.
  if(!await subscriptionAllowed(env,s))return statement(env,"UPDATE vane_report_sends SET state='failed',reason=? WHERE id=?",'recipient no longer has access to this site; not sent',send.id).run()
+ const report=await render(env,value,now,s.frequency,{from:send.period_from,to:send.period_to,segment:s.segment_id})
  const origin=await reportOrigin(env,send.site_id),brand=await brandFor(env,send.site_id)
  const token='vane_u_'+Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join(''),link=`${origin.replace(/\/$/,'')}/reports/unsubscribe/${token}`
  await statement(env,'UPDATE vane_report_subscriptions SET token_hash=? WHERE id=?',await digest(token),s.id).run()
- const message=render(value,s,r,send.period_from,send.period_to,link),mail=operatorMail(env)
- message.html=emailBrand(brand,origin,message.html)
+ const message={subject:report.subject,text:`${report.text}\n\nUnsubscribe with one click: ${link}`,html:emailBrand(brand,origin,`<!doctype html><html><body><pre style="font:14px/1.5 system-ui,sans-serif;white-space:pre-wrap">${escape(report.text)}\n\n</pre><p><a href="${escape(link)}">Unsubscribe with one click</a></p></body></html>`)}
+ const mail=operatorMail(env)
  let status='',code='',messageId:string|null=null
  try{if(!mail)throw new Error('mail');const result=await mail.send({deliveryId:send.id,from:env.MAIL_FROM!,to:[send.email],...message,headers:{},...(link.startsWith('https://')?{unsubscribe:{url:link,oneClick:true}}:{})} as any);status=result.status;code=result.code??'';messageId=result.providerMessageId??null}catch{status='invalid'}
  const attempt=send.attempts+1,sent=status==='accepted'||status==='development',temporary=status==='uncertain'||status==='rate_limited'
