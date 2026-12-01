@@ -89,6 +89,7 @@
 .vane-live-pin { fill: var(--blue); }
 [data-live-marker="spike"] .vane-chart-annotation { stroke: var(--coral-ink); }
 [data-live-marker="spike"] .vane-live-pin { fill: var(--coral-ink); }
+.vane-chart-figure .vane-annotations [data-marker-kind] span { overflow-wrap: anywhere; }
 .vane-chart-figure .vane-annotations [data-marker-kind="spike"]::before { border-color: var(--coral-ink); }
 .vane-chart-x { display: flex; justify-content: space-between; margin-top: 8px; color: var(--body); font-size: 12px; line-height: 1.35; text-align: center; }
 .vane-chart-x span { display: flex; justify-content: center; width: 0; white-space: nowrap; }

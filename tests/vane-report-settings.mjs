@@ -196,21 +196,31 @@ test('DASH-009 the private live chart pins a delayed launch and a dispatched spi
  assert.equal((await a.collect(a.event(id))).status,202)
  assert.deepEqual((await live()).markers.map(m=>m.kind),['campaign'])
  await a.clock(at('15:10:20'))
+ const signing=await a.form({operation:'annotation-github.create',siteId:id},a.owner)
+ assert.equal(signing.status,200)
+ const key=(await signing.text()).match(/data-annotation-secret>(vane_gh_[0-9a-f]{64})</)[1]
+ const releasedAt=at('15:10:05'),body=JSON.stringify({action:'published',release:{id:7,tag_name:'v1.0.0',published_at:new Date(releasedAt).toISOString()}})
+ const signed=await a.request(`/api/vane/annotations/github/${id}`,{method:'POST',headers:{'x-github-event':'release','x-hub-signature-256':'sha256='+createHmac('sha256',key).update(body).digest('hex')},body})
+ assert.equal(signed.status,201)
  await a.scheduled()
  assert.equal(a.sentMail.filter(m=>m.subject==='Fern Studio: Current visitors above 0').length,1)
  assert.match(await (await a.request(`/app/sites/${id}?section=settings`,owner)).text(),/held: quiet hours/)
 
  const snapshot=await live()
- assert.deepEqual(snapshot.markers.map(m=>[m.kind,snapshot.minutes[m.bucket].label]),[['campaign','10:00'],['spike','10:10']])
+ assert.deepEqual(snapshot.markers.map(m=>[m.kind,snapshot.minutes[m.bucket].label]),[['campaign','10:00'],['release','10:10'],['spike','10:10']])
  assert.equal(snapshot.markers[0].at,launchAt)
- assert.ok(snapshot.markers[1].at>=at('15:10:20')&&snapshot.markers[1].at<at('15:11:00'))
- assert.equal(snapshot.markers[1].value,1)
+ assert.equal(snapshot.markers[1].at,releasedAt)
+ assert.ok(snapshot.markers[2].at>=at('15:10:20')&&snapshot.markers[2].at<at('15:11:00'))
+ assert.equal(snapshot.markers[2].value,1)
  const html=await chart()
- for(const [kind,minute] of [['campaign','10:00'],['spike','10:10']]){
+ const pinHeights={}
+ for(const [kind,minute] of [['campaign','10:00'],['release','10:10'],['spike','10:10']]){
   const point=html.match(new RegExp(`<circle class="vane-chart-point" cx="([\\d.]+)"[^>]*data-minute="${minute}"`))[1]
-  const pin=html.match(new RegExp(`<g data-live-marker="${kind}" data-marker-minute="${minute}">.*?<line[^>]*x1="([\\d.]+)"`))[1]
+  const [,pin,height]=html.match(new RegExp(`<g data-live-marker="${kind}" data-marker-minute="${minute}">.*?<circle[^>]*cx="([\\d.]+)" cy="(\\d+)"`))
   assert.equal(pin,point,`${kind} aligns with its pageview bucket`)
+  pinHeights[kind]=height
  }
+ assert.notEqual(pinHeights.release,pinHeights.spike,'a release and a spike in the same minute have visible pins')
  assert.match(html,/<time datetime="2026-03-02T15:00:23.000Z">10:00:23 EST<\/time><span>Launch post on Hacker News &amp; company blog<\/span>/)
  assert.match(html,/Spike alert sent · Current visitors: 1/)
  assert.equal((await a.request(apiPath)).status,401)
