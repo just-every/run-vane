@@ -24,6 +24,10 @@ rer dev
 Without `rer` on PATH, install it once with `npx -y @runeditrun/rer cli install`
 or the installer script: `curl -fsSL https://runeditrun.com/install.sh | sh`.
 For the current shell, run `export PATH="$HOME/.local/bin:$PATH"` after installing.
+If pinned runtime downloads fail on a machine with working npm registry access,
+use [runtime recovery](RUN-LOCALLY.md#recover-runtime-downloads) and retry
+`rer dev` from this checkout. Both the install and PATH export are shell-local
+actions where applicable. Keep sign-in output private when capturing agent logs.
 
 ## Run it locally
 
@@ -101,9 +105,10 @@ flags, private state, deployment inputs and remote limitations.
 
 ## Work on this foundation
 
-Choose and verify the edition UX before adding product functionality. This
-source includes minimal real owner/operator auth, D1 and local development
-outbox mail. It has no product domain or background jobs.
+Vane's product code lives in `src/vane/`. It uses shared owner/operator auth,
+D1 and a local development outbox, and has scheduled analytics and reporting
+jobs. Preserve the installed Lobby and review the edition UX before changing
+product behavior.
 
 When adding private HTTP routes or Start functions, reuse native sessions and
 enforce authorization in every server function handler, including direct
@@ -133,6 +138,16 @@ schema, UI, framework or infrastructure. Preserve owner requirements and
 applied migration history; choose any integration method and verify the result.
 Roll useful implementations and tests into shared source where that supports
 their maintenance.
+
+The edition source lock covers all tracked files, including docs and examples.
+Stage intentional changes, then run the edition authoring tool:
+
+```sh
+node scripts/edition-authoring/cli.mjs changes
+node scripts/edition-authoring/cli.mjs lock
+node scripts/edition-authoring/cli.mjs check
+git add sources.lock.json
+```
 
 Pinned reference: https://github.com/runeditrun/base/blob/fc0e1041efa55771142bbb57c4ab4743147e264d/TANSTACK-START-MIGRATION.md
 Native-session/runtime evidence: https://github.com/runeditrun/base/tree/fc0e1041efa55771142bbb57c4ab4743147e264d/default-seed

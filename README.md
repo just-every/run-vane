@@ -28,6 +28,12 @@ and D1 database. The first launch takes a few minutes and prints progress. Open
 **Your sites**. The link is a credential: keep it private. No external email is
 sent. Repeating `rer dev` reuses the server. Stop with `rer dev --stop`.
 
+If you already cloned Vane, run `rer dev` from that checkout. This launches
+your current branch without fetching another copy. On a headless machine,
+ensure the installed launcher is on PATH in each new shell. If rer cannot
+download pinned pnpm or Node but npm registry access works, use the
+[runtime recovery commands](RUN-LOCALLY.md#recover-runtime-downloads).
+
 For your own identity, run `npx -y @runeditrun/rer install just-every/run-vane`, then from the checkout `rer setup --owner-email you@example.com` and `rer dev`. Use `rer dev --login`
 for ordinary email-link sign-in through the private local outbox. Local personas
 `rer dev --as admin` and `rer dev --as member` use real administrator/read-only
