@@ -3,7 +3,7 @@ import { ink } from '../base/theme-frame'
 import savedBranding from '../branding.json'
 
 interface Profile {
-  branding?: { name: string; primaryColor: string; purpose?: string; sitesIntro?: string }
+  branding?: { name: string; primaryColor: string; sitesIntro?: string }
   siteCategory?: { label: string; hint?: string }
   newSiteDefaults?: { excludePaths?: string[] }
 }

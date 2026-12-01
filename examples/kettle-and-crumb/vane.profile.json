@@ -2,7 +2,6 @@
   "branding": {
     "name": "Kettle & Crumb",
     "primaryColor": "#8A3C28",
-    "purpose": "{deployment} measures bakery orders and wholesale enquiries across Auckland.",
     "sitesIntro": "See how shoppers find our bakery and how cafés reach the wholesale team."
   },
   "siteCategory": {

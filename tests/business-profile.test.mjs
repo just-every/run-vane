@@ -40,7 +40,8 @@ test('the example profile applies copy, brand and new-site exclusions', {
  const a = await withApp(t)
  const headers = {cookie:a.owner}
  const home = await (await a.request('/')).text()
- assert.match(home,/Kettle &amp; Crumb measures bakery orders and wholesale enquiries/)
+ assert.match(home,/<span class="word" data-rer-name>Kettle &amp; Crumb<\/span>/)
+ assert.match(home,/href="\/vane-profile.css"/)
  const page = await (await a.request('/app',{headers})).text()
  assert.match(page,/cafés reach the wholesale team/)
  assert.match(page,/Sales channel/)

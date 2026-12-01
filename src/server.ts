@@ -42,13 +42,12 @@ import { lobbyResponse } from './base/lobby'
 import { setupStateResponse } from './base/setup-state'
 import { authResponse, runtimeBindings, type Bindings } from './auth.server'
 import { identity } from './identity'
-import { branding, installedTheme, profile, profileTheme } from './vane/profile'
+import { branding, installedTheme, profileTheme } from './vane/profile'
 
 const installedIdentity = {
   ...identity,
   product: branding.name,
   deployment: branding.name,
-  purpose: profile.branding?.purpose ?? identity.purpose,
   theme: installedTheme,
   accentColor: branding.primaryColor,
 }
