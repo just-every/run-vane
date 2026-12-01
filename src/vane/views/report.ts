@@ -17,7 +17,7 @@ import { JOURNEY_MODES } from '../journeys'
 import { moverText, type Explanation, type Judged } from '../explain'
 import { ANNOTATION_KINDS } from '../annotations'
 import { day } from '../core'
-import { filterBy, filterPanel } from './filters'
+import { filterBy, filterPanel, reportQuery } from './filters'
 import { customPanel, productPanel } from './events'
 import { revenuePanel } from './revenue'
 import { experimentPanel } from './experiments'
@@ -48,9 +48,21 @@ function explanationPanel(report: any): string {
 
 // API-002: each table of this report as CSV, for the same range, comparison, filters and segment.
 function csvPanel(data: ViewData, report: any): string {
-  if (!data.site || data.rollup) return ''
-  const query = (table: string) => new URLSearchParams([['siteId', data.site.id], ['table', table], ['from', report.from], ['to', report.to], ['compare', report.compare], ...(report.compare === 'custom' ? [['compareFrom', report.previousFrom], ['compareTo', report.previousTo]] : []), ...(report.filterParams ?? []).map((f: string) => ['filter', f]), ...(report.segment ? [['segment', report.segment.id]] : []), ...(report.importedOff ? [['imported', 'off']] : [])] as [string, string][]).toString()
-  return panel('Download tables as CSV', `<ul class="vane-csv-links">${csvTables(report).map(table => `<li><a href="/api/vane/csv?${escape(query(table))}" data-csv="${escape(table)}" download>${escape(tableTitle(table))}</a></li>`).join('')}</ul><p><a href="/api/vane/site-zip?siteId=${escape(encodeURIComponent(data.site.id))}${report.importedOff?'&amp;imported=off':''}" data-site-zip download>Whole site as a ZIP of CSVs</a> (every date, in Plausible’s export layout).</p>`)
+  const site = data.site
+  if (!site || data.rollup) return ''
+  const query = reportQuery(report, report.filterParams ?? [])
+  query.delete('section')
+  query.delete('period')
+  query.set('siteId', site.id)
+  query.set('from', report.from)
+  query.set('to', report.to)
+  query.set('compare', report.compare)
+  query.set('interval', report.interval)
+  const links = [...csvTables(report, Boolean(site.config.searchParam)).keys()].map(table => {
+    query.set('table', table)
+    return `<li><a href="/api/vane/csv?${escape(query.toString())}" data-csv="${escape(table)}" download>${escape(tableTitle(table))}</a></li>`
+  }).join('')
+  return panel('Download tables as CSV', `<ul class="vane-csv-links">${links}</ul><p><a href="/api/vane/site-zip?siteId=${escape(encodeURIComponent(site.id))}${report.importedOff?'&amp;imported=off':''}" data-site-zip download>Whole site as a ZIP of CSVs</a> (every date, in Plausible’s export layout).</p>`)
 }
 
 // Each rail destination below the Overview is a group of the full report tables, reached by its anchor.

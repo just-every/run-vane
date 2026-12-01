@@ -157,6 +157,75 @@ function unzip(bytes){const b=Buffer.from(bytes),end=b.lastIndexOf(Buffer.from([
  for(let i=0;i<b.readUInt16LE(end+10);i++){const size=b.readUInt32LE(at+20),length=b.readUInt16LE(at+28),name=b.toString('utf8',at+46,at+46+length),offset=b.readUInt32LE(at+42),start=offset+30+b.readUInt16LE(offset+26)+b.readUInt16LE(offset+28),data=b.subarray(start,start+size);assert.equal(crc32(data),b.readUInt32LE(at+16),name);files[name]=data.toString('utf8');at+=46+length+b.readUInt16LE(at+30)+b.readUInt16LE(at+32)}
  return files}
 const csvRows=text=>{const [head,...rows]=text.trim().split('\r\n');const columns=head.split(',');return Object.assign(rows.map(r=>Object.fromEntries(r.split(',').map((v,i)=>[columns[i],v]))),{columns})}
+
+test('API-002 site search and page performance CSV links match the rows and comparison counts in a filtered report',async t=>{
+ const a=await withApp(t),owner={headers:{cookie:a.owner}},origin='https://fern.example'
+ const id=await a.addSite({paths:[],searchParam:'q'}),other=await a.addSite({origin:'https://oak.example',paths:[],searchParam:'q'})
+ const mobile='Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1'
+ const visit=async(day,visitor,steps,{siteId=id,siteOrigin=origin,agent=DESKTOP_CHROME}={})=>{
+  const headers={origin:siteOrigin,'cf-connecting-ip':`192.0.2.${visitor}`,'user-agent':agent}
+  for(const [i,[path,search,perf]] of steps.entries()){
+   await a.clock(Date.parse(`${day}T10:00:00Z`)+visitor*600000+i*20000)
+   const event=a.event(siteId,{path,search})
+   assert.equal((await a.post('/api/vane/collect',event,'',headers)).status,202)
+   if(perf)assert.equal((await a.post('/api/vane/perf',{siteId,id:event.id,...perf},'',headers)).status,202)
+  }
+ }
+ for(const visitor of [1,2,3])await visit('2026-03-03',visitor,[['/help'],['/search','returns',visitor===1?{lcp:1000}:null]])
+ await visit('2026-03-10',1,[['/help',undefined,{load:1500}],['/search','returns',{lcp:2000,inp:100,cls:0.1,load:3000}]])
+ await visit('2026-03-10',2,[['/help'],['/search','returns',{lcp:2500,inp:200,cls:0.2,load:3500}]])
+ await visit('2026-03-10',3,[['/search','alice@example.com',{lcp:3200}]],{agent:mobile})
+ await visit('2026-03-10',4,[['/other','returns',{lcp:9999}]])
+ await visit('2026-03-10',5,[['/search','returns',{lcp:9999}]],{siteId:other,siteOrigin:'https://oak.example'})
+ await a.clock(Date.parse('2026-03-11T10:00:00Z'))
+
+ const query='from=2026-03-10&to=2026-03-11&compare=previous&weekdays=on&filter=page:is:/search'
+ const page=await a.request(`/app/sites/${id}?section=report&${query}`,owner)
+ assert.equal(page.status,200)
+ const html=await page.text()
+ const links=new Map([...html.matchAll(/href="([^"]+)" data-csv="(\w+)"/g)].map(m=>[m[2],m[1].replaceAll('&amp;','&')]))
+ const tables=[...html.matchAll(/<table\b[^>]*>[\s\S]*?<\/table>/g)].map(m=>m[0])
+ const perfColumns=['label','measured','lcp','inp','cls','load','previous']
+ const expected=[
+  ['searchTerms','Search terms',['term','searches','visitors','previous'],[['returns','2','2','3']]],
+  ['searchStartPages','Pages searches start from',['path','searches','previous'],[['/help','2','3'],['(entry)','1','0']]],
+  ['performanceByPage','Performance by page',perfColumns,[['/search','3','3200','200','0.2','3500','1'],['/help','1','','','','1500','0']]],
+  ['performanceByDevice','Performance by device class',perfColumns,[['desktop','3','2500','200','0.2','3500','1'],['mobile','1','3200','','','','0']]],
+ ]
+ const invite=await a.form({operation:'team.invite',email:'other-viewer@example.test',role:'viewer',scope:'chosen',[`site_${other}`]:'on'},a.owner)
+ assert.equal(invite.status,303)
+ const viewer=await a.accept('other-viewer@example.test')
+ for(const [key,caption,columns,expectedRows] of expected){
+  const href=links.get(key)
+  assert.ok(href,key)
+  const response=await a.request(href,owner)
+  assert.equal(response.status,200,key)
+  assert.match(response.headers.get('content-type'),/^text\/csv/)
+  assert.equal(response.headers.get('content-disposition'),`attachment; filename="vane-${id}-${key}-2026-03-10-2026-03-11.csv"`)
+  const csv=csvRows(await response.text())
+  assert.deepEqual(csv.columns,columns,key)
+  const rows=csv.map(row=>columns.map(column=>row[column]))
+  assert.deepEqual(rows,expectedRows,key)
+
+  const table=tables.find(table=>table.includes(`>${caption}</caption>`))
+  assert.ok(table,caption)
+  const visible=[...table.matchAll(/<tr><th scope="row">([\s\S]*?)<\/th>([\s\S]*?)<\/tr>/g)].map(([,label,cells])=>[
+   label.replace(/<[^>]+>/g,''),
+   ...[...cells.matchAll(/<td[^>]*>([^<]*)<\/td>/g)].slice(0,-1).map(m=>m[1]),
+   Number(cells.match(/data-change="(-?\d+)"/)?.[1]),
+  ])
+  const seconds=ms=>ms?`${(Number(ms)/1000).toFixed(1)} s`:'—'
+  const displayed=rows.map(([label,current,...rest])=>{
+   const previous=rest.pop()
+   const metrics=columns===perfColumns?[seconds(rest[0]),rest[1]?`${rest[1]} ms`:'—',rest[2]?Number(rest[2]).toFixed(2):'—',seconds(rest[3])]:rest
+   return [label,current,...metrics,Number(current)-Number(previous)]
+  })
+  assert.deepEqual(visible,displayed,caption)
+  assert.equal((await a.request(href)).status,401,key)
+  assert.equal((await a.request(href,{headers:{cookie:viewer}})).status,403,key)
+ }
+})
+
 const sumBy=(rows,key,field)=>rows.reduce((m,r)=>({...m,[r[key]]:(m[r[key]]??0)+Number(r[field])}),{})
 test('API-002 a whole-site ZIP in Plausible\'s layout, the Looker Studio connector and a scheduled R2 export each match the dashboard and the declared schema; only the owner sets the export, with a sealed key, a public https endpoint and every run audited',async t=>{
  const a=await withApp(t),owner={headers:{cookie:a.owner}},id=await a.addSite({paths:[],goals:{signup:'/thanks'}}),other=await a.addSite({name:'Oak Store',origin:'https://oak.example'})
