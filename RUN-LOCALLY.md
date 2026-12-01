@@ -68,10 +68,12 @@ If first-run setup claims the owner and then reports
 container's PID 1 reaps exited children. The temporary setup Worker can leave an
 unreaped child in a container that uses a placeholder such as `tail` as PID 1.
 Use an init process when starting the container, for example Docker's `--init`,
-or run the launch under a subreaper in the current container.
+or run the launch under a subreaper in the current container. Use
+`--foreground` to keep the subreaper active through shutdown, including when
+launch output goes through a pipe.
 
 ```sh
-tini -s -- npm exec --yes --package=node@22.20.0 -- rer dev
+tini -s -- npm exec --yes --package=node@22.20.0 -- rer dev --foreground
 ```
 
 If Tini is unavailable, Python 3 can reap children for the same launch.
@@ -88,10 +90,14 @@ while True:
     child, status = os.wait()
     if child == pid:
         sys.exit(os.waitstatus_to_exitcode(status))
-' npm exec --yes --package=node@22.20.0 -- rer dev
+' npm exec --yes --package=node@22.20.0 -- rer dev --foreground
 ```
 
-Retrying this way resumes setup with the saved local owner and port. Use
+Retrying this way resumes setup with the saved local owner and port. Run
+`rer dev --stop` from a second shell in the same checkout. In a container
+without an init, stopping a detached launch can close the listener but
+return a `SyntaxError` during cleanup. Use the foreground invocation above
+for subsequent launches. Use
 `rer dev --json` for machine-readable readiness and keep its sign-in fields
 private. Human-readable output contains the same credential in the friendly
 opening instruction as well as in `RER_OPEN`.

@@ -291,11 +291,11 @@
       "executable": false
     },
     "examples/northwind-freight/README.md": {
-      "sha256": "2afb12fb2c3e2482dcfbe203663d165fe4d2376ddd341e953ad1f30da63876db",
+      "sha256": "2755ba15bfa62846014b1222c81d14f118bc7753fd438d67f2552407846acce5",
       "executable": false
     },
     "examples/northwind-freight/smoke.test.mjs": {
-      "sha256": "ebecb171d5e5d57cf14cf3c3157f7cde8868a89d92e2cc4f7c72efe1ebd64c0d",
+      "sha256": "e91888914417027a73c7cb14527e11da182f9a28fd4eb035196290a324844c18",
       "executable": false
     },
     "HOMEPAGE-VARIANTS.md": {
@@ -1087,7 +1087,7 @@
       "executable": false
     },
     "RUN-LOCALLY.md": {
-      "sha256": "e49b624be5216ab4412c85fd2a9f63b755b6dab258f04691883bf7f9c2682abc",
+      "sha256": "3e7742a0ddd6e1203870d78b95cec538338f11367412b6c967b7bab97e23d1ec",
       "executable": false
     },
     "scripts/build-deployment-spec.mjs": {

@@ -26,11 +26,15 @@ test('Northwind branding, reviewed categories, and new-site retention reach the 
 
   const name = 'Careers microsite'
   const origin = 'https://careers.northwind-freight.example'
+  const goalPath = '/drivers/application/thanks'
   const admin = await app.invite('analytics-admin@example.test', 'admin')
   const invalid = await app.post('/api/vane/commands',
     { command: 'site.create', input: { name, origin, siteCategory: 'Payroll' } }, admin)
   assert.equal(invalid.status, 400)
-  const prepared = await app.form({ operation: 'site.prepare', name, origin, siteCategory: 'Driver recruiting' }, admin)
+  const prepared = await app.form({
+    operation: 'site.prepare', name, origin, siteCategory: 'Driver recruiting',
+    timeZone: 'America/New_York', goals: 'driver-application=' + goalPath,
+  }, admin)
   assert.equal(prepared.status, 303)
   assert.deepEqual(await (await get('/api/vane/sites')).json(), [])
   const approvals = await (await get('/app?section=approvals')).text()
@@ -41,18 +45,26 @@ test('Northwind branding, reviewed categories, and new-site retention reach the 
 
   const otherId = await app.addSite()
   const sites = await (await get('/api/vane/sites')).json()
-  const site = sites.find(site => site.id === proposal.payload.siteId)
+  const site = sites.find(site => site.origin === origin)
   const other = sites.find(site => site.id === otherId)
-  assert.equal(site.config.siteCategory, 'Driver recruiting')
-  assert.equal(site.config.retentionDays, 30)
+  const { siteCategory, retentionDays, ...config } = site.config
+  assert.equal(siteCategory, 'Driver recruiting')
+  assert.equal(retentionDays, 30)
+  assert.equal(site.config.timeZone, 'America/New_York')
   assert.equal(other.config.retentionDays, 90)
+  const publicConfig = await (await get('/api/vane/config/' + site.id, { headers: { origin } })).json()
+  assert.deepEqual(Object.keys(publicConfig).sort(), ['autoEvents', 'consent', 'eventDefinitions', 'queryKeys', 'sampleRate'])
   const listing = await (await get('/app?q=RECRUITING')).text()
   assert.match(listing, /Careers microsite/)
   assert.match(listing, /Website role: Driver recruiting/)
   assert.ok(!listing.includes(`data-site="${otherId}"`))
 
+  assert.equal((await app.collect(app.event(site.id, { path: goalPath, consent: 'granted' }), origin)).status, 202)
+  const summary = await (await get('/api/vane/summary?siteId=' + site.id)).json()
+  assert.equal(summary.goals, 1)
+
   const updated = await app.post('/api/vane/commands',
-    { command: 'site.configure', input: { siteId: site.id, name, origin } }, admin)
+    { command: 'site.configure', input: { siteId: site.id, name, origin, config } }, admin)
   assert.equal(updated.status, 201)
   const update = await updated.json()
   assert.equal(update.payload.config.siteCategory, 'Driver recruiting')
@@ -74,8 +86,17 @@ test('Northwind branding, reviewed categories, and new-site retention reach the 
     const destination = await installation()
     try {
       assert.equal((await destination.post(path, { archive: input }, destination.owner)).status, status)
-      const restored = (await destination.archive()).payload.tables.vane_sites.find(row => row.id === site.id)
+      const restoredHistory = await destination.archive()
+      const restored = restoredHistory.payload.tables.vane_sites.find(row => row.id === site.id)
       assert.deepEqual(restored, archivedSite)
+      if (path === '/api/vane/site-import') {
+        const response = await destination.request('/api/vane/export?siteId=' + site.id, { headers: { cookie: destination.owner } })
+        assert.equal(response.status, 200)
+        const transferred = await response.json()
+        assert.deepEqual(transferred.payload.tables, siteArchive.payload.tables)
+      } else {
+        assert.deepEqual(restoredHistory.payload.tables.vane_events, archive.payload.tables.vane_events)
+      }
     } finally {
       await destination.close()
     }

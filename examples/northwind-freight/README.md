@@ -19,11 +19,16 @@ rer dev
 Open the private `RER_OPEN` link locally and finish owner setup. On **Your
 sites**, prepare **Careers microsite** at
 `https://careers.northwind-freight.example`. Select **Driver recruiting** for
-**Website role** and leave retention at **30 days**. Approve the proposal,
-then return to **Your sites** and search for `recruiting`. Open the site's
+**Website role**, leave retention at **30 days**, and set **Time zone** to
+`America/New_York`. In **Goals**, enter
+`driver-application=/drivers/application/thanks` to count visits to the
+application confirmation page. Approve the proposal, then return to **Your
+sites** and search for `recruiting`. Open the site's
 **History** and download the site archive to see `siteCategory` and
-`retentionDays` in the saved site settings. The example domains are reserved
-for illustration and require no external accounts.
+`retentionDays` in the saved site settings. For a real website, use its own
+origin and confirmation path and follow [Your first website](../../docs/getting-started.md)
+to install and verify collection. The example domains are reserved for
+illustration and require no external accounts.
 
 Stop dev before running the automated check against the built Worker.
 
