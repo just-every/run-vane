@@ -5111,7 +5111,7 @@
       "executable": false
     },
     "tests/harness.mjs": {
-      "sha256": "91d2439813eb63d7ca1ac2025d58a6d2c260a38429c09bddafb6b9f7dd44d34f",
+      "sha256": "0fa7fde6e8df8ae31c120ccf48e36f17230b9d303e81dee748a5f086fcde01ef",
       "executable": false
     },
     "tests/heat.test.mjs": {
@@ -5279,7 +5279,7 @@
       "executable": false
     },
     "tests/vane-helpers.mjs": {
-      "sha256": "c146f6603e62925a70e316bbc2878fcde45034bf9bb89feb62f372b086a40f06",
+      "sha256": "7d1d15dc653b00fae80919351841a354f9ece9f1bc0ed3cccec164d58a11b2bb",
       "executable": false
     },
     "tests/vane-metrics.mjs": {

@@ -13,15 +13,35 @@ async function withApp(t){const app=await installation();t.after(()=>app.close()
 // Headless browsers are excluded as automation (COLLECT-003), so it presents a desktop Chrome user agent unless userAgent is null.
 const DESKTOP_CHROME='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36'
 async function browse(t,a,pages={},{userAgent=DESKTOP_CHROME,...options}={}){
- const {chromium}=await import('@playwright/test'),browser=await chromium.launch({headless:true,args:['--use-mock-keychain','--password-store=basic']});t.after(()=>browser.close())
+ const {chromium}=await import('@playwright/test'),browser=await chromium.launch({headless:true,args:['--use-mock-keychain','--password-store=basic']})
+ const inFlight = new Set()
+ const closeBrowser = async () => {
+  // Pages can send analytics requests during teardown. Keep the Worker alive
+  // until Chromium closes and the intercepted Worker responses are read.
+  try {
+   await browser.close()
+  } finally {
+   await Promise.allSettled(inFlight)
+  }
+ }
+ a.beforeClose(closeBrowser)
+ t.after(() => browser.isConnected() && closeBrowser())
  const context=await browser.newContext(userAgent===null?options:{...options,userAgent}),requests=[]
  await context.route('**/*',async route=>{
   const request=route.request(),url=new URL(request.url());requests.push(url.origin)
   if(pages[url.href])return route.fulfill({contentType:'text/html',body:pages[url.href]})
   if(url.origin!==a.origin)return route.abort()
   if(a.servesHttp)return route.continue()
-  const response=await a.request(url.pathname+url.search,{method:request.method(),headers:request.headers(),body:request.postDataBuffer()??undefined})
-  return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:Buffer.from(await response.arrayBuffer())})
+  const result = (async () => {
+   const response = await a.request(url.pathname+url.search,{method:request.method(),headers:request.headers(),body:request.postDataBuffer()??undefined})
+   return {status:response.status,headers:Object.fromEntries(response.headers),body:Buffer.from(await response.arrayBuffer())}
+  })()
+  inFlight.add(result)
+  try {
+   await route.fulfill(await result)
+  } finally {
+   inFlight.delete(result)
+  }
  })
  return {context,requests}
 }
