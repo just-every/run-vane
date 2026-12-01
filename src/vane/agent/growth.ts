@@ -56,11 +56,13 @@ export async function growthBrief(env:Env,actor:Actor,p:any){
   return {...c,draftId,draft:`/api/vane/agent/work?${new URLSearchParams({siteId:value.id,id:draftId})}`}
  })
  const drafts=opportunities.flatMap(o=>{
+  // Source labels may contain characters excluded from manual draft titles.
+  const title=o.title.replace(/[\u0000-\u001f\u007f<>]/g,' ').slice(0,280)
   const payload=o.resend?{
-   ...draftPayload({title:o.title,target:'mango',effect:'Test whether a resend increases newsletter goal conversions.',
+   ...draftPayload({title,target:'mango',effect:'Test whether a resend increases newsletter goal conversions.',
     guardrail:'Respect unsubscribe and suppression lists and monitor complaints.',measurement:'Tag the resend separately and compare goal conversions with a holdout.'}),
    resend:o.resend,figures:o.figures,
-  }:draftPayload({title:o.title,target:'github',effect:'Test whether the proposed page change improves native goal conversion.',guardrail:'Keep consent coverage and page performance stable.',measurement:'Use an experiment with an interval; otherwise compare matched weekdays and report coverage uncertainty.'})
+  }:draftPayload({title,target:'github',effect:'Test whether the proposed page change improves native goal conversion.',guardrail:'Keep consent coverage and page performance stable.',measurement:'Use an experiment with an interval; otherwise compare matched weekdays and report coverage uncertainty.'})
   return workStatements(env,actor,{siteId:value.id,kind:'draft',from,to,payload},o.draftId)
  })
  const id=uid(),payload={from,to,opportunities,coverage:'Native observed activity and finalized source-limited Search Console aggregates only. Blockers and total audience coverage are unknown; opportunities are hypotheses, not predicted lift.',shortfall:opportunities.length<3?'Fewer than three supported opportunities; missing evidence is not invented.':null}

@@ -16,7 +16,8 @@ export interface GrowthOpportunity {
 }
 
 export const resendAnchor=(id:string)=>`newsletter-resend-${id}`
-export const resendLink=(siteId:string,id:string)=>`/app/sites/${encodeURIComponent(siteId)}?section=settings#${encodeURIComponent(resendAnchor(id))}`
+export const resendLink=(siteId:string,briefId:string,draftId:string)=>
+ `/app/sites/${encodeURIComponent(siteId)}?${new URLSearchParams({section:'settings',brief:briefId,resend:draftId})}#${encodeURIComponent(resendAnchor(draftId))}`
 
 // Dismissals change what the owner sees without rewriting historical evidence.
 export function visibleBrief<T extends {opportunities: {type:string}[]; shortfall:string|null}>(brief:T,dismissed:ReadonlySet<string>):T {

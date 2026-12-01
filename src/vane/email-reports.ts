@@ -83,14 +83,14 @@ function render(value:Site,s:Subscription,r:any,from:string,to:string,link:strin
 }
 async function weeklyResendLinks(env:Env,s:Subscription,from:string,to:string) {
  if(s.frequency!=='weekly'||!s.operator_id)return []
- const brief=(await rows<{payload_json:string}>(env,`SELECT payload_json FROM vane_agent_work w
+ const brief=(await rows<{id:string;payload_json:string}>(env,`SELECT id,payload_json FROM vane_agent_work w
   WHERE site_id=? AND kind='brief' AND to_day>? AND to_day<=?
   AND EXISTS(SELECT 1 FROM oa_operators WHERE id=? AND email=? AND role='owner' AND status='active')
   AND NOT EXISTS(SELECT 1 FROM vane_agent_dismissals WHERE site_id=w.site_id AND type='campaign')
   ORDER BY to_day DESC,at,id LIMIT 1`,s.site_id,from,to,s.operator_id,s.email))[0]
  if(!brief)return []
  const {opportunities}: {opportunities:GrowthOpportunity[]}=JSON.parse(brief.payload_json)
- return opportunities.filter(o=>o.resend).map(o=>new URL(resendLink(s.site_id,o.draftId),env.AUTH_ORIGIN).href)
+ return opportunities.filter(o=>o.resend).map(o=>new URL(resendLink(s.site_id,brief.id,o.draftId),env.AUTH_ORIGIN).href)
 }
 async function subscriptionAllowed(env:Env,s:Subscription) {
  const operator=(await rows<{id:string;role:string;status:string}>(env,'SELECT id,role,status FROM oa_operators WHERE '+(s.operator_id?'id=?':'email=?'),s.operator_id??s.email))[0]
