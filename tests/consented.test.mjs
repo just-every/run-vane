@@ -45,6 +45,8 @@ test('METRIC-005: approved consented mode, returning cohorts, attribution, cross
  const cohortCsv=await a.request('/api/vane/csv?'+query+'&table=consentedCohorts',{headers:{cookie:a.owner}});assert.equal(cohortCsv.status,200);assert.match(await cohortCsv.text(),/2026-10-05,2,2,1,50,false/,'cohort CSV matches the report without identifiers')
  const attributionCsv=await a.request('/api/vane/csv?'+query+'&table=consentedAttribution',{headers:{cookie:a.owner}});assert.equal(attributionCsv.status,200);assert.match(await attributionCsv.text(),/synthetic-vane-3.test/);
  assert.equal(report.funnels[0].steps[1].visits,1,'product on day 1 and purchase on day 3 completes across visits')
+ const drill=await json(await a.request('/api/vane/summary?'+query+'&funnel=checkout&funnelStep=1',{headers:{cookie:a.owner}}))
+ assert.deepEqual([drill.dropOffJourney.visits,drill.dropOffJourney.next],[3,[{steps:['/product','(exit)'],visits:3,previous:0}]],'the linked visitor who purchased in a later visit is excluded')
  assert.ok(report.consented.attribution.some(r=>r.model==='First touch'&&r.source==='synthetic-vane-3.test'&&r.conversions===1))
  assert.ok(report.consented.attribution.some(r=>r.model==='Last non-direct touch'&&r.source==='synthetic-vane-3.test'&&r.conversions===1))
  assert.equal(report.experiments[0].variants.reduce((n,r)=>n+r.conversions,0),1)

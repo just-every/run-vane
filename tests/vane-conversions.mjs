@@ -2,22 +2,34 @@ import test from 'node:test'
 import { mkdir } from 'node:fs/promises'
 import { assert, readFile, createHash, createHmac, crc32, createRequire, installation, appsScript, fixture, unlinked, withApp, DESKTOP_CHROME, browse, movein } from './vane-helpers.mjs'
 
-test('CONV-005 the funnel product → cart → checkout → purchase counts entrants, conversion, drop-off and median time per step against the compared day, the hostname filter recomputes it, and a drop-off opens the journeys',async t=>{
+test('CONV-005 the funnel counts ordered steps and shows only abandoning visits in its drop-off journeys',async t=>{
  const a=await withApp(t),owner={headers:{cookie:a.owner}},id=await a.addSite({paths:[],origins:['https://shop.fern.example'],goals:{purchase:'/thanks'},funnels:'checkout=/product/* > /cart > /checkout > goal:purchase'})
  assert.equal((await a.post('/api/vane/commands',{command:'site.configure',input:{siteId:id,name:'Fern Studio',origin:'https://fern.example',paths:[],goals:{purchase:'/thanks'},consent:'not-required',funnels:'short=/cart'}},a.owner)).status,400,'a funnel has 2 to 8 steps')
  const visit=async(n,start,steps,origin='https://fern.example')=>{let at=Date.parse(start);for(const [path,after] of steps){at+=after*1000;await a.clock(at);assert.equal((await a.post('/api/vane/collect',a.event(id,{path,source:undefined,campaign:undefined}),'',{origin,'cf-connecting-ip':'203.0.113.'+n,'user-agent':'Synthetic Browser 5'})).status,202)}}
  const d='2026-03-03T10:00:00Z'
  await visit(1,d,[['/product/a',0],['/cart',30],['/checkout',90],['/thanks',60]]);await visit(2,d,[['/product/b',0],['/cart',40],['/checkout',30],['/thanks',120]])
- await visit(3,d,[['/product/a',0],['/cart',50],['/checkout',60]]);await visit(4,d,[['/product/a',0],['/cart',60]]);await visit(5,d,[['/product/c',0]])
- await visit(6,d,[['/cart',0],['/product/a',30]]);await visit(7,d,[['/product/a',0],['/cart',20]],'https://shop.fern.example');await visit(8,'2026-03-02T10:00:00Z',[['/product/a',0],['/cart',45]])
+ await visit(3,d,[['/product/a',0],['/cart',50],['/checkout',60]]);await visit(4,d,[['/product/a',0],['/cart',60],['/help',10]]);await visit(5,d,[['/product/c',0]])
+ await visit(6,d,[['/cart',0],['/product/a',30]]);await visit(7,d,[['/product/a',0],['/cart',20]],'https://shop.fern.example');await visit(8,'2026-03-02T10:00:00Z',[['/product/a',0],['/cart',45],['/help',10]])
  const funnel=async extra=>(await (await a.request(`/api/vane/summary?siteId=${id}&from=2026-03-03&to=2026-03-04${extra??''}`,owner)).json()).funnels[0]
  const f=await funnel();assert.equal(f.entrants,7)
  assert.deepEqual(f.steps.map(s=>[s.label,s.visits,s.conversionRate,s.stepRate,s.dropOff,s.medianSeconds,s.previous]),[['/product/*',7,100,null,2,null,1],['/cart',5,71.4,71.4,2,40,1],['/checkout',3,42.9,60,1,60,0],['goal:purchase',2,28.6,66.7,null,90,0]])
  const shop=await funnel('&host=shop.fern.example');assert.deepEqual(shop.steps.map(s=>s.visits),[1,1,0,0],'the hostname filter recomputes the funnel')
  const html=await (await a.request(`/app/sites/${id}?section=report&from=2026-03-03&to=2026-03-04`,owner)).text()
  assert.ok(html.includes('<caption>checkout: 7 visits entered</caption>')&&html.includes('<th scope="row">2. /cart</th><td class="vane-number">5</td><td class="vane-number">71.4%</td><td class="vane-number">71.4%</td>'))
- const link=html.match(/<a href="([^"]+)" aria-label="Journeys onward from \/cart">2<\/a>/)[1].replaceAll('&amp;','&');assert.match(link,/journey=%2Fcart/)
- assert.ok((await (await a.request(`/app/sites/${id}${link}`,owner)).text()).includes('passed through /cart'),'the drop-off opens the journeys through /cart')
+ const link=html.match(/<a href="([^"]+)" aria-label="Drop-off journeys for checkout, step 2: 2">2<\/a>/)[1].replaceAll('&amp;','&')
+ const drill=await a.request(`/app/sites/${id}${link}`,owner);assert.equal(drill.status,200)
+ const panel=(await drill.text()).match(/<section class="vane-panel" id="journeys">([\s\S]*?)<\/section>/)[1]
+ assert.match(panel,/<h2>Funnel drop-off journeys<\/h2>/)
+ assert.match(panel,/2 reached this step and missed \/checkout\./)
+ assert.deepEqual([...panel.matchAll(/<th scope="row">([^<]+)<\/th><td class="vane-number">(\d+)<\/td>/g)].map(m=>m.slice(1)),[['/cart → (exit)','1'],['/cart → /help → (exit)','1']])
+ const paths=async extra=>{
+  const result=await a.request(`/api/vane/summary?siteId=${id}&from=2026-03-03&to=2026-03-04&funnel=checkout&${extra}`,owner)
+  assert.equal(result.status,200)
+  return (await result.json()).dropOffJourney.next.map(row=>[row.steps.join(' → '),row.visits,row.previous])
+ }
+ assert.deepEqual(await paths('funnelStep=2'),[['/cart → (exit)',1,0],['/cart → /help → (exit)',1,1]])
+ assert.deepEqual(await paths('funnelStep=2&host=shop.fern.example'),[['/cart → (exit)',1,0]])
+ assert.deepEqual(await paths('funnelStep=1'),[['/product/a → (exit)',1,0],['/product/c → (exit)',1,0]],'paths start at each actual wildcard match and keep funnel order')
 })
 test('PERF-001 in a browser a page whose hero image arrives 3 seconds late reports an LCP p75 above 2.5 s on that page only, per page and device class, with no identifier in the report',async t=>{
  const a=await withApp(t),owner={headers:{cookie:a.owner}},id=await a.addSite({paths:[]}),{deflateSync,crc32}=await import('node:zlib'),{randomBytes}=await import('node:crypto')
@@ -69,6 +81,13 @@ test('DASH-007 filtering the report by Organic Search, mobile and not /blog/* ke
  // Reopened in the report and the API, the segment's totals, tables and funnel equal the hand count.
  const kept=await summary('segment='+segment);assert.deepEqual(totals(kept),[3,6,1,3]);assert.deepEqual(kept.channels.map(r=>[r.label,r.visits]),[['Organic Search',3]]);assert.deepEqual(kept.devices.map(r=>r.label),['mobile'])
  assert.deepEqual(kept.funnels[0].steps.map(s=>s.visits),[2,1],'the funnel counts visits 1 and 6 entering and visit 1 reaching /pricing')
+ await tab.getByRole('link',{name:'Drop-off journeys for buy, step 1: 1',exact:true}).click()
+ await tab.getByRole('heading',{name:'Funnel drop-off journeys',exact:true}).waitFor()
+ assert.equal(new URL(tab.url()).searchParams.get('segment'),segment)
+ assert.equal(await tab.locator('[data-segment-applied]').textContent(),'Segment: Organic mobile.')
+ const paths=tab.locator('#journeys tbody')
+ assert.deepEqual(await paths.getByRole('rowheader').allTextContents(),['/ → /blog/deep/post → (exit)'])
+ assert.equal(await paths.getByRole('cell').first().textContent(),'1')
  assert.deepEqual(totals(await summary(`segment=${segment}&filter=${encodeURIComponent('page:is:/pricing')}`)),[2,4,1,2],'an added filter narrows the segment')
  // Members apply saved segments; only the owner and administrators save or delete them, and each change is audited.
  assert.equal((await a.form({operation:'team.invite',email:'viewer@example.test',role:'viewer',scope:'all'},a.owner)).status,303);const viewer=await a.accept('viewer@example.test')
