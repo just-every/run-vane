@@ -21,6 +21,22 @@ rer dev
 Use the same `PATH` for later commands in new shells. If you already have one
 of the exact versions, you only need to install the missing tool.
 
+### Linux containers without an init
+
+Some managed containers leave exited Worker processes unreaped. If setup reaches
+“Your application is running locally” and then reports failure at that step,
+check for zombie `workerd` or `esbuild` children with `ps -eo pid,ppid,stat,comm`.
+In a container where PID 1 does not reap them, run the same launch under a child
+reaper. The helper uses Python 3 and the Linux kernel's child-subreaper support.
+
+```sh
+python3 scripts/with-child-reaper.py rer dev --foreground
+```
+
+Leave that shell running while using the app. Stop it with `rer dev --stop` from
+another shell. The retry keeps the saved owner and database. If your container
+already has an init that reaps children, use `rer dev` directly.
+
 ## Launch with one command
 
 From a runnable edition's root, `rer dev` is the whole launch. It installs

@@ -38,7 +38,7 @@ function categoryField(value = ''): string {
   const category = customization.siteCategory
   if (!category) return ''
   const options = [...new Set([value, '', ...category.options])]
-  return `<label>${escape(category.label)}<select name="siteCategory">${options.map(option => `<option value="${escape(option)}"${option === value ? ' selected' : ''}>${escape(option || 'Uncategorized')}</option>`).join('')}</select></label>`
+  return `<label>${escape(category.label)}<select name="siteCategory" aria-label="${escape(category.label)}">${options.map(option => `<option value="${escape(option)}"${option === value ? ' selected' : ''}>${escape(option || 'Uncategorized')}</option>`).join('')}</select></label>`
 }
 
 export function configForm(site?: any): string {

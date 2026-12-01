@@ -24,7 +24,7 @@ test('Northwind Freight uses its brand, reporting time zone and reviewed site ca
   assert.match(await read('/vane-brand.css', {}), /--rer-accent:#176354/)
   assert.match(sitesPage, /Northwind Freight sites/)
   assert.match(sitesPage, /Compare activity on your freight quote/)
-  assert.match(sitesPage, /Business area<select name="siteCategory">/)
+  assert.match(sitesPage, /Business area<select name="siteCategory" aria-label="Business area">/)
   assert.match(sitesPage, /name="timeZone" value="America\/New_York"/)
   assert.doesNotMatch(sitesPage, /data-browser-zone/)
 
@@ -33,7 +33,7 @@ test('Northwind Freight uses its brand, reporting time zone and reviewed site ca
   assert.equal(invalid.status, 400)
   assert.equal((await invalid.json()).error, 'site_category')
 
-  const prepared = await app.form({ ...input, operation: 'site.prepare', siteCategory: 'Driver recruiting' }, app.owner)
+  const prepared = await app.form({ ...input, operation: 'site.prepare', siteCategory: 'Driver recruiting', public_totals: 'on' }, app.owner)
   assert.equal(prepared.status, 303)
   assert.match(await read('/app?section=approvals'), /<dt>Business area<\/dt><dd>Driver recruiting<\/dd>/)
   assert.doesNotMatch(await read('/app?q=recruiting'), /data-site=/)
@@ -43,6 +43,7 @@ test('Northwind Freight uses its brand, reporting time zone and reviewed site ca
   const sites = JSON.parse(await read('/api/vane/sites'))
   assert.equal(sites.find(site => site.id === id).config.timeZone, 'America/New_York')
   assert.equal(sites.find(site => site.id === quote).config.timeZone, 'America/Chicago')
+  assert.match(await read(`/stats/${id}`, {}), /Northwind Freight uses website activity/)
   const matches = await read('/app?q=RECRUITING')
   assert.match(matches, /Business area · Driver recruiting/)
   assert.doesNotMatch(matches, new RegExp(`data-site="${quote}"`))
@@ -64,4 +65,13 @@ test('Northwind Freight uses its brand, reporting time zone and reviewed site ca
   assert.equal((await destination.post('/api/vane/site-import', { archive }, destination.owner)).status, 201)
   const restored = await destination.request('/api/vane/sites', { headers: { cookie: destination.owner } })
   assert.equal((await restored.json())[0].config.siteCategory, 'Driver recruiting')
+
+  const settings = { ...input, operation: 'config.prepare', siteId: id, timeZone: 'America/New_York' }
+  assert.equal((await app.form(settings, app.owner)).status, 303)
+  await approveLatest()
+  assert.match(await read(csvPath), /Driver recruiting/)
+  assert.equal((await app.form({ ...settings, siteCategory: '' }, app.owner)).status, 303)
+  assert.match(await read('/app?section=approvals'), /<dt>Business area<\/dt><dd>Driver recruiting → None<\/dd>/)
+  await approveLatest()
+  assert.equal(await read(csvPath), 'id,name,origin,category\r\n')
 })

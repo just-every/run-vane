@@ -26,6 +26,8 @@ or the installer script: `curl -fsSL https://runeditrun.com/install.sh | sh`.
 For the current shell, run `export PATH="$HOME/.local/bin:$PATH"` after installing.
 If automatic pnpm or Node downloads fail, follow the user-local npm fallback
 in [Run locally](RUN-LOCALLY.md#runtime-downloads), then repeat `rer dev`.
+If Linux container setup fails after “Your application is running locally”, see
+[the container launch helper](RUN-LOCALLY.md#linux-containers-without-an-init).
 
 ## Run it locally
 
