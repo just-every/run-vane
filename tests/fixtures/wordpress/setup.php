@@ -31,14 +31,14 @@ update_option('woocommerce_default_country', 'US:CA');
 update_option('woocommerce_calc_taxes', 'no');
 update_option('woocommerce_enable_guest_checkout', 'yes');
 update_option('woocommerce_cod_settings', ['enabled' => 'yes', 'enable_for_virtual' => 'yes']);
-foreach (['cart', 'checkout', 'myaccount'] as $page) {
-    $existing = get_page_by_path($page);
-    $data = [
-        'post_type' => 'page', 'post_status' => 'publish', 'post_title' => ucfirst($page),
-        'post_name' => $page, 'post_content' => '[woocommerce_' . $page . ']',
-    ];
-    $id = $existing ? wp_update_post(['ID' => $existing->ID] + $data) : wp_insert_post($data);
-    update_option('woocommerce_' . $page . '_page_id', $id);
+WC_Install::create_pages();
+if ($argv[2] === 'classic') {
+    foreach (['cart', 'checkout'] as $page) {
+        wp_update_post([
+            'ID' => wc_get_page_id($page),
+            'post_content' => '[woocommerce_' . $page . ']',
+        ]);
+    }
 }
 wp_insert_post([
     'post_type' => 'page', 'post_status' => 'publish', 'post_title' => 'Admin check',
@@ -60,3 +60,9 @@ $product->set_regular_price('24.50');
 $product->set_virtual(true);
 $product->set_category_ids([$category['term_id']]);
 $product->save();
+
+$coupon = new WC_Coupon();
+$coupon->set_code('one-cent');
+$coupon->set_discount_type('fixed_cart');
+$coupon->set_amount('0.01');
+$coupon->save();

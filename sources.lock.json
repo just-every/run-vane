@@ -203,7 +203,7 @@
       "executable": false
     },
     "connectors/wordpress/woocommerce.php": {
-      "sha256": "b0cea6d5f06e759fa8b73a6edce0238b69f333db0a75af51147da81d51181a90",
+      "sha256": "63717df5e40f396f8148df4047c94a3dcf21a33400b66a3fbf9f63a3dff89738",
       "executable": false
     },
     "CONTRACT.md": {
@@ -259,7 +259,7 @@
       "executable": false
     },
     "docs/getting-started.md": {
-      "sha256": "37fe43f0efff4b54e382951e073ba4ad0f57a8b49f62f2c2cea8c6e0738f0d74",
+      "sha256": "a68f8c4a1232ddb7a3c46e6641891bebd7f769e0b22ba5788277c2bad690ed29",
       "executable": false
     },
     "docs/history.md": {
@@ -4919,7 +4919,7 @@
       "executable": false
     },
     "tests/fixtures/wordpress/setup.php": {
-      "sha256": "f6e0c85c37117a669fb2242c77b7e1dc4fa5678b61aba58d6ba0cbbc5df6d969",
+      "sha256": "254174999ddbdf7cef8b0a0737c15cbab8c2342c6380fc74ef13cd34f44c527c",
       "executable": false
     },
     "tests/ga4.test.mjs": {
@@ -5119,7 +5119,7 @@
       "executable": false
     },
     "tests/wordpress.journey.mjs": {
-      "sha256": "876d4f5032a5cc1e27fa491cead16add8e275e53b74aa24cd393c9925e96889b",
+      "sha256": "1e246fd907e737fbe742628c6ef8866053cf370930f476c1e63f9a03bd4f4259",
       "executable": false
     },
     "tsconfig.json": {

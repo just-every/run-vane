@@ -11,7 +11,7 @@ import { assert, DESKTOP_CHROME, installation } from './vane-helpers.mjs'
 
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 
-async function store(t, directory, password) {
+async function store(t, directory, password, format) {
   const id = 'vane-wordpress-' + randomUUID().slice(0, 8)
   const db = id + '-db'
   const dbPassword = randomBytes(24).toString('hex')
@@ -34,7 +34,8 @@ async function store(t, directory, password) {
     '-e', "WORDPRESS_CONFIG_EXTRA=define('FS_METHOD', 'direct');",
     '--mount', 'type=bind,src=' + join(directory, 'woocommerce') + ',dst=/var/www/html/wp-content/plugins/woocommerce,readonly',
     'wordpress:6.9.4-php8.3-apache')
-  const origin = 'http://' + docker('port', id, '80/tcp')
+  const address = docker('port', id, '80/tcp')
+  const origin = 'http://' + (format === 'block' ? address.replace(/^127\.0\.0\.1:/, 'localhost:') : address)
   let installed = false
   for (let attempt = 0; attempt < 60; attempt++) {
     try {
@@ -48,7 +49,7 @@ async function store(t, directory, password) {
   docker('cp', fixture, id + ':/tmp/vane-fixture.php')
   docker('exec', id, 'chmod', '644', '/tmp/vane-fixture.php')
   docker('exec', '--user', 'www-data', '-e', 'VANE_TEST_ADMIN_PASSWORD', id, 'php', '/tmp/vane-fixture.php', 'install', origin)
-  docker('exec', '--user', 'www-data', id, 'php', '/tmp/vane-fixture.php', 'products', origin)
+  docker('exec', '--user', 'www-data', id, 'php', '/tmp/vane-fixture.php', 'products', format)
   return origin
 }
 
@@ -82,18 +83,26 @@ async function serveVane(t) {
   return app
 }
 
-test('INSTALL-002 WordPress installs the Vane ZIP and a WooCommerce order completes the funnel once', { timeout: 180_000 }, async t => {
+async function checkout(t, format) {
+  const block = format === 'block'
   const directory = await mkdtemp(join(tmpdir(), 'vane-wordpress-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   execFileSync('curl', ['-fsSL', 'https://downloads.wordpress.org/plugin/woocommerce.10.5.3.zip',
     '-o', join(directory, 'woocommerce.zip')])
   execFileSync('unzip', ['-q', join(directory, 'woocommerce.zip'), '-d', directory])
   const password = randomBytes(24).toString('hex')
-  const origin = await store(t, directory, password)
+  const origin = await store(t, directory, password, format)
   const app = await serveVane(t)
   const site = await app.addSite({ origin, paths: [], autoEvents: ['outbound', 'download', '404', 'form'] })
   const other = await app.addSite({ origin: 'https://other.example.test', paths: [] })
   const owner = { headers: { cookie: app.owner } }
+  const prefix = block ? '/metrics/vane' : '/api/vane'
+  if (block) {
+    const registered = await app.post('/api/vane/proxy-connections', {
+      operation: 'proxy.create', siteId: site, hostname: 'localhost', mode: 'worker', publicPrefix: prefix,
+    }, app.owner)
+    assert.equal(registered.status, 200, 'register the WordPress first-party tracker path')
+  }
   const summary = async id => {
     const response = await app.request('/api/vane/summary?siteId=' + id, owner)
     assert.equal(response.status, 200)
@@ -115,6 +124,20 @@ test('INSTALL-002 WordPress installs the Vane ZIP and a WooCommerce order comple
     const ctx = await browser.newContext({ userAgent: DESKTOP_CHROME })
     ctx.setDefaultTimeout(12_000)
     await ctx.route(/^https:\/\//, route => route.abort())
+    if (block) {
+      // This is the local stand-in for routing the registered path to the Cloudflare Worker.
+      await ctx.route(origin + prefix + '/**', async route => {
+        const request = route.request()
+        const response = await app.request(new URL(request.url()).pathname, {
+          method: request.method(),
+          headers: { ...request.headers(), 'x-original-url': request.url(), 'cf-connecting-ip': '198.51.100.27' },
+          body: request.postDataBuffer() ?? undefined,
+        })
+        await route.fulfill({
+          status: response.status, headers: Object.fromEntries(response.headers), body: Buffer.from(await response.arrayBuffer()),
+        })
+      })
+    }
     return ctx
   }
 
@@ -123,6 +146,7 @@ test('INSTALL-002 WordPress installs the Vane ZIP and a WooCommerce order comple
   await admin.locator('#user_login').fill('fern-admin')
   await admin.locator('#user_pass').fill(password)
   await admin.locator('#wp-submit').click()
+  await admin.waitForURL('**/wp-admin/**', { waitUntil: 'domcontentloaded' })
   await admin.goto(origin + '/wp-admin/plugin-install.php?tab=upload')
   await admin.locator('#pluginzip').setInputFiles(plugin)
   await admin.getByRole('button', { name: 'Install Now' }).click()
@@ -130,9 +154,11 @@ test('INSTALL-002 WordPress installs the Vane ZIP and a WooCommerce order comple
   const activation = admin.getByRole('link', { name: 'Activate Plugin' })
   assert.equal(await activation.count(), 1, (await admin.locator('body').innerText()).slice(-800))
   await activation.click()
+  await admin.waitForURL('**/wp-admin/plugins.php?*', { waitUntil: 'domcontentloaded' })
   await admin.goto(origin + '/wp-admin/options-general.php?page=vane-analytics')
   for (const [field, text] of [['tracker', 'Tracker URL'], ['site', 'Site token'], ['dashboard', 'Dashboard URL']]) {
-    await admin.getByLabel(text).fill(value(field))
+    const setting = block && field === 'tracker' ? origin + prefix + '/script.js' : value(field)
+    await admin.getByLabel(text).fill(setting)
   }
   assert.equal(await admin.getByLabel('Exclude logged-in administrators').isChecked(), true)
   await admin.getByRole('button', { name: 'Save Changes' }).click()
@@ -146,8 +172,9 @@ test('INSTALL-002 WordPress installs the Vane ZIP and a WooCommerce order comple
 
   assert.equal((await summary(site)).pageviews, 0, 'the administrator generated no pageviews')
   const buyer = await (await context()).newPage()
-  const collected = () => buyer.waitForResponse(r => new URL(r.url()).pathname === '/api/vane/collect' && r.status() === 202)
-  const event = name => buyer.waitForResponse(r => new URL(r.url()).pathname === '/api/vane/custom'
+  const isCollection = r => new URL(r.url()).pathname === prefix + '/collect' && r.status() === 202
+  const collected = () => buyer.waitForResponse(isCollection)
+  const event = name => buyer.waitForResponse(r => new URL(r.url()).pathname === prefix + '/custom'
     && r.request().method() === 'POST' && r.request().postDataJSON().name === name)
   const action = async (name, run) => {
     const [response] = await Promise.all([event(name), run()])
@@ -158,43 +185,54 @@ test('INSTALL-002 WordPress installs the Vane ZIP and a WooCommerce order comple
   await action('Product view', () => buyer.goto(origin + '/product/fern-tee/', { waitUntil: 'domcontentloaded' }))
   await buyer.locator('input.qty').fill('2')
   await action('Add to cart', () => buyer.getByRole('button', { name: 'Add to cart' }).click())
-  await action('Begin checkout', async () => {
-    await buyer.goto(origin + '/checkout/')
-    assert.equal(await buyer.locator('#billing_first_name').count(), 1, 'WooCommerce rendered the checkout form')
-    assert.equal((await buyer.locator('script').allTextContents()).filter(text => text.includes('Begin checkout')).length, 1,
-      'the plugin prepared checkout lines')
-  })
+  await action('Begin checkout', () => buyer.goto(origin + '/checkout/'))
+  await buyer.locator(block ? '.wc-block-checkout__form' : 'form.checkout').waitFor()
+  if (block) {
+    await buyer.getByRole('button', { name: 'Add coupons' }).click()
+    await buyer.getByLabel('Enter code').fill('one-cent')
+    await buyer.getByRole('button', { name: 'Apply', exact: true }).click()
+    await buyer.getByText('one-cent', { exact: true }).waitFor()
+  }
   for (const [key, text] of Object.entries({
     first_name: 'Fern', last_name: 'Buyer', address_1: '100 Example Lane',
     city: 'Example City', postcode: '90210', phone: '5550100123', email: 'buyer@example.test',
-  })) await buyer.locator('#billing_' + key).fill(text)
-  await buyer.locator('#payment_method_cod').check()
+  })) {
+    const selector = block ? key === 'email' ? '#email' : '#billing-' + key : '#billing_' + key
+    await buyer.locator(selector).fill(text)
+  }
+  await buyer.locator(block ? 'input[type="radio"][value="cod"]' : '#payment_method_cod').check()
   const purchase = await action('Purchase', () => buyer.getByRole('button', { name: 'Place order' }).click())
-  assert.deepEqual(purchase.items, [{ sku: 'FERN-TEE', name: 'Fern Tee', quantity: 2, price: 24.5, category: 'Shirts' }])
+  const tee = { sku: 'FERN-TEE', name: 'Fern Tee', category: 'Shirts' }
+  assert.deepEqual(purchase.items, block
+    ? [{ ...tee, quantity: 1, price: 24.49 }, { ...tee, quantity: 1, price: 24.5 }]
+    : [{ ...tee, quantity: 2, price: 24.5 }])
   assert.equal(purchase.currency, 'USD')
 
   const [repeated] = await Promise.all([event('Purchase'), buyer.reload()])
   assert.equal(repeated.status(), 200, 'Vane acknowledged the receipt replay without creating an event')
   assert.equal(repeated.request().postDataJSON().id, purchase.id)
+  assert.equal(await repeated.request().headerValue('referer'), origin + '/', 'analytics receives only the receipt origin')
   const receipt = new URL(buyer.url())
   receipt.search = ''
   await Promise.all([collected(), buyer.goto(receipt.href)])
-  assert.doesNotMatch(await buyer.content(), /"Purchase"/)
+  assert.equal((await buyer.content()).includes('"Purchase"'), false, 'a receipt without its key contains no purchase event')
 
   const report = await summary(site)
-  assert.deepEqual([report.revenue.orders, report.revenue.total, report.revenue.currency], [1, 49, 'USD'])
+  assert.equal(report.transport.proxy, block ? report.pageviews : 0)
+  const revenue = block ? 48.99 : 49
+  assert.deepEqual([report.revenue.orders, report.revenue.total, report.revenue.currency], [1, revenue, 'USD'])
   assert.deepEqual(report.funnels.find(f => f.name === 'Ecommerce').steps.map(step => step.visits), [1, 1, 1, 1])
   // Classic WooCommerce renders the product again after adding to cart.
   assert.deepEqual(report.products.map(row => [row.sku, row.name, row.category, row.currency, row.views, row.added, row.checkouts, row.purchased, row.revenue]),
-    [['FERN-TEE', 'Fern Tee', 'Shirts', 'USD', 2, 2, 2, 2, 49]])
+    [['FERN-TEE', 'Fern Tee', 'Shirts', 'USD', 2, 2, 2, 2, revenue]])
   assert.ok(report.pages.some(page => page.label === '/checkout/order-received/'))
   assert.ok(!report.pages.some(page => page.label === '/admin-check/' || /order-received\/\d/.test(page.label)))
   assert.deepEqual((await summary(other)).products, [])
   const reportHtml = await (await app.request('/app/sites/' + site + '?section=report', owner)).text()
   assert.match(reportHtml, /data-funnel="Ecommerce"/)
-  assert.match(reportHtml, /\$49\.00/)
+  assert.ok(reportHtml.includes('$' + revenue.toFixed(2)))
 
-  const automatic = kind => buyer.waitForResponse(r => new URL(r.url()).pathname === '/api/vane/event'
+  const automatic = kind => buyer.waitForResponse(r => new URL(r.url()).pathname === prefix + '/event'
     && r.request().method() === 'POST' && r.request().postDataJSON().kind === kind)
   async function automaticAction(kind, run, detail) {
     const [response] = await Promise.all([automatic(kind), run()])
@@ -212,6 +250,19 @@ test('INSTALL-002 WordPress installs the Vane ZIP and a WooCommerce order comple
   await automaticAction('outbound', () => buyer.getByRole('link', { name: 'External link' }).click(), 'https://docs.example.test/help')
   await automaticAction('download', () => buyer.getByRole('link', { name: 'Download manual' }).click(), origin + '/manual.pdf')
   await automaticAction('form', () => buyer.getByRole('button', { name: 'Send form' }).click(), 'vane-fixture-form')
+  await admin.goto(origin + '/wp-admin/options-general.php?page=vane-analytics')
+  await admin.getByLabel('Exclude logged-in administrators').uncheck()
+  await admin.getByRole('button', { name: 'Save Changes' }).click()
+  await admin.getByText('Settings saved.').waitFor()
+  const adminCollected = admin.waitForResponse(isCollection)
+  await admin.goto(origin + '/admin-check/')
+  await adminCollected
+  assert.ok((await summary(site)).pages.some(page => page.label === '/admin-check/'))
   await buyer.context().close()
   await admin.context().close()
-})
+}
+
+for (const format of ['classic', 'block']) {
+  test(`INSTALL-002 WordPress installs the Vane ZIP and WooCommerce ${format} checkout completes the funnel once`,
+    { timeout: 180_000 }, t => checkout(t, format))
+}

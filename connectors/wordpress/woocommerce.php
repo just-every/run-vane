@@ -71,6 +71,33 @@ function receipt_path(): ?string {
     return trailingslashit($checkout) . 'order-received/';
 }
 
+function purchase_lines($order): array {
+    $items = [];
+    $allocated = [];
+    $scale = 10 ** wc_get_price_decimals();
+    foreach ($order->get_items() as $item) {
+        $quantity = $item->get_quantity();
+        $total = (float) $item->get_total();
+        $line = product_line($item->get_product(), $quantity, $total / max(1, $quantity),
+            $item->get_name(), $item->get_variation_id() ?: $item->get_product_id());
+        if (!$line) {
+            return [];
+        }
+        $items[] = $line;
+
+        // Use two unit prices when a discounted line cannot divide evenly into minor units.
+        $minor = (int) round($total * $scale);
+        $remainder = $minor % $quantity;
+        $unit_price = intdiv($minor, $quantity);
+        $allocated[] = array_replace($line, ['quantity' => $quantity - $remainder, 'price' => $unit_price / $scale]);
+        if ($remainder > 0) {
+            $allocated[] = array_replace($line, ['quantity' => $remainder, 'price' => ($unit_price + 1) / $scale]);
+        }
+    }
+    // Keep every product when splitting would exceed the collector's line limit.
+    return count($allocated) <= 50 ? $allocated : $items;
+}
+
 // WooCommerce runs this hook after authorizing receipt details in both checkout types.
 add_action('woocommerce_thankyou', function ($order_id) {
     if (!store_visible() || !is_order_received_page() || !enabled(settings())) {
@@ -80,16 +107,7 @@ add_action('woocommerce_thankyou', function ($order_id) {
     if (!$order || !$order->has_status(['processing', 'completed', 'on-hold'])) {
         return;
     }
-    $items = [];
-    foreach ($order->get_items() as $item) {
-        $quantity = $item->get_quantity();
-        $line = product_line($item->get_product(), $quantity, (float) $item->get_total() / max(1, $quantity),
-            $item->get_name(), $item->get_variation_id() ?: $item->get_product_id());
-        if (!$line) {
-            return;
-        }
-        $items[] = $line;
-    }
+    $items = purchase_lines($order);
     if (!$items || count($items) > 50) {
         return;
     }
