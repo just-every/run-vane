@@ -1,6 +1,8 @@
 import { date, escape, hidden, operation, panel } from './html'
 import type { ViewData } from './types'
 import { metroProposal } from './metro-names'
+import { categoryLabel } from '../customization'
+import { RETENTION_CHOICES, retentionChoice } from '../retention'
 
 export const commands: Record<string, string> = {
   'site.prepare': 'Add site', 'site.create': 'Add site',
@@ -13,7 +15,7 @@ export const commands: Record<string, string> = {
 // A proposal's values as the owner reads them: named settings with plain values, never ids or raw JSON.
 const LABELS: Record<string, string> = {
   propertyNames:'Recovered property names',propertySources:'Property definition sources',incumbentCompatibility:'Incumbent tracking compatibility',name: 'Site name', origin: 'Address', paths: 'Counted paths', excludePaths: 'Excluded paths', goals: 'Goals', scrollGoals: 'Scroll-depth goals',
-  consent: 'Consent', consentRegions: 'Consent regions', consentAdapter: 'Consent manager', sampleRate: 'Sample rate', retentionDays: 'Retention',
+  consent: 'Consent', consentRegions: 'Consent regions', consentAdapter: 'Consent manager', sampleRate: 'Sample rate', retention: 'Retention', siteCategory: categoryLabel,
   signalCounter: 'Privacy-signal counter', timeZone: 'Time zone', currency: 'Currency', origins: 'Extra allowed addresses', rewrites: 'Rewrite rules',
   sourceRules: 'Source grouping rules', queryKeys: 'Kept query parameters', funnels: 'Funnels', eventDefinitions: 'No-code events', campaigns: 'Campaigns',
   autoEvents: 'Automatic events', searchParam: 'Site search parameter', experiments: 'Split tests', rates: 'Exchange rates', excludeCountries: 'Excluded countries',
@@ -24,7 +26,7 @@ function plain(key: string, value: unknown): string {
   if (typeof value === 'boolean') return value ? 'On' : 'Off'
   if(key==='customGoals'&&typeof value==='object')return Object.entries(value as Record<string,any>).map(([name,g])=>`${name}: ${g.path?`page path equals ${g.path}`:`custom event equals ${g.event}`}${g.depth?`; scroll at least ${g.depth}%`:''}${g.props?`; properties ${JSON.stringify(g.props)}`:''}${g.source?`; source ${g.source}`:''}${g.revenue?`; revenue required in ${g.currency}`:''}`).join('; ')||'None'
   if (key === 'sampleRate') return `${value}%`
-  if (key === 'retentionDays') return `${value} days`
+  if (key === 'retention') return RETENTION_CHOICES[value as keyof typeof RETENTION_CHOICES]
   if (key === 'consent') return value === 'not-required' ? 'Not required' : 'Required'
   if (Array.isArray(value)) return value.length ? value.map(item => item && typeof item === 'object' ? Object.values(item).map(v => Array.isArray(v) ? v.join(' > ') : String(v)).join(' ') : String(item)).join(', ') : 'None'
   if (typeof value === 'object') { const entries = Object.entries(value as Record<string, unknown>); return entries.length ? entries.map(([k, v]) => `${k}: ${v && typeof v === 'object' ? Object.values(v as object).join(' at ') : v}`).join(', ') : 'None' }
@@ -33,11 +35,18 @@ function plain(key: string, value: unknown): string {
 function values(data: ViewData, proposal: any): string {
   let parsed: any
   try { parsed = JSON.parse(proposal.payload_json) } catch { return `<p>${escape(proposal.payload_json)}</p>` }
-  const site = (data.sites ?? []).find(s => s.id === parsed?.siteId), config = parsed?.config ?? {}
+  const site = (data.sites ?? []).find(s => s.id === parsed?.siteId)
+  const settings = (config: Record<string, any>) => {
+    const { retentionDays, retentionMonths, retainForever, ...other } = config
+    return { ...other, retention: retentionChoice({ retentionDays, retentionMonths, retainForever }) }
+  }
+  const config: Record<string, unknown> = parsed?.config ? settings(parsed.config) : {}
   if (proposal.command === 'metro.names') return `${site ? `<dl><dt>Site</dt><dd>${escape(site.name)}</dd></dl>` : ''}${metroProposal(parsed)}`
   const rows: [string, string][] = [...(site && !parsed.name ? [['Site', site.name] as [string, string]] : []), ...(['name', 'origin'] as const).filter(k => parsed?.[k] !== undefined).map(k => [label(k), plain(k, parsed[k])] as [string, string])]
   // A settings change lists what differs from the site's settings now first; every value stays one fold away.
-  const current = site?.config ?? {}, keys = Object.keys(config), changed = proposal.command.includes('config') || proposal.command === 'site.configure' ? keys.filter(k => JSON.stringify(config[k]) !== JSON.stringify(current[k])) : []
+  const current: Record<string, unknown> = site ? settings(site.config) : {}, keys = Object.keys(config)
+  const compared = current.siteCategory && !Object.hasOwn(config, 'siteCategory') ? [...keys, 'siteCategory'] : keys
+  const changed = proposal.command.includes('config') || proposal.command === 'site.configure' ? compared.filter(k => JSON.stringify(config[k]) !== JSON.stringify(current[k])) : []
   const list = (pairs: [string, string][]) => `<dl>${pairs.map(([k, v]) => `<dt>${escape(k)}</dt><dd>${escape(v)}</dd>`).join('')}</dl>`
   const evidence=(parsed.definitionEvidence??[]).map((d:any)=>`<h4>Call-site evidence for ${escape(d.name)}</h4>${d.callSites.map((c:any)=>`<p>${escape(c.kind)} on ${escape(c.url)} · ${escape(new Date(c.at).toISOString())}</p><pre class="vane-code"><code>${escape(c.rewrite)}</code></pre>`).join('')}`).join('');
   const source=parsed.instrumentationApproval?`<h4>Approved source diff</h4><p>Script-only edit in ${escape(parsed.instrumentationApproval.files.join(', '))}. Any diff change voids this approval.</p><pre class="vane-code"><code>SHA-256: ${escape(parsed.instrumentationApproval.diffHash)}</code></pre>`:''

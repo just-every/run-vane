@@ -7,6 +7,8 @@ import { versioned } from './definitions'
 import { localDay } from './visitors'
 import { clock } from './clock'
 import { approveMetroNames } from './metro-names'
+import { categoryLabel, customization } from './customization'
+import { retentionChoice } from './retention'
 // TEAM-001: an analyst's settings proposal changes only goals (with scroll goals), funnels and no-code events; every
 // other setting is carried over from the site as it stands. The owner still approves it.
 function analystChange(value:Site,input:any) {
@@ -18,6 +20,15 @@ function analystChange(value:Site,input:any) {
 }
 // Settings history and native measurements use the same product clock.
 const proposalTime=(command:string)=>command==='site.create'||command==='site.configure'?clock():Date.now();
+
+function proposedSite(input:any,current?:Site) {
+ const proposed=cleanSite(input,current?retentionChoice(current.config):customization.newSiteRetention);
+ const previous=current?.config.siteCategory;
+ if(previous&&!Object.hasOwn(input.config??input,'siteCategory'))proposed.config.siteCategory=previous;
+ const category=proposed.config.siteCategory;
+ if(category&&category!==previous)insist(customization.siteCategory?.options.includes(category),'site_category',`Choose a configured ${categoryLabel} or leave it empty.`);
+ return proposed;
+}
 // The command API is the agent door: proposals it prepares are audited as agent actions.
 export async function prepare(env:Env,actor:Actor,command:string,input:any,channel:'app'|'command API'|`key:${string}`,definitionEvidence?:{name:string;callSites:{url:string;at:number;kind:string;rewrite:string}[]}[],instrumentationApproval?:{diffHash:string;files:string[]}) {
  allow(actor,'analyst');
@@ -28,8 +39,8 @@ export async function prepare(env:Env,actor:Actor,command:string,input:any,chann
  if(actor.access==='analyst')insist(command==='site.configure','forbidden','An analyst prepares only goal, funnel and no-code event changes.',403);
  if(command==='site.create')everySite(actor);else inScope(actor,String(input.siteId));
  let payload:any;
- if(command==='site.create')payload={...cleanSite(input),siteId:uid()};
- else { const value=await site(env,String(input.siteId)); payload={siteId:value.id,version:value.version,...(command==='site.configure'?cleanSite(actor.access==='analyst'?analystChange(value,input):input):{})}; }
+ if(command==='site.create')payload={...proposedSite(input),siteId:uid()};
+ else { const value=await site(env,String(input.siteId)); payload={siteId:value.id,version:value.version,...(command==='site.configure'?proposedSite(actor.access==='analyst'?analystChange(value,input):input,value):{})}; }
  if(instrumentationApproval){allow(actor,'owner');payload.instrumentationApproval=instrumentationApproval}
  if(definitionEvidence?.length)payload.definitionEvidence=definitionEvidence;
  const id=uid();

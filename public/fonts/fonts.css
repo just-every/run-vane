@@ -50,6 +50,13 @@ button,input,select,textarea{font-family:inherit}
   --font-body: var(--rer-font-body);
   --font-mono: var(--rer-font-mono);
 }
+/* Installed frames supply the setup color. The static run site uses its theme. */
+:root.rer-themed {
+  --rer-accent: var(--rer-brand-accent, #1d58f0);
+  --rer-accent-text: var(--rer-brand-accent-text, #ffffff);
+  --rer-focus: var(--rer-accent);
+  --rer-chart: var(--rer-accent);
+}
 html { color-scheme: light; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
 html.rer-themed a { text-decoration-thickness: 1px; text-underline-offset: 3px; }
 html.rer-themed :focus-visible:not(:where(.secondary-link a)) { outline: 2px solid var(--rer-focus); outline-offset: 3px; }

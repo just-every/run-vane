@@ -1,5 +1,6 @@
 export const docsPages = [
   { slug: 'getting-started', title: 'Your first website', section: 'Start', source: 'docs/getting-started.md', summary: 'Run Vane, add your website, install the script and read your first report.' },
+  { slug: 'adapt-vane', title: 'Adapt Vane to your business', section: 'Start', source: 'docs/adapt-vane.md', summary: 'Set your installation identity, categorize websites and choose a starting retention window.' },
   { slug: 'collection', title: 'Collection and coverage', section: 'Use Vane', source: 'docs/collection.md', summary: 'What the script sends, consent, sampling and the limits behind the counts.' },
   { slug: 'checkout-webhook', title: 'Confirm checkout orders', section: 'Use Vane', source: 'docs/checkout-webhook.md', summary: 'Sign purchase and refund deliveries from your checkout server and reconcile them with browser events.' },
   { slug: 'google-tag-manager', title: 'Install with Google Tag Manager', section: 'Use Vane', source: 'docs/google-tag-manager.md', summary: 'Import the Vane tag and map Data Layer Variables to event properties.' },

@@ -28,10 +28,25 @@ and D1 database. The first launch takes a few minutes and prints progress. Open
 **Your sites**. The link is a credential: keep it private. No external email is
 sent. Repeating `rer dev` reuses the server. Stop with `rer dev --stop`.
 
+If you already cloned Vane, run `rer dev` from that checkout. This launches
+your current branch without fetching another copy. On a headless machine,
+ensure the installed launcher is on PATH in each new shell. If rer cannot
+download pinned pnpm or Node but npm registry access works, use the
+[runtime recovery commands](RUN-LOCALLY.md#recover-runtime-downloads).
+For setup cleanup failures, see [Linux container launch](RUN-LOCALLY.md#run-in-a-linux-container).
+
 For your own identity, run `npx -y @runeditrun/rer install just-every/run-vane`, then from the checkout `rer setup --owner-email you@example.com` and `rer dev`. Use `rer dev --login`
 for ordinary email-link sign-in through the private local outbox. Local personas
 `rer dev --as admin` and `rer dev --as member` use real administrator/read-only
 roles. Never use the review identity as your production owner.
+
+## Adapt Vane to a business
+
+Use [the adaptation guide](docs/adapt-vane.md) to change the installed name,
+accent and analytics copy, add a searchable website category, and pick the
+starting retention window. The
+[Northwind Freight example](examples/northwind-freight/README.md) supplies
+configurations and a walkthrough for a regional carrier.
 
 ## First website
 
@@ -206,7 +221,7 @@ and [source attribution](SOURCES.md). MIT licensed.
 ## Run site and documentation
 
 `rer build --site` writes the static run site to `dist/site`: the Vane
-homepage approved on the design desk (17 Oct 2026), `/run`, `/docs`, six
+homepage approved on the design desk (17 Oct 2026), `/run`, `/docs`,
 Markdown guides and a not-found page. The homepage, docs and `/run` share the
 installed app's tokens (`public/rer-theme.css`), Inter Tight and Inter type and
 the swallow mark; the painted hero, interlude and closing are local AVIF/WebP

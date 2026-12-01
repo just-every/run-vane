@@ -311,6 +311,49 @@ test('SITE-001 a site with apex and www origins counts both, changes time zone a
  assert.ok(dump.vane_audit.some(row=>row.action==='site.delete'&&row.subject===id)&&dump.vane_audit.some(row=>row.action==='site.export')&&(await b.dump()).vane_audit.some(row=>row.action==='site.import'))
  assert.equal((await a.post('/api/vane/site-import',{archive},a.owner)).status,409)
 })
+test('an installation keeps an unconfigured category and retention on a transferred site until a reviewed edit', async t => {
+ const source = await withApp(t), destination = await withApp(t)
+ const owner = { headers: { cookie: destination.owner } }
+ const id = await source.addSite({ retention: '13m' })
+ const profile = JSON.parse(await readFile('src/vane/customization.json', 'utf8'))
+ const entry = await (await destination.request('/app', owner)).text()
+ if (!profile.siteCategory) assert.doesNotMatch(entry, /name="siteCategory"/)
+ if (!profile.newSiteRetention) assert.match(entry, /<option value="90" selected>90 days/)
+
+ const archive = await (await source.request(`/api/vane/export?siteId=${id}`, { headers: { cookie: source.owner } })).json()
+ // Model a transfer from a build with its own category options.
+ const site = archive.payload.site
+ site.config_json = JSON.stringify({ ...JSON.parse(site.config_json), siteCategory: 'Partner portal' })
+ archive.sha256 = createHash('sha256').update(JSON.stringify(archive.payload)).digest('hex')
+ assert.equal((await destination.post('/api/vane/site-import', { archive }, destination.owner)).status, 201)
+ const exported = await (await destination.request(`/api/vane/export?siteId=${id}`, owner)).json()
+ assert.deepEqual(exported.payload.site, site)
+ const search = await (await destination.request('/app?q=partner', owner)).text()
+ assert.match(search, /: Partner portal/)
+ const settings = await (await destination.request(`/app/sites/${id}?section=settings`, owner)).text()
+ assert.match(settings, /<option value="Partner portal" selected>Partner portal/)
+
+ const configure = changes => destination.post('/api/vane/commands', {
+  command: 'site.configure', input: { siteId: id, name: site.name, origin: site.origin, ...changes },
+ }, destination.owner)
+ const unchanged = await configure({})
+ assert.equal(unchanged.status, 201)
+ const unchangedConfig = (await unchanged.json()).payload.config
+ assert.equal(unchangedConfig.siteCategory, 'Partner portal')
+ assert.equal(unchangedConfig.retentionMonths, 13)
+ assert.equal((await configure({ siteCategory: 'Unconfigured label' })).status, 400)
+ const cleared = await configure({ siteCategory: '', retention: 'forever' })
+ assert.equal(cleared.status, 201)
+ const approval = await cleared.json()
+ const review = await (await destination.request('/app?section=approvals', owner)).text()
+ assert.match(review, /<dd>Partner portal → None<\/dd>/)
+ assert.match(review, /<dt>Retention<\/dt><dd>13 months → As long as this installation exists<\/dd>/)
+ assert.equal((await destination.form({ operation: 'proposal.approve', id: approval.id }, destination.owner)).status, 303)
+ const sites = await (await destination.request('/api/vane/sites', owner)).json()
+ assert.equal(sites[0].config.siteCategory, undefined)
+ assert.equal(sites[0].config.retainForever, true)
+})
+
 test('COLLECT-002 in a browser every page is collected with its hostname, paths are redacted and rewritten, UTM values, ref/source sources and the paid-click flag are kept, and titles and other queries never stored',async t=>{
  const a=await withApp(t),id=await a.addSite({paths:[],excludePaths:['/admin/**'],rewrites:['/orders/*=/orders/:id'],queryKeys:['plan'],origins:['https://www.fern.example']})
  const page=title=>`<!doctype html><title>${title}</title><script src="${a.origin}/vane.js" data-site="${id}"></script>`
