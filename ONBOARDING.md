@@ -1,8 +1,8 @@
-# Foundation setup adapter
+# Vane setup adapter
 
 First-party setup runs through `rer setup`. To set up a fresh clone in one line,
-run `npx -y @runeditrun/rer setup just-every/run-foundation` (`dev` in place of
-`setup` also starts the app; without Node, `curl -fsSL https://runeditrun.com/install.sh | sh -s -- setup just-every/run-foundation`).
+run `npx -y @runeditrun/rer setup just-every/run-vane` (`dev` in place of
+`setup` also starts the app; without Node, `curl -fsSL https://runeditrun.com/install.sh | sh -s -- setup just-every/run-vane`).
 Inside the checkout, the bare `rer setup` does the same. The public
 command's flags, effects, state handling and exits are defined in
 `SEED-COMMAND-CONTRACT.md`; use `RUN-LOCALLY.md` for the owner workflow. The
@@ -11,7 +11,7 @@ It is not a separate first-party setup command.
 
 ## Edition-owned inputs
 
-The foundation edition owns:
+The Vane edition owns:
 
 - `rer-setup.json`, the single source of setup fields, groups, defaults,
   managed secrets and ordered setup steps;
@@ -19,13 +19,14 @@ The foundation edition owns:
   migration, start, health, owner, sign-in, deployment and portability behavior;
 - `scripts/installer/ui/seed.mjs` and its background artwork, which describe
   the product presentation for setup surfaces;
-- `src/branding.json`, which stores the app's actual name and color.
+- `src/branding.json`, which stores the installed app's name and color.
 
-The current manifest collects `APP_NAME`, `PRIMARY_COLOR`, `OWNER_EMAIL`,
-`SESSION_SECRET` and `SETUP_TOKEN`. The owner email is required; the local CLI
-may prompt for it or accept the documented owner-email flag. Managed secrets
-are kept private. The branding hook writes application values before the real
-build; the owner-claim step uses the declared owner and setup-token fields.
+The manifest declares application branding, the owner's email, managed secrets,
+an optional identity provider and mail settings. The CLI can prompt for the
+owner's email or accept `--owner-email`. Local `rer dev` selects development mail.
+The adapter reads branding defaults from `src/branding.json`. Setup can also save
+`APP_NAME` and `PRIMARY_COLOR` from its answers before the build. See the
+[customization guide](CUSTOMIZING.md) for the business settings Vane reads.
 Keep setup defaults factual and do not infer owner identity or credentials.
 
 The adapter exports `install` and `commandAdapter`. The command adapter points

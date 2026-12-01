@@ -58,7 +58,8 @@ import { exportSite, importSite } from './transfer'
 import { inventory } from './inventory'
 import { storeUse } from './capacity'
 import { createRollup, rollup, rollupReport, rollups } from './rollups'
-import { overview } from './overview'
+import { matchingSites, overview } from './overview'
+import { customization } from './customization'
 import { currentVisitors, realtime } from './realtime'
 import { saveSegment, segments } from './segments'
 import { previewSelector } from './event-definitions'
@@ -137,7 +138,15 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
    if(path==='/api/vane/cutover-scans')return json(await scans(env,actor,url.searchParams.get('siteId')??''));
    if(path==='/api/vane/import-definitions')return json(await importedDefinitions(env,actor,url.searchParams.get('siteId')??''));
    if(path==='/api/vane/agency')return json(await agencyData(env,actor));
-   if(path==='/api/vane/sites')return json((await sites(env)).filter(s=>open(s.id)));
+   if(path==='/api/vane/sites') {
+    const visible=(await sites(env)).filter(s=>open(s.id));
+    if(customization.siteCategory&&url.searchParams.get('format')==='csv') {
+     role(actor);
+     const records=matchingSites(visible,url.searchParams.get('q')).map(({id,name,origin,config})=>({id,name,origin,category:config.siteCategory??''}));
+     return new Response(toCsv(records,['id','name','origin','category']),{headers:{...headers,'content-type':'text/csv; charset=utf-8','content-disposition':'attachment; filename="vane-sites.csv"'}});
+    }
+    return json(visible);
+   }
    // DASH-005: an unnamed metro's observed place is drawn on the page only; these JSON doors never return it.
    if(path==='/api/vane/summary'&&url.searchParams.has('rollupId'))return json(withoutPlaces(await rollupReport(env,await scopedRollup(url.searchParams.get('rollupId')!),range,url.searchParams.get('split')==='site')));
    if(path==='/api/vane/summary')return json(withoutPlaces(await createInsightsService(env,await site(env,url.searchParams.get('siteId')??''),clock(),range).list()));

@@ -103,9 +103,10 @@ flags, private state, deployment inputs and remote limitations.
 
 ## Work on this foundation
 
-Choose and verify the edition UX before adding product functionality. This
-source includes minimal real owner/operator auth, D1 and local development
-outbox mail. It has no product domain or background jobs.
+Vane's product code lives in `src/vane`. It uses native operator auth, D1 and
+the local development outbox. Its Worker also runs scheduled exports, reports,
+alerts and other analytics jobs. For a business adaptation, start with
+[Vane's customization guide](CUSTOMIZING.md) and verify the installed app flows.
 
 When adding private HTTP routes or Start functions, reuse native sessions and
 enforce authorization in every server function handler, including direct

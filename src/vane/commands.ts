@@ -1,5 +1,6 @@
 import { allow, atomic, day, everySite, inScope, insist, role, rows, site, statement, uid, type Actor, type Env, type Site } from './core'
 import { cleanSite } from './privacy'
+import { customization } from './customization'
 import { eraseSite } from './movein/index'
 import { deletionFence } from './deletion-fence'
 import { auditSql, auditStatement } from './audit'
@@ -16,6 +17,17 @@ function analystChange(value:Site,input:any) {
  for(const key of ['funnels','eventDefinitions','propertyNames','propertySources'])if(key in input)config[key]=input[key];
  return {name:value.name,origin:value.origin,config};
 }
+// Site categories are configuration on the same reviewed proposal as collection settings.
+function proposedSite(input:any,current?:Site) {
+ const config=input.config??input;
+ const category=config.siteCategory??current?.config.siteCategory;
+ if(category!==current?.config.siteCategory) {
+  const field=customization.siteCategory;
+  insist(field&&(category===''||field.options.includes(category)),'site_category',`Choose an option for ${field?.label??'site category'}.`);
+ }
+ const timeZone=config.timeZone??(current?undefined:customization.defaultSiteTimeZone);
+ return cleanSite({...input,config:{...config,siteCategory:category,timeZone}});
+}
 // The command API is the agent door: proposals it prepares are audited as agent actions.
 export async function prepare(env:Env,actor:Actor,command:string,input:any,channel:'app'|'command API'|`key:${string}`,definitionEvidence?:{name:string;callSites:{url:string;at:number;kind:string;rewrite:string}[]}[],instrumentationApproval?:{diffHash:string;files:string[]}) {
  allow(actor,'analyst');
@@ -26,8 +38,8 @@ export async function prepare(env:Env,actor:Actor,command:string,input:any,chann
  if(actor.access==='analyst')insist(command==='site.configure','forbidden','An analyst prepares only goal, funnel and no-code event changes.',403);
  if(command==='site.create')everySite(actor);else inScope(actor,String(input.siteId));
  let payload:any;
- if(command==='site.create')payload={...cleanSite(input),siteId:uid()};
- else { const value=await site(env,String(input.siteId)); payload={siteId:value.id,version:value.version,...(command==='site.configure'?cleanSite(actor.access==='analyst'?analystChange(value,input):input):{})}; }
+ if(command==='site.create')payload={...proposedSite(input),siteId:uid()};
+ else { const value=await site(env,String(input.siteId)); payload={siteId:value.id,version:value.version,...(command==='site.configure'?proposedSite(actor.access==='analyst'?analystChange(value,input):input,value):{})}; }
  if(instrumentationApproval){allow(actor,'owner');payload.instrumentationApproval=instrumentationApproval}
  if(definitionEvidence?.length)payload.definitionEvidence=definitionEvidence;
  const id=uid();

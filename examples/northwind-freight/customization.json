@@ -1,0 +1,9 @@
+{
+  "sitesDescription": "Compare activity on your freight quote, driver recruiting and customer portal sites.",
+  "reportDescription": "Northwind Freight uses website activity to improve freight quote requests and driver applications.",
+  "siteCategory": {
+    "label": "Business area",
+    "options": ["Freight quotes", "Driver recruiting", "Customer portal"]
+  },
+  "defaultSiteTimeZone": "America/New_York"
+}

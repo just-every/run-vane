@@ -75,6 +75,13 @@ and excluded pages are invisible, so
 Vane does not claim complete traffic coverage or inferred causes. Non-browser
 senders can spoof the public collector. There is no fixed daily page-load admission ceiling. Storage capacity is shown in History, with a warning from 80% and choices to shorten raw retention or schedule a warehouse export. The 10-million/month and 500/second target remains unproven; see [collection scale](docs/collection-scale.md).
 
+## Adapt Vane for your business
+
+Use the [customization guide](CUSTOMIZING.md) to change the installed brand and
+wording, add a category to your site directory, or set the reporting time zone
+for new sites. [Northwind Freight](examples/northwind-freight/README.md) is a
+runnable example for a regional haulier.
+
 ## Import, undo and portability
 
 The first move-in kit accepts **Umami v2 Events API** JSON pages. Read

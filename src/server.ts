@@ -42,7 +42,9 @@ import { lobbyResponse } from './base/lobby'
 import { setupStateResponse } from './base/setup-state'
 import { authResponse, runtimeBindings, type Bindings } from './auth.server'
 import { identity } from './identity'
+import { brandCssResponse, installedTheme } from './vane/installed-brand'
 
+const installedIdentity = { ...identity, theme: installedTheme.href }
 const api = new Hono<{ Bindings: Bindings }>()
 api.get('/health', (context) => context.json({ status: 'ok', ...deploymentHealth(context.env) }))
 
@@ -64,7 +66,7 @@ export default withDemo({
     if (proxied) request = proxied.request as typeof request
     const clocked = await clockResponse(request, runtimeBindings(env))
     if (clocked) return clocked
-    const asset = await staticAssetResponse(request, env)
+    const asset = brandCssResponse(request) ?? await staticAssetResponse(request, env)
     if (asset) return asset
     const custom = await customEventResponse(request, env)
     if (custom) return custom
@@ -107,7 +109,7 @@ export default withDemo({
     // Local dev serves the saved origin's data at its own port (RER_DEV_ORIGIN).
     const state = await setupStateResponse(request, runtimeBindings(env))
     if (state) return state
-    const lobby = await lobbyResponse(request, runtimeBindings(env), identity)
+    const lobby = await lobbyResponse(request, runtimeBindings(env), installedIdentity)
     if (lobby) return lobby
     return rejectedResponse(request, await dispatch(request, () => api.fetch(request, env, execution), async () => noTransform(await start.fetch(request))))
   },
