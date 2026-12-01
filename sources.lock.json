@@ -215,7 +215,7 @@
       "executable": false
     },
     "docs/agents.md": {
-      "sha256": "fa8ad3ff28c79b5eb0d56e6808ab40c45c6fb7ec233a84262fd737789e5c5f09",
+      "sha256": "6ff6afce2dbd5d274bbe2e91083510a3d3657f87b10e4a645c525e4c84aa98a7",
       "executable": false
     },
     "docs/approvals.md": {
@@ -239,7 +239,7 @@
       "executable": false
     },
     "docs/first-party-proxy.md": {
-      "sha256": "bf188ee9910bf8be13354cc7de5c0e12350ccb1b12e613f9b7646a11899a9fcf",
+      "sha256": "9c69d7f92ce5510efb2ff8d7ebfb358a445d2288dc26fcf70d160d778d44d412",
       "executable": false
     },
     "docs/getting-started.md": {
@@ -283,7 +283,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "9a7d7509d9304742bf71ab55b30616e040e0da658ec3046e9971ee088c8a0806",
+      "sha256": "d1ac50e57e56668321124a8248da6783e04a451becfe5693889b368ad6e206c0",
       "executable": false
     },
     "migrations/core/0001_owner.sql": {
@@ -712,6 +712,10 @@
     },
     "migrations/core/0121_business_retired.sql": {
       "sha256": "1bfc79bfe6432e03a4eba9843ab10fae6a501e7ac5b9fd98caf42054c9f36c0c",
+      "executable": false
+    },
+    "migrations/core/0122_vane_redirect_rules.sql": {
+      "sha256": "e5571b9e402aa7c0a19922c2961b7c946b4ea374950d0041e9aabdac66ed7804",
       "executable": false
     },
     "ONBOARDING.md": {
@@ -1259,7 +1263,7 @@
       "executable": false
     },
     "scripts/installer/portability-policy.mjs": {
-      "sha256": "f043e1e62e454140a01f96b1ff5355475db2ce2abeb4c4762e4fc002478407e5",
+      "sha256": "09af615a5acd729e405928ca7ac25b65bf939a4cf0519fe9f67011609055ef3c",
       "executable": false
     },
     "scripts/installer/portability.mjs": {
@@ -3587,7 +3591,7 @@
       "executable": false
     },
     "src/vane/agent/drafts.ts": {
-      "sha256": "d8b8df6d9ab0fb1d10618a7a353e128a7ec7a2d1be03a3b94a09c57512e02bc9",
+      "sha256": "37fbaf5ebcbb114a0ce728c64241b383ce1a21802bd239741cc0ef39487d8925",
       "executable": false
     },
     "src/vane/agent/growth.ts": {
@@ -3599,7 +3603,7 @@
       "executable": false
     },
     "src/vane/agent/redirects.ts": {
-      "sha256": "be86e36b62fff748d4f5c88bdd7fa8b6ebc879f1abfc6cfe5cf9ef607f116f42",
+      "sha256": "3a0e5076bd1d4cd62ccc7930a5cc7a78026c39a71e761d1ad4ac231501619e30",
       "executable": false
     },
     "src/vane/agent/results.ts": {
@@ -3755,7 +3759,7 @@
       "executable": false
     },
     "src/vane/archive.ts": {
-      "sha256": "1d4bc920c1d8d4d776f2b76b4f161d41e01836d1c17a04087687ef01537c9389",
+      "sha256": "c31c0d7a47a947e78cd69f911ee35af094cb03da1fd1f1ad8f616a4fc261c8c0",
       "executable": false
     },
     "src/vane/ask/answer.ts": {
@@ -4075,7 +4079,7 @@
       "executable": false
     },
     "src/vane/inventory.ts": {
-      "sha256": "3dd0a09df8a114f2652368ec2d61b43e9008560359f86cee772db49f689fe8bb",
+      "sha256": "ee3feb57d0132259650983c233335741d2287c3bd90edb37a2e3c423d358bdf5",
       "executable": false
     },
     "src/vane/journeys.ts": {
@@ -4307,7 +4311,7 @@
       "executable": false
     },
     "src/vane/proxy/templates/next-redirect.ts": {
-      "sha256": "f8a39e159823001d76b614aa3b20ffb8134e06015242d442800796abfac07f4e",
+      "sha256": "7d53bc6f1526a8cc4dd9f95415e94957f4da34a4b964c902523c82d37feac37a",
       "executable": false
     },
     "src/vane/proxy/templates/platforms.ts": {
@@ -4695,7 +4699,7 @@
       "executable": false
     },
     "src/vane/views/redirects.ts": {
-      "sha256": "82c31f99fada96ca1c3e2494034420dd8a61918c1435b73f3fe141c8a5b6f48a",
+      "sha256": "e7c0a3f5bf2aa26cdcd68eabef096ce7fc3458658a861a03fd017cb37dc29782",
       "executable": false
     },
     "src/vane/views/report-settings.ts": {
@@ -5019,7 +5023,7 @@
       "executable": false
     },
     "tests/proxy-next.journey.mjs": {
-      "sha256": "a7ad413daa04267216fc760fdb2d45d3ddc4b48b308a8a592bd714497a947037",
+      "sha256": "9caee05df2c97676e0cff3de6c6da126395fe84451fde67df2746e030cc6fb4c",
       "executable": false
     },
     "tests/proxy.test.mjs": {

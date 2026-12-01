@@ -107,7 +107,7 @@ function reverse(request, response, target, headers) {
   })
 }
 
-test('INSTALL-006: downloaded Next setup rewrites real browser script, config and collect into one private proxy pageview', {
+test('INSTALL-006 and AGENT-003: downloaded production Next setup tracks pageviews and serves only approved, live-verified redirects', {
   timeout: 420_000,
 }, async t => {
   assert.notEqual(process.env.GITHUB_EVENT_NAME, 'push', 'Run the production Next journey outside push Verify')
@@ -121,12 +121,16 @@ test('INSTALL-006: downloaded Next setup rewrites real browser script, config an
     await rm(scratch, { recursive: true, force: true })
     if (failures.length) throw new AggregateError(failures, 'Journey cleanup failed')
   })
-  let a, siteId, siteOrigin, scriptTag, nextOrigin
+  let a, siteId, siteOrigin, nextOrigin, ruleFeedAvailable = true
   const workerDoors = [], browserDoors = []
   const upstream = createServer(serve(async (request, response) => {
     assert.ok(a, 'Only the actual initialized Worker answers installation HTTP')
     workerDoors.push({ path: request.url, ip: request.headers['x-vane-proxy-ip'], authenticated: Boolean(request.headers.authorization),
       cookie: request.headers.cookie, ua: request.headers['user-agent'] })
+    if (request.url.endsWith('/redirects') && !ruleFeedAvailable) {
+      response.writeHead(503).end()
+      return
+    }
     const body = []
     for await (const bytes of request) body.push(bytes)
     const result = await a.request(request.url, { method: request.method, headers: request.headers,
@@ -141,6 +145,7 @@ test('INSTALL-006: downloaded Next setup rewrites real browser script, config an
   await a.clock(Date.parse('2026-10-05T12:00:00Z'))
 
   const website = createServer(serve(async (request, response) => {
+    if (request.url.startsWith('/api/vane-forward/')) { response.writeHead(404).end(); return }
     if (request.url.startsWith(prefix + '/')) {
       const socketIP = request.socket.remoteAddress
       assert.ok(socketIP, 'Attest the accepted TCP socket, never a fixture address or forwarded browser header')
@@ -151,14 +156,13 @@ test('INSTALL-006: downloaded Next setup rewrites real browser script, config an
       // Next is private loopback. The public site's Host and Origin stay intact.
       return reverse(request, response, nextOrigin, headers)
     }
-    if (request.url !== '/pricing') { response.writeHead(404); response.end(); return }
-    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
-      'content-security-policy': "default-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'" })
-    response.end('<!doctype html><html lang="en"><meta charset="utf-8"><title>synthetic-vane-1</title><h1>Pricing</h1>' + scriptTag + '</html>')
+    return reverse(request, response, nextOrigin, request.headers)
   }, errors))
   siteOrigin = 'http://localhost:' + await listen(website)
   cleanup.push(() => closeServer(website))
-  siteId = await a.addSite({ name: 'synthetic-vane-1', origin: siteOrigin, paths: [], goals: {}, consent: 'not-required' })
+  // Let the Worker's probe reach the real public ingress through Miniflare's outbound binding.
+  a.fixtureSites[siteOrigin] = request => fetch(request.url, { method: request.method, redirect: 'manual' })
+  siteId = await a.addSite({ name: 'synthetic-vane-1', origin: siteOrigin, paths: [], goals: {}, consent: 'not-required', autoEvents: ['404'] })
   const created = await a.post('/api/vane/proxy-connections', {
     operation: 'proxy.create', siteId, hostname: 'localhost', mode: 'external', publicPrefix: prefix,
   }, a.owner)
@@ -171,7 +175,6 @@ test('INSTALL-006: downloaded Next setup rewrites real browser script, config an
   assert.equal(downloaded.status, 200)
   const setup = await downloaded.json()
   assert.ok(!JSON.stringify(setup).includes(credential), 'Setup contains no server credential')
-  scriptTag = setup.scriptTag
   const project = join(scratch, 'website')
   await mkdir(project)
   // Every downloaded byte is used unchanged, including route, adapter and config.
@@ -184,6 +187,17 @@ test('INSTALL-006: downloaded Next setup rewrites real browser script, config an
   await writeFile(join(project, 'package.json'), JSON.stringify({ private: true, type: 'module', dependencies }))
   await mkdir(join(project, 'app'), { recursive: true })
   await writeFile(join(project, 'app/layout.js'), 'export default function RootLayout({ children }) { return <html lang="en"><body>{children}</body></html> }\n')
+  for (const [path, title, status] of [['pricing', 'Pricing', 200], ['pricng', 'Not found', 404]]) {
+    await mkdir(join(project, 'app', path))
+    const html = '<!doctype html><meta charset="utf-8"><title>' + title + '</title><h1>' + title + '</h1>'
+      + (status === 404 ? '<meta name="vane-404">' : '') + setup.scriptTag
+    await writeFile(join(project, 'app', path, 'route.js'), `export function GET() {
+      return new Response(${JSON.stringify(html)}, { status: ${status}, headers: {
+        'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
+        'content-security-policy': "default-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'"
+      } });
+    }\n`)
+  }
   const next = await runtime(scratch, t)
   await symlink(join(next.root, 'node_modules'), join(project, 'node_modules'), 'dir')
   const env = { ...process.env, NEXT_TELEMETRY_DISABLED: '1' }
@@ -243,7 +257,6 @@ test('INSTALL-006: downloaded Next setup rewrites real browser script, config an
   assert.ok(requests.every(request => new URL(request.url).origin === siteOrigin), 'Browser uses only first-party network requests')
   assert.ok(requests.every(request => !JSON.stringify(request).includes(credential)), 'Server credential never reaches browser requests')
   assert.ok(![await script.text(), await config.text(), await collect.text(), await page.content()].some(body => body.includes(credential)))
-  await context.close()
   assert.deepEqual(errors, [], 'Real network edges complete without hidden errors')
   const summary = await a.request('/api/vane/summary?' + new URLSearchParams({ siteId, from: '2026-10-05', to: '2026-10-06' }), { headers: { cookie: a.owner } })
   assert.equal(summary.status, 200)
@@ -259,4 +272,89 @@ test('INSTALL-006: downloaded Next setup rewrites real browser script, config an
   assert.ok(!stored.includes(userAgent) && !stored.includes(credential), 'Raw UA and raw credential are absent from custody')
   assert.equal(dump.vane_events.filter(event => event.site_id === siteId && event.kind === 'pageview' && event.path === '/pricing' && event.transport === 'proxy').length, 1)
   t.diagnostic('Actual Next build/start + unchanged downloaded rewrite/handler/adapter + TCP ingress + Worker: script/config 200, collect 202; proxy=1/direct=0; no raw visitor metadata or credential stored. Nginx binary not exercised.')
+
+  const from = '2026-10-05', to = '2026-10-06', source = '/pricng', destination = '/pricing'
+  const range = new URLSearchParams({ siteId, from, to })
+  const owner = { headers: { cookie: a.owner } }
+  const readReport = async () => (await a.request('/api/vane/summary?' + range, owner)).json()
+  const redirectNotes = async () => (await readReport()).annotations.filter(note => note.kind === 'agent-change')
+  const getLive = () => fetch(siteOrigin + source, { redirect: 'manual' })
+  const feed = '/api/vane/proxy/' + connection.id + '/redirects'
+  assert.equal((await a.request(feed)).status, 401, 'The rules are server-only')
+  for (let i = 0; i < 2; i++) {
+    const recorded = page.waitForResponse(response => response.url() === siteOrigin + prefix + '/event')
+    assert.equal((await page.goto(siteOrigin + source)).status(), 404)
+    assert.equal((await recorded).status(), 202)
+  }
+  assert.equal((await readReport()).automaticEvents.find(row => row.kind === '404' && row.label === source).count, 2)
+
+  const admin = await browser.newContext()
+  cleanup.push(() => admin.close())
+  await admin.addCookies(a.owner.split('; ').map(pair => {
+    const separator = pair.indexOf('=')
+    return { name: pair.slice(0, separator), value: pair.slice(separator + 1), url: installationOrigin }
+  }))
+  const review = await admin.newPage()
+  const reportUrl = installationOrigin + '/app/sites/' + siteId + '?from=' + from + '&to=' + to
+  await review.goto(reportUrl)
+  await review.getByRole('link', { name: 'Draft a redirect' }).click()
+  assert.equal(await review.getByLabel('Broken path').inputValue(), source)
+  await review.getByRole('button', { name: 'Draft redirect', exact: true }).click()
+  const draftId = new URL(review.url()).hash.replace('#redirect-', '')
+  const reviewed = review.locator('#redirect-' + draftId)
+  assert.equal(await reviewed.getByRole('heading').textContent(), 'Redirect /pricng to /pricing')
+  assert.match(await reviewed.textContent(), /Draft awaiting owner approval.*2 recorded 404 events/s)
+  assert.equal((await getLive()).status, 404, 'Drafts leave the broken URL untouched')
+  assert.deepEqual(await redirectNotes(), [])
+
+  const approval = { siteId, id: draftId, target: 'nextjs', approved: true }
+  assert.equal((await a.post('/api/vane/agent/ship', { ...approval, approved: false }, a.owner)).status, 409)
+  assert.equal((await a.post('/api/vane/agent/ship', approval)).status, 401)
+  const viewer = await a.invite('redirect-viewer@example.test', 'member')
+  assert.equal((await a.post('/api/vane/agent/ship', approval, viewer)).status, 403)
+  const otherSiteId = await a.addSite({ origin: 'https://other.example' })
+  assert.equal((await a.post('/api/vane/agent/ship', { ...approval, siteId: otherSiteId }, a.owner)).status, 404)
+  assert.equal((await a.post('/api/vane/agent/draft', { siteId, source, destination: '//other.example/pricing', connectionId: connection.id, target: 'nextjs', from, to }, a.owner)).status, 400)
+  await reviewed.getByRole('button', { name: 'Approve and publish redirect' }).click()
+  assert.match(await reviewed.textContent(), /Approved · awaiting live verification/)
+  const live = await getLive()
+  assert.equal(live.status, 307)
+  assert.equal(live.headers.get('location'), siteOrigin + destination)
+  assert.equal(live.headers.get('cache-control'), 'no-store')
+  const queryVisit = await fetch(siteOrigin + source + '?ref=fixture', { redirect: 'manual' })
+  assert.equal(queryVisit.headers.get('location'), siteOrigin + destination, 'The original query is discarded')
+  assert.deepEqual(await redirectNotes(), [], 'Approval alone adds no chart annotation')
+  const pricing = page.waitForResponse(response => response.url() === siteOrigin + prefix + '/collect')
+  assert.equal((await page.goto(siteOrigin + source)).status(), 200)
+  assert.equal(page.url(), siteOrigin + destination)
+  assert.equal((await pricing).status(), 202)
+  assert.equal((await readReport()).automaticEvents.find(row => row.kind === '404' && row.label === source).count, 2)
+
+  const verify = () => a.post('/api/vane/agent/redirect/verify', { siteId, id: draftId }, a.owner)
+  ruleFeedAvailable = false
+  assert.equal((await getLive()).status, 404, 'An unavailable rule feed uses ordinary Next routing')
+  assert.equal((await verify()).status, 409)
+  assert.deepEqual(await redirectNotes(), [], 'A failed live check adds no annotation')
+  ruleFeedAvailable = true
+  await reviewed.getByRole('button', { name: 'Verify live redirect' }).click()
+  assert.match(await reviewed.textContent(), /Live redirect verified/)
+  assert.equal((await verify()).status, 200, 'Repeating verification is safe')
+  assert.deepEqual((await redirectNotes()).map(note => [note.day, note.text]), [[from, 'Redirect verified: /pricng → /pricing']])
+  await review.goto(reportUrl)
+  assert.equal(await review.getByRole('list', { name: 'Chart annotations' }).locator('[data-annotation-kind="agent-change"]').count(), 1)
+  assert.equal(await review.locator('line.vane-chart-annotation').filter({ hasText: 'Redirect verified: /pricng → /pricing' }).count(), 1)
+  assert.ok(!Object.hasOwn((await a.archive()).payload.tables, 'vane_redirect_rules'), 'History exports carry no live redirect authority')
+
+  await a.clock(Date.parse('2027-03-01T12:00:00Z'))
+  assert.equal((await a.form({ operation: 'history.retention', siteId }, a.owner)).status, 303)
+  const work = await a.request('/api/vane/agent/work?' + new URLSearchParams({ siteId, id: draftId }), owner)
+  assert.deepEqual(await work.json(), [], 'Expired analytics evidence is removed')
+  assert.equal((await getLive()).status, 307, 'Approved routing survives evidence retention')
+
+  assert.equal((await a.post('/api/vane/agent/redirect/revoke', { siteId, id: draftId }, a.owner)).status, 200)
+  assert.equal((await getLive()).status, 404, 'Revocation takes effect on the next page request')
+  assert.equal((await redirectNotes()).length, 1, 'The chart preserves the verified history')
+  assert.ok(workerDoors.filter(door => door.path === feed).every(door => door.authenticated && !door.ip && !door.cookie))
+  assert.deepEqual(errors, [], 'Real network edges complete without hidden errors')
+  await context.close()
 })

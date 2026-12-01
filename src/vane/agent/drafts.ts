@@ -8,14 +8,15 @@ import { managedConnection } from '../proxy/connections'
 import { redirectPath } from '../proxy/redirect-path'
 import { redactPath } from '../paths'
 import { localDay } from '../visitors'
-import { activeRedirects, redirectLimit } from './redirects'
+import { activeRedirects, redirectLimit, type RedirectRule } from './redirects'
 export async function agentSite(env:Env,actor:Actor,id:string){allow(actor,'owner');inScope(actor,id);return site(env,id)}
 export async function work(env:Env,actor:Actor,siteId:string,id?:string){
  await agentSite(env,actor,siteId)
  const records=(await rows<any>(env,'SELECT * FROM vane_agent_work WHERE site_id=? AND (? IS NULL OR id=?) ORDER BY at DESC,id LIMIT 100',siteId,id??null,id??null)).map(({payload_json,...r})=>({...r,...JSON.parse(payload_json)}))
- if(!records.some(r=>r.kind==='brief'))return records
- const dismissed=new Set((await rows<{type:string}>(env,'SELECT type FROM vane_agent_dismissals WHERE site_id=?',siteId)).map(r=>r.type))
- return records.map(r=>r.kind==='brief'?visibleBrief(r,dismissed):r)
+ const redirectIds=records.filter(r=>r.kind==='redirect').map(r=>r.id)
+ const rules=redirectIds.length?await rulesFor(env,siteId,redirectIds):new Map<string,RedirectRule>()
+ const dismissed=new Set(records.some(r=>r.kind==='brief')?(await rows<{type:string}>(env,'SELECT type FROM vane_agent_dismissals WHERE site_id=?',siteId)).map(r=>r.type):[])
+ return records.map(r=>r.kind==='brief'?visibleBrief(r,dismissed):r.kind==='redirect'?{...r,...ruleState(rules.get(r.id))}:r)
 }
 export async function saveWork(env:Env,actor:Actor,p:{siteId:string;kind:string;from:string;to:string;payload:any},id=uid(),fence?:{value:Site;stamp:number}) {
  const value=fence?.value??await agentSite(env,actor,p.siteId),stamp=fence?.stamp??await agentHistoryStamp(env,value.id)
@@ -35,15 +36,43 @@ export async function draftChange(env:Env,actor:Actor,p:any,fence?:{value:Site;s
 export async function refuseShipping(env:Env,actor:Actor,p:any){await agentSite(env,actor,String(p.siteId??''));insist(false,'grant_unavailable','No shipping grant exists for these change drafts. Pane, Webflow, Mango and ad writes are unavailable; instrumentation GitHub approval permits its exact script diff only.',409)}
 
 interface RedirectDraft {
- source:string; destination:string; connectionId:string; siteOrigin:string; events:number
+ source:string; destination:string; connectionId:string; siteOrigin:string; events?:number
  title:string; effect:string; guardrail:string; measurement:string; target:'nextjs'
  state:'draft-only'|'approved'|'verified'|'revoked'; approvedBy?:string; verifiedAt?:number
+}
+
+function ruleState(rule?:RedirectRule|null):Pick<RedirectDraft,'state'|'verifiedAt'|'approvedBy'> {
+ if(!rule)return {state:'draft-only'}
+ return {state:rule.revoked_at!==null?'revoked':rule.verified_at!==null?'verified':'approved',verifiedAt:rule.verified_at??undefined,approvedBy:rule.approved_by}
+}
+
+async function rulesFor(env:Env,siteId:string,ids:string[],includeLive=false) {
+ const rules=await rows<RedirectRule>(env,`SELECT * FROM vane_redirect_rules WHERE site_id=?
+  AND (id IN (SELECT value FROM json_each(?)) OR (? AND revoked_at IS NULL))`,siteId,JSON.stringify(ids),Number(includeLive))
+ return new Map(rules.map(rule=>[rule.id,rule]))
+}
+
+function redirectPlan(source:string,destination:string) {
+ return {title:`Redirect ${source} to ${destination}`,effect:'Send visitors on the broken URL to the intended page.',
+  guardrail:'Keep the destination reachable on the same site.',measurement:'Check the live redirect, then compare 404 events on the original path.'}
+}
+
+function publishedDraft(rule:RedirectRule):RedirectDraft {
+ return {...redirectPlan(rule.source,rule.destination),source:rule.source,destination:rule.destination,
+  connectionId:rule.connection_id,siteOrigin:rule.site_origin,target:'nextjs',...ruleState(rule)}
 }
 
 export async function redirectHistory(env:Env,actor:Actor,siteId:string) {
  await agentSite(env,actor,siteId)
  const records=await rows<{id:string;payload_json:string}>(env,"SELECT id,payload_json FROM vane_agent_work WHERE site_id=? AND kind='redirect' ORDER BY at DESC,id LIMIT 100",siteId)
- return records.map(row=>({id:row.id,...JSON.parse(row.payload_json) as RedirectDraft}))
+ const rules=await rulesFor(env,siteId,records.map(row=>row.id),true)
+ const drafts=records.map(row=>{
+  const state=ruleState(rules.get(row.id))
+  rules.delete(row.id)
+  return {id:row.id,...JSON.parse(row.payload_json) as RedirectDraft,...state}
+ })
+ // Published routing outlives the traffic evidence from which it was drafted.
+ return [...drafts,...Array.from(rules.values(),rule=>({id:rule.id,...publishedDraft(rule)}))]
 }
 
 async function redirectConnection(env:Env,actor:Actor,value:Site,connectionId:string) {
@@ -85,9 +114,7 @@ async function draftRedirect(env:Env,actor:Actor,p:any) {
   destination=matches[0].path
  }
  insist(clean(destination)&&destination!==source,'redirect_path','Choose a different same-site page path without a query or fragment.')
- const payload:RedirectDraft={source,destination,connectionId:c.id,siteOrigin:value.origin,events:n,title:`Redirect ${source} to ${destination}`,
-  effect:'Send visitors on the broken URL to the intended page.',guardrail:'Keep the destination reachable on the same site.',
-  measurement:'Check the live redirect, then compare 404 events on the original path.',target:'nextjs',state:'draft-only'}
+ const payload:RedirectDraft={source,destination,connectionId:c.id,siteOrigin:value.origin,events:n,...redirectPlan(source,destination),target:'nextjs',state:'draft-only'}
  return saveWork(env,actor,{siteId:value.id,kind:'redirect',from,to,payload},uid(),{value,stamp})
 }
 
@@ -101,55 +128,62 @@ async function probe(origin:string,path:string) {
 
 export async function changeRedirect(env:Env,actor:Actor,p:{siteId?:string;id?:string},intent:'approved'|'verified'|'revoked') {
  const value=await agentSite(env,actor,String(p.siteId??'')),stamp=await agentHistoryStamp(env,value.id)
- const id=String(p.id??''),read=()=>env.DB.prepare("SELECT payload_json FROM vane_agent_work WHERE id=? AND site_id=? AND kind='redirect'").bind(id,value.id).first<string>('payload_json')
- const old=await read()
- insist(old,'redirect_draft','Choose a redirect draft for this site.',404)
- const draft=JSON.parse(old) as RedirectDraft
- const complete=(current:RedirectDraft)=>current.state===intent || (intent==='approved'&&current.state==='verified')
- if(complete(draft))return {id,siteId:value.id,...draft}
- insist(intent==='approved'?draft.state==='draft-only':draft.state==='approved'||intent==='revoked'&&draft.state==='verified',
-  'redirect_state','Approve the exact draft before verifying or revoking its redirect.',409)
- const guards=[agentCommitGuard(env,value,stamp),statement(env,`INSERT INTO vane_guard(value) SELECT EXISTS(
-  SELECT 1 FROM vane_agent_work WHERE id=? AND site_id=? AND payload_json=?)`,id,value.id,old)]
+ const id=String(p.id??'')
+ const read=()=>env.DB.prepare('SELECT * FROM vane_redirect_rules WHERE id=? AND site_id=?').bind(id,value.id).first<RedirectRule>()
+ const [rule,saved]=await Promise.all([read(),env.DB.prepare("SELECT payload_json FROM vane_agent_work WHERE id=? AND site_id=? AND kind='redirect'").bind(id,value.id).first<string>('payload_json')])
+ insist(saved||rule,'redirect_draft','Choose a redirect draft for this site.',404)
+ const result=(r:RedirectRule)=>({id,siteId:value.id,...(saved?JSON.parse(saved) as RedirectDraft:publishedDraft(r)),...ruleState(r)})
+ const complete=(r:RedirectRule)=>{
+  const {state}=ruleState(r)
+  return state===intent||intent==='approved'&&state==='verified'
+ }
+ if(rule&&complete(rule))return result(rule)
+ insist(intent==='approved'?!rule:rule&&rule.revoked_at===null,'redirect_state','Approve the exact draft before verifying or revoking its redirect.',409)
+ const draft=rule?publishedDraft(rule):JSON.parse(saved!) as RedirectDraft
+ const guards=[agentCommitGuard(env,value,stamp)]
  if(intent!=='revoked') {
   const c=await redirectConnection(env,actor,value,draft.connectionId)
   insist(draft.siteOrigin===value.origin,'redirect_connection','The site origin changed. Prepare a new draft.',409)
   insist(redirectPath(draft.source,c.public_prefix)&&redirectPath(draft.destination,c.public_prefix),'redirect_path','The stored paths are no longer eligible.')
   guards.push(statement(env,`INSERT INTO vane_guard(value) SELECT EXISTS(SELECT 1 FROM vane_proxy_connections
    WHERE id=? AND site_id=? AND revoked_at IS NULL)`,c.id,value.id))
+  if(rule)insist(rule.approved_by===actor.id,'redirect_approval','The previous owner’s approval no longer applies. Prepare a new draft.',409)
   const [source,target]=await Promise.all([probe(value.origin,draft.source),probe(value.origin,draft.destination)])
   insist(target?.ok,'redirect_destination','The destination must answer successfully on this site.',409)
   if(intent==='approved'){
    if(source?.status!==404) {
     const latest=await read()
-    if(latest&&complete(JSON.parse(latest)))return {id,siteId:value.id,...JSON.parse(latest) as RedirectDraft}
+    if(latest&&complete(latest))return result(latest)
     insist(false,'redirect_source','The source must still answer HTTP 404 before approval.',409)
    }
-   guards.push(statement(env,`INSERT INTO vane_guard(value) SELECT COUNT(*)<? AND NOT COALESCE(MAX(
-    json_extract(w.payload_json,'$.source') IN (?,?) OR json_extract(w.payload_json,'$.destination')=?),0)
-    FROM vane_agent_work w JOIN vane_proxy_connections c ON c.site_id=w.site_id
-    WHERE w.site_id=? AND c.site_origin=? AND ${activeRedirects}`,redirectLimit,draft.source,draft.destination,draft.source,value.id,value.origin))
-   draft.approvedBy=actor.id
+   guards.push(statement(env,`INSERT INTO vane_guard(value) SELECT COUNT(*)<? AND NOT COALESCE(MAX(r.source IN (?,?) OR r.destination=?),0)
+    FROM vane_redirect_rules r JOIN vane_proxy_connections c ON c.id=r.connection_id AND c.site_id=r.site_id
+    WHERE r.site_id=? AND r.site_origin=? AND ${activeRedirects}`,redirectLimit,draft.source,draft.destination,draft.source,value.id,value.origin))
   }else{
    const expected=new URL(draft.destination,value.origin).href
    insist(source?.status===307&&(source.location===expected||source.location===draft.destination),
     'redirect_unverified','The live URL did not return the approved redirect. Check your Next.js setup and try again.',409)
   }
  }
- draft.state=intent
  const at=clock()
- if(intent==='verified')draft.verifiedAt=at
+ const next:RedirectRule={id,site_id:value.id,connection_id:draft.connectionId,site_origin:draft.siteOrigin,
+  source:draft.source,destination:draft.destination,approved_by:rule?.approved_by??actor.id,approved_at:rule?.approved_at??at,
+  verified_at:intent==='verified'?at:rule?.verified_at??null,revoked_at:intent==='revoked'?at:null}
+ if(rule)guards.push(statement(env,`INSERT INTO vane_guard(value) SELECT EXISTS(SELECT 1 FROM vane_redirect_rules
+  WHERE id=? AND site_id=? AND verified_at IS ? AND revoked_at IS NULL)`,id,value.id,rule.verified_at))
+ const write=rule?statement(env,'UPDATE vane_redirect_rules SET verified_at=?,revoked_at=? WHERE id=? AND site_id=?',next.verified_at,next.revoked_at,id,value.id)
+  :statement(env,`INSERT INTO vane_redirect_rules(id,site_id,connection_id,site_origin,source,destination,approved_by,approved_at) VALUES(?,?,?,?,?,?,?,?)`,
+   id,value.id,draft.connectionId,draft.siteOrigin,draft.source,draft.destination,actor.id,at)
  try {
-  await atomic(env,actor,[...guards,
-   statement(env,'UPDATE vane_agent_work SET payload_json=? WHERE id=? AND site_id=?',JSON.stringify(draft),id,value.id),
+  await atomic(env,actor,[...guards,write,
    auditStatement(env,actor.id,`agent.redirect.${intent}`,value.id,id),
    ...(intent==='verified'?[statement(env,"INSERT INTO vane_annotations(id,site_id,day,kind,text,url,author,at) VALUES(?,?,?,'agent-change',?,?,?,?)",
     'redirect:'+id,value.id,localDay(at,value.config.timeZone??'UTC'),`Redirect verified: ${draft.source} → ${draft.destination}`,new URL(draft.destination,value.origin).href,actor.id,at)]:[])])
  }catch(error){
   const latest=await read()
-  if(latest&&complete(JSON.parse(latest)))return {id,siteId:value.id,...JSON.parse(latest) as RedirectDraft}
+  if(latest&&complete(latest))return result(latest)
   if(error instanceof Error&&error.message.includes('CHECK constraint failed'))insist(false,'redirect_conflict','The draft, site or connection changed, or an active redirect conflicts. Refresh and review the current rules.',409)
   throw error
  }
- return {id,siteId:value.id,...draft}
+ return result(next)
 }

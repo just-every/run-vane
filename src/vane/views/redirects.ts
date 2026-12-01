@@ -14,12 +14,14 @@ export function redirectSettings(data:ViewData) {
   : '<p>Add a first-party proxy connection on this site’s primary origin and install its self-hosted Next.js setup to publish redirects.</p>'
  const drafts=(data.redirects??[]).map(d=>{
   const connected=connections.some(c=>c.id===d.connectionId)&&d.siteOrigin===site.origin
+  const ownerChanged=d.approvedBy!==undefined&&d.approvedBy!==data.actor.id
   const form=(action:string,label:string)=>`<form action="/app/action" method="post">${operation(action,site.id)}${hidden('id',d.id)}<button class="vane-secondary">${label}</button></form>`
   const state={'draft-only':'Draft awaiting owner approval',approved:'Approved · awaiting live verification',verified:'Live redirect verified',revoked:'Revoked'}[d.state]
-  return `<li id="redirect-${escape(d.id)}"><h3>${escape(d.title)}</h3><p>${state}${!connected&&d.state!=='revoked'?' · Connection unavailable':''}. ${d.events} recorded 404 events.</p>
+  const reason=d.state==='revoked'?'':ownerChanged?' · Approval ended with ownership transfer':!connected?' · Connection unavailable':''
+  return `<li id="redirect-${escape(d.id)}"><h3>${escape(d.title)}</h3><p>${state}${reason}.${d.events!==undefined?` ${d.events} recorded 404 events.`:''}</p>
    <dl><dt>Expected effect</dt><dd>${escape(d.effect)}</dd><dt>Guardrail</dt><dd>${escape(d.guardrail)}</dd><dt>Measurement</dt><dd>${escape(d.measurement)}</dd></dl>
    ${connected&&d.state==='draft-only'?form('redirect.approve','Approve and publish redirect'):''}
-   ${connected&&d.state==='approved'?form('redirect.verify','Verify live redirect'):''}
+   ${connected&&!ownerChanged&&d.state==='approved'?form('redirect.verify','Verify live redirect'):''}
    ${d.state==='approved'||d.state==='verified'?form('redirect.revoke','Revoke redirect'):''}</li>`
  })
  return `<div id="redirects">${panel('Broken URL redirects',`${draftForm}${drafts.length?`<ul class="vane-plain-list">${drafts.join('')}</ul>`:''}`)}</div>`

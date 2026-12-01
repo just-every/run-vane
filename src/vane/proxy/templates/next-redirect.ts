@@ -5,6 +5,7 @@ export function nextRedirectFile(input: ProxySetupInput) {
  return file('proxy.js',`import { NextResponse } from 'next/server';
 
 const settings = ${settings(input)};
+const site = new URL(settings.siteOrigin);
 const redirectPath = ${redirectPath.toString()};
 
 // Merge this into an existing Next.js proxy if the site already has one.
@@ -14,7 +15,8 @@ export async function proxy(request) {
  if (!credential || !['GET', 'HEAD'].includes(request.method) || path === '/' || !redirectPath(path, settings.publicPrefix)) return;
  // Only serve the registered public hostname. Use the configured origin for Location,
  // since Next can see the private listener as the request URL behind an ingress.
- if (!new Set([new URL(settings.siteOrigin).host, new URL(settings.siteOrigin).hostname]).has(request.headers.get('host'))) return;
+ const host = request.headers.get('host');
+ if (host !== site.host && host !== site.hostname) return;
  try {
   const response = await fetch(settings.installationOrigin + '/api/vane/proxy/' + settings.connectionId + '/redirects', {
    headers: { authorization: 'Bearer ' + credential },
@@ -24,7 +26,7 @@ export async function proxy(request) {
   const rules = await response.json();
   const rule = rules.find(rule => rule.source === path);
   if (!rule || rule.destination === path || !redirectPath(rule.destination, settings.publicPrefix)) return;
-  return NextResponse.redirect(new URL(rule.destination, settings.siteOrigin), {
+  return NextResponse.redirect(new URL(rule.destination, site), {
    status: 307, headers: { 'cache-control': 'no-store' }
   });
  } catch {
