@@ -171,7 +171,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "88bfa3b7a29663381be3f934fd3f1c8f7eb2976708eed7c0db9de27bfee2d5d7",
+      "sha256": "3f7116086e9a56c8aedd0f66b3d83af470cd1f64a1f47858abf36f2fbae1be10",
       "executable": false
     },
     "CLAUDE.md": {
@@ -835,7 +835,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "4ea33e4720373c09aa7f245736a9936f5ad0c8b4351906393cbaec874f783283",
+      "sha256": "178c85e81d344bbae0af5a55ac0b80cb66ae2cbcf128b0edb205b13358255631",
       "executable": false
     },
     "packaging.json": {
@@ -843,7 +843,7 @@
       "executable": false
     },
     "pnpm-lock.yaml": {
-      "sha256": "fdb69d0f9857ad1ced73eba123f8f19624387b394a0ab26ad825c77f687822b1",
+      "sha256": "7a0b492e3bae5c5947e8541240244de721ab6b2e86043892c1b266d2aa6f23c3",
       "executable": false
     },
     "public/apple-touch-icon.png": {
@@ -1159,7 +1159,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "981a9204ed7958901df8cd8a961400b59626176613678c17fbf6f301f96c941d",
+      "sha256": "ca6444340b2ea5cf43650d747c3bde982600db2a623bfb1ed01c99f43a4a9916",
       "executable": false
     },
     "rer-project.json": {
@@ -1407,7 +1407,7 @@
       "executable": false
     },
     "seed.json": {
-      "sha256": "5fc1ec94bab42880ac5560e1b3bdcb17ebe8c45aa683239f2ddb7dc24fc39d00",
+      "sha256": "81b4823ca8168fbe85f40c38e74ae048d4a0881506e80d626f64c971398ce7c7",
       "executable": false
     },
     "SOURCES.md": {
@@ -5003,7 +5003,7 @@
       "executable": false
     },
     "tests/demo.journey.mjs": {
-      "sha256": "62c8960dc88c61cfaa1b785a10efba9f3cec42a2609c60ed70326e3b4fe61dca",
+      "sha256": "756ba2a74af8780c3bef61cab617423d7293113725598799a21e9335fbede772",
       "executable": false
     },
     "tests/email-link.mjs": {
@@ -5111,7 +5111,7 @@
       "executable": false
     },
     "tests/harness.mjs": {
-      "sha256": "0fa7fde6e8df8ae31c120ccf48e36f17230b9d303e81dee748a5f086fcde01ef",
+      "sha256": "65339eab7cdc69df33fd6c3dafebb5d089eeaba9dd006e3e2d1160a93b47938a",
       "executable": false
     },
     "tests/heat.test.mjs": {
@@ -5180,6 +5180,10 @@
     },
     "tests/instrumentation.test.mjs": {
       "sha256": "d21f9dbfb4ea8f69a18abbc9130459acc6238ddd1df165608e27ff044c34cc51",
+      "executable": false
+    },
+    "tests/local-worker.mjs": {
+      "sha256": "392e2f28c9b0781ed8fbd8df38c3d675f06c3cca72daede6e409f3e2c02134e2",
       "executable": false
     },
     "tests/locations.journey.mjs": {

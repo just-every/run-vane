@@ -1,8 +1,8 @@
 {
-  "version": "0.1.2",
-  "previousVersion": "0.1.1",
-  "publicReleaseNotes": "Cloudflare deploys can upload D1 migrations behind an HTTPS proxy and install the five-minute schedule for email reports and daily salt cleanup.",
+  "version": "0.1.3",
+  "previousVersion": "0.1.2",
+  "publicReleaseNotes": "Vane's local tests fail within a minute with the Worker's startup cause (step, address, runtime command, last output) instead of hanging silently, and their Worker setup takes about half the time.",
   "migrations": [],
   "breaking": false,
-  "agentUpdateInstructions": "Install dependencies with the pinned toolchain and redeploy the existing Worker to apply the scheduled trigger. Preserve the project identity, mail configuration and applied migrations."
+  "agentUpdateInstructions": "No redeploy is needed: this release changes only the local test harness. Pull it before running Vane's tests; a busy computer can give setup longer with VANE_TEST_SETUP_TIMEOUT_MS."
 }

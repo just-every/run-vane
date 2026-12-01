@@ -33,7 +33,7 @@ test('DEMO-001 rer demo opens a signed-in Vane with three example sites, two wee
  assert.ok((await json('/api/vane/sites')).find(s=>s.id===fern.id).config.excludePaths?.includes('/preview/**'),'the approved change applied')
  assert.equal((await json('/api/vane/proposals')).find(p=>p.id==='demo-exclude-previews').state,'approved')
  rer('demo','--stop');stopped=true
- assert.equal(existsSync(state),false,'the demo data folder is deleted');assert.deepEqual(readdirSync('.rer/demo'),[])
+ assert.equal(existsSync(state),false,'the demo data folder is deleted');assert.deepEqual(readdirSync('.rer/demo').filter(name=>name!=='.gitignore'),[],'only rer\'s own ignore file remains')
  assert.deepEqual(files('.wrangler/state'),own,'the checkout\'s own data is untouched')
  await assert.rejects(fetch(ready+'/health'),'the demo server is gone')
 })
