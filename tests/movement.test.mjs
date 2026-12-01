@@ -125,6 +125,88 @@ test('Movement investigations rank a tracking break, organic ranking drop and co
  const dump=await a.dump();for(const orderId of business.state.orderIds)assert.equal(JSON.stringify(dump).includes(orderId),false,'business order identities never enter Vane');assert.ok(dump.vane_audit.some(r=>r.action==='agent.movement'));assert.equal(dump.vane_movement_investigations.length,12)
 })
 
+test('Recorded launch posts explain only the matching increase in native traffic on corresponding days',async t=>{
+ const a=await httpInstallation(t)
+ await a.clock(Date.parse('2026-09-01T12:00:00Z'))
+ const origin='https://launch.example',id=await a.addSite({origin,paths:[],goals:{},retainForever:true})
+ const otherOrigin='https://other-launch.example',other=await a.addSite({origin:otherOrigin,paths:[],goals:{},retainForever:true})
+ const viewer=await a.invite('launch-viewer@example.test','member')
+ const collect=async(siteId,siteOrigin,day,groups)=>{
+  await a.clock(Date.parse(day+'T12:00:00Z'))
+  for(const [n,ref,campaign] of groups)for(let i=0;i<n;i++){
+   const response=await a.post('/api/vane/collect',a.event(siteId,{ref,campaign}),'',{origin:siteOrigin})
+   assert.equal(response.status,202)
+  }
+ }
+ const hn='news.ycombinator.com',ph='producthunt.com',tag='fall-launch'
+ await collect(id,origin,'2026-09-08',[[2,hn,tag],[3,hn,'other'],[1,ph,''],[4,'','']])
+ await collect(id,origin,'2026-09-14',[[12,hn,tag]]) // Before the post, outside the aligned comparison.
+ await collect(id,origin,'2026-09-15',[[10,hn,tag],[8,hn,'other'],[4,ph,''],[2,hn,'Fall-launch'],[6,'','']])
+ await collect(id,origin,'2026-09-21',[[12,hn,tag]]) // A matching rise before publication does not support the later post.
+ await collect(id,origin,'2026-09-22',[[2,hn,tag],[28,'newsletter','other']])
+ await collect(other,otherOrigin,'2026-09-22',[[15,hn,tag]]) // The other site has a real tagged increase.
+ await a.clock(NOW)
+ const comparedFrom='2026-09-07',comparedTo='2026-09-09',params={siteId:id,comparedFrom,comparedTo}
+ const campaignPost={operation:'annotation.launch.add',siteId:id,day:'2026-09-15',text:'Our Hacker News launch',
+  url:'https://news.ycombinator.com/item?id=12345678&utm_campaign=ignore#fragment',dimension:'campaign',match:tag}
+ assert.equal((await a.form(campaignPost,viewer)).status,403)
+ assert.equal((await a.form({...campaignPost,url:'javascript:alert(1)'},a.owner)).status,400)
+ assert.equal((await a.form({...campaignPost,match:'none'},a.owner)).status,400)
+
+ const {context}=await browse(t,a)
+ await context.addCookies(a.owner.split('; ').map(pair=>{const i=pair.indexOf('=');return {name:pair.slice(0,i),value:pair.slice(i+1),url:a.origin}}))
+ const page=await context.newPage(),from='2026-09-14',to='2026-09-16'
+ await page.setViewportSize({width:390,height:1000})
+ await page.goto(`${a.origin}/app/sites/${id}?${new URLSearchParams({from,to,compare:'custom',compareFrom:comparedFrom,compareTo:comparedTo})}#notes`)
+ const launchForm=page.locator('details').filter({has:page.getByText('Record a launch post',{exact:true})})
+ await launchForm.getByText('Record a launch post',{exact:true}).click()
+ await launchForm.getByLabel('Date',{exact:true}).fill(campaignPost.day)
+ await launchForm.getByLabel('Post title').fill(campaignPost.text)
+ await launchForm.getByLabel('Public post URL').fill(campaignPost.url)
+ await launchForm.getByLabel('Match traffic by').selectOption('campaign')
+ await launchForm.getByLabel('Exact match value').fill(tag)
+ await launchForm.getByRole('button',{name:'Save launch post'}).click()
+ await page.waitForURL(url=>url.hash==='#notes'&&url.searchParams.get('from')===from&&url.searchParams.has('notice'))
+ const postLink='https://news.ycombinator.com/item?id=12345678'
+ assert.equal(await page.locator('[data-annotation-kind="launch"]').getByRole('link',{name:'Open post'}).getAttribute('href'),postLink)
+
+ const sourcePost={...campaignPost,text:'Our Product Hunt launch',url:'https://www.producthunt.com/posts/new-product',dimension:'source',match:ph}
+ assert.equal((await a.form(sourcePost,a.owner)).status,303)
+ const unrelatedPost={...campaignPost,day:'2026-09-22',text:'An unrelated launch post'}
+ assert.equal((await a.form(unrelatedPost,a.owner)).status,303)
+ const otherPost={...unrelatedPost,siteId:other,text:'Other site’s launch post'}
+ assert.equal((await a.form(otherPost,a.owner)).status,303)
+ const summary=await result(await a.request('/api/vane/summary?'+new URLSearchParams({siteId:other,from:'2026-09-21',to:'2026-09-23'}),{headers:{cookie:a.owner}}))
+ const otherAnnotation=summary.annotations.find(note=>note.text===otherPost.text)
+ assert.equal((await a.form({operation:'annotation.launch.delete',id:otherAnnotation.id,siteId:id},a.owner)).status,404)
+
+ const investigationSubmit=page.waitForResponse(r=>new URL(r.url()).pathname==='/app/action'&&r.request().method()==='POST')
+ await page.getByRole('button',{name:'Investigate why numbers moved',exact:true}).click()
+ const submitted=await investigationSubmit
+ assert.equal(submitted.status(),303,submitted.status()===303?'':await submitted.text())
+ await page.waitForURL(url=>url.hash==='#movement'&&url.searchParams.get('compareFrom')===comparedFrom)
+ const view=page.locator('[data-movement-result]')
+ const launchView=view.locator('[data-movement-category="external-events"]').filter({hasText:campaignPost.text})
+ assert.match(await launchView.textContent(),/Confidence: low/)
+ assert.match(await launchView.textContent(),/2 → 10 matching page loads \(10 → 30 accepted page loads\)/)
+ assert.match(await launchView.textContent(),/8 of the 20 net additional accepted page loads \(40%\)/)
+ assert.equal(await launchView.getByRole('link').getAttribute('href'),postLink)
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
+ const history=await result(await a.request('/api/vane/movement?siteId='+id,{headers:{cookie:a.owner}}))
+ const source=history[0].hypotheses.find(h=>h.title.includes(sourcePost.text))
+ assert.equal(source.confidence,'low')
+ assert.deepEqual(source.evidence.map(e=>[e.then,e.now,e.denominatorThen,e.denominatorNow]),[[1,4,10,30]])
+ assert.match(source.limitation,/3 of the 20 net additional accepted page loads \(15%\)/)
+
+ const unrelated=await result(await a.post('/api/vane/movement',{...params,from:'2026-09-21',to:'2026-09-23'},a.owner))
+ assert.ok(unrelated.annotations.some(note=>note.text===unrelatedPost.text))
+ assert.equal(unrelated.annotations.some(note=>note.text===otherPost.text),false)
+ assert.ok(unrelated.hypotheses.some(h=>h.category==='channel-mix'))
+ assert.equal(unrelated.hypotheses.some(h=>h.title.includes('Launch post')),false)
+ assert.deepEqual(unrelated.launchChecks.map(({evidence:e})=>[e.then,e.now,e.denominatorThen,e.denominatorNow]),[[2,2,10,30]])
+ assert.match(unrelated.launchChecks[0].reason,/Matching traffic did not increase/)
+})
+
 test('Aggregate evidence is off until explicit owner consent, shown once and hashed, scoped, revision-safe, revocable and limited, and never grants native or annotation authority',async t=>{
  const a=await installation();t.after(()=>a.close());await a.clock(NOW)
  const id=await a.addSite({paths:[],goals:{}}),other=await a.addSite({origin:'https://other.example',paths:[],goals:{}}),admin=await a.invite('synthetic-vane-evidence-admin@example.test','admin'),viewer=await a.invite('synthetic-vane-evidence-viewer@example.test','member')

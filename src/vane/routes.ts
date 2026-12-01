@@ -272,6 +272,14 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
     if(p.operation==='rollup.create')return redirect('/app/rollups/'+encodeURIComponent(await createRollup(env,actor,p))+'?'+new URLSearchParams({notice:'Roll-up created.'}));
     if(p.operation?.startsWith('proxy.')){const made=await proxyCommand(env,actor,p);return view(p.siteId,{section:'settings',notice:'Proxy connection updated. Server credentials are shown only once.',proxyCredential:made?.credential??undefined});}
     const result=await action(env,actor,p),query=new URLSearchParams({notice:result.notice,...(result.section?{section:result.section}:{})});
+    if(p.operation==='annotation.launch.add'||p.operation==='annotation.launch.delete'){
+     const destination='/app/sites/'+encodeURIComponent(result.siteId!)
+     const referer=request.headers.get('referer')??''
+     const previous=URL.canParse(referer)?new URL(referer):null
+     const range=previous?.origin===url.origin&&previous.pathname===destination?previous.searchParams:query
+     range.set('notice',result.notice)
+     return redirect(`${destination}?${range}#notes`)
+    }
     if(result.continueImport){const reviewed=await preview(env,actor,{siteId:p.siteId,cutover:p.cutover,preferNew:p.preferNew,document:JSON.parse(p.document)});return view(p.siteId,{section:'history',notice:result.notice,importPreview:{fingerprint:reviewed.fingerprint,count:reviewed.aggregates.length+reviewed.normalized.length,aggregates:reviewed.aggregates,cutover:reviewed.cutover,overlap:reviewed.overlap},importCarry:JSON.stringify(reviewed.carry)});}
     // DASH-009: a new annotation secret is rendered once in this response, never put in a redirect URL.
     if(result.secret)return view(result.siteId,{section:result.section,notice:result.notice,secret:result.secret});

@@ -38,7 +38,7 @@ export async function annotationDoor(request:Request,env:Env):Promise<Response|n
   if(p.url!==undefined){let u:URL|null=null;try{u=new URL(String(p.url))}catch{}insist(u&&['http:','https:'].includes(u.protocol)&&!u.username&&!u.password&&String(p.url).length<=500,'url','Send a web address without credentials.');url=u!.origin+u!.pathname}
   const id=`${value.id}:hook:${p.id}`;
   if((await rows(env,'SELECT 1 FROM vane_annotations WHERE id=?',id)).length)return Response.json({accepted:true,duplicate:true},{headers});
-  const recent=Number((await rows(env,"SELECT COUNT(*) AS n FROM vane_annotations WHERE site_id=? AND kind<>'note' AND at>?",value.id,now-3600000))[0].n);
+  const recent=Number((await rows(env,"SELECT COUNT(*) AS n FROM vane_annotations WHERE site_id=? AND kind NOT IN ('note','launch') AND at>?",value.id,now-3600000))[0].n);
   insist(recent<HOOK_LIMIT_PER_HOUR,'rate_limited','This site accepts at most 60 integration annotations an hour.',429);
   const until=p.kind==='maintenance'?(typeof p.until==='number'?p.until:Date.parse(String(p.until))):null
   insist(p.kind==='maintenance'?Number.isSafeInteger(until)&&until!>at&&until!-at<=7*86400000:p.until===undefined,'until','A maintenance window needs an until time after at, at most 7 days later; other kinds take none.')

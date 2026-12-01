@@ -8,7 +8,7 @@ import { verifyInstallation } from './install-check'
 import { clock } from './clock'
 import { importSite } from './transfer'
 import { retentionCutoff } from './retention'
-import { addNote, deleteNote } from './annotations'
+import { addLaunch, addNote, deleteLaunch, deleteNote } from './annotations'
 import { createHook, revokeHook } from './annotation-door'
 import { createGithubKey, revokeGithubKey } from './github-releases'
 import { deleteSegment } from './segments'
@@ -36,6 +36,8 @@ export async function action(env:Env,actor:Actor,p:any):Promise<{siteId?:string;
   // DASH-009: notes, and the owner's annotation webhook secret (returned once, to be shown once).
   case 'annotation.add': return {siteId:await addNote(env,actor,p),notice:'Note added to the charts.'};
   case 'annotation.delete': return {siteId:await deleteNote(env,actor,String(p.id)),notice:'Note deleted.'};
+  case 'annotation.launch.add': return {siteId:await addLaunch(env,actor,p),notice:'Launch post recorded.'};
+  case 'annotation.launch.delete': return {siteId:await deleteLaunch(env,actor,String(p.siteId??''),String(p.id??'')),notice:'Launch post deleted.'};
   case 'annotation-hook.create': return {siteId,notice:'Annotation webhook secret created. Copy it now: it is not shown again.',section:'settings',secret:await createHook(env,actor,siteId)};
   case 'annotation-github.create': return {siteId,notice:'GitHub release key created. Copy it into the GitHub webhook now: it is not shown again.',section:'settings',secret:await createGithubKey(env,actor,siteId)};
   case 'annotation-github.revoke': await revokeGithubKey(env,actor,siteId);return {siteId,notice:'GitHub release key revoked.',section:'settings'};
