@@ -198,6 +198,49 @@ test('CONV-003 in a browser an outbound link, a PDF link, a marked 404 page and 
  assert.ok(stored.includes('(redacted)'))
  await context.close()
 })
+test('CONV-003 the Automatic events report breaks down each missing path by referring hostname',async t=>{
+ const a=await withApp(t),owner={headers:{cookie:a.owner}},id=await a.addSite({paths:[],autoEvents:['404']})
+ const other=await a.addSite({name:'Oak Books',origin:'https://oak.example',autoEvents:['404']})
+ const first='https://links.example:8443/fixture-sender-one?ref-private=one',second='https://posts.example/fixture-sender-two?ref-private=two'
+ const primary='https://fern.example/missing-page',alternate='https://fern.example/missing-other'
+ const link=`<!doctype html><meta name="referrer" content="unsafe-url"><a href="${primary}">Broken link</a><a href="${alternate}">Other link</a>`
+ const missing=`<!doctype html><title>Not found</title><meta name="vane-404"><script src="${a.origin}/vane.js" data-site="${id}"></script>`
+ const {context}=await browse(t,a,{[first]:link,[second]:link}),tab=await context.newPage()
+ await context.route(/^https:\/\/fern\.example\/missing-(page|other)$/,route=>route.fulfill({status:404,contentType:'text/html',body:missing}))
+ const follow=async (source,label,hostname)=>{
+  await tab.goto(source)
+  const replies=['/api/vane/event','/api/vane/collect'].map(path=>tab.waitForResponse(response=>new URL(response.url()).pathname===path&&response.request().method()==='POST'))
+  await tab.getByRole('link',{name:label}).click()
+  const [event,pageview]=await Promise.all(replies)
+  assert.equal(await tab.evaluate(()=>document.referrer),source,'the browser had the full source URL')
+  assert.equal(event.status(),202);assert.equal(pageview.status(),202)
+  const sent=event.request().postDataJSON()
+  assert.deepEqual(Object.keys(sent).sort(),['consent','id','kind','prop','referrerHost','siteId'])
+  assert.equal(sent.referrerHost,hostname)
+  assert.equal(pageview.request().postDataJSON().referrer,undefined,'the marked pageview also omits the source URL')
+ }
+ await a.clock(Date.parse('2026-10-16T12:00:00Z'));await follow(first,'Broken link','links.example')
+ await a.clock(Date.parse('2026-10-17T12:00:00Z'))
+ await follow(first,'Broken link','links.example');await follow(first,'Broken link','links.example')
+ await follow(second,'Broken link','posts.example');await follow(second,'Other link','posts.example')
+ const post=(siteId,origin,extra={})=>a.post('/api/vane/event',{id:crypto.randomUUID(),siteId,kind:'404',prop:'/missing-page',consent:'not-required',...extra},'',{origin})
+ assert.equal((await post(id,'https://fern.example')).status,202,'older tracker requests still count')
+ assert.equal((await post(other,'https://oak.example',{referrerHost:'other-client.example'})).status,202)
+ for(const referrerHost of [first,'links.example:8443','links.example/fixture-sender-one','links.example\n'])assert.equal((await post(id,'https://fern.example',{referrerHost})).status,400)
+ const range='from=2026-10-17&to=2026-10-18',summary=await (await a.request(`/api/vane/summary?siteId=${id}&${range}`,owner)).json()
+ assert.deepEqual(summary.automaticEvents.map(row=>[row.label,row.count,row.previous]),[['/missing-page',4,1],['/missing-other',1,0]])
+ await context.addCookies(a.owner.split('; ').map(pair=>{const i=pair.indexOf('=');return {name:pair.slice(0,i),value:pair.slice(i+1),url:a.origin}}))
+ assert.equal((await tab.goto(`${a.origin}/app/sites/${id}?section=report&${range}`)).status(),200)
+ const rows=tab.getByRole('table',{name:'404 hits by referring hostname'}).locator('tbody tr')
+ assert.deepEqual(await rows.evaluateAll(rows=>rows.map(row=>Array.from(row.cells,cell=>cell.textContent))),[
+  ['/missing-page','links.example','2','+1 (+100.0%)'],['/missing-page','No referrer recorded','1','+1 (new)'],
+  ['/missing-page','posts.example','1','+1 (new)'],['/missing-other','posts.example','1','+1 (new)'],
+ ])
+ const dump=await a.dump(),stored=JSON.stringify([dump,await a.archive()])
+ assert.deepEqual([...new Set(dump.vane_auto_events.filter(row=>row.site_id===id).map(row=>row.referrer_host))].sort(),['links.example',null,'posts.example'])
+ for(const value of ['fixture-sender-one','fixture-sender-two','ref-private','links.example:8443'])assert.equal(stored.includes(value),false,value)
+ await context.close()
+})
 test('SITE-001 a site with apex and www origins counts both, changes time zone and currency through approval, transfers by site archive, and deletion leaves no history',async t=>{
  const a=await withApp(t),b=await withApp(t),id=await a.addSite({origins:['https://www.fern.example'],currency:'eur'}),get=(app,path)=>app.request(path,{headers:{cookie:app.owner}})
  for(const origin of ['https://fern.example','https://www.fern.example'])assert.equal((await a.collect(a.event(id),origin)).status,202,origin)
