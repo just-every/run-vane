@@ -174,6 +174,72 @@ test('DASH-001 in a browser the real-time view shows current visitors, pageviews
  await tab.setViewportSize({width:390,height:844});assert.ok(await tab.evaluate(()=>document.documentElement.scrollWidth<=390),'no horizontal scroll at 390 px')
  await context.close()
 })
+test('DASH-001 the online visitors chart and table refresh with distinct visitors, engagement and five-minute expiry',async t=>{
+ const a=await withApp(t),id=await a.addSite({timeZone:'Asia/Kolkata'}),other=await a.addSite({origin:'https://oak.example'})
+ const T=Date.parse('2026-03-02T15:00:30Z'),minute=60000,origin='https://fern.example'
+ const load=async(at,visitor,site=id,siteOrigin=origin)=>{
+  await a.clock(at)
+  const event=a.event(site)
+  const sent=await a.post('/api/vane/collect',event,'',{origin:siteOrigin,'cf-connecting-ip':`203.0.113.${visitor}`,'user-agent':DESKTOP_CHROME})
+  assert.equal(sent.status,202,await sent.clone().text())
+  return event.id
+ }
+ // Include a visitor who was already online at the first comparison bucket.
+ await load(T-61*minute,1)
+ await load(T-32*minute,2)
+ await a.clock(T)
+ const {context}=await browse(t,a,{},{viewport:{width:390,height:844}})
+ await context.addCookies(a.owner.split('; ').map(pair=>{const [name,...value]=pair.split('=');return {name,value:value.join('='),url:a.origin}}))
+ const tab=await context.newPage(),path=`/app/sites/${id}?section=realtime`
+ await tab.clock.install({time:T})
+ assert.equal((await tab.goto(a.origin+path)).status(),200)
+ const table=tab.locator('details[data-live-chart="visitors"]'),chart=tab.locator('svg[data-live-series="visitors"]')
+ const rows=()=>table.locator('tbody tr').evaluateAll(items=>items.map(row=>Array.from(row.cells,cell=>cell.textContent)))
+ const chartValues=()=>chart.locator('circle').evaluateAll(points=>points.map(point=>[point.dataset.minute,point.dataset.value]))
+ await table.locator('summary').press('Enter')
+ const initial=await rows()
+ assert.equal(initial.length,30)
+ assert.deepEqual(initial[0].slice(0,4),['20:01','1','19:31','1'])
+ assert.deepEqual(initial.at(-1),['20:30','0','20:00','1','-1 (-100.0%)'])
+ assert.equal(await chart.locator('.vane-chart-compare').count(),1)
+ await tab.evaluate(()=>{window.vaneSameDocument=true})
+ const refresh=async(at,expected)=>{
+  const updated=await tab.locator('[data-updated]').textContent()
+  await a.clock(at)
+  await tab.clock.fastForward(10000)
+  await tab.waitForFunction(previous=>document.querySelector('[data-updated]')?.textContent!==previous,updated)
+  assert.equal(await chart.locator('circle').last().getAttribute('data-value'),expected)
+  assert.equal(await tab.locator('[data-current-visitors]').textContent(),expected)
+  assert.equal(await table.getAttribute('open'),'')
+  assert.deepEqual(await chartValues(),(await rows()).map(([label,value])=>[label,value]))
+ }
+ const engaged=await load(T,3)
+ await load(T,4)
+ await load(T+20000,4) // A new page load from the same visitor still counts once.
+ await load(T+20000,5,other,'https://oak.example')
+ await refresh(T+21000,'2')
+ assert.deepEqual((await rows()).at(-1),['20:30','2','20:00','1','+1 (+100.0%)'])
+ assert.equal(await tab.locator('[data-live-pageviews]').textContent(),'3')
+
+ await a.clock(T+4*minute)
+ assert.equal((await a.post('/api/vane/engage',{siteId:id,id:engaged,scroll:40},'',{origin})).status,202)
+ await refresh(T+6*minute,'1')
+ assert.deepEqual((await rows()).slice(-7).map(row=>row.slice(0,2)),[
+  ['20:30','2'],['20:31','2'],['20:32','2'],['20:33','2'],['20:34','2'],['20:35','1'],['20:36','1'],
+ ])
+ await refresh(T+9*minute-2000,'1')
+ await refresh(T+9*minute+1000,'0')
+ assert.deepEqual((await rows()).slice(-3).map(row=>row.slice(0,2)),[['20:37','1'],['20:38','1'],['20:39','0']])
+ assert.equal(await tab.evaluate(()=>window.vaneSameDocument),true)
+ assert.ok(await tab.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+ const api=`/api/vane/realtime?siteId=${id}`
+ const response=await a.request(api,{headers:{cookie:a.owner}})
+ assert.equal(response.status,200)
+ const live=await response.json()
+ assert.deepEqual(live.minutes.map(m=>[m.label,String(m.visitors),m.previousLabel,String(m.previousVisitors)]),(await rows()).map(row=>row.slice(0,4)))
+ assert.equal((await a.request(api)).status,401)
+ await context.close()
+})
 test('METRIC-004 the signed-out methodology page defines every metric the dashboard links to, and an owner-approved visit timeout is a dated definition version annotated on the charts it affects',async t=>{
  const a=await withApp(t),owner={headers:{cookie:a.owner}},admin=await a.invite('admin@example.test','admin'),id=await a.addSite(),oak=await a.addSite({name:'Oak Store',origin:'https://oak.example'})
  const load=async(site,origin,at)=>{await a.clock(at);assert.equal((await a.post('/api/vane/collect',a.event(site),'',{origin,'cf-connecting-ip':'203.0.113.4','user-agent':'Synthetic Browser 4'})).status,202)}
