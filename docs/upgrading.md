@@ -54,9 +54,11 @@ migration steps.
 
 Start the rehearsal. Compare site IDs, approved settings, report totals and
 import journals with the running version. Inspect a new-site proposal. Sign
-in as a scoped colleague and try an allowed and a withheld site. Run the quick
-checks in [AGENTS.md](../AGENTS.md) and the affected product tests. Commit the
-merge and use the rehearsed procedure on the real installation when ready.
+in as a scoped colleague and try an allowed and a withheld site. For a restored
+local practice account, follow the [local grant check](approvals.md#verify-a-restored-local-grant).
+Run the quick checks in [AGENTS.md](../AGENTS.md) and the affected product
+tests. Commit the merge and use the rehearsed procedure on the real
+installation when ready.
 To roll back after a migration, restore the pre-upgrade backup with its
 matching source in a fresh checkout.
 

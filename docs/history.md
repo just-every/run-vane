@@ -188,7 +188,9 @@ When an upgrade changes those, start with the original checkout and follow the
 Compare the restored site IDs, approved settings, report totals for a known
 date range and import journals against the source. Check the Team page, then
 sign in separately as a scoped colleague and try their allowed and withheld
-site URLs. Keep the original data and verify the restore before moving traffic.
+site URLs. For a suspended practice account, follow the
+[local grant check](approvals.md#verify-a-restored-local-grant). Keep the
+original data and verify the restore before moving traffic.
 Checksums detect corruption. Restore only your own archives.
 
 ## Retention and erasure

@@ -42,9 +42,9 @@ data and existing sites can change them through their normal approval.
    [backup instructions](../../docs/history.md#choose-an-export) for the file
    types and the [upgrade guide](../../docs/upgrading.md) for a seed update.
    Compare the two categories, approved exclusions, dates, and report totals.
-   After a CLI restore, check the coordinator’s saved grant. On a mail-enabled
-   destination, sign in separately as both people and check the same boundary
-   before switching the tracking script or team over.
+   After a CLI restore, [verify the scoped Viewer grant locally](../../docs/approvals.md#verify-a-restored-local-grant).
+   On a mail-enabled destination, sign in separately as both people and check
+   the same boundary before switching the tracking script or team over.
 
 With the profile in place, stop dev, build the Worker and run the focused
 example checks:

@@ -13,8 +13,16 @@ normalized payload. The owner reviews and decides in **Approvals**. No collectio
 settings or history change at preparation. Approval/rejection records actor and
 time. Replayed approvals and stale configuration proposals refuse.
 
+Use `category` for a site's optional label, such as `Wholesale`. An existing
+category stays in place when `site.configure` omits it. Send an empty string
+to clear it through approval. The business profile's default `excludePaths`
+applies to `site.create` when that field is omitted. Send `excludePaths: []`
+to propose a new site with no excluded paths.
+
 GET `/api/vane/sites`, `/api/vane/summary?siteId=...` and
 `/api/vane/proposals` provide evidence (proposals require administrator/owner).
+GET `/api/vane/sites.csv?q=wholesale` downloads matching site names, origins,
+IDs and categories within the signed-in person's site grants.
 The owner-only move-in doors are POST `/api/vane/import-preview` with
 `{siteId,document}`, POST `/api/vane/import-apply` with
 `{siteId,document:preview.carry,fingerprint}`, GET

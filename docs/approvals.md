@@ -31,6 +31,35 @@ The invitation and confirmation journey can also be run locally against the
 built Worker and its test mail interface with
 `node --test --test-name-pattern=TEAM-001 tests/vane-team-and-exports.mjs`.
 
+## Verify a restored local grant
+
+A CLI restore preserves the practice account's grant and leaves the account
+inactive. On the loopback rehearsal checkout, sign in as the owner and open
+`/health` in that browser. Run this in the browser console to reactivate the
+restored **Dev member**:
+
+```js
+if (!['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname)) {
+  throw new Error('Run this on the local rehearsal checkout.')
+}
+const roster = await fetch('/auth/operators')
+if (!roster.ok) throw new Error(`Could not read operators: HTTP ${roster.status}`)
+const member = (await roster.json()).find(person =>
+  person.email === 'member@dev.localhost' && person.status === 'inactive')
+if (!member) throw new Error('No suspended Dev member was restored.')
+const activate = await fetch('/auth/operator/status', {
+  method: 'POST',
+  headers: {'Content-Type': 'application/json'},
+  body: JSON.stringify({operatorId: member.id, status: 'active'}),
+})
+if (!activate.ok) throw new Error(`Could not reactivate Dev member: HTTP ${activate.status}`)
+```
+
+Refresh the owner's Team page and confirm the recovered grant. In another
+browser profile, sign in as **Dev member** and try the granted and withheld
+report URLs. In the owner console, repeat the status request with
+`status: 'inactive'` to end the practice account's access after the check.
+
 ## Prepare a change
 
 An owner or administrator prepares a change in the app: **Prepare site** in **Add a site**, **Prepare settings change** in a site's **Settings**, or **Prepare history erasure**. Nothing changes yet. Agents prepare the same changes through the [agent command protocol](commands.md).

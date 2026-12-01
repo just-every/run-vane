@@ -219,7 +219,7 @@
       "executable": false
     },
     "docs/approvals.md": {
-      "sha256": "ab0547e1907b256373c35a06b251c2d8f391b40417b6419e67af4df197d7493d",
+      "sha256": "f321696b20466104249922e862cf639ddd0466e2be35d80f499d3fab6c38126e",
       "executable": false
     },
     "docs/ask.md": {
@@ -235,7 +235,7 @@
       "executable": false
     },
     "docs/commands.md": {
-      "sha256": "2ae3ed843fbba18485da77c98e38f9f8b11b8287657c13cb2771ce2d7fbb0334",
+      "sha256": "9c2b11930589ff32edd33c6efbe2a5832f71d0d5aaf28f0c5a127fd870d9bff0",
       "executable": false
     },
     "docs/first-party-proxy.md": {
@@ -247,7 +247,7 @@
       "executable": false
     },
     "docs/history.md": {
-      "sha256": "e4e195e8e10969b5b05d5a92e8b5ed20566a3582db35b6779aed3f3fd779106c",
+      "sha256": "9b5ae53e256d8fe180cba397ea6b4fd31c7aefc626a0efba27229f30691d5f8b",
       "executable": false
     },
     "docs/hosting-cost.md": {
@@ -271,7 +271,7 @@
       "executable": false
     },
     "docs/upgrading.md": {
-      "sha256": "1ff7898e0e0e8a3b5829460b362e1550d2bd89c948c7cf9e6502756af90e5b88",
+      "sha256": "e55a3ec9a3aef4a7f402db76f88a3eb64b36c7bd0693416f9c0abe3c7bc8cc11",
       "executable": false
     },
     "edition.json": {
@@ -279,7 +279,7 @@
       "executable": false
     },
     "examples/kettle-and-crumb/README.md": {
-      "sha256": "9829a485bc867d9cda783efa231a7cd6cbc4400b7f92c4b3660ce4a5bc630d53",
+      "sha256": "ca3875f0a11326cf6f1f40e9322b3f5c066ee904cf4f86087e66c2fab7d13557",
       "executable": false
     },
     "examples/kettle-and-crumb/vane.profile.json": {
