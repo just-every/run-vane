@@ -7,14 +7,15 @@ separate URLs. Verify your changes at the installed app's `RER_READY` address.
 | What you want to change | Configuration |
 | --- | --- |
 | Installed name and primary color | `src/branding.json` uses `name` and `primaryColor` (`#rrggbb`). The name and accent appear in the Lobby, sign-in, setup, dashboard and default shared or public reports. For initial setup, `APP_NAME` and `PRIMARY_COLOR` in setup answers are another way to set these values. |
-| Copy people read | `src/vane/customization.json` accepts `sitesDescription` for the Your sites introduction and `reportDescription` for an introduction on public stats and shared report pages. |
+| Copy people read | `src/vane/customization.json` accepts `sitesDescription` for the Your sites introduction and `reportDescription` for an introduction on public stats and shared reports that use the installation brand. |
 | Site category | Add `siteCategory` with a `label` and an `options` array of distinct plain-text values up to 60 characters. |
 | New site reporting time zone | Set `defaultSiteTimeZone` to an IANA name such as `America/New_York`. The form starts with that value and lets the operator choose another. A `site.create` proposal without `timeZone` uses the configured default. |
 
 The customization file starts as `{}`. Vane normally prefills the new-site form
 from the browser's time zone, with UTC as the fallback for commands and forms
 without a time zone. Existing sites retain their saved time zones when you add or
-change the default. Reporting days and chart buckets follow each site's time zone.
+change the default, or omit the time zone from a settings proposal. Reporting days
+and chart buckets follow each site's time zone.
 
 With a category enabled, prepare a site from **Your sites → Add a site**, or
 prepare a change from the site's **Settings → Collection settings**. The owner
@@ -26,11 +27,12 @@ site if you remove that value from the option list.
 
 Search the **Your sites** list by name, origin or category. The owner can use
 **Download matching sites as CSV** with the current search. The file contains
-`id,name,origin,category` in date-added order, with a blank category for older
-unclassified sites. The category is site metadata in `config_json`, so existing
-site and installation archives carry it through export and restore. Removing
-the customization hides the category controls and search. To classify a site
-after restoring an archive, enable the field and prepare a settings change.
+`id,name,origin,category` in date-added order, with a blank category for
+unclassified sites. Each download is recorded in the audit history. Use a site
+or installation archive to move data into another installation. Both formats
+preserve the category, even if the destination has a different option list.
+Removing the customization hides the category controls and search. To classify
+a site after restoring an archive, enable the field and prepare a settings change.
 
 Restart `rer dev` after changing the configuration files. Use a fresh checkout
 to try the [Northwind Freight example](examples/northwind-freight/README.md),

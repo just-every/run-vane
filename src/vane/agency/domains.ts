@@ -1,6 +1,5 @@
 import { digest, rows, type Env } from '../core'
 import { staticAssetResponse } from '../../base/static-assets'
-import { brandCssResponse } from '../installed-brand'
 import { shareResponse } from '../share'
 import { publicStatsResponse } from '../public'
 import { unsubscribeResponse } from '../email-reports'
@@ -27,7 +26,6 @@ export async function agencyHostResponse(request:Request,env:Env):Promise<Respon
  const brand=(await rows<Brand>(env,'SELECT * FROM vane_agency_brands WHERE custom_origin=? AND enabled=1',url.origin))[0]
  if(!brand)return null
  if(url.pathname.startsWith('/agency-assets/'))return logoResponse(request,env,brand.id)
- const stylesheet=brandCssResponse(request);if(stylesheet)return stylesheet
  if(['GET','HEAD'].includes(request.method)&&/^\/(?:vane\.css|rer-theme\.css|ui\/(?:shell|surfaces|overview|screens)\.css|fonts\/[a-zA-Z0-9_./-]+\.(?:css|woff2))$/.test(url.pathname)&&!url.pathname.includes('..'))return await staticAssetResponse(request,env)??missing()
  const stats=url.pathname.match(/^\/stats\/([\w-]+)$/)
  if(stats&&await belongs(env,brand.id,stats[1]!))return await publicStatsResponse(request,env)??missing()

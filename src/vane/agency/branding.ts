@@ -1,4 +1,5 @@
 import { installedTheme } from '../installed-brand'
+import { customization } from '../customization'
 import { themeFrame, ink } from '../../base/theme-frame'
 import { escape } from '../views/html'
 import { insist, rows, type Env } from '../core'
@@ -19,11 +20,12 @@ export async function reportOrigin(env:Env,siteId:string):Promise<string> {
 export const logoPath=(brand:Brand)=>brand.logo_id?'/agency-assets/'+encodeURIComponent(brand.logo_id):null
 export const brandMark=(brand:Brand,origin='')=>`<div class="vane-agency-mark" data-agency-brand="${escape(brand.id)}">${brand.logo_id?`<img src="${escape(origin+(logoPath(brand)??''))}" alt="${escape(brand.name)} logo" width="160" height="64">`:''}<strong>${escape(brand.name)}</strong></div>`
 export async function reportFrame(env:Env,siteId?:string) {
- const frame=await themeFrame(installedTheme),brand=siteId?await brandFor(env,siteId):null
- if(!brand)return frame
+ const brand=siteId?await brandFor(env,siteId):null
+ if(!brand)return {...await themeFrame(installedTheme),name:installedTheme.productName,description:customization.reportDescription}
+ const frame=await themeFrame({href:'/rer-theme.css'})
  const css=`.rer-themed{--rer-accent:${brand.accent};--rer-accent-text:${ink(brand.accent)};--rer-focus:${brand.accent};--rer-chart:${brand.accent};--rer-page:${brand.background};--rer-logo:none}.vane-agency-mark{display:flex;flex-wrap:wrap;align-items:center;gap:12px;max-width:100%;margin:0 0 20px}.vane-agency-mark img{display:block;max-width:160px;width:auto;height:64px;object-fit:contain}.vane-agency-mark strong{overflow-wrap:anywhere}.vane-brand .vane-agency-mark{font-size:16px}`
  const hash=btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(css)))))
- return {...frame,brand:brandMark(brand),head:frame.head+`<style>${css}</style>`,policy:frame.policy.replace("style-src 'self'",`style-src 'self' 'sha256-${hash}'`)}
+ return {...frame,name:brand.name,description:undefined,brand:brandMark(brand),head:frame.head+`<style>${css}</style>`,policy:frame.policy.replace("style-src 'self'",`style-src 'self' 'sha256-${hash}'`)}
 }
 export function emailBrand(brand:Brand|null,origin:string,content:string):string {
  if(!brand)return content

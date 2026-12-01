@@ -47,7 +47,7 @@ import { prepare } from './commands'
 import { readMatomo } from './movein/matomo-reader'
 import { prepareImportedGoal } from './movein/aggregate-reports'
 import { preview, journal, MoveinError } from './movein/index'
-import { apply, auditLog, exportHistory, restoreHistory, undo } from './audit'
+import { apply, audit, auditLog, exportHistory, restoreHistory, undo } from './audit'
 import { renderApp, type ViewData } from './views/index'
 import { input } from './input'
 import { action } from './actions'
@@ -138,15 +138,7 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
    if(path==='/api/vane/cutover-scans')return json(await scans(env,actor,url.searchParams.get('siteId')??''));
    if(path==='/api/vane/import-definitions')return json(await importedDefinitions(env,actor,url.searchParams.get('siteId')??''));
    if(path==='/api/vane/agency')return json(await agencyData(env,actor));
-   if(path==='/api/vane/sites') {
-    const visible=(await sites(env)).filter(s=>open(s.id));
-    if(customization.siteCategory&&url.searchParams.get('format')==='csv') {
-     role(actor);
-     const records=matchingSites(visible,url.searchParams.get('q')).map(({id,name,origin,config})=>({id,name,origin,category:config.siteCategory??''}));
-     return new Response(toCsv(records,['id','name','origin','category']),{headers:{...headers,'content-type':'text/csv; charset=utf-8','content-disposition':'attachment; filename="vane-sites.csv"'}});
-    }
-    return json(visible);
-   }
+   if(path==='/api/vane/sites')return json((await sites(env)).filter(s=>open(s.id)));
    // DASH-005: an unnamed metro's observed place is drawn on the page only; these JSON doors never return it.
    if(path==='/api/vane/summary'&&url.searchParams.has('rollupId'))return json(withoutPlaces(await rollupReport(env,await scopedRollup(url.searchParams.get('rollupId')!),range,url.searchParams.get('split')==='site')));
    if(path==='/api/vane/summary')return json(withoutPlaces(await createInsightsService(env,await site(env,url.searchParams.get('siteId')??''),clock(),range).list()));
@@ -168,6 +160,12 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
   if(request.method==='POST') {
    const p=await input(request);
    for(const id of [p.siteId,p.input?.siteId])if(id!==undefined&&id!=='')inScope(actor,String(id));
+   if(path==='/api/vane/sites'&&customization.siteCategory&&url.searchParams.get('format')==='csv') {
+    role(actor);
+    const records=matchingSites((await sites(env)).filter(s=>open(s.id)),p.q).map(({id,name,origin,config})=>({id,name,origin,category:config.siteCategory??''}));
+    await audit(env,actor.id,'site.directory.export','installation',`${records.length} ${records.length===1?'row':'rows'}`);
+    return new Response(toCsv(records,['id','name','origin','category']),{headers:{...headers,'content-type':'text/csv; charset=utf-8','content-disposition':'attachment; filename="vane-sites.csv"'}});
+   }
    if(path==='/api/vane/agent/draft')return json(await draftChange(env,actor,p),201);
    if(path==='/api/vane/agent/ship')return json(await refuseShipping(env,actor,p));
    if(path==='/api/vane/agent/brief')return json(await growthBrief(env,actor,p));

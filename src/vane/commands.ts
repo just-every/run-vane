@@ -20,12 +20,12 @@ function analystChange(value:Site,input:any) {
 // Site categories are configuration on the same reviewed proposal as collection settings.
 function proposedSite(input:any,current?:Site) {
  const config=input.config??input;
- const category=config.siteCategory??current?.config.siteCategory;
+ const category=config.siteCategory===undefined?current?.config.siteCategory:config.siteCategory;
  if(category!==current?.config.siteCategory) {
   const field=customization.siteCategory;
   insist(field&&(category===''||field.options.includes(category)),'site_category',`Choose an option for ${field?.label??'site category'}.`);
  }
- const timeZone=config.timeZone??(current?undefined:customization.defaultSiteTimeZone);
+ const timeZone=config.timeZone??(current?current.config.timeZone:customization.defaultSiteTimeZone);
  return cleanSite({...input,config:{...config,siteCategory:category,timeZone}});
 }
 // The command API is the agent door: proposals it prepares are audited as agent actions.
