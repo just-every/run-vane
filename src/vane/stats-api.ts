@@ -4,6 +4,7 @@ import { clock } from './clock'
 import { PERIODS } from './periods'
 import { FILTER_OPS } from './segments'
 import { EVENT_LIMITS, RATE_LIMITS } from './api-keys'
+import type { ENTRY_DIMENSIONS, VisitRow } from './visits'
 // API-001: the Stats API answers from the same report service as the dashboard, so its figures are the dashboard's.
 // A range is the site's local dates; `to` is exclusive in /api/v1/stats as on the dashboard, and inclusive in the
 // Plausible-compatible date_range, as Plausible's is.
@@ -11,8 +12,8 @@ export const BREAKDOWNS:Record<string,string>={channel:'channels',source:'source
 export const METRICS:Record<string,string>={visitors:'visitors',visits:'visits',pageviews:'pageviews',bounce_rate:'bounceRate',visit_duration:'averageDuration',views_per_visit:'pagesPerVisit',conversion_rate:'conversionRate'}
 const PREVIOUS:Record<string,string>={visitors:'previousVisitors',visits:'previousVisits',pageviews:'previousPageviews',bounce_rate:'previousBounceRate'}
 export interface StatsQuery { from?:string|null; to?:string|null; period?:string|null; compare?:string|null; compareFrom?:string|null; compareTo?:string|null; filters:string[]; segment?:string|null; searchQuery?:string|null; searchProvider?:string|null; imported?:string|null }
-export async function report(env:Env,value:Site,query:StatsQuery) {
- return createInsightsService(env,value,clock(),{from:query.from??null,to:query.to??null,period:query.period??null,compare:query.compare??null,compareFrom:query.compareFrom??null,compareTo:query.compareTo??null,filters:query.filters,segment:query.segment??null,searchQuery:query.searchQuery??null,searchProvider:query.searchProvider??null,imported:query.imported??null}).list() as Promise<any>
+export async function report(env:Env,value:Site,query:StatsQuery,comparisonTable?:keyof typeof ENTRY_DIMENSIONS) {
+ return createInsightsService(env,value,clock(),{from:query.from??null,to:query.to??null,period:query.period??null,compare:query.compare??null,compareFrom:query.compareFrom??null,compareTo:query.compareTo??null,filters:query.filters,segment:query.segment??null,searchQuery:query.searchQuery??null,searchProvider:query.searchProvider??null,imported:query.imported??null}).list(comparisonTable) as Promise<any>
 }
 // A breakdown row's label and its figures, in the shape the dashboard table shows them.
 // A US metro row's value is its code, which filters match, beside metro_code and metro_name (null when unnamed).
@@ -51,9 +52,19 @@ export async function plausibleQuery(env:Env,body:any,canRead:(siteId:string)=>v
   query.filters.push(`${PLAUSIBLE_FILTERS[dimension]}:${PLAUSIBLE_OPS[op]}:${String(values[0])}`);
  }
  insist(body.include?.imports===undefined||typeof body.include.imports==='boolean','imports','include.imports is true or false.');if(body.include?.imports===false)query.imported='off';const comparing=body.include?.comparisons;if(comparing){insist(comparing.mode==='previous_period'||comparing.mode==='year_over_year','comparisons','Compare with previous_period or year_over_year.');query.compare=comparing.mode==='previous_period'?'previous':'year'}
- const r=await report(env,value,query),dimension=dimensions[0]?PLAUSIBLE_DIMENSIONS[dimensions[0]]!:null;
+ const dimension=dimensions[0]?PLAUSIBLE_DIMENSIONS[dimensions[0]]!:null;
+ const table=dimension?BREAKDOWNS[dimension]!:null;
+ const comparisonTable=comparing&&(table==='sourceVisits'||table==='utmCampaigns')?table:undefined;
+ const r=await report(env,value,query,comparisonTable);
  const figures=(source:any)=>metrics.map(m=>source[METRICS[m]!]??null);
- const results=dimension?(r[BREAKDOWNS[dimension]!] as any[]).map(row=>({dimensions:[row.label??row.path],metrics:figures(row)})):[{dimensions:[],metrics:figures(r),...(comparing?{comparison:{dimensions:[],metrics:metrics.map(m=>PREVIOUS[m]?r[PREVIOUS[m]!]:null)}}:{})}];
+ const previousEntries=new Map<string,VisitRow>(r.previousEntries?.map((row:VisitRow)=>[row.label,row]));
+ const emptyCounts={visitors:0,visits:0,pageviews:0};
+ const results=table?(r[table] as any[]).map(row=>{
+  const dimensions=[row.label??row.path];
+  return {dimensions,metrics:figures(row),...(comparisonTable?{
+   comparison:{dimensions,metrics:figures(previousEntries.get(row.label)??emptyCounts)},
+  }:{})};
+ }):[{dimensions:[],metrics:figures(r),...(comparing?{comparison:{dimensions:[],metrics:metrics.map(m=>PREVIOUS[m]?r[PREVIOUS[m]!]:null)}}:{})}];
  return {results,meta:{time_zone:r.timeZone,imports_included:!r.importedOff,transport:r.transport},query:{site_id:body.site_id,metrics,date_range:[r.from,before(r.to)],dimensions,filters:body.filters??[]}};
 }
 export function openApi(origin:string) {
@@ -70,7 +81,7 @@ export function openApi(origin:string) {
     {name:'compare',in:'query',schema:{type:'string',enum:['previous','year','custom']}},{name:'compare_from',in:'query',schema:{type:'string',format:'date'}},{name:'compare_to',in:'query',schema:{type:'string',format:'date'}},
     {name:'filter',in:'query',schema:{type:'array',items:{type:'string',description:`dimension:op:value, op among ${Object.keys(FILTER_OPS).join(', ')}`}},style:'form',explode:true},{name:'segment',in:'query',schema:{type:'string',description:'A saved segment ID'}},{name:'imported',in:'query',schema:{type:'string',enum:['on','off'],description:'off leaves imported history out of every figure'}}],
     responses:{'200':{description:'Statistics'},'400':err,'401':err,'403':err,'429':err}}},
-   '/api/v2/query':{post:{summary:'Plausible Stats API v2-compatible query',requestBody:{content:{'application/json':{schema:{type:'object',required:['site_id','metrics','date_range'],properties:{site_id:{type:'string'},metrics:{type:'array',items:{type:'string',enum:Object.keys(METRICS)}},date_range:{oneOf:[{type:'string',enum:Object.keys(PLAUSIBLE_RANGES)},{type:'array',items:{type:'string',format:'date'},description:'First and last day, both included'}]},dimensions:{type:'array',maxItems:1,items:{type:'string',enum:Object.keys(PLAUSIBLE_DIMENSIONS)}},filters:{type:'array'},include:{type:'object',properties:{comparisons:{type:'object'},imports:{type:'boolean',description:'false leaves imported history out of every figure'}}}}}}}},responses:{'200':{description:'Results'},'400':err,'401':err,'403':err,'429':err}}},
+   '/api/v2/query':{post:{summary:'Plausible Stats API v2-compatible query',requestBody:{content:{'application/json':{schema:{type:'object',required:['site_id','metrics','date_range'],properties:{site_id:{type:'string'},metrics:{type:'array',items:{type:'string',enum:Object.keys(METRICS)}},date_range:{oneOf:[{type:'string',enum:Object.keys(PLAUSIBLE_RANGES)},{type:'array',items:{type:'string',format:'date'},description:'First and last day, both included'}]},dimensions:{type:'array',maxItems:1,items:{type:'string',enum:Object.keys(PLAUSIBLE_DIMENSIONS)}},filters:{type:'array'},include:{type:'object',properties:{comparisons:{type:'object',required:['mode'],properties:{mode:{type:'string',enum:['previous_period','year_over_year']}}},imports:{type:'boolean',description:'false leaves imported history out of every figure'}}}}}}}},responses:{'200':{description:'Results. Source and UTM campaign rows include the compared metrics when requested.'},'400':err,'401':err,'403':err,'429':err}}},
    '/api/v1/events':{post:{summary:`Server-side and mobile pageviews and custom events with a site's events token: one event, or {events:[...]} with up to 100, each with the script's fields, type pageview or event, and the visitor's client_ip and user_agent (used in memory only, never stored). An Idempotency-Key header makes a repeat within 24 hours answer the first results again. Per token: ${EVENT_LIMITS.burst.requests} requests per ${EVENT_LIMITS.burst.seconds} seconds and ${EVENT_LIMITS.events.events} events per clock hour (UTC); over either, 429 with Retry-After.`,parameters:[{name:'Idempotency-Key',in:'header',schema:{type:'string',maxLength:200}}],responses:{'200':{description:'Per-event results'},'400':err,'401':err,'403':err,'409':err,'413':err,'429':err}}},
    '/api/v1/mcp':{post:{summary:'Model Context Protocol (Streamable HTTP, one JSON-RPC message per request, JSON answers) with a Stats API key: list_sites and query_stats read; write tools need an agent grant',responses:{'200':{description:'JSON-RPC response'},'202':{description:'Notification accepted'},'401':err,'429':err}}},
    '/api/v1/export-schema.json':{get:{summary:'The scheduled warehouse export’s published schema (no key needed)',security:[],responses:{'200':{description:'Schema'}}}},
