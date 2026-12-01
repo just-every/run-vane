@@ -92,9 +92,11 @@ function analystForm(site: any): string {
 
 function customGoalsPanel(site: Site, actor: ViewData['actor']): string {
   const goals = Object.entries(site.config.customGoals ?? {})
-  const current = goals.length ? `<ul>${goals.map(([name, goal]) =>
+  const list = (entries: typeof goals) => entries.length ? `<ul>${entries.map(([name, goal]) =>
     `<li><strong>${escape(name)}</strong> · ${escape(goal.path ?? goal.event)}${goal.props ? ` · ${escape(Object.entries(goal.props).map(([key, value]) => `${key}=${value}`).join(', '))}` : ''}${goal.revenue ? ` · Revenue in ${escape(goal.currency)} required` : ''}</li>`
   ).join('')}</ul>` : ''
+  const imported = list(goals.filter(([, goal]) => goal.source))
+  const current = list(goals.filter(([, goal]) => !goal.source)) + (imported ? `<p>Imported goals:</p>${imported}` : '')
   const form = canAnalyze(actor) ? `<form action="/app/action" method="post" class="vane-config-form">
     ${operation('goal.prepare', site.id)}
     <div class="vane-form-grid">${field('Goal name', 'name', '', 'required maxlength="60"')}${field('Event name', 'event', '', 'required maxlength="60" placeholder="Purchase"')}</div>

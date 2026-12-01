@@ -4711,7 +4711,7 @@
       "executable": false
     },
     "src/vane/views/settings.ts": {
-      "sha256": "15277a720e7fc806d75f2f8c4854b9e664f6772de0096bada9d6db79b8b48ab9",
+      "sha256": "6117eadc4e11348c63f81a3a22b8a316abada4003d840e2987ab9e36eb73bfd6",
       "executable": false
     },
     "src/vane/views/share-settings.ts": {
