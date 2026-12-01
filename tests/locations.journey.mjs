@@ -24,6 +24,9 @@ async function multipart(a,body,headers){const encoded=new Response(body);return
 function visitor(a,siteId,origin='https://fern.example'){let n=0;return async(cf,at,paths=['/'])=>{const ip='198.51.100.'+(++n)
  for(const [i,path] of paths.entries()){await a.clock(at+i*20000);const response=await a.request('/api/vane/collect',{method:'POST',headers:{origin,'content-type':'application/json','user-agent':'Synthetic Browser','cf-connecting-ip':ip},body:JSON.stringify(a.event(siteId,{path})),cf:{...cf,postalCode:'RAW_POSTAL_SENTINEL',latitude:'RAW_LATITUDE_SENTINEL',longitude:'RAW_LONGITUDE_SENTINEL',timezone:'RAW_TIMEZONE_SENTINEL'}});assert.equal(response.status,202,await response.clone().text())}}}
 
+const locationRows=(html,title)=>html.split(`<table data-locations="${title}">`)[1].split('</table>')[0].match(/<tr><th scope="row">.*?<\/tr>/g)
+const locationHref=row=>row.match(/href="([^"]+)" data-filter-link/)[1].replaceAll('&amp;','&')
+
 test('DASH-010 location breakdowns combine shared places and split into site rows with their own comparisons',async t=>{
  const a=await installation();t.after(()=>a.close())
  const fern=await a.addSite(),oak=await a.addSite({name:'Oak & Books',origin:'https://oak.example'}),owner={headers:{cookie:a.owner}}
@@ -43,7 +46,6 @@ test('DASH-010 location breakdowns combine shared places and split into site row
  const combined=await summary(''),split=await summary('&split=site'),combinedPage=await page(''),splitPage=await page('&split=site')
  assert.match(splitPage,/name="split" value="site" checked/)
  assert.equal(Object.hasOwn(split,'metroPlaces'),false)
- const rows=(html,title)=>html.split(`<table data-locations="${title}">`)[1].split('</table>')[0].match(/<tr><th scope="row">.*?<\/tr>/g)
  const figures=rows=>rows.map(r=>[r.siteName,r.label,r.visitors,r.visits,r.previous])
  for(const [key,title,label,filter] of [
   ['countries','Countries','United States','country:is:United States'],
@@ -53,7 +55,7 @@ test('DASH-010 location breakdowns combine shared places and split into site row
  ]){
   assert.deepEqual(figures(combined[key]),[[undefined,label,3,3,4]],key)
   assert.deepEqual(figures(split[key]),[['Fern Studio',label,2,2,1],['Oak & Books',label,1,1,3]],key)
-  const together=rows(combinedPage,title),separate=rows(splitPage,title)
+  const together=locationRows(combinedPage,title),separate=locationRows(splitPage,title)
   assert.equal(together.length,1,title)
   assert.match(together[0],/data-change="-1">-1 \(-25\.0%\)/)
   assert.equal(separate.length,2,title)
@@ -61,12 +63,63 @@ test('DASH-010 location breakdowns combine shared places and split into site row
    assert.ok(separate[i].includes(`<th scope="row">${site} · <a `),title)
    assert.ok(separate[i].includes(`data-filter-link>${label}</a>`),title)
    assert.ok(separate[i].includes(change),title)
-   const href=separate[i].match(/href="([^"]+)" data-filter-link/)[1].replaceAll('&amp;','&')
-   const query=new URL(href,a.origin+pagePath).searchParams
+   const query=new URL(locationHref(separate[i]),a.origin+pagePath).searchParams
    assert.equal(query.get('filter'),filter)
    assert.equal(query.get('split'),'site')
   }
  }
+})
+
+test('DASH-010 geographic splits share the running cutoff and keep each site’s metro names, places and settings',async t=>{
+ const a=await installation();t.after(()=>a.close())
+ const fern=await a.addSite({timeZone:'UTC'}),oak=await a.addSite({
+  name:'Oak Books',origin:'https://oak.example',timeZone:'America/Los_Angeles',
+  customGoals:{contact:{event:'contact',revenue:false,currency:'USD'}},
+ }),owner={headers:{cookie:a.owner}}
+ const visitFern=visitor(a,fern),visitOak=visitor(a,oak,'https://oak.example'),oakPlace={...austin,city:'Fixture Town'}
+ await visitOak(oakPlace,Date.parse('2026-03-08T12:00:00Z'))
+ await visitOak(oakPlace,Date.parse('2026-03-09T12:00:00Z')) // After the March 9 cutoff at 02:00 UTC.
+ await visitFern(austin,Date.parse('2026-03-11T12:00:00Z'))
+ await visitOak(oakPlace,Date.parse('2026-03-11T12:00:00Z'))
+ await a.clock(Date.parse('2026-03-16T02:00:00Z')) // Still March 15 at Oak Books.
+
+ for(const [siteId,code,name,label] of [[fern,'635','Fixture Metro A','Fern source'],[oak,'999','Fixture Metro B','Oak source']]){
+  const body=new FormData()
+  for(const [field,value] of Object.entries({operation:'metro.prepare',siteId,label,statement:'on'}))body.set(field,value)
+  body.set('metroNames',new Blob([`metro_code,metro_name\n${code},${name}\n`]),'metro-names.csv')
+  assert.equal((await multipart(a,body,owner.headers)).status,303)
+  const pending=(await json(await a.request('/api/vane/proposals',owner))).find(p=>p.command==='metro.names'&&p.state==='pending')
+  assert.equal((await a.form({operation:'proposal.approve',id:pending.id},a.owner)).status,303)
+ }
+ const created=await a.form({operation:'rollup.create',name:'Studio and shop',[`site_${fern}`]:'on',[`site_${oak}`]:'on'},a.owner)
+ assert.equal(created.status,303)
+ const path=new URL(created.headers.get('location'),a.origin).pathname,id=path.split('/').at(-1)
+ const running='from=2026-03-10&to=2026-03-17&goal=contact'
+ const summary=extra=>a.request(`/api/vane/summary?rollupId=${id}&${running}${extra}`,owner).then(json)
+ const combined=await summary(''),split=await summary('&split=site')
+ assert.equal(combined.metros[0].previous,1)
+ assert.deepEqual(split.metros.map(row=>[row.siteId,row.metro_name,row.previous]),[[fern,'Fixture Metro A',0],[oak,null,1]])
+ assert.deepEqual(split.metroNames.labels,['Fern source'])
+ assert.equal(Object.hasOwn(split,'metroPlaces'),false)
+
+ const response=await a.request(`${path}?${running}&split=site`,owner)
+ assert.equal(response.status,200)
+ const html=await response.text(),[fernMetro,oakMetro]=locationRows(html,'US metro areas')
+ assert.match(fernMetro,/Fixture Metro A<\/a>/)
+ assert.doesNotMatch(fernMetro,/data-metro-place/)
+ assert.match(oakMetro,/Metro 635 \(unnamed\)<\/a>.*Most visitors: Fixture Town, Texas/)
+ assert.match(html,/data-metro-attribution>Metro names: Fern source, supplied by the site owner\./)
+ assert.ok(html.includes(`data-metro-unnamed>Oak Books · 1 metro code in this period has no name. <a href="/app/sites/${oak}?section=settings#metro-names"`))
+
+ const austinRow=locationRows(html,'Cities').find(row=>row.includes('>Austin</a>'))
+ const filtered=await a.request(path+locationHref(austinRow),owner)
+ assert.equal(filtered.status,200)
+ const filteredHtml=await filtered.text()
+ assert.match(filteredHtml,/name="split" value="site" checked/)
+ assert.match(filteredHtml,/data-filter="city:is:Austin"/)
+ const filteredCities=locationRows(filteredHtml,'Cities')
+ assert.equal(filteredCities.length,1)
+ assert.match(filteredCities[0],/Fern Studio · Austin/)
 })
 
 test('DASH-005 COLLECT-003 PRIVACY-003 US metro codes keyed on the code with unnamed labels and observed places across reports, segments, APIs, exports, public folding, live expiry and portable history',async t=>{

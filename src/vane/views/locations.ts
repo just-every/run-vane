@@ -17,6 +17,10 @@ function locationTable(title: string, column: string, rows: any[] = [], cell: Ce
 }
 const sitePrefix = (row: { siteName?: string }) => row.siteName ? `${escape(row.siteName)} · ` : ''
 const plainCell = (filter?: FilterLink): Cell => row => sitePrefix(row) + (UNLINKED.includes(row.label) ? escape(row.label) : filterCell(row.label, filter))
+function unnamedNote(unnamed: number, siteId?: string, siteName?: string): string {
+  if (!unnamed || !siteId) return ''
+  return `<p class="vane-help" data-metro-unnamed>${sitePrefix({ siteName })}${count(unnamed)} metro code${unnamed === 1 ? '' : 's'} in this period ${unnamed === 1 ? 'has' : 'have'} no name. <a href="/app/sites/${encodeURIComponent(siteId)}?section=settings#metro-names">Name US metro areas in settings</a>.</p>`
+}
 // The signed-in report lists every row; each value filters the report by it (DASH-007), a metro by its code. A footnote
 // names the owner's table wherever its names show, and counts the codes in view that have no name.
 export function locationTables(report: any, filter: (dimension: string) => FilterLink, siteId?: string): string {
@@ -26,8 +30,12 @@ export function locationTables(report: any, filter: (dimension: string) => Filte
     const places: Record<string, Place> | undefined = row.siteId ? report.metroPlaces?.[row.siteId] : report.metroPlaces
     return sitePrefix(row) + filterCell(row.label, () => byCode(row.metro_code)) + (row.metro_name ? '' : metroLabel('', places?.[row.metro_code]))
   }
-  const unnamed = metros.filter(r => r.metro_code && !r.metro_name).length
-  const note = (metros.some(r => r.metro_name) ? ownerNamesNote(report.metroNames?.labels ?? []) : '') + (unnamed && siteId && !report.rollup ? `<p class="vane-help" data-metro-unnamed>${count(unnamed)} metro code${unnamed === 1 ? '' : 's'} in this period ${unnamed === 1 ? 'has' : 'have'} no name. <a href="/app/sites/${encodeURIComponent(siteId)}?section=settings#metro-names">Name US metro areas in settings</a>.</p>` : '')
+  const unnamed = metros.filter(row => row.metro_code && !row.metro_name)
+  const rollup = report.rollup
+  const settingsNotes = rollup?.split
+    ? rollup.sites.map((site: { id: string; name: string }) => unnamedNote(unnamed.filter(row => row.siteId === site.id).length, site.id, site.name)).join('')
+    : unnamedNote(unnamed.length, rollup?.sites[0]?.id ?? siteId, rollup?.sites[0]?.name)
+  const note = (metros.some(r => r.metro_name) ? ownerNamesNote(report.metroNames?.labels ?? []) : '') + settingsNotes
   return `<div class="vane-breakdowns">${LEVELS.map(([title, column, key, dimension]) => key === 'metros' ? locationTable(title, column, metros, metroCell, note) : locationTable(title, column, report[key], plainCell(filter(dimension)))).join('')}</div>`
 }
 // Shared links, embeds and the public stats page (SHARE-001, SHARE-002) fold small cities into "Other cities" in their

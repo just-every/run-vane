@@ -40,10 +40,15 @@ async function fixture(t,{http=false}={}) {
 
 test('AGENCY-001 two clients isolate every site door; agency and client brands reach reports, shared links and weekly mail; custom hosts expose only public reports and unsubscribe',async t=>{
  const {a,A,B,fern,oak,fernUser,oakUser,op,data,brand,upload,domain}=await fixture(t),agencyOrigin='https://reports.northstar.example',clientOrigin='https://reports.fern.example'
+ const rollup=await op('rollup.create',{name:'Cross-client overview',[`site_${A}`]:'on',[`site_${B}`]:'on'})
+ assert.equal(rollup.status,303)
+ const rollupPath=new URL(rollup.headers.get('location'),a.origin).pathname,rollupId=rollupPath.split('/').at(-1)
  for(const [cookie,own,other] of [[fernUser,A,B],[oakUser,B,A]]) {
   assert.deepEqual((await(await a.request('/api/vane/sites',{headers:{cookie}})).json()).map(s=>s.id),[own])
   const home=await(await a.request('/app',{headers:{cookie}})).text();assert.ok(home.includes(own));assert.ok(!home.includes(`data-site="${other}"`))
   for(const path of [`/app/sites/${other}`,`/app/sites/${other}?section=settings`,`/api/vane/summary?siteId=${other}`,`/api/vane/realtime?siteId=${other}`,`/api/vane/inventory?siteId=${other}`,`/api/vane/csv?siteId=${other}&table=topPages`,`/api/vane/site-zip?siteId=${other}`,'/app?section=agency','/api/vane/agency'])assert.equal((await a.request(path,{headers:{cookie}})).status,403,path)
+  assert.equal((await a.request(`${rollupPath}?split=site`,{headers:{cookie}})).status,403)
+  assert.equal((await a.request(`/api/vane/summary?rollupId=${rollupId}&split=site`,{headers:{cookie}})).status,403)
   assert.equal((await op('report.subscribe',{siteId:other},cookie)).status,403)
   assert.equal((await a.post('/api/vane/commands',{command:'site.configure',input:{siteId:other,goals:{}}},cookie)).status,403)
   assert.equal((await op('agency.site.assign',{siteId:own,clientId:oak.id},cookie)).status,403)
