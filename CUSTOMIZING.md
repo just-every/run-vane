@@ -40,3 +40,14 @@ which has ready-to-copy configuration and a local acceptance check. The generic
 seed's run site, deploy identity, tracking script and API names still identify Vane.
 Use the existing [agency branding](docs/agency.md) controls when a client needs
 its own report brand within one installation.
+
+Before committing an adaptation, stage its files and refresh the edition source
+lock. Inspect the changes, regenerate the lock, and check it from the checkout:
+
+```sh
+node scripts/edition-authoring/cli.mjs changes
+node scripts/edition-authoring/cli.mjs lock
+node scripts/edition-authoring/cli.mjs check
+```
+
+Include the refreshed `sources.lock.json` with the adaptation.
