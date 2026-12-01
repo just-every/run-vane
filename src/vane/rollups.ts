@@ -25,7 +25,8 @@ export async function createRollup(env:Env,actor:Actor,input:Record<string,any>)
 // The roll-up reads as one site: the first member's time zone and the members' goals, rules and switches.
 export function rollupSite(r:Rollup):Site {
  const first=r.sites[0]!.config,goals=Object.assign({},...r.sites.map(s=>s.config.goals)),scrollGoals=Object.assign({},...r.sites.map(s=>s.config.scrollGoals??{}))
- return {...r.sites[0]!,id:r.id,name:r.name,config:{...first,goals,scrollGoals,origins:[],sourceRules:r.sites.flatMap(s=>s.config.sourceRules??[]),autoEvents:[...new Set(r.sites.flatMap(s=>s.config.autoEvents??[]))],searchParam:r.sites.map(s=>s.config.searchParam).find(Boolean),signalCounter:r.sites.some(s=>s.config.signalCounter)}}
+ const customGoals=Object.fromEntries(r.sites.flatMap(s=>Object.entries(s.config.customGoals??{})))
+ return {...r.sites[0]!,id:r.id,name:r.name,config:{...first,goals,scrollGoals,customGoals,origins:[],sourceRules:r.sites.flatMap(s=>s.config.sourceRules??[]),autoEvents:[...new Set(r.sites.flatMap(s=>s.config.autoEvents??[]))],searchParam:r.sites.map(s=>s.config.searchParam).find(Boolean),signalCounter:r.sites.some(s=>s.config.signalCounter)}}
 }
 // Split by site: every table lists each member's own rows, labelled with the site's name, over the roll-up's dates.
 const TABLES:Record<string,string>={sources:'label',campaigns:'label',pages:'label',goalBreakdown:'label',devices:'label',browsers:'label',browserVersions:'label',systems:'label',systemVersions:'label',screens:'label',channels:'label',sourceVisits:'label',referrers:'label',utmSources:'label',utmMediums:'label',utmCampaigns:'label',utmTerms:'label',utmContents:'label',automaticEvents:'label',topPages:'path',entryPages:'path',exitPages:'path',hostnames:'path',sourceReferrers:'source'}
@@ -34,7 +35,7 @@ export async function rollupReport(env:Env,r:Rollup,range:Record<string,any>,spl
  const site=rollupSite(r),report:any=await createInsightsService(env,site,clock(),range as any,r.sites.map(s=>s.id)).list()
  if(!split)return {...report,rollup:{id:r.id,name:r.name,sites:r.sites.map(s=>({id:s.id,name:s.name})),split}}
  const dates={...range,period:null,from:report.from,to:report.to,compare:'custom',compareFrom:report.previousFrom,compareTo:report.previousTo,weekdays:null}
- const parts:any[]=await Promise.all(r.sites.map(s=>createInsightsService(env,{...s,config:{...s.config,goals:site.config.goals,scrollGoals:site.config.scrollGoals}},clock(),dates as any).list()))
+ const parts:any[]=await Promise.all(r.sites.map(s=>createInsightsService(env,{...s,config:{...s.config,goals:site.config.goals,scrollGoals:site.config.scrollGoals,customGoals:site.config.customGoals}},clock(),dates as any).list()))
  const named=(rows:any[],key:string,i:number)=>rows.map(row=>({...row,[key]:`${r.sites[i]!.name} · ${row[key]}`}))
  for(const [table,key] of Object.entries(TABLES))report[table]=parts.flatMap((p,i)=>named(p[table],key,i))
  report.siteSearch={...report.siteSearch,terms:parts.flatMap((p,i)=>named(p.siteSearch.terms,'term',i)),startPages:parts.flatMap((p,i)=>named(p.siteSearch.startPages,'path',i))}

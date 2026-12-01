@@ -19,6 +19,7 @@ export async function action(env:Env,actor:Actor,p:any):Promise<{siteId?:string;
  switch(p.operation) {
   case 'site.prepare': await prepare(env,actor,'site.create',p,'app');return {notice:'Site prepared. Review and approve its settings.',section:'approvals'};
   case 'config.prepare': await prepare(env,actor,'site.configure',p,'app');return {siteId,notice:'Settings prepared for approval.',section:'approvals'};
+  case 'goal.prepare': await prepare(env,actor,'site.configure',{siteId,customEventGoal:p},'app');return {siteId,notice:'Custom-event goal prepared for approval.',section:actor.role==='member'?'settings':'approvals'};
   case 'site.delete.prepare': await prepare(env,actor,'site.delete',p,'app');return {siteId,notice:'Site deletion prepared. Review the permanent deletion before approving.',section:'approvals'};
   case 'site.import': {const result=await importSite(env,actor,jsonValue(p.archive));return {siteId:result.siteId,notice:'Site transferred with its history.'};}
   case 'history.erase.prepare': await prepare(env,actor,'history.erase',p,'app');return {siteId,notice:'Erasure prepared. Review the permanent deletion before approving.',section:'approvals'};

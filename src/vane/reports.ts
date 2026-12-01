@@ -8,7 +8,7 @@ import { visibleImports } from './movein/cutover'
 import { queryPaths as bingQueryPaths } from './bing'
 import { queryPaths as googleQueryPaths } from './search-console'
 import { aggregateCsvRow, importedReports } from './movein/aggregate-reports'
-import { day, insist, rows, type Env, type Site } from './core'
+import { day, insist, rows, type Config, type Env, type Site } from './core'
 import { clock } from './clock'
 import { ENTRY_DIMENSIONS, entryMetrics, pageGroups, visitMetrics } from './visits'
 import { searchMetrics } from './search'
@@ -26,7 +26,7 @@ import { ECOMMERCE, ECOMMERCE_FUNNEL, productReport } from './ecommerce'
 import { visitTimeout } from './definitions'
 import { annotationsFor } from './annotations'
 import { movers, variation, type Explanation } from './explain'
-import { convertedSql, revenueTotals } from './revenue'
+import { convertedSql, goalRevenuePredicate, revenueTotals } from './revenue'
 import { experimentReport } from './experiment-stats'
 import { minorDigits } from './ecommerce'
 import { locationMetrics, metroPlaces, type LocationLevel } from './locations'
@@ -63,7 +63,10 @@ export function createInsightsService(env:Env,value:Site,now=clock(),range?:{fro
  return {async list(){
   const saved=range?.segment?await segment(env,value.id,range.segment):null,extra=adHoc.filter(f=>!saved?.filters.some(s=>s.dimension===f.dimension&&s.op===f.op&&s.value===f.value)),filters=[...(saved?.filters??[]),...extra];
   // CONV-006: revenue sums in the site's currency (a roll-up's first site's), converted only at owner-entered rates.
-  const scoped=await rows<{id:string,name:string,config_json:string}>(env,'SELECT id,name,config_json FROM vane_sites WHERE id IN (SELECT value FROM json_each(?)) ORDER BY created_at',scope),currency=value.config.currency??'USD',converted=convertedSql(scoped.map(s=>({id:s.id,config:JSON.parse(s.config_json)})),currency),cents=(n:number)=>Math.round(n*10**minorDigits(currency))/10**minorDigits(currency);
+  const scoped=(await rows<{id:string,name:string,config_json:string}>(env,'SELECT id,name,config_json FROM vane_sites WHERE id IN (SELECT value FROM json_each(?)) ORDER BY created_at',scope)).map(s=>({id:s.id,name:s.name,config:JSON.parse(s.config_json) as Config}));
+  const currency=value.config.currency??'USD',conversion=convertedSql(scoped,currency),goalRevenue=goalRevenuePredicate(scoped,goal,value.config);
+  const converted=goalRevenue==='1'?conversion:`(CASE WHEN ${goalRevenue} THEN ${conversion} END)`;
+  const cents=(n:number)=>Math.round(n*10**minorDigits(currency))/10**minorDigits(currency);
   const bounds=custom?{from:range!.from!,to:range!.to!}:await preset(),start=Date.parse(bounds.from),end=Date.parse(bounds.to);
   insist(start<end&&end-start<=3660*86400000,'range','The end date must follow the start, within ten years.');
   const to=day(end),from=day(start),interval=intervalOf(range?.interval,from,to);
@@ -116,7 +119,7 @@ export function createInsightsService(env:Env,value:Site,now=clock(),range?:{fro
   const funnels=members?[]:await funnelReport(env,scope,{from,to},{from:previousFrom,to:previousTo},evNow,[...(value.config.funnels??[]),...(shop?[ECOMMERCE_FUNNEL]:[])],evThen);
   const [journey_,series,previousSeries,visitors,previousVisitors,pageviews,goals,previousPageviews,previousGoals,current,before,sources,campaigns,pages,goalCounts,converting,signals,coverage,exclusions,deletions]=await Promise.all([journey(),seriesFor(from,to,interval,setNow,evNow,converted),seriesFor(previousFrom,previousTo,interval,setThen,evThen,converted),uniques(from,to,evNow),uniques(previousFrom,previousTo,evThen),count(from,to,true),count(from,to,false),count(previousFrom,previousTo,true,setThen),count(previousFrom,previousTo,false,setThen),tables(from,to,evNow),tables(previousFrom,previousTo,evThen),sourceCounts(env,scope,{set:occurrencesNow,from,to},{set:occurrencesThen,from:previousFrom,to:previousTo},value.config.sourceRules),group('campaign'),group('path'),group('kind',true),converters(from,to,evNow),rows(env,'SELECT COALESCE(SUM(count),0) AS n FROM vane_signals WHERE site_id IN (SELECT value FROM json_each(?)) AND day>=? AND day<?',scope,from,to),rows(env,`SELECT COALESCE(SUM(occurrence_count),0) AS imported,SUM(CASE WHEN sample_rate IS NULL OR consent='unknown' THEN occurrence_count ELSE 0 END) AS unknownCoverage FROM ${occurrencesNow} WHERE site_id IN (SELECT value FROM json_each(?)) AND day>=? AND day<? AND import_job IS NOT NULL`,scope,from,to),rows<{reason:string,count:number}>(env,'SELECT reason,SUM(count) AS count FROM vane_exclusions WHERE site_id IN (SELECT value FROM json_each(?)) AND day>=? AND day<? GROUP BY reason ORDER BY reason',scope,from,to),rows<{reason:string,beforeDay:string,at:number}>(env,'SELECT reason,before_day AS beforeDay,at FROM vane_deletions WHERE site_id IN (SELECT value FROM json_each(?)) AND before_day>? ORDER BY at',scope,from)]);
   // DASH-009 (with METRIC-004's definition versions): the annotations dated inside the range, for the charts they affect.
-  const annotations=await annotationsFor(env,scoped.map(s=>({id:s.id,name:s.name,config:JSON.parse(s.config_json)})),from,to,Boolean(members)),timeout=members?null:visitTimeout(value.config);
+  const annotations=await annotationsFor(env,scoped,from,to,Boolean(members)),timeout=members?null:visitTimeout(value.config);
   // REPORT-003: the largest movers with their totals, the range's annotations, coverage that changed, and each day's
   // place against the day-of-week baseline (ranges up to 31 days; the baseline needs the 8 weeks before the range).
   const dailyVariation=Date.parse(to)-Date.parse(from)<=31*86400000
@@ -154,8 +157,8 @@ export function createInsightsService(env:Env,value:Site,now=clock(),range?:{fro
   const goalBreakdown=goalCounts.map(row=>({...row,converters:convertersOf(row.label),conversionRate:conversionRate(convertersOf(row.label))}));
   // CONV-006: total revenue, orders (events carrying converted revenue), average order value and revenue per visitor,
   // with the compared period's revenue, unconverted revenue by currency and the owner's rates in effect.
-  const [money,previousMoney]=await Promise.all([revenueTotals(env,scope,from,to,evNow,converted),revenueTotals(env,scope,previousFrom,previousTo,evThen,converted)]);
-  const rates=scoped.filter(s=>(JSON.parse(s.config_json).currency??'USD')===currency).flatMap(s=>(JSON.parse(s.config_json).rates??[]).filter((r:any)=>r.from<to).map((r:any)=>({site:s.name,...r})));
+  const [money,previousMoney]=await Promise.all([revenueTotals(env,scope,from,to,evNow,conversion,goalRevenue),revenueTotals(env,scope,previousFrom,previousTo,evThen,conversion,goalRevenue)]);
+  const rates=scoped.filter(s=>(s.config.currency??'USD')===currency).flatMap(s=>(s.config.rates??[]).filter(r=>r.from<to).map(r=>({site:s.name,...r})));
   const revenue={currency,total:money.revenue,previous:previousMoney.revenue,orders:money.orders,previousOrders:previousMoney.orders,averageOrderValue:money.orders?cents(money.revenue/money.orders):null,perVisitor:visitors?cents(money.revenue/visitors):null,sent:money.sent,unconverted:money.unconverted,rates};
   const perVisitor=<T extends {revenue:number,visitors:number}>(r:T)=>({...r,currency,revenuePerVisitor:r.visitors?cents(r.revenue/r.visitors):null});
   for(const name of Object.keys(entryTables))entryTables[name]=(entryTables[name] as any[]).map(perVisitor) as any;

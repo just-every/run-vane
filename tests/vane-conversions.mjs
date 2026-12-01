@@ -175,6 +175,94 @@ test('CONV-006 USD and CAD purchases returning from Stripe Checkout total in USD
  for(const text of ['data-revenue>$136.50','<li>$100.00 sent in USD by 1 event.</li>','<li>CA$50.00 sent in CAD by 1 event.</li>','<li>€10.00 sent in EUR by 1 event.</li>','Exchange rates (owner-entered)','1 CAD = 0.73 USD from 2026-03-01, entered by the owner; Vane never fetches a rate.','€10.00 from 1 event: no exchange rate for EUR is in effect','data-aov>$68.25'])assert.ok(shared.includes(text),text)
  assert.equal(shared.includes('Revenue per visitor</th>'),false,'page and device rows carry no revenue column')
 })
+test('CONV-006 an analyst proposes a custom-event revenue goal and only purchases matching the approved definition appear in its revenue breakdown',async t=>{
+ const a=await withApp(t),existing={event:'Signup',revenue:false,currency:'USD',source:'Plausible'},id=await a.addSite({paths:[],customGoals:{'Imported signup':existing}})
+ const other=await a.addSite({name:'Oak Books',origin:'https://oak.example'}),email='analyst@example.test'
+ assert.equal((await a.form({operation:'team.invite',email,role:'analyst',scope:'chosen',[`site_${id}`]:'on'},a.owner)).status,303)
+ const analyst=await a.accept(email),goal='Pro purchases',settings=`/app/sites/${id}?section=settings`,approvals=`/app/sites/${id}?section=approvals`,report=`/app/sites/${id}?section=report&from=2026-03-10&to=2026-03-11`
+ const proposal={operation:'goal.prepare',siteId:id,name:goal,event:'Purchase',properties:'plan=pro\nterm=annual',revenue:'on',currency:'USD'}
+ assert.equal((await a.form({...proposal,siteId:other},analyst)).status,403,'an analyst cannot propose a goal for another site')
+ const storefront='https://fern.example/checkout',fixture=`<!doctype html><title>Checkout</title><script src="${a.origin}/vane.js" data-site="${id}"></script>`
+ const {context}=await browse(t,a,{[storefront]:fixture}),tab=await context.newPage(),shop=await context.newPage()
+ const signIn=async cookie=>{
+  await context.clearCookies()
+  await context.addCookies(cookie.split('; ').map(pair=>{const [name,...value]=pair.split('=');return {name,value:value.join('='),url:a.origin}}))
+ }
+ const submit=async button=>{
+  // The routed browser cannot follow a fulfilled redirect. Let its POST navigation finish before opening the result.
+  const [response]=await Promise.all([
+   tab.waitForResponse(r=>new URL(r.url()).pathname==='/app/action'&&r.request().method()==='POST'),
+   tab.waitForEvent('framenavigated',frame=>frame===tab.mainFrame()),
+   button.click(),
+  ])
+  assert.equal(response.status(),303)
+  return response.headers().location
+ }
+ const match={plan:'pro',term:'annual'},usd=amount=>({amount,currency:'USD'})
+ const purchase=async (props,revenue)=>{
+  const [response]=await Promise.all([shop.waitForResponse(r=>new URL(r.url()).pathname==='/api/vane/custom'),shop.evaluate(options=>vane('Purchase',options),{props,revenue})])
+  assert.equal(response.status(),202)
+ }
+ await signIn(analyst)
+ await tab.goto(a.origin+settings)
+ await tab.getByLabel('Goal name').fill(goal)
+ await tab.getByLabel('Event name').fill('Purchase')
+ await tab.getByLabel('Property conditions').fill('plan=pro\nterm=annual')
+ await tab.getByLabel('Require revenue').check()
+ const prepared=await submit(tab.getByRole('button',{name:'Prepare goal for approval'}))
+ await tab.goto(a.origin+prepared)
+ assert.equal(await tab.getByText('Custom-event goal prepared for approval.',{exact:true}).count(),1)
+
+ await a.clock(Date.parse('2026-03-10T10:00:00Z'))
+ const collected=shop.waitForResponse(r=>new URL(r.url()).pathname==='/api/vane/collect')
+ await shop.goto(storefront)
+ assert.equal((await collected).status(),202)
+ await purchase(match,usd(70))
+ const openReport=async()=>{
+  await tab.goto(a.origin+report)
+  await tab.getByText('More options',{exact:true}).click()
+  return tab.getByLabel('Conversion goal')
+ }
+ const before=await openReport()
+ assert.equal(await before.getByRole('option',{name:goal,exact:true}).count(),0)
+ assert.equal(await tab.locator('[data-revenue]').textContent(),'$70.00')
+
+ await signIn(a.owner)
+ await tab.goto(a.origin+approvals)
+ const pending=tab.locator('.vane-proposal').filter({hasText:/Pro purchases: custom event equals Purchase/}).first()
+ assert.match(await pending.textContent(),/properties \{"plan":"pro","term":"annual"\}; revenue required in USD/)
+ assert.equal((await a.form({operation:'proposal.approve',id:await pending.getAttribute('data-proposal')},analyst)).status,403)
+ await submit(pending.getByRole('button',{name:'Approve change'}))
+ // This is still the same page load and visit as the pre-approval purchase.
+ await purchase(match,usd(30))
+ await purchase({plan:'pro',term:'monthly'},usd(90))
+ await purchase(match)
+ await purchase(match,{amount:50,currency:'CAD'})
+ await signIn(analyst)
+ const picker=await openReport()
+ assert.equal(await picker.getByRole('option',{name:'Imported signup',exact:true}).count(),1)
+ assert.equal(await tab.locator('[data-revenue]').textContent(),'$190.00','the site report includes all USD revenue')
+ await picker.selectOption(goal)
+ await Promise.all([tab.waitForURL(url=>url.searchParams.get('goal')===goal),tab.getByRole('button',{name:'Update report'}).click()])
+ assert.equal(await tab.getByLabel('Conversion goal').inputValue(),goal)
+ assert.equal(await tab.locator('[data-revenue]').textContent(),'$30.00')
+ const direct=tab.getByRole('table',{name:'Channels',exact:true}).getByRole('row').filter({hasText:'Direct'})
+ assert.deepEqual((await direct.getByRole('cell').allTextContents()).slice(4,8),['1','100.0%','$30.00','$30.00'])
+ await Promise.all([tab.waitForURL(url=>url.searchParams.get('filter')==='channel:is:Direct'),direct.getByRole('link',{name:'Direct',exact:true}).click()])
+ assert.equal(await tab.locator('[data-revenue]').textContent(),'$30.00','the selected goal narrows filtered reports too')
+
+ const page=a.event(other)
+ assert.equal((await a.collect(page,'https://oak.example')).status,202)
+ assert.equal((await a.post('/api/vane/custom',{id:crypto.randomUUID(),siteId:other,page:page.id,name:'Purchase',props:match,revenue:usd(200),consent:'not-required'},'',{origin:'https://oak.example'})).status,202)
+ const rolled=await a.form({operation:'rollup.create',name:'Oak and Fern',[`site_${other}`]:'on',[`site_${id}`]:'on'},a.owner)
+ assert.equal(rolled.status,303)
+ const rollupId=rolled.headers.get('location').match(/^\/app\/rollups\/([\w-]+)\?/)[1]
+ const split=await a.request(`/api/vane/summary?rollupId=${rollupId}&from=2026-03-10&to=2026-03-11&split=site&goal=${encodeURIComponent(goal)}`,{headers:{cookie:a.owner}})
+ assert.equal(split.status,200)
+ const totals=await split.json()
+ assert.equal(totals.revenue.total,30)
+ assert.deepEqual(totals.channels.map(row=>[row.label.split(' · ')[0],row.revenue]),[['Oak Books',0],['Fern Studio',30]])
+})
 test('CONV-007 a test purchase through the standard ecommerce events fills the ready-made ecommerce funnel and the product report with the product, quantity and revenue, and malformed or personal product lines are refused',async t=>{
  const a=await withApp(t),owner={headers:{cookie:a.owner}},id=await a.addSite({paths:[]})
  const page=title=>`<!doctype html><title>${title}</title><script src="${a.origin}/vane.js" data-site="${id}"></script>`,pages=Object.fromEntries(['product','cart','thanks'].map(p=>[`https://fern.example/${p}`,page(p)]))

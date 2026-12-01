@@ -7,6 +7,8 @@ import { versioned } from './definitions'
 import { localDay } from './visitors'
 import { clock } from './clock'
 import { approveMetroNames } from './metro-names'
+import { cleanCurrency } from './ecommerce'
+import { eventName } from './properties'
 // TEAM-001: an analyst's settings proposal changes only goals (with scroll goals), funnels and no-code events; every
 // other setting is carried over from the site as it stands. The owner still approves it.
 function analystChange(value:Site,input:any) {
@@ -15,6 +17,27 @@ function analystChange(value:Site,input:any) {
  if('goals' in input){config.goals=input.goals;config.scrollGoals=input.scrollGoals}
  for(const key of ['funnels','eventDefinitions','propertyNames','propertySources'])if(key in input)config[key]=input[key];
  return {name:value.name,origin:value.origin,config};
+}
+
+function addCustomEventGoal(value:Site,input:any) {
+ const name=eventName(input.name),config=value.config;
+ insist(!Object.hasOwn(config.goals,name)&&!Object.hasOwn(config.scrollGoals??{},name)&&!Object.hasOwn(config.customGoals??{},name),'custom_goals','Choose a name that no other goal on this site uses.');
+ const props=new Map<string,string>();
+ for(const line of String(input.properties??'').split('\n').map(line=>line.trim()).filter(Boolean)) {
+  const separator=line.indexOf('='),key=line.slice(0,separator).trim();
+  insist(separator>0&&!props.has(key),'custom_goals','Write each property as name=value on its own line, with each name used once.');
+  props.set(key,line.slice(separator+1).trim());
+ }
+ const revenue=input.revenue==='on';
+ const goal={event:input.event,props:Object.fromEntries(props),revenue,currency:revenue?cleanCurrency(input.currency):config.currency??'USD'};
+ return {name:value.name,origin:value.origin,config:{...config,customGoals:{...config.customGoals,[name]:goal}}};
+}
+
+function configureSite(value:Site,actor:Actor,input:any,fromApp:boolean) {
+ if(fromApp&&input.customEventGoal)return addCustomEventGoal(value,input.customEventGoal);
+ if(actor.access==='analyst')return analystChange(value,input);
+ if(fromApp&&!input.config&&!Object.hasOwn(input,'customGoals'))return {...input,customGoals:value.config.customGoals};
+ return input;
 }
 // The command API is the agent door: proposals it prepares are audited as agent actions.
 export async function prepare(env:Env,actor:Actor,command:string,input:any,channel:'app'|'command API'|`key:${string}`,definitionEvidence?:{name:string;callSites:{url:string;at:number;kind:string;rewrite:string}[]}[],instrumentationApproval?:{diffHash:string;files:string[]}) {
@@ -27,7 +50,7 @@ export async function prepare(env:Env,actor:Actor,command:string,input:any,chann
  if(command==='site.create')everySite(actor);else inScope(actor,String(input.siteId));
  let payload:any;
  if(command==='site.create')payload={...cleanSite(input),siteId:uid()};
- else { const value=await site(env,String(input.siteId)); payload={siteId:value.id,version:value.version,...(command==='site.configure'?cleanSite(actor.access==='analyst'?analystChange(value,input):input):{})}; }
+ else { const value=await site(env,String(input.siteId)); payload={siteId:value.id,version:value.version,...(command==='site.configure'?cleanSite(configureSite(value,actor,input,channel==='app')):{})}; }
  if(instrumentationApproval){allow(actor,'owner');payload.instrumentationApproval=instrumentationApproval}
  if(definitionEvidence?.length)payload.definitionEvidence=definitionEvidence;
  const id=uid();

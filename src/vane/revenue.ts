@@ -1,6 +1,7 @@
 import { insist, type Config, type Env } from './core'
 import { cleanCurrency, minorDigits } from './ecommerce'
 import { nativePageJoinSql } from './raw/page-joins'
+import { packedIdSql } from './raw/schema'
 // CONV-006: revenue is stored in the currency the event sent, as millionths of it, rounded half up to that
 // currency's minor units (USD cents, JPY yen). A report sums it in the site's currency (USD unless the owner chose
 // another, SITE-001). Revenue in another currency converts only at a rate the owner entered for that currency,
@@ -35,15 +36,33 @@ export function convertedSql(sites:{id:string,config:Config}[],reporting:string,
  const rules=sites.filter(s=>(s.config.currency??'USD')===reporting).flatMap(s=>[...(s.config.rates??[])].sort((a,b)=>b.from.localeCompare(a.from)).map(r=>`WHEN ${alias}.site_id=${literal(s.id)} AND ${c}=${literal(r.currency)} AND ${alias}.day>=${literal(r.from)} THEN ROUND(${m}*${Number(r.rate)}/${unit})*${unit}`))
  return `(CASE WHEN ${m} IS NULL THEN NULL WHEN ${c}=${literal(reporting)} THEN ${m} ${rules.join(' ')} ELSE NULL END)`
 }
+function eventRevenueGoal(config:Config,goal:string) {
+ const definition=Object.hasOwn(config.customGoals??{},goal)?config.customGoals?.[goal]:undefined;
+ return definition?.revenue&&!definition.path;
+}
+// The occurrence links the purchase to the goal as it was approved when the event arrived.
+export function goalRevenuePredicate(sites:{id:string,config:Config}[],goal:string|null,reportConfig:Config):string {
+ if(!goal||(!eventRevenueGoal(reportConfig,goal)&&!sites.some(({config})=>eventRevenueGoal(config,goal))))return '1';
+ const visitGoalSites=sites.filter(({config})=>!eventRevenueGoal(config,goal)&&(
+  Object.hasOwn(config.goals,goal)||Object.hasOwn(config.scrollGoals??{},goal)||Object.hasOwn(config.customGoals??{},goal)
+ )).map(({id})=>literal(id));
+ const visitRevenue=visitGoalSites.length?`ce.site_id IN (${visitGoalSites.join(',')}) OR `:'';
+ const occurrence=`ce.page_id||substr(ce.id,length(ce.site_id)+1)||${literal(':goal:'+goal)}`;
+ return `(${visitRevenue}EXISTS (
+  SELECT 1 FROM vane_raw_sites gs JOIN vane_raw_occurrences g ON g.site=gs.site
+  WHERE gs.site_id=ce.site_id AND g.token=${packedIdSql(`(${occurrence})`,'ce.site_id')}
+ ))`;
+}
 // Totals over the report's page loads: converted revenue and the events carrying it (orders), revenue as sent by
 // currency (converted or not), and unconverted revenue by currency.
-export async function revenueTotals(env:Env,scope:string,from:string,to:string,events:string,converted:string) {
+export async function revenueTotals(env:Env,scope:string,from:string,to:string,events:string,converted:string,goalRevenue='1') {
  const pages=`(SELECT id FROM ${events} WHERE kind='pageview' AND site_id IN (SELECT value FROM json_each(?1)) AND day>=?2 AND day<?3)`
  const pageJoin=events==='vane_events'?nativePageJoinSql('ce.page_id'):`JOIN ${pages} p ON p.id=ce.page_id`
+ const admitted=`ce.revenue_micros IS NOT NULL AND ${goalRevenue}`;
  const [total,apart,sent]=await env.DB.batch<any>([
-  env.DB.prepare(`SELECT COALESCE(SUM(r),0) AS revenue,COUNT(r) AS orders FROM (SELECT ${converted} AS r FROM vane_custom_events ce ${pageJoin} WHERE ce.revenue_micros IS NOT NULL)`).bind(scope,from,to),
-  env.DB.prepare(`SELECT ce.currency AS currency,SUM(ce.revenue_micros) AS micros,COUNT(*) AS orders FROM vane_custom_events ce ${pageJoin} WHERE ce.revenue_micros IS NOT NULL AND ${converted} IS NULL GROUP BY ce.currency ORDER BY ce.currency`).bind(scope,from,to),
-  env.DB.prepare(`SELECT ce.currency AS currency,SUM(ce.revenue_micros) AS micros,COUNT(*) AS orders FROM vane_custom_events ce ${pageJoin} WHERE ce.revenue_micros IS NOT NULL GROUP BY ce.currency ORDER BY ce.currency`).bind(scope,from,to),
+  env.DB.prepare(`SELECT COALESCE(SUM(r),0) AS revenue,COUNT(r) AS orders FROM (SELECT ${converted} AS r FROM vane_custom_events ce ${pageJoin} WHERE ${admitted})`).bind(scope,from,to),
+  env.DB.prepare(`SELECT ce.currency AS currency,SUM(ce.revenue_micros) AS micros,COUNT(*) AS orders FROM vane_custom_events ce ${pageJoin} WHERE ${admitted} AND ${converted} IS NULL GROUP BY ce.currency ORDER BY ce.currency`).bind(scope,from,to),
+  env.DB.prepare(`SELECT ce.currency AS currency,SUM(ce.revenue_micros) AS micros,COUNT(*) AS orders FROM vane_custom_events ce ${pageJoin} WHERE ${admitted} GROUP BY ce.currency ORDER BY ce.currency`).bind(scope,from,to),
  ])
  const byCurrency=(rows:any[])=>rows.map((r:any)=>({currency:r.currency,amount:Number(r.micros)/MICROS,orders:Number(r.orders)}))
  return {revenue:Number(total.results[0].revenue)/MICROS,orders:Number(total.results[0].orders),sent:byCurrency(sent.results),unconverted:byCurrency(apart.results)}
