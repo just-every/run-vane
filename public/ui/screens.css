@@ -39,8 +39,10 @@
 .rer-themed body.vane-app:not(.vane-shell) > main { max-width: 1100px; margin: 0 auto; }
 .rer-themed body.vane-app:not(.vane-shell) .rer-brand { margin-bottom: 24px; font-family: var(--font-head); font-size: 22px; font-weight: 700; }
 .rer-themed body.vane-app:not(.vane-shell) h1 { margin-bottom: 20px; }
-.vane-weekly-trend { margin: 0 0 12px; }
-.vane-weekly-trend .vane-sparkline { display: block; width: min(100%, 360px); height: auto; overflow: visible; }
+.vane-weekly-trend { width: min(100%, 360px); margin-bottom: 12px; }
+/* The endpoints sit over the centers of the first and last day labels. */
+.vane-weekly-trend .vane-sparkline { display: block; width: calc(600% / 7); height: auto; margin-inline: auto; overflow: visible; }
+.vane-weekly-days { display: grid; grid-template-columns: repeat(7, 1fr); color: var(--body); font-size: 12px; text-align: center; }
 /* SHARE-001: a shared link opened with ?theme=dark. */
 .vane-dark { --rer-page: #0f131c; --rer-surface: #171c27; --rer-text: #eef2f8; --rer-muted: #aab4c8; --rer-border: #5b6680; --rer-accent: #7ea2ff; --rer-accent-text: #0b0d14; --rer-link: #eef2f8; --rer-tint: #1f2a44; --paper: #0f131c; --surface: #171c27; --ink: #eef2f8; --body: #aab4c8; --line: #2a3142; --line-soft: #222838; --track: #2a3142; --blue-ink: #9db8ff; --vane-field: #7884a0; --vane-field-hover: #9aa5bd; --vane-edge: #5b6680; background: var(--rer-page); color: var(--rer-text); }
 .vane-dark .vane-panel { background: var(--surface); }

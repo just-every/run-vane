@@ -24,9 +24,12 @@ const importSwitch=(report:any)=>{
  const query=new URLSearchParams({from:report.from,to:report.to,...(report.importedOff?{}:{imported:'off'})})
  return `<p class="vane-help" data-imported-state="${report.importedOff?'off':'on'}">${report.importedOff?'Imported history is left out.':'Imported history is included and counts as unknown coverage.'} <a href="?${escape(query.toString())}" data-imported-switch>${report.importedOff?'Include imported history':'Leave imported history out'}</a></p>`
 }
-function weeklyTrend(visitors: {label:string;visitors:number}[],timeZone:string):string {
- const values=visitors.map(day=>day.visitors),labels=visitors.map(day=>day.label);
- return panel('Visitors in the last 7 days',`<p class="vane-help">Daily unique visitors in ${escape(timeZone)}.</p><div class="vane-weekly-trend">${sparkline(values)}</div><details><summary>Daily visitor counts</summary>${sparklineTable(values,labels)}</details>`);
+const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'UTC' })
+function weeklyTrend(visitors: { label: string; visitors: number }[], timeZone: string): string {
+ const values = visitors.map(day => day.visitors), labels = visitors.map(day => day.label)
+ // The labels are already site-local calendar dates.
+ const days = labels.map(date => `<time datetime="${escape(date)}">${weekday.format(Date.parse(date))}</time>`).join('')
+ return panel('Visitors in the last 7 days', `<p class="vane-help">Daily unique visitors measured by Vane in ${escape(timeZone)}. Today is still in progress.</p><div class="vane-weekly-trend">${sparkline(values)}<div class="vane-weekly-days" aria-hidden="true">${days}</div></div><details><summary>Daily visitor counts</summary>${sparklineTable(values,labels)}</details>`)
 }
 
 export function publicStats(site:{name:string},keys:string[],report:any,installationOrigin='',weeklyVisitors?:{label:string;visitors:number}[]):string {

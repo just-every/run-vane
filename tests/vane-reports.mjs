@@ -161,6 +161,7 @@ test('SHARE-002 the signed-out weekly visitor trend counts seven local days and 
  }
  await load(5,other,'https://oak.example');
  await a.clock(Date.parse('2026-03-14T06:30:00Z'));
+ await movein(a,id,{data:[{id:'imported-pageview',createdAt:'2026-03-10T18:00:00Z',urlPath:'/',eventType:1}],count:1,page:1,pageSize:1});
 
  const open=async(query='')=>{
   const response=await a.request(`/stats/${id}${query}`);
@@ -172,8 +173,29 @@ test('SHARE-002 the signed-out weekly visitor trend counts seven local days and 
  const rows=page=>Array.from(page.match(/<table data-sparkline-table>[\s\S]*?<\/table>/)?.[0].matchAll(/<tr><th scope="row">([^<]+)<\/th><td>(\d+)<\/td><\/tr>/g)??[],([,date,visitors])=>[date,Number(visitors)]);
  assert.match(html,/<h2>Visitors in the last 7 days<\/h2>/);
  assert.match(html,/class="vane-sparkline"[^>]+aria-label="Visitors trend: 2, 1, 3, 0, 2, 4, 1"/);
+ assert.match(html,/Daily unique visitors measured by Vane in America\/Los_Angeles\. Today is still in progress\./);
  assert.deepEqual(rows(html),expected);
+ assert.match(html,/data-imported-state="on"/);
+ const importsOff=await open('?imported=off');
+ assert.match(importsOff,/data-imported-state="off"/);
+ assert.deepEqual(rows(importsOff),expected,'imported page loads carry no visitor identity');
  assert.deepEqual(rows(await open('?from=2026-03-08&to=2026-03-10')),expected,'the headline week stays current on a custom report range');
+
+ const {context}=await browse(t,a),tab=await context.newPage();
+ const trend=tab.locator('.vane-panel').filter({has:tab.getByRole('heading',{name:'Visitors in the last 7 days'})});
+ const dayLabels=trend.locator('time'),summary=trend.locator('summary'),table=trend.getByRole('table');
+ for(const width of [390,1440]){
+  await tab.setViewportSize({width,height:900});
+  await tab.goto(`${a.origin}/stats/${id}`);
+  assert.deepEqual(await dayLabels.allTextContents(),['Sat','Sun','Mon','Tue','Wed','Thu','Fri']);
+  assert.equal(await table.isVisible(),false);
+  await summary.focus();
+  await tab.keyboard.press('Enter');
+  assert.equal(await table.isVisible(),true);
+  assert.equal(await table.getByRole('rowheader').count(),7);
+  assert.ok(await tab.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`public stats scrolls sideways at ${width}px`);
+ }
+ await context.close();
 
  const input={siteId:id,name:'Fern Studio',origin:'https://fern.example',timeZone,paths:['/','/thanks'],goals:{signup:'/thanks'},consent:'not-required',sampleRate:100,retentionDays:90,publicReports:['pages']};
  const proposal=await a.post('/api/vane/commands',{command:'site.configure',input},a.owner);
