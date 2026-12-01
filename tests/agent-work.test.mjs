@@ -92,6 +92,8 @@ test('A verified tracking fix shows the same lift with stable consent and an inc
  const other=await a.addSite({origin:'https://other.example'})
  assert.equal((await a.post(measure,input,viewer)).status,403)
  assert.equal((await a.post(measure,input)).status,401)
+ assert.equal((await a.post(measure,input,a.owner,{origin:'https://foreign.example'})).status,403)
+ assert.equal((await a.form({operation:'instrumentation.measure',...input},viewer)).status,403)
  assert.equal((await a.post(measure,{...input,siteId:other},a.owner)).status,409)
  assert.equal((await a.post(measure,{...input,from:'2026-10-13',to:'2026-10-14'},a.owner)).status,400)
  assert.equal((await a.post(measure,{...input,comparedFrom:'2026-10-12',comparedTo:'2026-10-13',from:'2026-10-19',to:'2026-10-20'},a.owner)).status,400)
@@ -129,6 +131,41 @@ test('A verified tracking fix shows the same lift with stable consent and an inc
  const otherPage=await a.request(`/app/sites/${other}?section=settings`,{headers:{cookie:a.owner}})
  assert.equal(otherPage.status,200)
  assert.doesNotMatch(await otherPage.text(),/data-instrumentation-measurement/)
+
+ const archive=await a.archive(),restored=await installation()
+ t.after(()=>restored.close())
+ await json(await restored.post('/api/vane/restore',{archive},restored.owner))
+ const restoredTables=(await restored.archive()).payload.tables
+ assert.deepEqual(restoredTables.vane_agent_work,archive.payload.tables.vane_agent_work)
+ assert.deepEqual(restoredTables.vane_instrumentation_fixes,archive.payload.tables.vane_instrumentation_fixes)
+ await restored.clock(at('2026-10-27'))
+ const replay=await json(await restored.post(measure,input,restored.owner))
+ assert.deepEqual(replay.conversion,stable.conversion)
+ assert.deepEqual(replay.guardrails,stable.guardrails)
+ assert.equal(replay.verdict,stable.verdict)
+
+ // Seed the existing counter close to its storage limit, then reach it through collection.
+ await traffic('2026-11-02',30,1)
+ await a.inspectDb.prepare("UPDATE vane_exclusions SET count=99999 WHERE site_id=? AND day=? AND reason='consent-declined'").bind(id,'2026-11-02').run()
+ assert.equal((await a.request('/api/vane/declined/'+id,{method:'POST',headers:{origin},body:''})).status,202)
+ await a.clock(at('2026-11-03'))
+ const capped=await json(await a.post(measure,{...input,from:'2026-11-02',to:'2026-11-03'},a.owner))
+ assert.equal(capped.verdict,'inconclusive because of coverage')
+ assert.deepEqual(capped.guardrails.consent,{status:'unknown'})
+ assert.match(capped.coverageIssues.join(' '),/counter reached its limit/)
+
+ const settingsBefore=(await json(await a.request('/api/vane/sites',{headers:{cookie:a.owner}}))).find(site=>site.id===id)
+ const proposal=await json(await a.post('/api/vane/commands',{command:'site.configure',input:{
+  siteId:id,name:settingsBefore.name,origin,config:{...settingsBefore.config,visitTimeout:15},
+ }},a.owner),201)
+ assert.equal((await a.form({operation:'proposal.approve',id:proposal.id},a.owner)).status,303)
+ await traffic('2026-11-09',30,10)
+ await a.clock(at('2026-11-10'))
+ const changedDefinition=await json(await a.post(measure,{...input,from:'2026-11-09',to:'2026-11-10'},a.owner))
+ assert.deepEqual(changedDefinition.conversion,stable.conversion)
+ assert.deepEqual(changedDefinition.guardrails.consent,stable.guardrails.consent)
+ assert.equal(changedDefinition.verdict,'inconclusive because of coverage')
+ assert.match(changedDefinition.coverageIssues.join(' '),/metric definitions changed/)
 })
 
 test('Anomaly pursuit attaches movement evidence, preserves the open item and waits for a person to confirm expected traffic',async t=>{

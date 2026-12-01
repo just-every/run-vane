@@ -3,7 +3,9 @@ import { analyticsConverters } from '../analytics'
 import { annotationsFor, localDate } from '../annotations'
 import { clock } from '../clock'
 import { insist, rows, type Actor, type Config, type Env, type Site } from '../core'
+import { visitTimeout } from '../definitions'
 import { wilson } from '../experiment-stats'
+import { MAX_DAILY_EXCLUSION_COUNT } from '../exclusions'
 import { localMidnight } from '../periods'
 import { createInsightsService } from '../reports'
 import { localDay } from '../visitors'
@@ -48,8 +50,8 @@ const consentRate = (accepted: number, declined: number) => ({accepted, declined
 
 // Only approved history can establish the settings that applied at the start of the baseline.
 async function comparisonSettings(env: Env, value: Site, start: number, end: number) {
- const history = await rows<{approved_at: number; payload_json: string}>(env, `
-  SELECT approved_at,payload_json FROM vane_proposals
+ const history = await rows<{id: string; approved_at: number; payload_json: string}>(env, `
+  SELECT id,approved_at,payload_json FROM vane_proposals
   WHERE state='approved' AND command IN ('site.create','site.configure')
     AND json_extract(payload_json,'$.siteId')=?1 AND approved_at<?3
     AND (approved_at>?2 OR id=(
@@ -59,16 +61,21 @@ async function comparisonSettings(env: Env, value: Site, start: number, end: num
     ))
   ORDER BY approved_at,rowid`, value.id, start, end)
  if (!history.length || history[0]!.approved_at > start) return []
- return history.map(r => JSON.parse(r.payload_json).config as Config)
+ return history.map(r => {
+  const {config, origin} = JSON.parse(r.payload_json) as {config: Config; origin: string}
+  return {id: r.id, config, origin}
+ })
 }
 
 const consentSettings = (c: Config) => JSON.stringify([
  c.consent, c.sampleRate, c.consentAdapter ?? null, [...(c.consentRegions ?? [])].sort(), c.declinedCounter === true,
 ])
 const metricSettings = (c: Config) => JSON.stringify([
- c.timeZone ?? 'UTC', c.consentedVisitors === true, c.consentLifetimeMonths ?? 13,
+ c.timeZone ?? 'UTC', visitTimeout(c), c.consentedVisitors === true, c.consentLifetimeMonths ?? 13,
  c.paths, c.excludePaths ?? [], c.rewrites ?? [], c.excludeIps ?? [], c.excludeCountries ?? [],
- c.goals, c.scrollGoals ?? {}, c.customGoals ?? {},
+ c.origins ?? [], c.queryKeys ?? [], c.signalCounter === true,
+ c.goals, c.scrollGoals ?? {}, c.customGoals ?? {}, c.propertyNames ?? [],
+ c.autoEvents ?? [], c.incumbentCompatibility === true,
 ])
 
 function observedConsent(configs: Config[], before: Rate, after: Rate): Consent {
@@ -99,9 +106,10 @@ export async function measureChange(env: Env, actor: Actor, p: any) {
   && (Date.parse(from) - Date.parse(comparedFrom)) % (7 * DAY) === 0 && to <= localDay(now, timeZone),
   'range', 'Compare ended, non-overlapping matched-weekday windows of equal length, at most 31 days.')
  const fence = {value, stamp: await agentHistoryStamp(env, value.id)}
- const [fix] = await rows<{id: string; verified_at: number; approved_at: number | null}>(env, `
-  SELECT f.id,f.verified_at,p.approved_at FROM vane_instrumentation_fixes f
-  LEFT JOIN vane_proposals p ON p.id=f.proposal_id AND p.state='approved'
+ const [fix] = await rows<{id: string; verified_at: number; proposal_id: string; approved_at: number | null}>(env, `
+  SELECT f.id,f.verified_at,f.proposal_id,p.approved_at FROM vane_instrumentation_fixes f
+  LEFT JOIN vane_proposals p ON p.id=f.proposal_id AND p.state='approved' AND p.command='site.configure'
+   AND json_extract(p.payload_json,'$.siteId')=f.site_id
   WHERE f.id=? AND f.site_id=? AND f.verified_at IS NOT NULL`, String(p.fixId ?? ''), value.id)
  insist(fix && fix.verified_at <= localMidnight(from, timeZone),
   'change', 'A deployed and verified instrumentation fix is required; a local draft is not a shipped change.', 409)
@@ -111,24 +119,38 @@ export async function measureChange(env: Env, actor: Actor, p: any) {
    'range', 'End the baseline by the time the tracking fix was approved.')
  }
 
- const [report, baselineConverters, configs, notes, deleted] = await Promise.all([
+ const [report, baselineConverters, settings, notes, deleted, cappedExclusions] = await Promise.all([
   createInsightsService(env, value, now, {from, to, compare: 'custom', compareFrom: comparedFrom, compareTo: comparedTo, imported: 'off'}).list(),
   analyticsConverters(env, {siteIds: [value.id], from: comparedFrom, to: comparedTo}),
   comparisonSettings(env, value, localMidnight(comparedFrom, timeZone), localMidnight(to, timeZone)),
   annotationsFor(env, [value], comparedFrom, comparedTo, false),
   rows(env, 'SELECT 1 FROM vane_deletions WHERE site_id=? AND before_day>? LIMIT 1', value.id, comparedFrom),
+  rows<{reason: string}>(env, `SELECT DISTINCT reason FROM vane_exclusions WHERE site_id=? AND count>=?
+   AND ((day>=? AND day<?) OR (day>=? AND day<?))`, value.id, MAX_DAILY_EXCLUSION_COUNT, comparedFrom, comparedTo, from, to),
  ])
  const coverage = report.explain.coverage
  const declined = report.exclusions.find(c => c.reason === 'consent-declined')?.count ?? 0
  const previousDeclined = coverage.find(c => c.label === 'consent-declined')?.then ?? declined
- const consent = observedConsent(configs, consentRate(report.previousPageviews, previousDeclined), consentRate(report.pageviews, declined))
+ const consentCapped = cappedExclusions.some(c => c.reason === 'consent-declined')
+ const consent: Consent = consentCapped ? {status: 'unknown'} : observedConsent(settings.map(s => s.config),
+  consentRate(report.previousPageviews, previousDeclined), consentRate(report.pageviews, declined))
  const coverageIssues: string[] = []
- if (consent.status === 'unknown') coverageIssues.push('Comparable consent coverage is unavailable from the approved settings and recorded counts.')
+ if (consentCapped) coverageIssues.push('The declined consent counter reached its limit in at least one window.')
+ else if (consent.status === 'unknown') coverageIssues.push('Comparable consent coverage is unavailable from the approved settings and recorded counts.')
+ if (cappedExclusions.some(c => c.reason !== 'consent-declined')) coverageIssues.push('Another coverage counter reached its limit in at least one window.')
  if (consent.status === 'measured' && consent.after.rate !== consent.before.rate) {
   coverageIssues.push('Observed consent coverage shifted between the two windows.')
  }
  if (coverage.some(c => c.label !== 'consent-declined')) coverageIssues.push('Other recorded coverage counts changed.')
- if (configs.some(c => metricSettings(c) !== metricSettings(configs[0]!)) ||
+ const baseline = settings[0]
+ const baselineMetrics = baseline && metricSettings(baseline.config)
+ const settingsChanged = baseline && (settings.some((entry, index) => entry.origin !== baseline.origin
+  || (entry.config.timeZone ?? 'UTC') !== timeZone
+  || metricSettings(entry.config) !== baselineMetrics
+  // The approved selector repair is the change being measured.
+  || (index > 0 && entry.id !== fix.proposal_id
+   && JSON.stringify(entry.config.eventDefinitions ?? []) !== JSON.stringify(settings[index - 1]!.config.eventDefinitions ?? []))))
+ if (settingsChanged ||
      [...notes, ...report.annotations].some(a => (a.kind === 'settings' || a.kind === 'definition') && a.id !== 'instrumentation:' + fix.id)) {
   coverageIssues.push('Settings or metric definitions changed across the comparison.')
  }
