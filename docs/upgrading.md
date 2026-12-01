@@ -36,8 +36,9 @@ intentional local dependency additions and regenerate with the declared pnpm,
 then run the frozen install through `rer install`. Resolve code conflicts
 around retained business behavior one at a time. Preserve the SQL bytes of
 applied migrations and use a forward migration to resolve schema changes. For
-a conflicting edition lock, resolve source and manifests first, stage them,
-then run the edition authoring commands from [AGENTS.md](../AGENTS.md).
+a conflicting edition lock, resolve source and manifests first. Run the edition
+lock check from [AGENTS.md](../AGENTS.md) after the merge. If it reports drift,
+stage the resolved files and regenerate the lock.
 
 ## Verify data and access
 
@@ -62,7 +63,9 @@ matching source in a fresh checkout.
 ## What merged in the rehearsal
 
 From tag `v0.1.1` to the `0.1.2` source snapshot at `84d5e8f`, a
-downstream-owned profile file merged cleanly. A deliberately edited
+downstream-owned profile file and its edition lock merged cleanly. The merged
+lock passed its check, and both revisions had the same applied migration files.
+A deliberately edited
 `@runeditrun/rer` version on the same manifest line conflicted with the
 upstream bump from `0.2.134` to `0.2.158`. The upstream changes also included
 the matching lockfile, release metadata and runtime adapter files. The profile
