@@ -42,7 +42,7 @@ export async function annotationDoor(request:Request,env:Env):Promise<Response|n
   insist(recent<HOOK_LIMIT_PER_HOUR,'rate_limited','This site accepts at most 60 integration annotations an hour.',429);
   const until=p.kind==='maintenance'?(typeof p.until==='number'?p.until:Date.parse(String(p.until))):null
   insist(p.kind==='maintenance'?Number.isSafeInteger(until)&&until!>at&&until!-at<=7*86400000:p.until===undefined,'until','A maintenance window needs an until time after at, at most 7 days later; other kinds take none.')
-  await env.DB.batch([env.DB.prepare('INSERT OR IGNORE INTO vane_annotations(id,site_id,day,kind,text,url,author,at) VALUES(?,?,?,?,?,?,NULL,?)').bind(id,value.id,localDay(at,value.config.timeZone??'UTC'),p.kind,title,url,now),...(until?maintenanceDays(value.config.timeZone??'UTC',at,until).map(w=>env.DB.prepare("INSERT INTO vane_maintenance(id,site_id,kind,weekday,day,start_minute,end_minute,created_by,created_at) VALUES(?,?,'once',NULL,?,?,?,'uptime',?)").bind(`${id}:${w.day}`,value.id,w.day,w.start,w.end,now)):[])]);
+  await env.DB.batch([env.DB.prepare('INSERT OR IGNORE INTO vane_annotations(id,site_id,day,kind,text,url,author,at,occurred_at) VALUES(?,?,?,?,?,?,NULL,?,?)').bind(id,value.id,localDay(at,value.config.timeZone??'UTC'),p.kind,title,url,now,at),...(until?maintenanceDays(value.config.timeZone??'UTC',at,until).map(w=>env.DB.prepare("INSERT INTO vane_maintenance(id,site_id,kind,weekday,day,start_minute,end_minute,created_by,created_at) VALUES(?,?,'once',NULL,?,?,?,'uptime',?)").bind(`${id}:${w.day}`,value.id,w.day,w.start,w.end,now)):[])]);
   return Response.json({accepted:true},{status:201,headers});
  } catch(error) { return fail(error) }
 }

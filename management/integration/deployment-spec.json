@@ -648,6 +648,12 @@
       "name": "0121_business_retired.sql",
       "sha256": "1bfc79bfe6432e03a4eba9843ab10fae6a501e7ac5b9fd98caf42054c9f36c0c",
       "sql": "-- Value-free tombstones of people erased from the installation: domain-separated SHA-256 digests of the roster\n-- address and the Business member id, with the invite number they had. Never a name, address or id.\nCREATE TABLE bs_retired (\n  digest TEXT PRIMARY KEY,\n  invite INTEGER NOT NULL CHECK(invite >= 0),\n  erasure_id TEXT NOT NULL\n);\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0122_vane_live_markers.sql",
+      "sha256": "c7cef1c5557441cb7dc27f112c774e41a48df54d26c22d6e83136f333577c081",
+      "sql": "-- Keep the sender's event time separately from the annotation receipt time.\nALTER TABLE vane_annotations ADD COLUMN occurred_at INTEGER;\nCREATE INDEX vane_annotations_site_occurred ON vane_annotations(site_id,occurred_at) WHERE occurred_at IS NOT NULL;\nCREATE INDEX vane_alert_log_site_sent_spikes ON vane_alert_log(site_id,sent_at) WHERE sent_at IS NOT NULL AND direction='above';\n"
     }
   ],
   "compatibilityDate": "2026-09-08",

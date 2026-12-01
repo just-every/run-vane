@@ -31,9 +31,9 @@ export async function githubReleaseDoor(request:Request,env:Env):Promise<Respons
   const value=await site(env,match[1]!),now=clock(),id=`${value.id}:github:${release.id}`;
   if((await rows(env,'SELECT 1 FROM vane_annotations WHERE id=?',id)).length)return Response.json({accepted:true,duplicate:true},{headers});
   insist(Number((await rows(env,"SELECT COUNT(*) AS n FROM vane_annotations WHERE site_id=? AND kind<>'note' AND at>?",value.id,now-3600000))[0].n)<HOOK_LIMIT_PER_HOUR,'rate_limited','This site accepts at most 60 integration annotations an hour.',429);
-  const at=Date.parse(String(release.published_at??''))||now,title=`Release ${String(release.name||release.tag_name)}`.replace(/[\u0000-\u001f\u007f<>]/g,' ').trim().slice(0,120);
+  const published=Date.parse(String(release.published_at??''))||null,title=`Release ${String(release.name||release.tag_name)}`.replace(/[\u0000-\u001f\u007f<>]/g,' ').trim().slice(0,120);
   let url:string|null=null;try{const u=new URL(String(release.html_url));if(['http:','https:'].includes(u.protocol))url=u.origin+u.pathname}catch{}
-  await env.DB.prepare("INSERT OR IGNORE INTO vane_annotations(id,site_id,day,kind,text,url,author,at) VALUES(?,?,?,'release',?,?,NULL,?)").bind(id,value.id,localDay(at,value.config.timeZone??'UTC'),title,url,now).run();
+  await env.DB.prepare("INSERT OR IGNORE INTO vane_annotations(id,site_id,day,kind,text,url,author,at,occurred_at) VALUES(?,?,?,'release',?,?,NULL,?,?)").bind(id,value.id,localDay(published??now,value.config.timeZone??'UTC'),title,url,now,published).run();
   return Response.json({accepted:true},{status:201,headers});
  } catch(error) { const e=error instanceof VaneError?error:new VaneError('invalid_delivery','The delivery could not be accepted.');return Response.json({error:e.code,message:e.message},{status:e.status,headers}) }
 }

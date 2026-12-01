@@ -174,6 +174,61 @@ test('DASH-001 in a browser the real-time view shows current visitors, pageviews
  await tab.setViewportSize({width:390,height:844});assert.ok(await tab.evaluate(()=>document.documentElement.scrollWidth<=390),'no horizontal scroll at 390 px')
  await context.close()
 })
+test('DASH-009 the private live chart pins a delayed launch and a dispatched spike to their minutes until each ages out',async t=>{
+ const a=await withApp(t),owner={headers:{cookie:a.owner}},id=await a.addSite({timeZone:'America/New_York',publicReports:['totals']}),other=await a.addSite({name:'Oak Store',origin:'https://oak.example'})
+ const at=time=>Date.parse(`2026-03-02T${time}Z`),livePath=`/app/sites/${id}?section=realtime`,apiPath=`/api/vane/realtime?siteId=${id}`
+ const live=async()=>{const response=await a.request(apiPath,owner);assert.equal(response.status,200);return response.json()}
+ const chart=async()=>{const response=await a.request(livePath,owner);assert.equal(response.status,200);return response.text()}
+ const title='Launch post on Hacker News & company blog',launchAt=at('15:00:23')
+ await a.clock(at('15:04:20'))
+ const created=await a.form({operation:'annotation-hook.create',siteId:id},a.owner)
+ assert.equal(created.status,200)
+ const secret=(await created.text()).match(/data-annotation-secret>(vane_ah_[0-9a-f]{64})</)[1]
+ const hook=body=>a.post('/api/vane/annotations',{siteId:id,kind:'campaign',...body},'',{authorization:'Bearer '+secret})
+ assert.equal((await hook({id:'launch',at:launchAt,title})).status,201)
+ assert.equal((await hook({id:'launch',at:at('15:04:20'),title})).status,200,'a retry does not move the pin')
+ assert.equal((await hook({id:'future',at:at('16:00:00'),title:'Scheduled release'})).status,201)
+ assert.equal((await a.form({operation:'annotation.add',siteId:id,day:'2026-03-02',text:'A day-only note'},a.owner)).status,303)
+ const alert={operation:'alert.create',siteId:id,metric:'current',direction:'above',threshold:'0'}
+ assert.equal((await a.form(alert,a.owner)).status,303)
+ assert.equal((await a.form({...alert,quietFrom:'10:00',quietTo:'11:00'},a.owner)).status,303)
+ await a.clock(at('15:07:10'))
+ assert.equal((await a.collect(a.event(id))).status,202)
+ assert.deepEqual((await live()).markers.map(m=>m.kind),['campaign'])
+ await a.clock(at('15:10:20'))
+ await a.scheduled()
+ assert.equal(a.sentMail.filter(m=>m.subject==='Fern Studio: Current visitors above 0').length,1)
+ assert.match(await (await a.request(`/app/sites/${id}?section=settings`,owner)).text(),/held: quiet hours/)
+
+ const snapshot=await live()
+ assert.deepEqual(snapshot.markers.map(m=>[m.kind,snapshot.minutes[m.bucket].label]),[['campaign','10:00'],['spike','10:10']])
+ assert.equal(snapshot.markers[0].at,launchAt)
+ assert.ok(snapshot.markers[1].at>=at('15:10:20')&&snapshot.markers[1].at<at('15:11:00'))
+ assert.equal(snapshot.markers[1].value,1)
+ const html=await chart()
+ for(const [kind,minute] of [['campaign','10:00'],['spike','10:10']]){
+  const point=html.match(new RegExp(`<circle class="vane-chart-point" cx="([\\d.]+)"[^>]*data-minute="${minute}"`))[1]
+  const pin=html.match(new RegExp(`<g data-live-marker="${kind}" data-marker-minute="${minute}">.*?<line[^>]*x1="([\\d.]+)"`))[1]
+  assert.equal(pin,point,`${kind} aligns with its pageview bucket`)
+ }
+ assert.match(html,/<time datetime="2026-03-02T15:00:23.000Z">10:00:23 EST<\/time><span>Launch post on Hacker News &amp; company blog<\/span>/)
+ assert.match(html,/Spike alert sent · Current visitors: 1/)
+ assert.equal((await a.request(apiPath)).status,401)
+ assert.deepEqual((await (await a.request(`/api/vane/realtime?siteId=${other}`,owner)).json()).markers,[])
+ const publicStats=await a.request(`/stats/${id}`)
+ assert.equal(publicStats.status,200)
+ assert.doesNotMatch(await publicStats.text(),/Launch post on Hacker News|Spike alert sent/)
+
+ await a.clock(at('15:29:50'))
+ assert.match(await chart(),/data-live-marker="campaign" data-marker-minute="10:00"/)
+ await a.clock(at('15:30:00'))
+ const remaining=await chart()
+ assert.doesNotMatch(remaining,/data-live-marker="campaign"/)
+ assert.match(remaining,/data-live-marker="spike" data-marker-minute="10:10"/)
+ await a.clock(at('15:40:00'))
+ assert.deepEqual((await live()).markers,[])
+ assert.doesNotMatch(await chart(),/data-live-marker|aria-label="Live chart markers"/)
+})
 test('METRIC-004 the signed-out methodology page defines every metric the dashboard links to, and an owner-approved visit timeout is a dated definition version annotated on the charts it affects',async t=>{
  const a=await withApp(t),owner={headers:{cookie:a.owner}},admin=await a.invite('admin@example.test','admin'),id=await a.addSite(),oak=await a.addSite({name:'Oak Store',origin:'https://oak.example'})
  const load=async(site,origin,at)=>{await a.clock(at);assert.equal((await a.post('/api/vane/collect',a.event(site),'',{origin,'cf-connecting-ip':'203.0.113.4','user-agent':'Synthetic Browser 4'})).status,202)}
