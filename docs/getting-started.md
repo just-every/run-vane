@@ -36,6 +36,8 @@ Select **Prepare site**. The owner reviews the proposal in **Approvals** and sel
 
 Open your site, then **Settings**. Copy the tag under **Install the script** into every page of your website.
 
+If your site uses Google Tag Manager, follow [Install with Google Tag Manager](google-tag-manager.md) to install Vane and map custom events.
+
 When consent is required, load the script after consent and set `window.vaneConsent = true` before it runs. If your website uses a Content Security Policy, allow your Vane origin in `script-src` and `connect-src`.
 
 ### Trying the script on your computer
