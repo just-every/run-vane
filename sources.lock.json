@@ -183,7 +183,7 @@
       "executable": false
     },
     "connectors/gtm/template.tpl": {
-      "sha256": "acb8063d1d607c8c2567517ecda7bf8628d76b6fdedff69c0e68e232ef6274a6",
+      "sha256": "7ea5ebab0f3bb6a6ca962436ed95e5454363382e828fef9c111d2132a8ebd891",
       "executable": false
     },
     "connectors/looker-studio/appsscript.json": {
@@ -251,7 +251,7 @@
       "executable": false
     },
     "docs/google-tag-manager.md": {
-      "sha256": "1f2f9ee39d7be3c7a6f2ba62ac4d013b784015c1b7c3280a1109e2d37760a99b",
+      "sha256": "19e81e8e4b940719367bf8dcbbace43ebde13af9d6f3b6fe6bf7a85df94dd0bc",
       "executable": false
     },
     "docs/history.md": {
@@ -4846,6 +4846,10 @@
       "sha256": "b87fee5ff65a8701f4a97ed405812df8a036ab2263ad3a31c8e726cbb397d96e",
       "executable": false
     },
+    "tests/fixtures/gtm-web-container.mjs": {
+      "sha256": "7ac58e74e2b849fcf6e62fba3328e199258285a91e1a8c773623a183dd5fca0b",
+      "executable": false
+    },
     "tests/fixtures/matomo-reports.json": {
       "sha256": "e70c39ef51619000725df0adcc041aa76e15bcd7238e9ea966a443df577cef86",
       "executable": false
@@ -4908,6 +4912,10 @@
     },
     "tests/ga4.test.mjs": {
       "sha256": "059f0b1ff7d1ebd475a395ba70f637bdffcca7aefcfaa9395a5004c10f91f912",
+      "executable": false
+    },
+    "tests/gtm.test.mjs": {
+      "sha256": "5d3c6cda44ee65e13da72f0c68e85463156f805914340f452e47d4b38fe93bcf",
       "executable": false
     },
     "tests/harness.mjs": {
@@ -5047,7 +5055,7 @@
       "executable": false
     },
     "tests/site.test.mjs": {
-      "sha256": "cfe8a508f35f738e203aa0d98b222c30dd1239b1ca6eb8825b2e4ab592201184",
+      "sha256": "22cdc47c435c49e770fe18bbf78113dff28871879bfb5f763e33a0a006d1527c",
       "executable": false
     },
     "tests/sitemap-scan.test.mjs": {

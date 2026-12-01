@@ -120,7 +120,7 @@ const parseUrl = require('parseUrl');
 const queryPermission = require('queryPermission');
 const setInWindow = require('setInWindow');
 
-const origin = parseUrl(data.installation);
+const origin = getType(data.installation) === 'string' ? parseUrl(data.installation) : undefined;
 const siteId = data.siteId;
 const isEvent = data.tagMode === 'event';
 const name = isEvent && getType(data.eventName) === 'string' ? data.eventName.trim() : '';
@@ -128,7 +128,7 @@ const within = (word, alphabet) => word.split('').every(char => alphabet.indexOf
 const letters = 'abcdefghijklmnopqrstuvwxyz';
 const propertyChars = letters + '0123456789_-';
 if (!origin || origin.protocol !== 'https:' || origin.username || origin.password ||
-    origin.pathname !== '/' || origin.search || origin.hash ||
+    (origin.pathname && origin.pathname !== '/') || origin.search || origin.hash ||
     getType(siteId) !== 'string' || !siteId.length || siteId.length > 80 ||
     !within(siteId, propertyChars + letters.toUpperCase()) ||
     (data.tagMode !== 'install' && !isEvent) ||
@@ -185,7 +185,10 @@ if (isEvent) {
 }
 
 injectScript(url, () => {
-  if (isEvent && isConsentGranted(consentType)) callInWindow(callback, url, name, props);
+  const current = copyFromWindow(configKey);
+  if (isEvent && current && current.src === url && current.analytics && isConsentGranted(consentType)) {
+    callInWindow(callback, url, name, props);
+  }
   data.gtmOnSuccess();
 }, data.gtmOnFailure, url);
 

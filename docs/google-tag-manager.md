@@ -7,7 +7,9 @@
 3. In the Template Editor, open **Permissions → Injects scripts** and replace `https://analytics.example.com/vane.js*` with the same pattern on your own Vane origin. Keep the `/vane.js*` suffix. Save the template.
 4. Create a Vane tag with **Install and track pageviews**, your Vane installation origin (HTTPS, with no path), and your site ID. Choose **Initialization – All Pages**. The GTM tag takes the place of the Vane script snippet.
 
-Set your consent manager's default for `analytics_storage` during **Consent Initialization**, before the Vane tag fires. Use `denied` wherever analytics requires opt-in, and have your consent manager update the state to `granted` after opt-in. Leave the tag's **Additional consent checks** setting at **Not set** so Vane receives GTM's consent state. GTM treats an unset consent signal as granted. Vane uses the page's initial GTM consent state, so a new grant takes effect on the next page load. Revoking consent stops mapped events immediately.
+Set your consent manager's default for `analytics_storage` during **Consent Initialization**, before the Vane tag fires. Use `denied` wherever analytics requires opt-in, and have your consent manager update the state to `granted` after opt-in. Restore returning visitors' saved choice before the Vane tag fires. If your consent manager restores it asynchronously, use its ready event to trigger the install tag and fire event tags after that.
+
+Leave the tag's **Additional consent checks** setting at **Not set** so Vane receives GTM's consent state. GTM treats an unset consent signal as granted. Vane uses the page's initial GTM consent state, so a new grant takes effect on the next page load. Revoking consent stops mapped events immediately.
 
 If you have a Content Security Policy, allow your Vane installation's origin in `script-src` and `connect-src`.
 
