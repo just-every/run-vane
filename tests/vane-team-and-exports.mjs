@@ -134,13 +134,14 @@ test('API-001 a site-scoped Stats API key answers visitors by channel with a fil
 })
 test('API-001 filtered Plausible source and campaign rows compare the same visits as the dashboard',async t=>{
  const a=await withApp(t),id=await a.addSite({paths:[],goals:{signup:'/thanks'}})
+ const other=await a.addSite({name:'Oak Store',origin:'https://oak.example',paths:[]})
  const current='2026-03-10',previous='2026-03-09',lastYear='2025-03-10'
  const email={source:'newsletter.example',campaign:'spring'},search={referrer:'https://www.google.com/',campaign:'search'}
- const visit=async(day,n,attribution,paths)=>{
+ const visit=async(day,n,attribution,paths,siteId=id,origin='https://fern.example')=>{
   for(const [i,path] of paths.entries()){
    await a.clock(Date.parse(day+'T10:00:00Z')+n*600000+i*60000)
-   const response=await a.post('/api/vane/collect',a.event(id,{source:undefined,campaign:undefined,...(i?{}:attribution),path}),'',{
-    origin:'https://fern.example','cf-connecting-ip':'203.0.113.'+n,'user-agent':DESKTOP_CHROME,
+   const response=await a.post('/api/vane/collect',a.event(siteId,{source:undefined,campaign:undefined,...(i?{}:attribution),path}),'',{
+    origin,'cf-connecting-ip':'203.0.113.'+n,'user-agent':DESKTOP_CHROME,
    })
    assert.equal(response.status,202)
   }
@@ -150,6 +151,7 @@ test('API-001 filtered Plausible source and campaign rows compare the same visit
  await visit(previous,1,email,['/','/pricing','/thanks'])
  await visit(previous,2,{source:'old.example',campaign:'old'},['/pricing'])
  await visit(previous,3,search,['/'])
+ await visit(previous,5,email,['/pricing'],other,'https://oak.example')
  await visit(current,1,email,['/','/pricing'])
  await visit(current,2,email,['/pricing'])
  await visit(current,3,search,['/pricing'])
@@ -165,11 +167,11 @@ test('API-001 filtered Plausible source and campaign rows compare the same visit
  const fields=['visits','visitors','pageviews','averageDuration','bounceRate','pagesPerVisit','conversionRate']
  const figures=row=>fields.map(field=>row[field])
  const empty=[0,0,0,null,null,null,null]
- const plausible=async(dimension,mode,filters=[['is','event:page',['/pricing']]])=>a.request('/api/v2/query',{
+ const query=(dimension,comparisons,filters=[['is','event:page',['/pricing']]],siteId=id)=>a.request('/api/v2/query',{
   method:'POST',headers:{authorization:'Bearer '+key,'content-type':'application/json'},
-  body:JSON.stringify({site_id:id,metrics,date_range:[current,current],dimensions:[dimension],
-   filters,...(mode?{include:{comparisons:{mode}}}:{})}),
- }).then(read)
+  body:JSON.stringify({site_id:siteId,metrics,date_range:[current,current],dimensions:[dimension],filters,include:{comparisons}}),
+ })
+ const plausible=(dimension,mode,filters)=>query(dimension,mode?{mode}:undefined,filters).then(read)
  const now=await dashboard(current,'2026-03-11')
  const comparisons=[
   ['previous_period',await dashboard(previous,current),[1,1,3,120,0,3,100]],
@@ -198,6 +200,12 @@ test('API-001 filtered Plausible source and campaign rows compare the same visit
   assert.deepEqual(unfiltered.metrics,[3,3,5,40,33.3,1.67,33.3])
   assert.deepEqual(unfiltered.comparison,compared.results[0].comparison)
   assert.deepEqual(allRows.find(row=>row.dimensions[0]===newLabel).comparison.metrics,[1,1,1,0,100,1,0])
+ }
+ assert.equal((await query('visit:source',{mode:'previous_period'},undefined,other)).status,403)
+ for(const comparisons of [false,null,{}, {mode:'unsupported'}]){
+  const response=await query('visit:source',comparisons)
+  assert.equal(response.status,400,`reject comparisons=${JSON.stringify(comparisons)}`)
+  assert.equal((await response.json()).error,'comparisons')
  }
 })
 test('API-002 every table of a filtered, compared report downloads as CSV with the dashboard\'s figures, for a site the person may open',async t=>{

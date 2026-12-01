@@ -51,10 +51,16 @@ export async function plausibleQuery(env:Env,body:any,canRead:(siteId:string)=>v
   insist(Object.hasOwn(PLAUSIBLE_OPS,op)&&Object.hasOwn(PLAUSIBLE_FILTERS,dimension)&&Array.isArray(values)&&values.length===1,'filters','Each filter is [is|is_not|contains|contains_not|matches, dimension, [one value]].');
   query.filters.push(`${PLAUSIBLE_FILTERS[dimension]}:${PLAUSIBLE_OPS[op]}:${String(values[0])}`);
  }
- insist(body.include?.imports===undefined||typeof body.include.imports==='boolean','imports','include.imports is true or false.');if(body.include?.imports===false)query.imported='off';const comparing=body.include?.comparisons;if(comparing){insist(comparing.mode==='previous_period'||comparing.mode==='year_over_year','comparisons','Compare with previous_period or year_over_year.');query.compare=comparing.mode==='previous_period'?'previous':'year'}
+ insist(body.include?.imports===undefined||typeof body.include.imports==='boolean','imports','include.imports is true or false.');if(body.include?.imports===false)query.imported='off';
+ const comparisons=body.include?.comparisons;
+ if(comparisons!==undefined){
+  const mode=comparisons?.mode;
+  insist(mode==='previous_period'||mode==='year_over_year','comparisons','Compare with previous_period or year_over_year.');
+  query.compare=mode==='previous_period'?'previous':'year';
+ }
  const dimension=dimensions[0]?PLAUSIBLE_DIMENSIONS[dimensions[0]]!:null;
  const table=dimension?BREAKDOWNS[dimension]!:null;
- const comparisonTable=comparing&&(table==='sourceVisits'||table==='utmCampaigns')?table:undefined;
+ const comparisonTable=query.compare&&(table==='sourceVisits'||table==='utmCampaigns')?table:undefined;
  const r=await report(env,value,query,comparisonTable);
  const figures=(source:any)=>metrics.map(m=>source[METRICS[m]!]??null);
  const previousEntries=new Map<string,EntryVisitRow>(r.previousEntries?.map((row:EntryVisitRow)=>[row.label,row]));
@@ -64,7 +70,7 @@ export async function plausibleQuery(env:Env,body:any,canRead:(siteId:string)=>v
   return {dimensions,metrics:figures(row),...(comparisonTable?{
    comparison:{dimensions,metrics:figures(previousEntries.get(row.label)??emptyCounts)},
   }:{})};
- }):[{dimensions:[],metrics:figures(r),...(comparing?{comparison:{dimensions:[],metrics:metrics.map(m=>PREVIOUS[m]?r[PREVIOUS[m]!]:null)}}:{})}];
+ }):[{dimensions:[],metrics:figures(r),...(query.compare?{comparison:{dimensions:[],metrics:metrics.map(m=>PREVIOUS[m]?r[PREVIOUS[m]!]:null)}}:{})}];
  return {results,meta:{time_zone:r.timeZone,imports_included:!r.importedOff,transport:r.transport},query:{site_id:body.site_id,metrics,date_range:[r.from,before(r.to)],dimensions,filters:body.filters??[]}};
 }
 export function openApi(origin:string) {
