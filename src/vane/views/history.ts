@@ -4,7 +4,7 @@ import { plausibleImportPanel, importedDefinitionsPanel } from './import-definit
 import { MATOMO_METHODS } from '../movein/matomo-reader'
 import { importedReportsPanel } from './imported-reports'
 import type { AggregateRecord } from '../movein/aggregate-types'
-import { cutoverField, count, escape, hidden, operation, panel } from './html'
+import { cutoverField, count, escape, field, hidden, operation, panel } from './html'
 import type { ViewData } from './types'
 import { storePanel } from './store'
 
@@ -52,6 +52,19 @@ function exportPanel(): string {
   return panel('Export analytics history', '<p>Download analytics for the whole installation, across all sites, with its history journals. This archive excludes authentication and sign-in data.</p><a class="vane-button vane-secondary" href="/api/vane/export" download>Download installation archive</a>')
 }
 
+function fathomImportPanel(siteId: string): string {
+  return panel('Import Fathom CSV', `<p>From Fathom’s Custom Export, choose Daily grouping. For site traffic totals, export Pageviews with no dimensions. For goals, export Events grouped by Event Name and include Completions and any values. Add a separate Pageviews export for a breakdown by page, referrer, UTM, location or device.</p>
+<form method="post" action="/app/action" enctype="multipart/form-data">${operation('import.fathom.preview', siteId)}${cutoverField}
+<label>Fathom traffic CSV<input type="file" name="traffic" accept=".csv,text/csv"></label>
+<label>Fathom traffic breakdown CSV<input type="file" name="breakdown" accept=".csv,text/csv"></label>
+<label>Fathom events CSV<input type="file" name="events" accept=".csv,text/csv"></label>
+<label>Source date for undated dashboard CSVs<input type="date" name="day"></label>
+${field('Source currency for event values without a currency column', 'currency', '', 'maxlength="3" pattern="[A-Za-z]{3}" placeholder="USD"')}
+<label>Units for a plain Value or Revenue column<select name="valueUnit"><option value="currency">Currency units (49.99)</option><option value="cents">Cents (4999)</option></select></label>
+<p>Choose at least one CSV. To use a dashboard download, unzip it and upload Summary.csv, Events.csv or one breakdown CSV. Export a single day and enter its date. After applying the reviewed history, prepare named goals in Recovered definitions.</p>
+<button type="submit">Preview Fathom CSV</button></form>`)
+}
+
 export function globalHistoryPage(data: ViewData): string {
   if(data.actor.role!=='owner')return panel('Data history','<p>The owner manages imports, exports, restoration and erasure.</p>')
   const restore = data.actor.role !== 'owner' ? '' : data.sites.length
@@ -72,5 +85,5 @@ export function historyPage(data: ViewData): string {
   const retention = owner ? panel('Apply retention', `<p>Remove analytics older than the configured retention periods. If imported rows remain beyond those periods, repeat Apply retention until they have all been processed.</p><form method="post" action="/app/action">${operation('history.retention', data.site.id)}<button type="submit">Apply retention</button></form>`) : ''
   const erase = owner ? panel('Erase this site’s history', `<p>Erasure removes analytics for ${escape(data.site.name)}. It records an erasure fence so an older archive cannot resurrect that history. Prepare the request here, then review and approve it in Approvals.</p><form method="post" action="/app/action">${operation('history.erase.prepare', data.site.id)}<button type="submit" class="vane-danger">Prepare history erasure</button></form>`) : ''
   const transfer = owner ? panel('Transfer or delete this site', `<p>Download ${escape(data.site.name)} with its settings and history to transfer it to another Vane installation. Imported rows travel as settled history; their import journal stays in the installation archive.</p><a class="vane-button vane-secondary" href="/api/vane/export?siteId=${encodeURIComponent(data.site.id)}" download>Download site archive</a><p>Deleting the site removes it with all of its history. Prepare the request here; the owner reviews and approves it in Approvals.</p><form method="post" action="/app/action">${operation('site.delete.prepare', data.site.id)}<button type="submit" class="vane-danger">Prepare site deletion</button></form>`) : ''
-  return (owner ? exportPanel() : '') + imported + (owner?plausibleImportPanel(data.site.id,data.site.config.currency??'USD'):'') + google + matomo + matomoCsv + preview(data) + importedDefinitionsPanel(data.importDefinitions??[],data.site.id,owner||data.actor.access==='analyst'||data.actor.role==='admin') + importedReportsPanel(data.report?.importedReports??[],data.site.id,owner) + parallelPanel(data) + journals(data) + retention + storePanel(data) + hostingPanel(data) + erase + transfer
+  return (owner ? exportPanel() : '') + imported + (owner?plausibleImportPanel(data.site.id,data.site.config.currency??'USD')+fathomImportPanel(data.site.id):'') + google + matomo + matomoCsv + preview(data) + importedDefinitionsPanel(data.importDefinitions??[],data.site.id,owner||data.actor.access==='analyst'||data.actor.role==='admin') + importedReportsPanel(data.report?.importedReports??[],data.site.id,owner) + parallelPanel(data) + journals(data) + retention + storePanel(data) + hostingPanel(data) + erase + transfer
 }

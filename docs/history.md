@@ -44,6 +44,16 @@ its currency before preparing it. The owner approves the goal in **Approvals**.
 Counts remain in the historical source reports. The **Download Dashboard**
 ZIP contains period summaries. Use **Custom Export** for dated history.
 
+**History → Import Fathom CSV** also accepts traffic, a breakdown and named
+events in one review. For undated dashboard CSVs, export one day, unzip the
+download and enter the source date. Upload `Summary.csv` as traffic,
+`Events.csv` as events or one breakdown at a time. Vane divides `_value`
+and cents columns by 100. For a plain Value or Revenue column, select the
+units shown in the CSV. Enter the currency when monetary rows omit it.
+A pageviews-only breakdown can combine different referring URLs from the
+same hostname. If the rows contain counts or rates that cannot be added,
+Vane asks for a pageviews-only export.
+
 ## Whole event exports
 
 For a complete Umami `website_event` CSV, Simple Analytics data-point CSV or

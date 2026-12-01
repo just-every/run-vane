@@ -4,6 +4,7 @@ import { prepare } from '../commands'
 import { eventName } from '../properties'
 import { plausibleCurrency } from './plausible-definitions'
 import type { PlausibleDefinition, RecoveredDefinition } from './plausible-types'
+import { fathomSource } from './fathom-dashboard'
 
 type DefinitionConfig=Config
 
@@ -13,7 +14,7 @@ function fathomDefinition(dimensions: Record<string, string>, metrics: Record<st
  try { eventName(name) } catch { return [] }
  const revenue = Object.hasOwn(metrics, 'event_value')
  return [{
-  name, event:name, source:'Fathom Events CSV', kind:revenue?'revenue':'event',
+  name, event:name, source:fathomSource, kind:revenue?'revenue':'event',
   currency:dimensions.currency||siteCurrency,
   ...(revenue?{currencyConfirmation:true}:{}),
  }]
@@ -22,16 +23,16 @@ function fathomDefinition(dimensions: Record<string, string>, metrics: Record<st
 export async function importedDefinitions(env:Env,actor:Actor,siteId:string):Promise<RecoveredDefinition[]> {
  allow(actor,'viewer');inScope(actor,siteId);const current=await site(env,siteId);
  const [reports,events]=await Promise.all([
-  rows<{id:string,provider:string,definitions_json:string,dimensions_json:string,metrics_json:string}>(env,`SELECT id,provider,definitions_json,dimensions_json,metrics_json
+  rows<{id:string,provider:string,report:string,definitions_json:string,dimensions_json:string,metrics_json:string}>(env,`SELECT id,provider,report,definitions_json,dimensions_json,metrics_json
    FROM vane_import_reports WHERE site_id=? AND (provider IN ('plausible','matomo','ga4') OR
    (provider='fathom' AND json_type(dimensions_json,'$.event_name') IS NOT NULL))
-   ORDER BY (provider='fathom' AND json_type(metrics_json,'$.event_value') IS NOT NULL) DESC,day DESC,id`,siteId),
+   ORDER BY day DESC,id`,siteId),
   rows<{name:string,count:number,revenue_events:number,currencies:string|null}>(env,'SELECT name,COUNT(*) AS count,COUNT(revenue_micros) AS revenue_events,group_concat(DISTINCT currency) AS currencies FROM vane_custom_events WHERE site_id=? GROUP BY name',siteId),
  ]);
  const observed=new Map(events.map(e=>[e.name,e])),by=new Map<string,RecoveredDefinition>();
  for (const r of reports) {
   const metrics = JSON.parse(r.metrics_json) as Record<string, number>
-  const definitions = r.provider === 'fathom'
+  const definitions = r.provider === 'fathom' && r.report !== 'Fathom.events'
    ? fathomDefinition(JSON.parse(r.dimensions_json), metrics, current.config.currency ?? 'USD')
    : JSON.parse(r.definitions_json) as PlausibleDefinition[]
   for (const raw of definitions) {
@@ -39,7 +40,17 @@ export async function importedDefinitions(env:Env,actor:Actor,siteId:string):Pro
     ? {...raw, source:'Matomo Goals.getGoals', ...(['event','revenue'].includes(raw.kind)?{event:raw.pattern??raw.name,pattern:undefined}:{})}
     : raw
    const key = r.provider+':'+(d.kind==='property'?'property:'+d.name:'goal:'+d.name)
-   if (by.has(key)) continue
+   const existing = by.get(key)
+   if (existing) {
+    if (r.provider === 'fathom') {
+     existing.importedConversions += metrics.completions ?? 0
+     if (d.kind === 'revenue' && existing.kind === 'event') Object.assign(existing, d, { recordId: r.id })
+     if (d.kind === 'revenue' && d.currency !== existing.currency) {
+      existing.incomplete = 'Imported rows use multiple currencies. Confirm the live goal currency.'
+     }
+    }
+    continue
+   }
    const evidence = observed.get(d.event??d.name)
    const liveEvents = evidence?.count??0
    const currencies = evidence?.currencies?.split(',')??[]
@@ -57,7 +68,7 @@ export async function importedDefinitions(env:Env,actor:Actor,siteId:string):Pro
   }
  }
  const pages=(await scans(env,actor,siteId)).flatMap(s=>s.pages);
- return [...by.values()].map(value=>{const d={...value,callSites:pages.flatMap(p=>p.findings.filter(f=>f.name===(value.event??value.name)||value.kind==='property'&&f.properties?.includes(value.name)).map(f=>({url:p.url,at:p.at,kind:f.kind,rewrite:f.rewrite})))};const goal=current.config.customGoals?.[d.name];if(d.kind==='property')return {...d,approved:current.config.propertySources?.[d.name]===d.source};if(goal?.source!==d.source)return d;return {...d,kind:goal.depth?'scroll':goal.path?'pageview':goal.revenue?'revenue':'event',event:goal.path?undefined:goal.event,pattern:goal.path,depth:goal.depth,props:goal.props,currency:goal.currency??d.currency,incomplete:undefined,currencyConfirmation:false,requiresObservation:false,approved:true}})
+ return [...by.values()].map(value=>{const d={...value,callSites:pages.flatMap(p=>p.findings.filter(f=>(value.source!==fathomSource||f.provider==='Fathom')&&(f.name===(value.event??value.name)||value.kind==='property'&&f.properties?.includes(value.name))).map(f=>({url:p.url,at:p.at,kind:f.kind,rewrite:f.rewrite})))};const goal=current.config.customGoals?.[d.name];if(d.kind==='property')return {...d,approved:current.config.propertySources?.[d.name]===d.source};if(goal?.source!==d.source)return d;return {...d,kind:goal.depth?'scroll':goal.path?'pageview':goal.revenue?'revenue':'event',event:goal.path?undefined:goal.event,pattern:goal.path,depth:goal.depth,props:goal.props,currency:goal.currency??d.currency,incomplete:undefined,currencyConfirmation:false,requiresObservation:false,approved:true}})
 }
 function native(config:DefinitionConfig,d:PlausibleDefinition) {
  if(d.kind==='property'){config.propertyNames=[...new Set([...(config.propertyNames??[]),d.name])];config.propertySources={...config.propertySources,[d.name]:d.source};return}

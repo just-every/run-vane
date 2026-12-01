@@ -6,7 +6,8 @@ import { normalizePlausibleHistory } from './plausible-history'
 import { normalizePlausible } from './plausible-definitions'
 import { normalizeMatomo } from './matomo'
 import { normalizeGa4 } from './ga4'
-import { readFathomCsv, validateFathomRecord } from './fathom'
+import { fathomReportName, readFathomCsv, validateFathomRecord } from './fathom'
+import { isFathomDashboardReport, normalizeFathom } from './fathom-dashboard'
 import { namespace } from './policy'
 import type { AggregateRecord } from './aggregate-types'
 import { carriedSkips, type HeldDay } from './overlap'
@@ -16,7 +17,7 @@ export function aggregateSource(document:unknown,site:ImportSite,policy:SitePoli
  let csv:AggregateRecord[]|null=null
  if(typeof input==='string'){try{input=JSON.parse(input)}catch{csv=readFathomCsv(input,policy);if(!csv)return null}}
  const carry=input?.format==='vane-aggregate-preview/1'
- const parsed=csv??(carry?input.records:(normalizeGa4(input,site,policy)??normalizePlausibleHistory(input,site,policy)??normalizePlausible(input,site,policy)??normalizeMatomo(input,site,policy)))
+ const parsed=csv??(carry?input.records:(normalizeFathom(input,policy)??normalizeGa4(input,site,policy)??normalizePlausibleHistory(input,site,policy)??normalizePlausible(input,site,policy)??normalizeMatomo(input,site,policy)))
  if(parsed===null||parsed===undefined)return null
  if(!Array.isArray(parsed)||!parsed.length||parsed.length>(parsed.every((r:any)=>r?.provider==='ga4')?20000:500))throw new MoveinError('IMPORT_REQUIRES_1_TO_500_REPORT_ROWS')
  let records:AggregateRecord[]=parsed.map((r:any)=>{
@@ -26,10 +27,18 @@ export function aggregateSource(document:unknown,site:ImportSite,policy:SitePoli
   if(Object.values(r.dimensions).some(v=>typeof v!=='string'||v.length>200||/[<>@\u0000-\u001f]/.test(v)))throw new MoveinError('INVALID_AGGREGATE_DIMENSION')
   if(Object.values(r.metrics).some(v=>typeof v!=='number'||!Number.isFinite(v)))throw new MoveinError('INVALID_AGGREGATE_METRIC')
   // Every row is revalidated by the provider's allowlists, including a reviewed carry.
-  const clean=r.provider==='fathom'?[validateFathomRecord(r,policy)]:r.provider==='ga4'?normalizeGa4({format:'vane-ga4-normalized/1',records:[r]},site,policy):r.provider==='plausible'?(normalizePlausibleHistory({format:'vane-plausible-history-normalized/1',records:[r]},site,policy)??normalizePlausible({format:'vane-plausible-normalized/1',records:[r]},site,policy)):normalizeMatomo({format:'vane-matomo-normalized/1',records:[r]},site,policy)
+  const clean=r.provider==='fathom'?(isFathomDashboardReport(r.report)?normalizeFathom({format:'vane-fathom-normalized/1',records:[r]},policy):[validateFathomRecord(r,policy)]):r.provider==='ga4'?normalizeGa4({format:'vane-ga4-normalized/1',records:[r]},site,policy):r.provider==='plausible'?(normalizePlausibleHistory({format:'vane-plausible-history-normalized/1',records:[r]},site,policy)??normalizePlausible({format:'vane-plausible-normalized/1',records:[r]},site,policy)):normalizeMatomo({format:'vane-matomo-normalized/1',records:[r]},site,policy)
   if(!clean?.length)throw new MoveinError('INVALID_AGGREGATE')
   const value=clean[0]!
-  return {...value,id:sha256(canonicalJson(['vane-report',site.id,value.provider,value.day,value.report,value.dimensions]))}
+  let { report, dimensions } = value
+  if (value.provider === 'fathom' && (isFathomDashboardReport(report) || 'event_name' in dimensions)) {
+   // The two upload forms share the same source groups. Currency describes an
+   // event's value and cannot distinguish otherwise identical event groups.
+   const { currency, domain, ...group } = dimensions
+   dimensions = domain === undefined ? group : { ...group, hostname: domain }
+   report = fathomReportName(Object.keys(dimensions), 'event_name' in dimensions)
+  }
+  return {...value,id:sha256(canonicalJson(['vane-report',site.id,value.provider,value.day,report,dimensions]))}
  })
  if (records.some(record => record.provider !== records[0]!.provider)) throw new MoveinError('MIXED_AGGREGATE_PROVIDERS')
  const ids=new Set(records.map(r=>r.id));if(ids.size!==records.length)throw new MoveinError('DUPLICATE_AGGREGATE_ROW')

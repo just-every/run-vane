@@ -35,7 +35,7 @@ function column(name: string) {
 }
 const dailyDate = /^(\d{4}-\d{2}-\d{2})(?:[T ]00:00(?::00(?:\.0+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/
 
-function reportName(keys: string[], isEvent: boolean) {
+export function fathomReportName(keys: string[], isEvent: boolean) {
   const suffix = keys.slice().sort().map(key => key.split('_').map(word => word[0]!.toUpperCase() + word.slice(1)).join('')).join('And')
   if (isEvent && !keys.includes('event_name')) return 'Fathom.' + (suffix ? 'eventsBy' + suffix : 'eventTotals')
   return 'Fathom.' + (suffix ? 'by' + suffix : 'totals')
@@ -102,7 +102,7 @@ export function validateFathomRecord(row: AggregateRecord, policy: SitePolicy): 
   const keys = Object.keys(row.dimensions)
   const metrics = Object.keys(row.metrics)
   const isEvent = metrics.some(key => eventMetrics.has(key))
-  if (row.report !== reportName(keys, isEvent) ||
+  if (row.report !== fathomReportName(keys, isEvent) ||
       (!isEvent && (keys.includes('event_name') || keys.includes('currency'))) || row.definitions.length || !validMetrics(metrics, isEvent) ||
       !keys.every(key => dimensionKeys.has(key))) return fail()
   for (const [key, value] of Object.entries(row.dimensions)) {
@@ -137,7 +137,7 @@ export function readFathomCsv(text: string, policy: SitePolicy): AggregateRecord
   }
   if (!rows.length || rows.length > 500) throw new MoveinError('FATHOM_CSV_REQUIRES_1_TO_500_ROWS')
 
-  const report = reportName(keys, isEvent)
+  const report = fathomReportName(keys, isEvent)
   const records = new Map<string, { record: AggregateRecord; sourceGroup: string }>()
   for (const [index, cells] of rows.entries()) {
     const fail = (code: string): never => { throw new MoveinError(`FATHOM_ROW_${index + 2}_${code}`) }

@@ -33,10 +33,10 @@ async function planned(env: MoveinEnvironment, actor: MoveinActor, input: Docume
   if ('aggregates' in normalized && normalized.candidates.provider === 'fathom') {
     // Different selections of measures can describe the same source group.
     // Flag changed rows in review before creating a job or applying a subset.
-    const wanted = Object.fromEntries(normalized.aggregates.map(row => [row.id, canonicalJson(row.metrics)]));
+    const wanted = Object.fromEntries(normalized.aggregates.map(row => [row.id, canonicalJson([row.report, row.dimensions, row.metrics])]));
     const conflict = await env.DB.prepare(`SELECT 1 FROM json_each(?2) wanted
       CROSS JOIN vane_import_reports i ON i.id=wanted.key AND i.site_id=?1
-      WHERE i.metrics_json != wanted.value LIMIT 1`).bind(site.id, JSON.stringify(wanted)).first();
+      WHERE json_array(i.report, json(i.dimensions_json), json(i.metrics_json)) != wanted.value LIMIT 1`).bind(site.id, JSON.stringify(wanted)).first();
     if (conflict) throw new MoveinError('FATHOM_CHANGED_GROUP_REQUIRES_UNDO', 409,
       'A Fathom row for the same day and breakdown already has different measures or values. Undo the earlier import, then upload a CSV with all the measures you want to keep.');
   }

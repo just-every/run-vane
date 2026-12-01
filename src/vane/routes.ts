@@ -205,8 +205,17 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
     if(p.operation==='ga4.property'){await ga4.selectProperty(env,actor,{siteId:String(p.siteId),property:String(p.property)});return redirect(`/app/sites/${encodeURIComponent(p.siteId)}?section=history`)}
     if(p.operation==='ga4.disconnect'){await ga4.disconnect(env,actor,String(p.siteId));return redirect(`/app/sites/${encodeURIComponent(p.siteId)}?section=history`)}
     if(p.operation==='import.parallel')return view(p.siteId,{section:'history',parallelReport:await parallelRun(env,actor,p)});
-    if(p.operation==='import.ga4.preview'||p.operation==='import.preview'||p.operation==='import.matomo.preview'||p.operation==='import.matomo.csv.preview'||p.operation==='import.plausible.export.preview'||p.operation==='import.plausible.api.preview') {
-     const result=await preview(env,actor,{siteId:p.siteId,cutover:p.cutover,preferNew:p.preferNew,document:p.operation==='import.ga4.preview'?await readGa4(env,actor,p):p.operation==='import.plausible.export.preview'?await readPlausibleExport(p.plausibleZip,p.day,p.currency):p.operation==='import.plausible.api.preview'?await (p.history?readPlausibleHistory:readPlausible)(env,actor,p):p.operation==='import.matomo.preview'?await readMatomo(env,actor,p):p.operation==='import.matomo.csv.preview'?{format:'vane-matomo-reports/1',day:p.day,currency:p.currency,reports:{[String(p.report)]:p.document}}:p.document});
+    if(['import.preview','import.ga4.preview','import.matomo.preview','import.matomo.csv.preview','import.plausible.export.preview','import.plausible.api.preview','import.fathom.preview'].includes(p.operation)) {
+     let document=p.document;
+     switch(p.operation) {
+      case 'import.ga4.preview':document=await readGa4(env,actor,p);break;
+      case 'import.plausible.export.preview':document=await readPlausibleExport(p.plausibleZip,p.day,p.currency);break;
+      case 'import.plausible.api.preview':document=await (p.history?readPlausibleHistory:readPlausible)(env,actor,p);break;
+      case 'import.matomo.preview':document=await readMatomo(env,actor,p);break;
+      case 'import.matomo.csv.preview':document={format:'vane-matomo-reports/1',day:p.day,currency:p.currency,reports:{[String(p.report)]:p.document}};break;
+      case 'import.fathom.preview':document={format:'vane-fathom-csv/1',traffic:p.traffic,breakdown:p.breakdown,events:p.events,day:p.day,currency:p.currency,valueUnit:p.valueUnit};break;
+     }
+     const result=await preview(env,actor,{siteId:p.siteId,cutover:p.cutover,preferNew:p.preferNew,document});
      return view(p.siteId,{section:'history',importPreview:{fingerprint:result.fingerprint,count:result.normalized.length+result.aggregates.length,aggregates:result.aggregates,skipped:result.skipped,cutover:result.cutover,overlap:result.overlap,preferNew:result.preferNew,warnings:['Visitor identifiers, titles and raw URLs were discarded before custody. Historical consent and sampling are unknown.'],rows:result.normalized.map(e=>({date:e.day,path:e.path,visits:e.kind==='pageview'?1:0,source:e.source,campaign:e.campaign,goal:e.kind==='pageview'?'':e.kind}))},importCarry:JSON.stringify(result.carry)});
     }
     if(p.operation==='ask.configure'){await configureAsk(env,actor,{siteId:p.siteId,enabled:p.enabled});return redirect(`/app/sites/${encodeURIComponent(p.siteId)}?${new URLSearchParams({section:'ask',notice:'Question setting saved.'})}`)}
