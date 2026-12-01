@@ -4899,7 +4899,7 @@
       "executable": false
     },
     "tests/harness.mjs": {
-      "sha256": "38e8a72a5d337e22c598e1a40c2da8a3bbf6a2b9fed1477d36a5f390b59b790e",
+      "sha256": "830b37e7b32c3e7114ee61c991ed3a8470d1fb239291210ebfe6ab295da79772",
       "executable": false
     },
     "tests/heat.test.mjs": {
@@ -4968,6 +4968,10 @@
     },
     "tests/instrumentation.test.mjs": {
       "sha256": "d21f9dbfb4ea8f69a18abbc9130459acc6238ddd1df165608e27ff044c34cc51",
+      "executable": false
+    },
+    "tests/local-worker.mjs": {
+      "sha256": "392e2f28c9b0781ed8fbd8df38c3d675f06c3cca72daede6e409f3e2c02134e2",
       "executable": false
     },
     "tests/locations.journey.mjs": {
