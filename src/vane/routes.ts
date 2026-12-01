@@ -51,7 +51,7 @@ import { apply, auditLog, exportHistory, restoreHistory, undo } from './audit'
 import { renderApp, type ViewData } from './views/index'
 import { input } from './input'
 import { action } from './actions'
-import { verifyInstallation } from './install-check'
+import { startProxyVerification, verifyInstallation } from './install-check'
 import { metroSetting } from './metro-names'
 import { clock } from './clock'
 import { exportSite, importSite } from './transfer'
@@ -270,6 +270,10 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
     if(p.operation==='export.delete'){const id=await deleteExport(env,actor,String(p.siteId??''));return redirect(`/app/sites/${encodeURIComponent(id)}?${new URLSearchParams({section:'settings',notice:'Scheduled export stopped and its key erased.'})}`)}
     if(p.operation==='export.run'){const sent=await runExportNow(env,actor,String(p.siteId??''));return redirect(`/app/sites/${encodeURIComponent(String(p.siteId))}?${new URLSearchParams({section:'settings',notice:sent.length?`Exported ${sent.join(', ')}.`:'Nothing new to export, or the bucket refused it: see the last result.'})}`)}
     if(p.operation==='rollup.create')return redirect('/app/rollups/'+encodeURIComponent(await createRollup(env,actor,p))+'?'+new URLSearchParams({notice:'Roll-up created.'}));
+    if(p.operation==='proxy.verify'){
+     await startProxyVerification(env,actor,{siteId:String(p.siteId??''),connectionId:String(p.connectionId??'')});
+     return redirect(`/app/sites/${encodeURIComponent(p.siteId)}?section=settings#first-party-proxy`);
+    }
     if(p.operation?.startsWith('proxy.')){const made=await proxyCommand(env,actor,p);return view(p.siteId,{section:'settings',notice:'Proxy connection updated. Server credentials are shown only once.',proxyCredential:made?.credential??undefined});}
     const result=await action(env,actor,p),query=new URLSearchParams({notice:result.notice,...(result.section?{section:result.section}:{})});
     if(result.continueImport){const reviewed=await preview(env,actor,{siteId:p.siteId,cutover:p.cutover,preferNew:p.preferNew,document:JSON.parse(p.document)});return view(p.siteId,{section:'history',notice:result.notice,importPreview:{fingerprint:reviewed.fingerprint,count:reviewed.aggregates.length+reviewed.normalized.length,aggregates:reviewed.aggregates,cutover:reviewed.cutover,overlap:reviewed.overlap},importCarry:JSON.stringify(reviewed.carry)});}

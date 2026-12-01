@@ -1,10 +1,20 @@
-import { role, rows, site, type Actor, type Env, type Site } from './core'
+import { atomic, insist, role, rows, site, statement, type Actor, type Env, type Site } from './core'
+import { clock } from './clock'
 import { pathAllowed, storedPath } from './paths'
+import { managedConnection } from './proxy/connections'
+import type { ProxyIdentity } from './proxy/types'
 // Verify installation (INSTALL-001): load the site's homepage server-side, find this
 // installation's script and name the exact cause of any failure, then wait up to
 // 60 seconds for a first event from that page.
 export interface InstallCheck { state:'verified'|'failed'; cause:string; message:string }
 const fail=(cause:string,message:string):InstallCheck=>({state:'failed',cause,message})
+
+export async function startProxyVerification(env:Env,actor:Actor,input:ProxyIdentity):Promise<void> {
+ const connection=await managedConnection(env,actor,input)
+ const [, , updated]=await atomic(env,actor,[statement(env,`UPDATE vane_proxy_connections SET verification_started_at=?
+  WHERE id=? AND site_id=? AND revoked_at IS NULL`,clock(),connection.id,connection.site_id)])
+ insist(updated?.meta.changes,'proxy_connection','This proxy connection is not active for the site.',404)
+}
 
 async function load(start:string) {
  let url=start;
@@ -33,6 +43,7 @@ function allows(policy:Map<string,string[]>,directives:string[],target:URL,page:
 
 export async function verifyInstallation(env:Env,actor:Actor,siteId:string,waitMs=60000):Promise<InstallCheck> {
  role(actor,['owner','admin']);
+ const startedAt=clock();
  const value:Site=await site(env,siteId),installation=new URL(env.AUTH_ORIGIN).origin;
  let loaded;
  try { loaded=await load(value.origin+'/') } catch { return fail('unreachable',`The homepage ${value.origin}/ could not be loaded.`) }
@@ -40,7 +51,7 @@ export async function verifyInstallation(env:Env,actor:Actor,siteId:string,waitM
  if(!loaded.response.ok)return fail('unreachable',`The homepage ${page.href} answered ${loaded.response.status}.`);
  if(![value.origin,...(value.config.origins??[])].includes(page.origin))return fail('origin_mismatch',`The homepage moved to ${page.origin}, but this site is registered for ${value.origin}. Events from ${page.origin} are refused; register that origin instead.`);
  const html=await loaded.response.text();
- const connections=await rows<{hostname:string;public_prefix:string}>(env,'SELECT hostname,public_prefix FROM vane_proxy_connections WHERE site_id=? AND site_origin=? AND revoked_at IS NULL',value.id,page.origin);
+ const connections=await rows<{id:string;hostname:string;public_prefix:string}>(env,'SELECT id,hostname,public_prefix FROM vane_proxy_connections WHERE site_id=? AND site_origin=? AND revoked_at IS NULL',value.id,page.origin);
  const scripts=[...html.matchAll(/<script\b[^>]*>/gi)].map(m=>m[0]).flatMap(tag=>{
   const src=attribute(tag,'src');if(!src)return[];
   try {
@@ -63,9 +74,13 @@ export async function verifyInstallation(env:Env,actor:Actor,siteId:string,waitM
  const path=storedPath(value.config,page.pathname);
  if(!pathAllowed(value.config,path))return fail('path_excluded',`The homepage path ${page.pathname} is left out by this site's include or exclude paths, so its page loads are not collected.`);
  if(value.config.consent==='required'&&!value.config.consentAdapter&&!html.includes('vaneConsent')&&!html.includes('analytics_storage'))return fail('consent_missing',`This site requires consent, but ${page.href} never sets window.vaneConsent, so no page load is sent.`);
- const arrived=()=>env.DB.prepare('SELECT 1 FROM vane_events WHERE site_id=? AND path=? LIMIT 1').bind(value.id,path).first();
+ const arrived=()=>selected.proxy
+  ? statement(env,'SELECT 1 FROM vane_proxy_connections WHERE id=? AND site_id=? AND revoked_at IS NULL AND last_pageview_at>?',selected.proxy.id,value.id,startedAt).first()
+  : statement(env,'SELECT 1 FROM vane_events WHERE site_id=? AND path=? LIMIT 1',value.id,path).first();
  for(const until=Date.now()+waitMs;;await new Promise(done=>setTimeout(done,1000))) {
-  if(await arrived())return {state:'verified',cause:'verified',message:`Installation verified: the script is on ${page.href} and its first event has arrived.`};
+  if(await arrived())return {state:'verified',cause:'verified',message:selected.proxy
+   ? `Installation verified: the script is on ${page.href} and a fresh pageview arrived through ${selected.proxy.hostname}${selected.proxy.public_prefix}.`
+   : `Installation verified: the script is on ${page.href} and its first event has arrived.`};
   if(Date.now()>=until)return fail('blocker_suspected',`The script is installed correctly on ${page.href}, but no event arrived within ${Math.round(waitMs/1000)} seconds of the check. Open the page in a browser without a content blocker, Do Not Track or Global Privacy Control, then verify again.`);
  }
 }

@@ -12,6 +12,7 @@ export interface ProxyConnection {
  createdAt:number
  rotatedAt:number|null
  revokedAt:number|null
+ verification:'unchecked'|'pending'|'verified'
  provider:ProxyProvider|null
 }
 export interface ProxyProvider {
@@ -26,7 +27,7 @@ export interface ProxyProvider {
 export interface ConnectionRow {
  id:string; site_id:string; mode:ProxyMode; hostname:string; site_origin:string; public_prefix:string
  credential_hash:string|null; created_by:string; created_at:number; rotated_at:number|null; revoked_at:number|null
- provider_json:string|null
+ provider_json:string|null; verification_started_at:number|null; last_pageview_at:number|null
 }
 export interface CreateProxyConnection {
  siteId:string; mode:ProxyMode; hostname:string; siteOrigin?:string; publicPrefix?:string

@@ -2,6 +2,7 @@ import { site, statement, uid, VaneError, type Env } from '../core'
 import { prepareRawBatch, rawInsertManyStatements, rawNormalizeStatements, type RawRecord } from '../raw'
 import { bulkOccurrences } from '../analytics/bulk'
 import { beginBulkVisits, finishBulkVisits } from '../analytics/visits/bulk'
+import { proxyReceipt } from '../proxy/ingress'
 import { collectionContext, type PreparedPageview } from './context'
 import { existingPageviews } from './existing'
 import { IndexedCollectionError } from './error'
@@ -93,6 +94,11 @@ export async function admitPageviews(request: Request, env: Env, validated: Vali
   SELECT json_extract(row.value,'$.site'),json_extract(row.value,'$.day'),'dropped-property',SUM(json_extract(row.value,'$.dropped'))
   ${admitted} WHERE json_extract(row.value,'$.dropped')>0 GROUP BY 1,2
   ON CONFLICT(site_id,day,reason) DO UPDATE SET count=count+excluded.count`, metadata, batchId))
+ const proxy = proxyReceipt(request)
+ if (proxy) statements.push(statement(env, `UPDATE vane_proxy_connections SET last_pageview_at=?
+  WHERE id=? AND site_id=? AND revoked_at IS NULL AND (last_pageview_at IS NULL OR last_pageview_at<?)
+   AND EXISTS(SELECT 1 FROM vane_collection_batch_admitted WHERE batch_id=?)`,
+  proxy.receivedAt, proxy.connectionId, proxy.siteId, proxy.receivedAt, batchId))
  const resultIndex = statements.length
  statements.push(statement(env, 'SELECT record_index FROM vane_collection_batch_admitted WHERE batch_id=? ORDER BY record_index', batchId),
   statement(env, 'DELETE FROM vane_collection_batch_admitted WHERE batch_id=?', batchId), statement(env, 'DELETE FROM vane_guard'))

@@ -3,11 +3,12 @@ import { auditStatement } from '../audit'
 import { clock } from '../clock'
 import type { ConnectionRow, CreateProxyConnection, ProxyConnection, ProxyIdentity } from './types'
 
-const columns='id,site_id,mode,hostname,site_origin,public_prefix,created_by,created_at,rotated_at,revoked_at,provider_json'
+const columns='id,site_id,mode,hostname,site_origin,public_prefix,created_by,created_at,rotated_at,revoked_at,provider_json,verification_started_at,last_pageview_at'
 type PublicRow=Omit<ConnectionRow,'credential_hash'>
 export const publicConnection=(r:PublicRow):ProxyConnection=>({
  id:r.id,siteId:r.site_id,mode:r.mode,hostname:r.hostname,siteOrigin:r.site_origin,publicPrefix:r.public_prefix,
  createdBy:r.created_by,createdAt:r.created_at,rotatedAt:r.rotated_at,revokedAt:r.revoked_at,
+ verification:r.verification_started_at===null?'unchecked':r.last_pageview_at!==null&&r.last_pageview_at>r.verification_started_at?'verified':'pending',
  provider:r.provider_json?JSON.parse(r.provider_json):null,
 })
 

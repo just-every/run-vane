@@ -7,6 +7,52 @@ import { installation } from './harness.mjs'
 
 const userAgent='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36'
 const json=async r=>{assert.equal(r.status,200);return r.json()}
+test('INSTALL-006 Settings keeps verification pending until the selected proxy admits a fresh pageview',async t=>{
+ const a=await installation();t.after(()=>a.close())
+ const origin='https://synthetic-proxy-check.test',hostname=new URL(origin).hostname
+ const id=await a.addSite({origin}),otherSite=await a.addSite({origin:'https://synthetic-proxy-other.test'})
+ const api='/api/vane/proxy-connections',owner={headers:{cookie:a.owner}}
+ const create=publicPrefix=>a.post(api,{operation:'proxy.create',siteId:id,hostname,mode:'external',publicPrefix},a.owner).then(json)
+ const selected=await create('/selected'),other=await create('/other')
+ const verify=(siteId=id,cookie=a.owner)=>a.form({operation:'proxy.verify',siteId,connectionId:selected.connection.id},cookie)
+ const status=async()=>Object.fromEntries((await json(await a.request(`${api}?siteId=${id}`,owner))).map(c=>[c.id,c.verification]))
+ const collect=(proxy,event,extra={})=>a.post(`/api/vane/proxy/${proxy.connection.id}/collect`,event,'',{
+  origin,authorization:'Bearer '+proxy.credential,'x-vane-proxy-ip':'198.51.100.77','user-agent':userAgent,...extra,
+ })
+ const oldPage=a.event(id),now=Date.parse('2026-10-05T12:00:00Z')
+ await a.clock(now)
+ assert.equal((await a.collect(a.event(id),origin)).status,202)
+ assert.equal((await collect(selected,oldPage)).status,202)
+ assert.equal((await status())[selected.connection.id],'unchecked')
+ const admin=await a.invite('proxy-check-admin@example.test','admin')
+ assert.equal((await verify(id,admin)).status,403)
+ assert.equal((await verify(otherSite)).status,404)
+
+ await a.clock(now+1000)
+ const started=await verify();assert.equal(started.status,303)
+ const settings=async()=>{
+  const page=await a.request(started.headers.get('location').split('#')[0],owner)
+  assert.equal(page.status,200);return page.text()
+ }
+ assert.match(await settings(),/Verification pending\. Open a page that uses this proxy/)
+ const pending=async message=>assert.deepEqual(await status(),{[selected.connection.id]:'pending',[other.connection.id]:'unchecked'},message)
+ await pending('older direct and selected-proxy pageviews leave the new check pending')
+ await a.clock(now+2000)
+ assert.equal((await a.collect(a.event(id),origin)).status,202)
+ assert.equal((await collect(other,a.event(id))).status,202)
+ await pending('fresh direct traffic and a second proxy on the same site leave it pending')
+ assert.equal((await collect(selected,oldPage)).status,200)
+ assert.equal((await collect(selected,a.event(id),{'sec-gpc':'1'})).status,403)
+ await pending('a replay and a refused pageview through the selected proxy leave it pending')
+
+ assert.equal((await collect(selected,a.event(id,{path:'/thanks'}))).status,202)
+ assert.deepEqual(await status(),{[selected.connection.id]:'verified',[other.connection.id]:'unchecked'})
+ assert.match(await settings(),/Verified\. A fresh pageview arrived through this connection\./)
+ await a.clock(now+3000)
+ assert.equal((await verify()).status,303)
+ await pending('verifying again requires another fresh pageview')
+})
+
 test('owner first-party proxy setup verifies installation and keeps every tracker door, regional consent, transport coverage, credential revocation and browser requests within the declared boundary',async t=>{
  const a=await installation();t.after(()=>a.close())
  const origin='https://synthetic-vane-1.test',now=Date.parse('2026-10-05T12:00:00Z');await a.clock(now)
@@ -74,12 +120,21 @@ test('owner first-party proxy setup verifies installation and keeps every tracke
  const proxyScript=(src=origin+'/insights/script.js',api='/insights',siteId=id)=>`<script defer src="${src}" data-site="${siteId}"${api===null?'':` data-api="${api}"`}></script>`
  const directScript=siteId=>`<script defer src="${a.origin}/vane.js" data-site="${siteId}"></script>`
  let homepageScripts=directScript(regional)+proxyScript(),homepagePolicy="default-src 'self'"
- a.fixtureSites[origin]=()=>new Response(`<!doctype html><title>synthetic-vane-1</title>${homepageScripts}`,{headers:{'content-type':'text/html','content-security-policy':homepagePolicy}})
+ const homepage=()=>new Response(`<!doctype html><title>synthetic-vane-1</title>${homepageScripts}`,{headers:{'content-type':'text/html','content-security-policy':homepagePolicy}})
+ a.fixtureSites[origin]=homepage
  const homepageAccepted=tab.waitForResponse(r=>new URL(r.url()).pathname==='/insights/collect'&&r.status()===202);await tab.goto(origin+'/');await homepageAccepted
  const verify=async(cookie=a.owner)=>json(await a.post('/api/vane/install-check',{siteId:id},cookie))
  assert.equal((await a.post('/api/vane/install-check',{siteId:id})).status,401)
- assert.equal((await verify()).state,'verified','the matching proxy script verifies with a self-only CSP even when another site script appears first')
- assert.equal((await verify(admin)).state,'verified','admins retain installation-check access without proxy-management access')
+ for(const cookie of [a.owner,admin]){
+  const loaded=Promise.withResolvers()
+  a.fixtureSites[origin]=()=>{loaded.resolve();return homepage()}
+  const check=verify(cookie)
+  await loaded.promise
+  await a.clock(now+12000+(cookie===admin?1000:0))
+  assert.equal((await call('collect',a.event(id))).status,202)
+  assert.equal((await check).state,'verified','the matching proxy script verifies with a self-only CSP for owners and admins when a fresh pageview arrives')
+ }
+ a.fixtureSites[origin]=homepage
  homepagePolicy=`script-src 'self'; connect-src ${a.origin}`
  assert.equal((await verify()).cause,'csp_blocked','connect-src must permit the selected proxy origin')
  homepagePolicy="default-src 'self'"
@@ -145,6 +200,11 @@ test('owner first-party proxy setup verifies installation and keeps every tracke
  assert.equal(ownConnection.credential,null);
  const worker=(suffix,body,extra={})=>a.request('/worker/'+suffix,{method:body===undefined?'GET':'POST',headers:{'x-original-url':origin+'/worker/'+suffix,...(body===undefined?{}:{origin,'content-type':'application/json'}),'cf-connecting-ip':'198.51.100.77','user-agent':userAgent,...extra},cf:{country:'US',regionCode:'CA',city:'San José'},...(body===undefined?{}:{body:JSON.stringify(body)})});
  assert.equal((await worker('script.js')).status,200);assert.equal((await worker('config/'+id)).status,200);
+ await tab.goto(`${a.origin}/app/sites/${id}?section=settings`);
+ const workerSettings=tab.getByRole('listitem').filter({has:tab.getByRole('heading',{name:new URL(origin).hostname+'/worker',exact:true})});
+ await workerSettings.getByRole('button',{name:'Verify first-party collection',exact:true}).click();
+ const refresh=workerSettings.getByRole('link',{name:'refresh status',exact:true});await refresh.waitFor();
+ await a.clock(now+14000);
  const ownBefore=await json(await a.request('/api/vane/summary?'+query,{headers:{cookie:a.owner}}));
  assert.equal((await worker('collect',a.event(id,{path:'/worker'}))).status,202);
  assert.equal((await worker('collect',a.event(id),{'sec-gpc':'1'})).status,403);
@@ -153,6 +213,7 @@ test('owner first-party proxy setup verifies installation and keeps every tracke
  for(const door of ['/app','/auth/bootstrap','/health'])assert.equal((await a.request(door,{headers:{'x-original-url':origin+door,cookie:a.owner}})).status,404);
  const ownAfter=await json(await a.request('/api/vane/summary?'+query,{headers:{cookie:a.owner}}));
  assert.deepEqual([ownAfter.transport.proxy,ownAfter.transport.direct],[ownBefore.transport.proxy+1,ownBefore.transport.direct]);
+ await refresh.click();await workerSettings.getByText('Verified. A fresh pageview arrived through this connection.',{exact:true}).waitFor();
  // The owner can complete the browser form; the server credential survives only this response.
  await tab.goto(`${a.origin}/app/sites/${id}?section=settings`);
  const createForm=tab.locator('form').filter({has:tab.locator('input[name="operation"][value="proxy.create"]')});

@@ -1,11 +1,12 @@
 import { isIP } from 'node:net'
 import { digest, insist, rows, site, VaneError, type Env } from '../core'
+import { clock } from '../clock'
 import type { ConnectionRow, ProxyResolution } from './types'
 
 // The mark cannot be provided by a browser header or event field. It lives only for
 // this request's dispatch and never enters an event, credential or visitor archive.
-const proxied=new WeakSet<Request>()
-export const isProxied=(request:Request)=>proxied.has(request)
+const proxied=new WeakMap<Request,{siteId:string;connectionId:string;receivedAt:number}>()
+export const proxyReceipt=(request:Request)=>proxied.get(request)
 const externalRoot='/api/vane/proxy/'
 const opaqueHeaders={'cache-control':'no-store','x-content-type-options':'nosniff','vary':'Origin'}
 function refusal(status:number):Response {
@@ -60,6 +61,7 @@ function preflight(request:Request,origin:string,door:Door):Response {
 export async function resolveProxy(request:Request,env:Env):Promise<ProxyResolution|Response|null> {
  const url=new URL(request.url),installation=new URL(env.AUTH_ORIGIN),foreign=url.origin!==installation.origin
  if(!foreign&&!url.pathname.startsWith(externalRoot))return null
+ const receivedAt=clock()
  try {
   let connection:ConnectionRow|null=null,suffix:string
   if(foreign){
@@ -114,7 +116,7 @@ export async function resolveProxy(request:Request,env:Env):Promise<ProxyResolut
   // Defining cf explicitly preserves native metadata in own-Worker mode, and
   // overwrites (rather than inherits) the external server's metadata.
   if(cf!==undefined)Object.defineProperty(normalized,'cf',{value:cf,enumerable:true})
-  proxied.add(normalized)
+  proxied.set(normalized,{siteId:connection.site_id,connectionId:connection.id,receivedAt})
   return {request:normalized,siteId:connection.site_id,connectionId:connection.id,publicPrefix:connection.public_prefix}
  }catch(error){return refusal(error instanceof VaneError?error.status:500)}
 }
