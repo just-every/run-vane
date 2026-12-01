@@ -1,18 +1,20 @@
-import { role, rows, site, type Actor, type Env, type Site } from './core'
+import { inScope, role, rows, site, type Actor, type Env } from './core'
 import { pathAllowed, storedPath } from './paths'
-// Verify installation (INSTALL-001): load the site's homepage server-side, find this
+// Verify installation (INSTALL-001): load a page of the site server-side, find this
 // installation's script and name the exact cause of any failure, then wait up to
 // 60 seconds for a first event from that page.
 export interface InstallCheck { state:'verified'|'failed'; cause:string; message:string }
 const fail=(cause:string,message:string):InstallCheck=>({state:'failed',cause,message})
 
-async function load(start:string) {
- let url=start;
- for(let hop=0;hop<5;hop++) {
-  const response=await fetch(url,{redirect:'manual',headers:{accept:'text/html','user-agent':'Vane installation check'},signal:AbortSignal.timeout(15000)});
+async function load(start:URL,origins:string[]) {
+ let page=start;
+ for(let hop=0;hop<=5;hop++) {
+  if(!/^https?:$/.test(page.protocol)||page.username||page.password)throw new Error('Invalid redirect URL.');
+  if(!origins.includes(page.origin))return {page};
+  const response=await fetch(page,{redirect:'manual',credentials:'omit',headers:{accept:'text/html','user-agent':'Vane installation check'},signal:AbortSignal.timeout(15000)});
   const next=response.headers.get('location');
-  if(response.status>=300&&response.status<400&&next){url=new URL(next,url).href;continue}
-  return {url,response};
+  if(response.status>=300&&response.status<400&&next){page=new URL(next,page);continue}
+  return {page,response};
  }
  throw new Error('Too many redirects.');
 }
@@ -31,15 +33,19 @@ function allows(policy:Map<string,string[]>,directives:string[],target:URL,page:
  return sources.some(source=>source==='*'||source===`${target.protocol}`||source===target.origin||source===target.host||source==="'self'"&&target.origin===page.origin);
 }
 
-export async function verifyInstallation(env:Env,actor:Actor,siteId:string,waitMs=60000):Promise<InstallCheck> {
+export async function verifyInstallation(env:Env,actor:Actor,siteId:string,pagePath:unknown='/',waitMs=60000):Promise<InstallCheck> {
  role(actor,['owner','admin']);
- const value:Site=await site(env,siteId),installation=new URL(env.AUTH_ORIGIN).origin;
+ inScope(actor,siteId);
+ const requested=typeof pagePath==='string'?pagePath.trim()||'/':null;
+ if(!requested||requested.length>500||!/^\/(?!\/)[^\\?#\s]*$/.test(requested)||/[\x00-\x1f\x7f]/.test(requested))return fail('invalid_path','Enter a page path starting with one slash, such as / or /repository/.');
+ const value=await site(env,siteId),installation=new URL(env.AUTH_ORIGIN).origin;
+ const start=new URL(requested,value.origin),origins=[value.origin,...(value.config.origins??[])];
  let loaded;
- try { loaded=await load(value.origin+'/') } catch { return fail('unreachable',`The homepage ${value.origin}/ could not be loaded.`) }
- const page=new URL(loaded.url);
- if(!loaded.response.ok)return fail('unreachable',`The homepage ${page.href} answered ${loaded.response.status}.`);
- if(![value.origin,...(value.config.origins??[])].includes(page.origin))return fail('origin_mismatch',`The homepage moved to ${page.origin}, but this site is registered for ${value.origin}. Events from ${page.origin} are refused; register that origin instead.`);
- const html=await loaded.response.text();
+ try { loaded=await load(start,origins) } catch { return fail('unreachable',`The page ${start.href} could not be loaded.`) }
+ const {page,response}=loaded;
+ if(!response)return fail('origin_mismatch',`The page moved to ${page.origin}, but this site is registered for ${value.origin}. Events from ${page.origin} are refused; register that origin instead.`);
+ if(!response.ok)return fail('unreachable',`The page ${page.href} answered ${response.status}.`);
+ const html=await response.text();
  const connections=await rows<{hostname:string;public_prefix:string}>(env,'SELECT hostname,public_prefix FROM vane_proxy_connections WHERE site_id=? AND site_origin=? AND revoked_at IS NULL',value.id,page.origin);
  const scripts=[...html.matchAll(/<script\b[^>]*>/gi)].map(m=>m[0]).flatMap(tag=>{
   const src=attribute(tag,'src');if(!src)return[];
@@ -56,14 +62,18 @@ export async function verifyInstallation(env:Env,actor:Actor,siteId:string,waitM
  const selected=matching.find(script=>!script.proxy||attribute(script.tag,'data-api')===script.proxy.public_prefix);
  if(!selected)return fail('proxy_api_mismatch',`The proxy script on ${page.href} must set data-api to its registered public path prefix. Copy the snippet again from these settings.`);
  const collection=selected.url.origin;
- for(const policy of policies(loaded.response,html)) {
+ for(const policy of policies(response,html)) {
   if(!allows(policy,['script-src-elem','script-src','default-src'],selected.url,page))return fail('csp_blocked',`The page's Content Security Policy does not allow scripts from ${collection}. Add it to script-src.`);
   if(!allows(policy,['connect-src','default-src'],new URL(collection),page))return fail('csp_blocked',`The page's Content Security Policy does not allow connections to ${collection}. Add it to connect-src.`);
  }
  const path=storedPath(value.config,page.pathname);
- if(!pathAllowed(value.config,path))return fail('path_excluded',`The homepage path ${page.pathname} is left out by this site's include or exclude paths, so its page loads are not collected.`);
+ if(!pathAllowed(value.config,path))return fail('path_excluded',`The ${page.pathname==='/'?'homepage':'page'} path ${page.pathname} is left out by this site's include or exclude paths, so its page loads are not collected.`);
  if(value.config.consent==='required'&&!value.config.consentAdapter&&!html.includes('vaneConsent')&&!html.includes('analytics_storage'))return fail('consent_missing',`This site requires consent, but ${page.href} never sets window.vaneConsent, so no page load is sent.`);
- const arrived=()=>env.DB.prepare('SELECT 1 FROM vane_events WHERE site_id=? AND path=? LIMIT 1').bind(value.id,path).first();
+ // Only a live pageview can prove collection. A pre-hostname pageview is
+ // usable when the site has just one origin to which it can be attributed.
+ const arrived=()=>env.DB.prepare(`SELECT 1 FROM vane_events
+  WHERE site_id=? AND path=? AND kind='pageview' AND import_job IS NULL
+  AND (hostname=? OR (hostname IS NULL AND ?)) LIMIT 1`).bind(value.id,path,page.hostname,origins.length===1).first();
  for(const until=Date.now()+waitMs;;await new Promise(done=>setTimeout(done,1000))) {
   if(await arrived())return {state:'verified',cause:'verified',message:`Installation verified: the script is on ${page.href} and its first event has arrived.`};
   if(Date.now()>=until)return fail('blocker_suspected',`The script is installed correctly on ${page.href}, but no event arrived within ${Math.round(waitMs/1000)} seconds of the check. Open the page in a browser without a content blocker, Do Not Track or Global Privacy Control, then verify again.`);

@@ -315,6 +315,10 @@ test('a site-scoped administrator changes the team only through the team page an
  const invite=(email,role,site,cookie=a.owner)=>a.form({operation:'team.invite',email,role,scope:'chosen',['site_'+site]:'on'},cookie)
  for(const [email,role,site] of [['fern-admin@example.test','admin',A],['oak-viewer@example.test','viewer',B],['oak-pending@example.test','viewer',B],['oak-removed@example.test','viewer',B]])assert.equal((await invite(email,role,site)).status,303,email)
  const admin=await a.accept('fern-admin@example.test'),oak=await a.accept('oak-viewer@example.test');await a.accept('oak-removed@example.test')
+ const beforeCheck=a.egress.length
+ assert.equal((await a.post('/api/vane/install-check',{siteId:B,path:'/docs/'},admin)).status,403)
+ assert.equal((await a.form({operation:'install.verify',siteId:B,path:'/docs/'},admin)).status,403)
+ assert.equal(a.egress.length,beforeCheck,'a scoped administrator cannot verify another site')
  const people=await (await a.request('/auth/operators',{headers:{cookie:a.owner}})).json(),id=email=>people.find(p=>p.email===email).id
  assert.equal((await a.form({operation:'team.remove',operatorId:id('oak-removed@example.test')},a.owner)).status,303)
  const oakSessions=await a.request('/auth/sessions',{headers:{cookie:oak}});assert.equal(oakSessions.status,200,'a person lists their own sessions');const oakSession=(await oakSessions.json())[0].id

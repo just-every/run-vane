@@ -187,7 +187,7 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
    if(path==='/api/vane/instrumentation/prepare')return json(await prepareInstrumentationFix(env,actor,p),201);
    if(path==='/api/vane/instrumentation/verify')return json(await verifyInstrumentationFix(env,actor,p));
    if(path==='/api/vane/cutover-scan')return json(await scan(env,actor,{siteId:String(p.siteId),pageLimit:p.pageLimit}));
-   if(path==='/api/vane/install-check')return json(await verifyInstallation(env,actor,p.siteId));
+   if(path==='/api/vane/install-check')return json(await verifyInstallation(env,actor,p.siteId,p.path));
    if(path==='/api/vane/site-import')return json(await importSite(env,actor,p.archive),201);
    if(path==='/api/vane/restore')return json(await restoreHistory(env,actor,p.archive,p.journal));
    // MOBILE-001: the alerts page's script sends this browser's push subscription, or turns it off.
