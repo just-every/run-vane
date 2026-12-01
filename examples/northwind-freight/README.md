@@ -19,11 +19,11 @@ rer dev
 Open the private `RER_OPEN` link locally and finish owner setup. On **Your
 sites**, prepare **Careers microsite** at
 `https://careers.northwind-freight.example`. Select **Driver recruiting** for
-**Website role**, leave retention at **30 days**, and set **Time zone** to
-`America/New_York`. In **Goals**, enter
+**Website role** and leave the defaults at **30 days** of retention and
+`America/New_York` for **Time zone**. In **Goals**, enter
 `driver-application=/drivers/application/thanks` to count visits to the
 application confirmation page. Approve the proposal, then return to **Your
-sites** and search for `recruiting`. Open the site's
+sites** and search for `recruiting`. An owner can select **Download matching sites as CSV**. Open the site's
 **History** and download the site archive to see `siteCategory` and
 `retentionDays` in the saved site settings. For a real website, use its own
 origin and confirmation path and follow [Your first website](../../docs/getting-started.md)
@@ -35,7 +35,7 @@ Stop dev before running the automated check against the built Worker.
 ```sh
 rer dev --stop
 rer build
-node --test examples/northwind-freight/smoke.test.mjs
+node --test examples/northwind-freight/{smoke.test,journey}.mjs
 ```
 
 The test uses temporary local databases. See [Adapt Vane](../../docs/adapt-vane.md)

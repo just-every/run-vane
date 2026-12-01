@@ -50,7 +50,7 @@ import { prepare } from './commands'
 import { readMatomo } from './movein/matomo-reader'
 import { prepareImportedGoal } from './movein/aggregate-reports'
 import { preview, journal, MoveinError } from './movein/index'
-import { apply, auditLog, exportHistory, restoreHistory, undo } from './audit'
+import { apply, audit, auditLog, exportHistory, restoreHistory, undo } from './audit'
 import { renderApp, type ViewData } from './views/index'
 import { input } from './input'
 import { action } from './actions'
@@ -61,7 +61,8 @@ import { exportSite, importSite } from './transfer'
 import { inventory } from './inventory'
 import { storeUse } from './capacity'
 import { createRollup, rollup, rollupReport, rollups } from './rollups'
-import { overview } from './overview'
+import { matchingSites, overview } from './overview'
+import { customization } from './customization'
 import { currentVisitors, realtime } from './realtime'
 import { saveSegment, segments } from './segments'
 import { previewSelector } from './event-definitions'
@@ -169,6 +170,12 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
   if(request.method==='POST') {
    const p=await input(request);
    for(const id of [p.siteId,p.input?.siteId])if(id!==undefined&&id!=='')inScope(actor,String(id));
+   if(path==='/api/vane/sites'&&customization.siteCategory&&url.searchParams.get('format')==='csv') {
+    role(actor);
+    const records=matchingSites((await sites(env)).filter(s=>open(s.id)),p.q).map(({id,name,origin,config})=>({id,name,origin,category:config.siteCategory??''}));
+    await audit(env,actor.id,'site.directory.export','installation',`${records.length} ${records.length===1?'row':'rows'}`);
+    return new Response(toCsv(records,['id','name','origin','category']),{headers:{...headers,'content-type':'text/csv; charset=utf-8','content-disposition':'attachment; filename="vane-sites.csv"'}});
+   }
    if(path==='/api/vane/agent/draft')return json(await draftChange(env,actor,p),201);
    if(path==='/api/vane/agent/ship'){
     if(p.target!=='nextjs')return json(await refuseShipping(env,actor,p));

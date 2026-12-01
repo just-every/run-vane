@@ -19,13 +19,14 @@ The Vane edition owns:
   migration, start, health, owner, sign-in, deployment and portability behavior;
 - `scripts/installer/ui/seed.mjs` and its background artwork, which describe
   the product presentation for setup surfaces;
-- `src/branding.json`, which stores the app's actual name and color.
+- `src/branding.json`, which stores the installed app's name and color.
 
 The manifest includes `APP_NAME`, `PRIMARY_COLOR`, `OWNER_EMAIL`,
 `SESSION_SECRET`, `SETUP_TOKEN` and conditional identity and mail inputs. The owner email is required; the local CLI
 may prompt for it or accept the documented owner-email flag. Managed secrets
 are kept private. The branding hook writes application values before the real
 build; the owner-claim step uses the declared owner and setup-token fields.
+See the [customization reference](CUSTOMIZING.md) for business settings.
 Keep setup defaults factual and do not infer owner identity or credentials.
 For a business-specific starting point, see [Adapt Vane](docs/adapt-vane.md).
 It shows which branding is read by installed views and how to configure

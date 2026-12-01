@@ -5,8 +5,6 @@ import type { EditionIdentity } from './base/identity'
 import branding from './branding.json'
 import site from '../deploy-site.json'
 
-export const installationTheme = { href: '/rer-theme.css', productName: branding.name, accentColor: branding.primaryColor }
-
 export const identity: EditionIdentity = {
   product: branding.name,
   deployment: branding.name,

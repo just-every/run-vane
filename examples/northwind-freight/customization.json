@@ -3,6 +3,12 @@
   "newSiteRetention": "30",
   "siteCategory": {
     "label": "Website role",
-    "options": ["Freight quotes", "Driver recruiting", "Customer portal"]
-  }
+    "options": [
+      "Freight quotes",
+      "Driver recruiting",
+      "Customer portal"
+    ]
+  },
+  "reportDescription": "Northwind Freight uses website activity to improve freight quote requests and driver applications.",
+  "defaultSiteTimeZone": "America/New_York"
 }

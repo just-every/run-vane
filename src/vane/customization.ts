@@ -3,6 +3,9 @@ import type { RetentionChoice } from './retention'
 
 interface Customization {
   sitesIntro?: string
+  sitesDescription?: string
+  reportDescription?: string
+  defaultSiteTimeZone?: string
   newSiteRetention?: RetentionChoice
   siteCategory?: {
     label: string

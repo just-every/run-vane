@@ -329,7 +329,7 @@ test('an installation keeps an unconfigured category and retention on a transfer
  const exported = await (await destination.request(`/api/vane/export?siteId=${id}`, owner)).json()
  assert.deepEqual(exported.payload.site, site)
  const search = await (await destination.request('/app?q=partner', owner)).text()
- assert.match(search, /: Partner portal/)
+ assert.match(search, / · Partner portal/)
  const settings = await (await destination.request(`/app/sites/${id}?section=settings`, owner)).text()
  assert.match(settings, /<option value="Partner portal" selected>Partner portal/)
 

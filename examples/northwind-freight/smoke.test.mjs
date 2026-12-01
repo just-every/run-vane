@@ -56,7 +56,7 @@ test('Northwind branding, reviewed categories, and new-site retention reach the 
   assert.deepEqual(Object.keys(publicConfig).sort(), ['autoEvents', 'consent', 'eventDefinitions', 'queryKeys', 'sampleRate'])
   const listing = await (await get('/app?q=RECRUITING')).text()
   assert.match(listing, /Careers microsite/)
-  assert.match(listing, /Website role: Driver recruiting/)
+  assert.match(listing, /Website role · Driver recruiting/)
   assert.ok(!listing.includes(`data-site="${otherId}"`))
 
   assert.equal((await app.collect(app.event(site.id, { path: goalPath, consent: 'granted' }), origin)).status, 202)

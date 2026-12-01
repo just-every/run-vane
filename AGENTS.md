@@ -28,6 +28,7 @@ If pinned runtime downloads fail on a machine with working npm registry access,
 use [runtime recovery](RUN-LOCALLY.md#recover-runtime-downloads) and retry
 `rer dev` from this checkout. Repeat PATH exports in new shells. Keep
 sign-in output private when capturing agent logs.
+For setup cleanup failures, see [Linux containers](RUN-LOCALLY.md#run-in-a-linux-container).
 
 ## Run it locally
 
@@ -112,6 +113,7 @@ product behavior.
 
 For business adaptations, start with [Adapt Vane](docs/adapt-vane.md). It maps
 the edition files and the site prepare, approve, list, search and export path.
+See also the [customization reference](CUSTOMIZING.md).
 
 When adding private HTTP routes or Start functions, reuse native sessions and
 enforce authorization in every server function handler, including direct

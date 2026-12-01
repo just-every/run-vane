@@ -23,7 +23,8 @@ the public run site and technical identifiers such as `/vane.js` belong to
 Vane. An agency mark and accent take precedence on the reports they cover.
 
 Set `sitesIntro` in `src/vane/customization.json` to give users a short
-description on **Your sites**. These files are build inputs. Restart dev
+description on **Your sites**. Set `reportDescription` for public and shared
+reports that use the installation brand. These files are build inputs. Restart dev
 after changing them. Keep passwords, tokens and owner emails out of them.
 
 ## Add a website category
@@ -37,7 +38,9 @@ part of the site proposal. For the [command protocol](commands.md), send
 it. Omitting it from a settings update preserves its current value.
 
 **Your sites** displays the saved value and searches it alongside the site
-name and origin. The scoped sites API returns it at `config.siteCategory`.
+name and origin. The owner can download the matching sites as CSV when a
+category profile is configured. The scoped sites API returns it at
+`config.siteCategory`.
 Under the site's **History**, use **Download site archive**. The value is in
 `payload.site.config_json`, which is a JSON string. The installation archive
 also carries it in each site record. These are the archive formats for site
@@ -56,7 +59,8 @@ Set `newSiteRetention` to `"30"`, `"90"`, `"365"`, `"13m"`, `"25m"` or
 `site.create` command without a retention value gets the same default.
 An explicit value takes precedence. A site settings update that omits retention
 keeps the site's approved window. Apply retention from **History** through
-**Apply retention**.
+**Apply retention**. Set `defaultSiteTimeZone` to an IANA time zone to
+prefill new-site proposals. Existing sites keep their approved time zone.
 
 For a different extension, follow the existing path through
 `src/vane/views/settings.ts` for forms and the list,

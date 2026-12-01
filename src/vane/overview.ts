@@ -10,11 +10,17 @@ import { healthOf } from './tracking-health'
 // or origin or saved category contains the text, ignoring case. With today in the range, the previous period stops at the same moment of its matching day (DASH-008).
 // ALERT-002: each site's row carries its tracking-health line (its goals tracking and when the daily check ran).
 export const SORTS={added:'Date added',name:'Name',visitors:'Visitors',change:'Change'} as const
+const siteQuery=(q?:string|null)=>String(q??'').trim().toLowerCase()
+export function matchingSites(list:Site[],query?:string|null):Site[] {
+ const q=siteQuery(query);
+ return list.filter(site=>!q||site.name.toLowerCase().includes(q)||site.origin.toLowerCase().includes(q)||
+  site.config.siteCategory?.toLowerCase().includes(q));
+}
 export async function overview(env:Env,list:Site[],now:number,query:{period?:string|null,sort?:string|null,q?:string|null}) {
- const period=(query.period||'7d') as Period,sort=(query.sort||'added') as keyof typeof SORTS,q=String(query.q??'').trim().toLowerCase()
+ const period=(query.period||'7d') as Period,sort=(query.sort||'added') as keyof typeof SORTS,q=siteQuery(query.q)
  insist(Object.hasOwn(PERIODS,period),'period','Choose one of the preset ranges.');insist(Object.hasOwn(SORTS,sort),'sort','Sort by date added, name, visitors or change.')
  const uniques=async(id:string,from:string,to:string,events='vane_events')=>events==='vane_events'?analyticsUniques(env,{siteIds:[id],from,to}):Number((await rows(env,`SELECT COUNT(*) AS n FROM (SELECT DISTINCT ${visitorKey()} AS identity FROM ${events} WHERE site_id=? AND day>=? AND day<? AND kind='pageview' AND visitor IS NOT NULL)`,id,from,to))[0]!.n)
- const shown=list.filter(s=>!q||[s.name,s.origin,s.config.siteCategory??''].some(value=>value.toLowerCase().includes(q)))
+ const shown=matchingSites(list,q)
  const rowsOf=await Promise.all(shown.map(async site=>{
   const timeZone=site.config.timeZone??'UTC',earliest=period==='all'?(await rows<{d:string|null}>(env,'SELECT MIN(day) AS d FROM (SELECT day FROM vane_events WHERE site_id=?1 UNION ALL SELECT day FROM vane_import_events WHERE site_id=?1)',site.id))[0]?.d??null:null
   const {from,to}=presetRange(period,now,timeZone,earliest),before=comparisonRange('previous',from,to,false,{from:null,to:null}),analyticalRange={siteIds:[site.id],from,to}

@@ -22,7 +22,9 @@ function analystChange(value:Site,input:any) {
 const proposalTime=(command:string)=>command==='site.create'||command==='site.configure'?clock():Date.now();
 
 function proposedSite(input:any,current?:Site) {
- const proposed=cleanSite(input,current?retentionChoice(current.config):customization.newSiteRetention);
+ const config=input.config??input;
+ const timeZone=config.timeZone??(current?current.config.timeZone:customization.defaultSiteTimeZone);
+ const proposed=cleanSite({...input,config:{...config,timeZone}},current?retentionChoice(current.config):customization.newSiteRetention);
  const previous=current?.config.siteCategory;
  if(previous&&!Object.hasOwn(input.config??input,'siteCategory'))proposed.config.siteCategory=previous;
  const category=proposed.config.siteCategory;

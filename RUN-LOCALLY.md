@@ -76,21 +76,10 @@ launch output goes through a pipe.
 tini -s -- npm exec --yes --package=node@22.20.0 -- rer dev --foreground
 ```
 
-If Tini is unavailable, Python 3 can reap children for the same launch.
+If Tini is unavailable, use the bundled Linux child-reaper helper with Python 3.
 
 ```sh
-python3 -c '
-import ctypes, os, sys
-if ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0):
-    raise OSError(ctypes.get_errno(), "Cannot become child subreaper")
-pid = os.fork()
-if pid == 0:
-    os.execvp(sys.argv[1], sys.argv[1:])
-while True:
-    child, status = os.wait()
-    if child == pid:
-        sys.exit(os.waitstatus_to_exitcode(status))
-' npm exec --yes --package=node@22.20.0 -- rer dev --foreground
+python3 scripts/with-child-reaper.py npm exec --yes --package=node@22.20.0 -- rer dev --foreground
 ```
 
 Retrying this way resumes setup with the saved local owner and port. Run

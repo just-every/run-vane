@@ -1,9 +1,9 @@
-import product from '../../branding.json'
+import { installedTheme } from '../installed-brand'
 import { pageResponse } from '../../modules/operator-auth/page.mjs'
 import { escape, field } from '../views/html'
 import type { SecurityPolicy } from './policy'
 
-const branding={productName:product.name,accentColor:product.primaryColor,theme:'/rer-theme.css'}
+const branding={productName:installedTheme.productName,accentColor:installedTheme.accentColor,theme:installedTheme.href}
 // Base's frame links only the theme; the page font, Vane's tokens and the rules that dress this frame are in
 // /fonts/fonts.css, linked right before the theme as on Base's other pages.
 const theme=`<link rel="stylesheet" href="${branding.theme}">`
