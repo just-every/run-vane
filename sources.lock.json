@@ -1447,7 +1447,7 @@
       "executable": false
     },
     "src/identity.ts": {
-      "sha256": "acccaf0033f89c10039f2565ae97b4d4d61c500512b19e03f6c618bedfd7cb66",
+      "sha256": "8cc68c106969fbaace020905e310393338e4364b57b1350e5a38b6db7925a320",
       "executable": false
     },
     "src/mail.server.d.mts": {
@@ -3463,7 +3463,7 @@
       "executable": false
     },
     "src/server.ts": {
-      "sha256": "e26914a6b61d81110b52ed8d0e61549a0ee886c96ef159ab42f17956bb3ca1d4",
+      "sha256": "1900856a6f3dc9d8aaca6ca0b26e0b6edf4257ff297f3f5f595bd14d96b26c67",
       "executable": false
     },
     "src/site/docs/manifest.ts": {
