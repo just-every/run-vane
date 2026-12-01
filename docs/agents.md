@@ -16,8 +16,10 @@ Saved drafts contain owner-authored text; avoid entering personal details. Brief
 
 1. Install the [self-hosted Next.js setup](/docs/first-party-proxy#owner-approved-redirects) on the site's primary origin. Enable 404 automatic events in Vane and mark the site's 404 page with `<meta name="vane-404">`.
 2. In the report's **Automatic events** table, choose **Draft a redirect** for a path with at least two events. Leave the destination blank to use a single close match from recorded pageviews in the report range, or enter the intended path yourself.
-3. Review the exact paths, expected effect, guardrail and measurement in **Broken URL redirects**. Select **Approve and publish redirect**. Vane checks that the source still returns 404 and the destination serves a page before enabling the rule. The installed adapter serves a 307 for that path on the registered site.
-4. Select **Verify live redirect**. Vane checks the exact `Location` and confirms that the destination still works, then adds one dated annotation to the charts. **Revoke redirect** restores ordinary Next routing. The rule survives analytics retention and remains tied to the approved connection and owner.
+3. Review the exact paths, expected effect, guardrail and measurement in **Broken URL redirects**. Select **Approve and publish redirect**. If the site settings have changed since drafting, prepare a fresh draft. Vane checks that the source still returns 404 and the destination serves a page before enabling the rule. The installed adapter serves a 307 for that path on the registered site.
+4. Select **Verify live redirect**. Vane checks the exact `Location` and confirms that the destination still works, then adds one dated annotation to the charts. **Revoke redirect** restores ordinary Next routing. Published rules survive analytics retention. Changing the primary site origin or losing ownership permanently revokes the affected approvals.
+
+History archives preserve redirect drafts, chart annotations and audit history. Set up the Next.js connection and approve fresh rules in a restored installation to resume routing.
 
 For the API, submit `target: "nextjs"`, `source`, `connectionId`, `siteId`, `from`, and `to` to `/api/vane/agent/draft`. Pass an optional `destination` to choose the target yourself. Approve the returned draft by sending `siteId`, `id`, `target: "nextjs"`, and `approved: true` to `/api/vane/agent/ship`. Post `siteId` and `id` to `/api/vane/agent/redirect/verify` or `/api/vane/agent/redirect/revoke`.
 

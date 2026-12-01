@@ -30,6 +30,8 @@ On the site's primary origin, install the generated `proxy.js` at the Next.js 16
 
 For eligible GET and HEAD requests, the server reads the current rules using the private connection credential. The rule request carries no visitor URL, cookies or headers. Redirects use the approved same-site path and discard the original query. When Vane is unavailable or the connection is revoked, Next continues its ordinary routing.
 
+Vane checks both reviewed paths at the registered primary origin when the owner publishes or verifies a redirect. Each check uses credential-free GETs with redirects disabled and discards the response bodies. Choose paths that Next serves directly. The source needs an HTTP 404 and the destination needs a successful response.
+
 The supplied ingress assumes it receives the visitor connection directly. If another CDN or load balancer is in front, configure Nginx's real-IP module with only that provider's trusted address ranges before using this recipe. Never substitute the Next server's socket address for an unknown visitor. Self-hosted Next does not guess a country, region or city; absent trusted GeoIP metadata is omitted.
 
 ## Vercel

@@ -191,7 +191,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "14fdfd65203f037a0605e0fb7cde1ef3845f54065c67dfa856cc4183892ae759",
+      "sha256": "2f786bdb3e28617360d7ced59dd2791c4d1587beb8b887b0c72cbd46fb3146a4",
       "executable": false
     },
     "DEMO.md": {
@@ -215,7 +215,7 @@
       "executable": false
     },
     "docs/agents.md": {
-      "sha256": "6ff6afce2dbd5d274bbe2e91083510a3d3657f87b10e4a645c525e4c84aa98a7",
+      "sha256": "44bb22b75b9c44ef19383fc89ec9b9644446e1ff1f470d8d80e7cc9212f7c796",
       "executable": false
     },
     "docs/approvals.md": {
@@ -239,7 +239,7 @@
       "executable": false
     },
     "docs/first-party-proxy.md": {
-      "sha256": "9c69d7f92ce5510efb2ff8d7ebfb358a445d2288dc26fcf70d160d778d44d412",
+      "sha256": "48956cb6c3652417818b90d6c42a10a7227dd916aa02acef7f8e22f7ea9fb38a",
       "executable": false
     },
     "docs/getting-started.md": {
@@ -283,7 +283,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "d1ac50e57e56668321124a8248da6783e04a451becfe5693889b368ad6e206c0",
+      "sha256": "c64c93610ca4778e2d564ee68ade4995ab8eb64cd0d9a20caa04c12734348f21",
       "executable": false
     },
     "migrations/core/0001_owner.sql": {
@@ -716,6 +716,10 @@
     },
     "migrations/core/0122_vane_redirect_rules.sql": {
       "sha256": "e5571b9e402aa7c0a19922c2961b7c946b4ea374950d0041e9aabdac66ed7804",
+      "executable": false
+    },
+    "migrations/core/0123_vane_redirect_authority.sql": {
+      "sha256": "04ce35a87754d897303068af219827f4846620f3c23e0140d7cdf1a3f5fb42a1",
       "executable": false
     },
     "ONBOARDING.md": {
@@ -4803,7 +4807,7 @@
       "executable": false
     },
     "tests/agent-work.test.mjs": {
-      "sha256": "516f1e42c186d133734a0b3198f70fe7e072882ad0ff23ccade3d93229c92e77",
+      "sha256": "cd82cd6288ce3f95c8532c3c86187990deaaf77a123b9ccb3154c989b8a37601",
       "executable": false
     },
     "tests/apps-script.mjs": {
@@ -5023,7 +5027,7 @@
       "executable": false
     },
     "tests/proxy-next.journey.mjs": {
-      "sha256": "0f13a0eb14a11c581588ff58a4f57f906798f465f0acee4fd0158e83bd26731f",
+      "sha256": "4028bc488ebad1b46044ca2f34519c2021d8b02041862cdd1126f4eddcc18d84",
       "executable": false
     },
     "tests/proxy.test.mjs": {
