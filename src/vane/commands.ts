@@ -70,7 +70,7 @@ export async function decide(env:Env,actor:Actor,id:string,approve:boolean) {
     {sql:'DELETE FROM vane_event_props WHERE site_id=?',params:[current.id]},
     {sql:'DELETE FROM vane_ecommerce_lines WHERE site_id=?',params:[current.id]},
     {sql:'DELETE FROM vane_exposures WHERE site_id=?',params:[current.id]},
-    ...['vane_agent_work','vane_instrumentation_prs','vane_movement_investigations','vane_agent_evidence','vane_instrumentation_fixes','vane_instrumentation_runs','vane_cutover_scans','vane_bing_rows','vane_search_rows','vane_search_days'].map(table=>({sql:`DELETE FROM ${table} WHERE site_id=?`,params:[current.id]})),
+    ...['vane_checkout_orders','vane_agent_work','vane_instrumentation_prs','vane_movement_investigations','vane_agent_evidence','vane_instrumentation_fixes','vane_instrumentation_runs','vane_cutover_scans','vane_bing_rows','vane_search_rows','vane_search_days'].map(table=>({sql:`DELETE FROM ${table} WHERE site_id=?`,params:[current.id]})),
     ...(remove?[]:[auditSql(actor.id,'proposal.approve',id,`history.erase for site ${current.id}`),auditSql(actor.id,'history.erase',current.id,`version ${payload.version}`),{sql:"UPDATE vane_proposals SET state='approved',approved_by=?,approved_at=? WHERE id=? AND state='pending'",params:[actor.id,at,id]}]),
     {sql:'INSERT INTO vane_deletions(id,site_id,before_day,at,actor,reason) VALUES(?,?,?,?,?,?)',params:[uid(),current.id,day(at+86400000),at,actor.id,remove?'site-deletion':'owner-erasure']},
     {sql:'DELETE FROM vane_guard',params:[]},
