@@ -41,6 +41,8 @@ export function visitSource(utmSource:string|null,ref:string|null,referrer:unkno
  return (/^(?:[a-z0-9-]+\.)+[a-z0-9-]{2,63}$/.test(host)||/^android-app:\/\/[a-z0-9._]{1,200}$/.test(host))&&host.length<=253&&!own.includes(host)?host:'direct';
 }
 export const hostOf=(origin:string)=>new URL(origin).hostname.toLowerCase()
+// DNS labels only, including punycode. Require a letter in the last label to exclude IP literals.
+export const REFERRER_HOST=/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*(?=[a-z0-9-]*[a-z])[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i
 export function cleanRules(input:unknown):{from:string,to:string}[] {
  const lines=Array.isArray(input)?input.map((rule:any)=>typeof rule==='string'?rule:`${rule?.from}=${rule?.to}`):String(input??'').split('\n').map(x=>x.trim()).filter(Boolean);
  insist(lines.length<=20,'rewrites','Use at most 20 rewrite rules.');
