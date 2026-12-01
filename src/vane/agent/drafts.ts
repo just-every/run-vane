@@ -36,7 +36,7 @@ export async function draftChange(env:Env,actor:Actor,p:any,fence?:{value:Site;s
 export async function refuseShipping(env:Env,actor:Actor,p:any){await agentSite(env,actor,String(p.siteId??''));insist(false,'grant_unavailable','No shipping grant exists for these change drafts. Pane, Webflow, Mango and ad writes are unavailable; instrumentation GitHub approval permits its exact script diff only.',409)}
 
 interface RedirectDraft {
- source:string; destination:string; connectionId:string; siteOrigin:string; events?:number
+ source:string; destination:string; connectionId:string; siteOrigin:string; siteVersion?:number; events?:number
  title:string; effect:string; guardrail:string; measurement:string; target:'nextjs'
  state:'draft-only'|'approved'|'verified'|'revoked'; approvedBy?:string; verifiedAt?:number
 }
@@ -105,7 +105,7 @@ async function draftRedirect(env:Env,actor:Actor,p:any) {
  const n=(await rows<{n:number}>(env,`SELECT COUNT(*) AS n ${evidence} AND prop=?`,...inputs,source))[0]!.n
  insist(n>=2,'redirect_evidence','The page needs at least two recorded 404 events in this report range.',409)
  let destination:unknown=p.destination
- if(!destination){
+ if(destination===undefined||destination===''){
   const paths=await rows<{path:string}>(env,`SELECT path FROM vane_events WHERE site_id=? AND hostname=? AND day>=? AND day<?
    AND kind='pageview' AND path NOT IN (SELECT prop ${evidence}) GROUP BY path ORDER BY COUNT(*) DESC,path LIMIT 200`,...inputs,...inputs)
   const matches=paths.filter(({path})=>clean(path)).map(({path})=>({path,distance:editDistance(source,path)}))
@@ -114,7 +114,8 @@ async function draftRedirect(env:Env,actor:Actor,p:any) {
   destination=matches[0].path
  }
  insist(clean(destination)&&destination!==source,'redirect_path','Choose a different same-site page path without a query or fragment.')
- const payload:RedirectDraft={source,destination,connectionId:c.id,siteOrigin:value.origin,events:n,...redirectPlan(source,destination),target:'nextjs',state:'draft-only'}
+ const payload:RedirectDraft={source,destination,connectionId:c.id,siteOrigin:value.origin,siteVersion:value.version,
+  events:n,...redirectPlan(source,destination),target:'nextjs',state:'draft-only'}
  return saveWork(env,actor,{siteId:value.id,kind:'redirect',from,to,payload},uid(),{value,stamp})
 }
 
@@ -133,27 +134,29 @@ export async function changeRedirect(env:Env,actor:Actor,p:{siteId?:string;id?:s
  const [rule,saved]=await Promise.all([read(),env.DB.prepare("SELECT payload_json FROM vane_agent_work WHERE id=? AND site_id=? AND kind='redirect'").bind(id,value.id).first<string>('payload_json')])
  insist(saved||rule,'redirect_draft','Choose a redirect draft for this site.',404)
  const result=(r:RedirectRule)=>({id,siteId:value.id,...(saved?JSON.parse(saved) as RedirectDraft:publishedDraft(r)),...ruleState(r)})
- const complete=(r:RedirectRule)=>{
-  const {state}=ruleState(r)
-  return state===intent||intent==='approved'&&state==='verified'
- }
- if(rule&&complete(rule))return result(rule)
- insist(intent==='approved'?!rule:rule&&rule.revoked_at===null,'redirect_state','Approve the exact draft before verifying or revoking its redirect.',409)
+ const completed=(r:RedirectRule)=>intent!=='approved'&&ruleState(r).state===intent
+ if(rule&&intent==='revoked'&&completed(rule))return result(rule)
+ if(intent==='approved')insist(!rule,'redirect_state','This redirect draft has already been approved.',409)
+ else insist(rule&&rule.revoked_at===null,'redirect_state','Approve the exact draft before verifying or revoking its redirect.',409)
  const draft=rule?publishedDraft(rule):JSON.parse(saved!) as RedirectDraft
  const guards=[agentCommitGuard(env,value,stamp)]
  if(intent!=='revoked') {
+  if(intent==='approved')insist(draft.siteVersion===value.version,'redirect_stale','Site settings changed after the draft was prepared. Prepare a new draft.',409)
   const c=await redirectConnection(env,actor,value,draft.connectionId)
   insist(draft.siteOrigin===value.origin,'redirect_connection','The site origin changed. Prepare a new draft.',409)
   insist(redirectPath(draft.source,c.public_prefix)&&redirectPath(draft.destination,c.public_prefix),'redirect_path','The stored paths are no longer eligible.')
   guards.push(statement(env,`INSERT INTO vane_guard(value) SELECT EXISTS(SELECT 1 FROM vane_proxy_connections
-   WHERE id=? AND site_id=? AND revoked_at IS NULL)`,c.id,value.id))
-  if(rule)insist(rule.approved_by===actor.id,'redirect_approval','The previous owner’s approval no longer applies. Prepare a new draft.',409)
+   WHERE id=? AND site_id=? AND credential_hash=? AND revoked_at IS NULL)`,c.id,value.id,c.credential_hash))
+  if(rule){
+   insist(rule.approved_by===actor.id,'redirect_approval','The previous owner’s approval no longer applies. Prepare a new draft.',409)
+   if(completed(rule))return result(rule)
+  }
   const [source,target]=await Promise.all([probe(value.origin,draft.source),probe(value.origin,draft.destination)])
   insist(target?.ok,'redirect_destination','The destination must answer successfully on this site.',409)
   if(intent==='approved'){
    if(source?.status!==404) {
     const latest=await read()
-    if(latest&&complete(latest))return result(latest)
+    insist(!latest,'redirect_state','This redirect draft has already been approved.',409)
     insist(false,'redirect_source','The source must still answer HTTP 404 before approval.',409)
    }
    guards.push(statement(env,`INSERT INTO vane_guard(value) SELECT COUNT(*)<? AND NOT COALESCE(MAX(r.source IN (?,?) OR r.destination=?),0)
@@ -181,7 +184,8 @@ export async function changeRedirect(env:Env,actor:Actor,p:{siteId?:string;id?:s
     'redirect:'+id,value.id,localDay(at,value.config.timeZone??'UTC'),`Redirect verified: ${draft.source} → ${draft.destination}`,new URL(draft.destination,value.origin).href,actor.id,at)]:[])])
  }catch(error){
   const latest=await read()
-  if(latest&&complete(latest))return result(latest)
+  if(latest&&completed(latest))return result(latest)
+  if(latest&&intent==='approved')insist(false,'redirect_state','This redirect draft has already been approved.',409)
   if(error instanceof Error&&error.message.includes('CHECK constraint failed'))insist(false,'redirect_conflict','The draft, site or connection changed, or an active redirect conflicts. Refresh and review the current rules.',409)
   throw error
  }

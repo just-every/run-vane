@@ -3591,7 +3591,7 @@
       "executable": false
     },
     "src/vane/agent/drafts.ts": {
-      "sha256": "37fbaf5ebcbb114a0ce728c64241b383ce1a21802bd239741cc0ef39487d8925",
+      "sha256": "d41de7165a2e3bbad226ac8df5b309b36b933a7985c573d8bb25f36104986ed8",
       "executable": false
     },
     "src/vane/agent/growth.ts": {
@@ -4399,7 +4399,7 @@
       "executable": false
     },
     "src/vane/routes.ts": {
-      "sha256": "ba3644422e4115a5979cf45b40a389ece7b96dd02fc8d1e1727d6cc49f2c89a5",
+      "sha256": "c4b4953a8640616a1e134770ac1d2704026cf70cdfc556ebeed403ffa4f00cb3",
       "executable": false
     },
     "src/vane/sealed.ts": {
@@ -4699,7 +4699,7 @@
       "executable": false
     },
     "src/vane/views/redirects.ts": {
-      "sha256": "e7c0a3f5bf2aa26cdcd68eabef096ce7fc3458658a861a03fd017cb37dc29782",
+      "sha256": "63e7329155b4131eb8b33ea17d33e2e105de2ef3b18ef6dca86e45426b9f586a",
       "executable": false
     },
     "src/vane/views/report-settings.ts": {
@@ -5023,7 +5023,7 @@
       "executable": false
     },
     "tests/proxy-next.journey.mjs": {
-      "sha256": "9caee05df2c97676e0cff3de6c6da126395fe84451fde67df2746e030cc6fb4c",
+      "sha256": "0f13a0eb14a11c581588ff58a4f57f906798f465f0acee4fd0158e83bd26731f",
       "executable": false
     },
     "tests/proxy.test.mjs": {

@@ -162,6 +162,8 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
    if(path==='/api/vane/agent/draft')return json(await draftChange(env,actor,p),201);
    if(path==='/api/vane/agent/ship'){
     if(p.target!=='nextjs')return json(await refuseShipping(env,actor,p));
+    role(actor);
+    insist(Object.keys(p).every(k=>['siteId','id','target','approved'].includes(k)),'fields','Approve only the saved redirect draft.');
     insist(p.approved===true,'redirect_approval','Explicitly approve the exact redirect draft.',409);
     return json(await changeRedirect(env,actor,p,'approved'));
    }

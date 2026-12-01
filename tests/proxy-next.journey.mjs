@@ -280,6 +280,9 @@ test('INSTALL-006 and AGENT-003: downloaded production Next setup tracks pagevie
   const redirectNotes = async () => (await readReport()).annotations.filter(note => note.kind === 'agent-change')
   const getLive = () => fetch(siteOrigin + source, { redirect: 'manual' })
   const feed = '/api/vane/proxy/' + connection.id + '/redirects'
+  const prepare = (input = {}) => a.post('/api/vane/agent/draft', {
+    siteId, source, connectionId: connection.id, target: 'nextjs', from, to, ...input,
+  }, a.owner)
   assert.equal((await a.request(feed)).status, 401, 'The rules are server-only')
   for (let i = 0; i < 2; i++) {
     const recorded = page.waitForResponse(response => response.url() === siteOrigin + prefix + '/event')
@@ -287,6 +290,20 @@ test('INSTALL-006 and AGENT-003: downloaded production Next setup tracks pagevie
     assert.equal((await recorded).status(), 202)
   }
   assert.equal((await readReport()).automaticEvents.find(row => row.kind === '404' && row.label === source).count, 2)
+
+  const staleResponse = await prepare({ destination })
+  assert.equal(staleResponse.status, 201)
+  const stale = await staleResponse.json()
+  const site = (await (await a.request('/api/vane/sites', owner)).json()).find(site => site.id === siteId)
+  const settings = await a.post('/api/vane/commands', { command: 'site.configure', input: {
+    siteId, name: site.name, origin: site.origin, config: { ...site.config, currency: 'CAD' },
+  } }, a.owner)
+  assert.equal(settings.status, 201)
+  assert.equal((await a.form({ operation: 'proposal.approve', id: (await settings.json()).id }, a.owner)).status, 303)
+  const refused = await a.post('/api/vane/agent/ship', { siteId, id: stale.id, target: 'nextjs', approved: true }, a.owner)
+  assert.equal(refused.status, 409)
+  assert.equal((await refused.json()).error, 'redirect_stale')
+  assert.equal((await getLive()).status, 404)
 
   const admin = await browser.newContext()
   cleanup.push(() => admin.close())
@@ -299,6 +316,7 @@ test('INSTALL-006 and AGENT-003: downloaded production Next setup tracks pagevie
   await review.goto(reportUrl)
   await review.getByRole('link', { name: 'Draft a redirect' }).click()
   assert.equal(await review.getByLabel('Broken path').inputValue(), source)
+  assert.equal(await review.locator('#redirect-' + stale.id).getByRole('button', { name: 'Approve and publish redirect' }).count(), 0)
   await review.getByRole('button', { name: 'Draft redirect', exact: true }).click()
   const draftId = new URL(review.url()).hash.replace('#redirect-', '')
   const reviewed = review.locator('#redirect-' + draftId)
@@ -310,13 +328,16 @@ test('INSTALL-006 and AGENT-003: downloaded production Next setup tracks pagevie
   const approval = { siteId, id: draftId, target: 'nextjs', approved: true }
   assert.equal((await a.post('/api/vane/agent/ship', { ...approval, approved: false }, a.owner)).status, 409)
   assert.equal((await a.post('/api/vane/agent/ship', approval)).status, 401)
+  assert.equal((await a.post('/api/vane/agent/ship', approval, a.owner, { origin: 'https://foreign.example' })).status, 403)
   const viewer = await a.invite('redirect-viewer@example.test', 'member')
   assert.equal((await a.post('/api/vane/agent/ship', approval, viewer)).status, 403)
   const otherSiteId = await a.addSite({ origin: 'https://other.example' })
   assert.equal((await a.post('/api/vane/agent/ship', { ...approval, siteId: otherSiteId }, a.owner)).status, 404)
-  assert.equal((await a.post('/api/vane/agent/draft', { siteId, source, destination: '//other.example/pricing', connectionId: connection.id, target: 'nextjs', from, to }, a.owner)).status, 400)
+  assert.equal((await prepare({ destination: '//other.example/pricing' })).status, 400)
+  assert.equal((await prepare({ destination: false })).status, 400)
   await reviewed.getByRole('button', { name: 'Approve and publish redirect' }).click()
   assert.match(await reviewed.textContent(), /Approved · awaiting live verification/)
+  assert.equal((await a.post('/api/vane/agent/ship', approval, a.owner)).status, 409)
   const live = await getLive()
   assert.equal(live.status, 307)
   assert.equal(live.headers.get('location'), siteOrigin + destination)
