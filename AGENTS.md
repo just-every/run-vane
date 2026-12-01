@@ -48,13 +48,10 @@ or acquisition fails, the command reports a repair invocation in this form:
 Help, check, describe, doctor and stop do not select or acquire Node.
 
 After `RER_READY`, `dev` prints `RER_SIGNED_IN EMAIL` and `RER_OPEN URL`.
-Open that URL on this computer: the app opens signed in as the owner and
-finishes first-run setup at `/setup`. Treat the line as a credential.
-`dev --as PERSONA` starts as a persona or signed out; `dev --login` prints
-the outbox instead: follow its newest ordinary sign-in link. Until first-run
-completion is stored durably, app routes send the signed-in owner to `/setup`;
-signed-out visitors sign in and return there. Once complete, `/setup` opens the
-app or settings. The local outbox sends no external email.
+Open the private hand-off on this computer and finish first-run setup.
+`dev --as PERSONA` selects a development persona or signs out. The pinned
+runner suppresses development email. For a site-scoped local rehearsal, use
+the [member persona procedure](docs/approvals.md#rehearse-locally).
 
 The saved local port is used; a first setup saves the first free port from 8787. Explicit ports are decimal
 integers from 1 through 65535 and must be free; a busy requested port fails
@@ -75,10 +72,7 @@ first if it should be restored, and import only into an empty destination.
 Queue waits report their reason and live position while the command waits. Package mode has no queue status command.
 
 Use the setup prompt instead of `--owner-email` when entering the real owner
-mailbox. Open the `RER_OPEN` URL printed by `dev` on this computer; the app opens
-signed in as the owner. With `dev --login`, open the outbox it prints, choose
-the newest ordinary sign-in message and follow its link. No external email is
-sent. Stop `dev` with
+mailbox. Stop `dev` with
 `rer dev --stop` or Ctrl-C, and stop `preview` with
 `rer preview --stop` before build or verification.
 

@@ -11,13 +11,25 @@ Every change to collection waits for owner approval.
 
 Open **Menu → Team → Invite a person**, select the role, tick the appropriate
 sites, and send the invitation. **Only the sites ticked** is selected by
-default. **Every site** includes future sites. The invitee signs in using the
-email link. The owner running a local rehearsal can retrieve it from the
-private development outbox and open it in the invitee's separate browser
-profile. They should see only their assigned sites. Try another site's direct
-URL to verify the scope, and repeat after changing or removing their access.
-The development member persona is useful for quick review across the
-installation. A real invitation exercises site-specific permissions.
+default. **Every site** includes future sites. On a mail-enabled installation,
+the invitee opens the ordinary email link in their own browser profile.
+Try the granted site and another site's direct URL, and repeat after changing
+or removing their access.
+
+## Rehearse locally
+
+The pinned runner suppresses local email. Keep the owner signed in, then open
+the local sign-in chooser in a second browser profile and select **Dev member**.
+Use the checkout’s private `RER_OPEN` hand-off first in that profile. The first
+sign-in creates the local development account, initially a Viewer of all sites.
+In the owner's profile, open **Menu → Team → Dev member → Change access**, choose
+**Viewer**, select **Only the sites ticked**, tick one site and save. Refresh in
+the member profile and try the granted and withheld report URLs. These local
+accounts are suspended in CLI backups.
+
+The invitation and confirmation journey can also be run locally against the
+built Worker and its test mail interface with
+`node --test --test-name-pattern=TEAM-001 tests/vane-team-and-exports.mjs`.
 
 ## Prepare a change
 

@@ -163,7 +163,7 @@
       "executable": false
     },
     "AGENTS.md": {
-      "sha256": "f6cb62227e961d2f342fc0f025f5bd1140d3ec6740aa4ca8519181647899ec9e",
+      "sha256": "93f889f23385cbe9b41fcb250cf9cabc920dcba963e3728fe8edfdbbe2156bbe",
       "executable": false
     },
     "base-copies.json": {
@@ -219,7 +219,7 @@
       "executable": false
     },
     "docs/approvals.md": {
-      "sha256": "bc7e2c9d54fc2ad96cf6f6f2b5e44fadb852e9a96e27e8b892c21ddf2c118d36",
+      "sha256": "ab0547e1907b256373c35a06b251c2d8f391b40417b6419e67af4df197d7493d",
       "executable": false
     },
     "docs/ask.md": {
@@ -279,7 +279,7 @@
       "executable": false
     },
     "examples/kettle-and-crumb/README.md": {
-      "sha256": "a937a2a87980f2413bd0c6fbf28fb8c27d76a47d8eae8ab8f993d3bba491c27a",
+      "sha256": "b3532ecbd3fc3f35afdf084fb4fb107c99f144e97b7372e32f4528aa5e192bbe",
       "executable": false
     },
     "examples/kettle-and-crumb/vane.profile.json": {
@@ -1059,7 +1059,7 @@
       "executable": false
     },
     "README.md": {
-      "sha256": "be755f1975563c37b3b425ea1de8aa4fed26d622b4a5e5978274e1c60588deb2",
+      "sha256": "40b2e4bb8317156728d4aa35bdb811adf6817880d756dc378b53d1e70bb1f082",
       "executable": false
     },
     "RELEASE.json": {
@@ -1075,7 +1075,7 @@
       "executable": false
     },
     "RUN-LOCALLY.md": {
-      "sha256": "192297b067347327cf242c74636aaee03e5b7ca6873f186817d5d36d6b3fbc5f",
+      "sha256": "865e5631768831084716360d83177daafa5fd2b7dc70f27d3e333ebb0e80d8b2",
       "executable": false
     },
     "scripts/build-deployment-spec.mjs": {

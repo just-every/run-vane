@@ -28,8 +28,8 @@ and D1 database. The first launch takes a few minutes and prints progress. Open
 **Your sites**. The link is a credential: keep it private. No external email is
 sent. Repeating `rer dev` reuses the server. Stop with `rer dev --stop`.
 
-For your own identity, run `npx -y @runeditrun/rer install just-every/run-vane`, then from the checkout `rer setup --owner-email you@example.com` and `rer dev`. Use `rer dev --login`
-for ordinary email-link sign-in through the private local outbox. Local personas
+For your own identity, run `npx -y @runeditrun/rer install just-every/run-vane`, then from the checkout `rer setup --owner-email you@example.com` and `rer dev`. The pinned runner uses local persona sign-in and suppresses
+development email. Local personas
 `rer dev --as admin` and `rer dev --as member` use real administrator/read-only
 roles. Never use the review identity as your production owner.
 
@@ -144,10 +144,9 @@ account and its role and site access.
 For a colleague who needs reports for one site, open **Menu → Team → Invite a
 person**, select **Viewer**, tick the site under **Only the sites ticked**, and
 send the invitation. **Every site** includes sites added later. The colleague
-accepts the ordinary sign-in link in their own browser profile. For local
-testing, open the private outbox as the operator and give the colleague’s
-invitation to that browser. The built-in member persona is an installation-wide
-review identity. Use a real invitation to rehearse a site grant.
+accepts the ordinary sign-in link in their own browser profile on a mail-enabled
+installation. For local testing, [scope the member persona](docs/approvals.md#rehearse-locally)
+from the owner’s Team page.
 
 Viewer can open reports, download report CSVs and add chart notes on the granted
 site. Owner approval, whole-installation archives and team management stay out
