@@ -47,6 +47,7 @@ export interface ViewData {
   followItems?: Awaited<ReturnType<typeof import('../follow-up').followItems>>
   followHistory?: Awaited<ReturnType<typeof import('../follow-up').followHistory>>
   followPolicy?: import('../follow-up').Policy
+  trackingPeople?: { id: string; name: string }[]
   closedDays?: { day: string; label: string }[]
   alertPeople?: { id: string; email: string; name: string }[]
   alertLog?: Awaited<ReturnType<typeof import('../traffic-alerts').alertLog>>

@@ -26,6 +26,7 @@ import { sync as syncSearchConsole } from './vane/search-console'
 import { runAlerts } from './vane/traffic-alerts'
 import { runHealth } from './vane/tracking-health'
 import { runFollowUps } from './vane/follow-up'
+import { runTrackingPursuits } from './vane/agent/pursuit'
 import { clock, clockResponse } from './vane/clock'
 import { vaneResponse } from './vane/routes'
 import { apiDoor } from './vane/api-door'
@@ -128,6 +129,7 @@ export default withDemo({
     await runAlerts(runtimeBindings(env), clock())
     // ALERT-002: each site's daily tracking-health check at the owner's local time.
     await runHealth(runtimeBindings(env), clock())
+    await runTrackingPursuits(runtimeBindings(env), clock())
     await runFollowUps(runtimeBindings(env), clock())
     await runGrowthBriefs(runtimeBindings(env), clock())
     } finally {

@@ -648,6 +648,12 @@
       "name": "0121_business_retired.sql",
       "sha256": "1bfc79bfe6432e03a4eba9843ab10fae6a501e7ac5b9fd98caf42054c9f36c0c",
       "sql": "-- Value-free tombstones of people erased from the installation: domain-separated SHA-256 digests of the roster\n-- address and the Business member id, with the invite number they had. Never a name, address or id.\nCREATE TABLE bs_retired (\n  digest TEXT PRIMARY KEY,\n  invite INTEGER NOT NULL CHECK(invite >= 0),\n  erasure_id TEXT NOT NULL\n);\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0122_vane_tracking_pursuit.sql",
+      "sha256": "daeaeeb503f3a7421e477e1c5c67a06aa7e6e20ece1e0999fed803e5598ac7b6",
+      "sql": "ALTER TABLE vane_follow_policy ADD COLUMN tracking_assignee TEXT;\nALTER TABLE vane_follow_items ADD COLUMN outage_json TEXT;\nALTER TABLE vane_follow_items ADD COLUMN notified_at INTEGER;\nCREATE UNIQUE INDEX vane_follow_active_outage ON vane_follow_items(site_id,alert_id)\n WHERE outage_json IS NOT NULL AND state<>'resolved';\n"
     }
   ],
   "compatibilityDate": "2026-09-08",
