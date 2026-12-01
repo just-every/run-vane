@@ -33,17 +33,24 @@ export function realtimePage(live: Realtime): string {
 }
 
 // The poll asks only this page's own origin (connect-src 'self') with the reader's session.
-export const realtimePoll = `setInterval(async () => {
+export const realtimePoll = `let requested = 0, applied = 0
+setInterval(async () => {
+  const refresh = ++requested
   try {
     const r = await fetch(location.href, {credentials:'same-origin', cache:'no-store'})
     if (!r.ok) return
     const next = new DOMParser().parseFromString(await r.text(), 'text/html').getElementById('vane-realtime')
     const here = document.getElementById('vane-realtime')
-    if (!next || !here) return
+    if (!next || !here || refresh < applied) return
+    const active = document.activeElement
+    const activeChart = active?.closest('details[data-live-chart]')?.dataset.liveChart
+    const activeControl = active?.matches('summary') ? 'summary' : '.vane-table-scroll'
     const openCharts = new Set([...here.querySelectorAll('details[data-live-chart][open]')].map(chart => chart.dataset.liveChart))
     for (const chart of next.querySelectorAll('details[data-live-chart]')) {
       chart.open = openCharts.has(chart.dataset.liveChart)
     }
     here.innerHTML = next.innerHTML
+    applied = refresh
+    if (activeChart) here.querySelector('details[data-live-chart="' + activeChart + '"] ' + activeControl)?.focus({preventScroll:true})
   } catch {}
 }, 10000)`

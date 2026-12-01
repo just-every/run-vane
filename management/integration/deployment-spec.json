@@ -648,6 +648,12 @@
       "name": "0121_business_retired.sql",
       "sha256": "1bfc79bfe6432e03a4eba9843ab10fae6a501e7ac5b9fd98caf42054c9f36c0c",
       "sql": "-- Value-free tombstones of people erased from the installation: domain-separated SHA-256 digests of the roster\n-- address and the Business member id, with the invite number they had. Never a name, address or id.\nCREATE TABLE bs_retired (\n  digest TEXT PRIMARY KEY,\n  invite INTEGER NOT NULL CHECK(invite >= 0),\n  erasure_id TEXT NOT NULL\n);\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0122_vane_engagement_history.sql",
+      "sha256": "c443881ad28df3411e2f75d8ca039c88d0a57767f23f0673493212b78843b3be",
+      "sql": "-- Keep superseded engagement signals for the real-time dashboard. The newest\n-- signal remains on the page load for visit duration and current visitor counts.\nCREATE TABLE vane_raw_engagement_history (\n raw_id INTEGER NOT NULL REFERENCES vane_raw_occurrences(raw_id) ON DELETE CASCADE,\n at INTEGER NOT NULL,\n PRIMARY KEY (raw_id, at)\n) WITHOUT ROWID;\n\n-- Portable archives carry logical page-load IDs. Physical keys are assigned\n-- afresh at the destination, just like the event rows this view refers to.\nCREATE VIEW vane_engagement_history AS\n SELECT e.site_id, e.id AS event_id, h.at\n FROM vane_raw_engagement_history h JOIN vane_events e ON e._raw_id=h.raw_id;\n"
     }
   ],
   "compatibilityDate": "2026-09-08",

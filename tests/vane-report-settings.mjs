@@ -197,6 +197,8 @@ test('DASH-001 the online visitors chart and table refresh with distinct visitor
  const rows=()=>table.locator('tbody tr').evaluateAll(items=>items.map(row=>Array.from(row.cells,cell=>cell.textContent)))
  const chartValues=()=>chart.locator('circle').evaluateAll(points=>points.map(point=>[point.dataset.minute,point.dataset.value]))
  await table.locator('summary').press('Enter')
+ const tableRegion=table.getByRole('region')
+ await tableRegion.focus()
  const initial=await rows()
  assert.equal(initial.length,30)
  assert.deepEqual(initial[0].slice(0,4),['20:01','1','19:31','1'])
@@ -211,6 +213,7 @@ test('DASH-001 the online visitors chart and table refresh with distinct visitor
   assert.equal(await chart.locator('circle').last().getAttribute('data-value'),expected)
   assert.equal(await tab.locator('[data-current-visitors]').textContent(),expected)
   assert.equal(await table.getAttribute('open'),'')
+  assert.equal(await tableRegion.evaluate(region=>region===document.activeElement),true)
   assert.deepEqual(await chartValues(),(await rows()).map(([label,value])=>[label,value]))
  }
  const engaged=await load(T,3)
@@ -230,12 +233,23 @@ test('DASH-001 the online visitors chart and table refresh with distinct visitor
  await refresh(T+9*minute-2000,'1')
  await refresh(T+9*minute+1000,'0')
  assert.deepEqual((await rows()).slice(-3).map(row=>row.slice(0,2)),[['20:37','1'],['20:38','1'],['20:39','0']])
+
+ await a.clock(T+12*minute)
+ assert.equal((await a.post('/api/vane/engage',{siteId:id,id:engaged,scroll:60},'',{origin})).status,202)
+ await refresh(T+12*minute+1000,'1')
+ assert.deepEqual((await rows()).slice(-8).map(row=>row.slice(0,2)),[
+  ['20:35','1'],['20:36','1'],['20:37','1'],['20:38','1'],['20:39','0'],['20:40','0'],['20:41','0'],['20:42','1'],
+ ],'a later ping leaves completed minutes and the inactive gap intact')
+
+ await refresh(T+36*minute,'0')
+ assert.deepEqual((await rows()).at(-1),['21:06','0','20:36','1','-1 (-100.0%)'])
  assert.equal(await tab.evaluate(()=>window.vaneSameDocument),true)
  assert.ok(await tab.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
  const api=`/api/vane/realtime?siteId=${id}`
  const response=await a.request(api,{headers:{cookie:a.owner}})
  assert.equal(response.status,200)
  const live=await response.json()
+ assert.equal(live.previousCurrentVisitors,1)
  assert.deepEqual(live.minutes.map(m=>[m.label,String(m.visitors),m.previousLabel,String(m.previousVisitors)]),(await rows()).map(row=>row.slice(0,4)))
  assert.equal((await a.request(api)).status,401)
  await context.close()

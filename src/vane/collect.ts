@@ -55,7 +55,14 @@ export async function collector(request:Request,env:Env):Promise<Response|null> 
    insist(at-load.at<=ENGAGEMENT_WINDOW_MS,'expired','Engagement more than 30 minutes after its page load is not counted.',409);
    const recovered=Object.entries(value.config.customGoals??{}).filter(([,g])=>g.depth!==undefined),pageProps=recovered.some(([,g])=>g.props)?(await env.DB.prepare('SELECT key,value FROM vane_event_props WHERE event_id=?').bind(eventId).all<{key:string,value:string}>()).results.map(p=>[p.key,p.value] as [string,string]):[];
    const goals=[...Object.entries(value.config.scrollGoals??{}),...recovered.filter(([,g])=>propertiesMatch(g.props,pageProps)).map(([name,g])=>[name,{path:g.path!,depth:g.depth!}] as [string,{path:string;depth:number}])].filter(([,goal])=>goalApplies(goal.path,load.hostname,load.path));
-   await env.DB.batch([statement(env,`UPDATE vane_events SET engaged_at=MAX(COALESCE(engaged_at,0),?),scroll=MAX(COALESCE(scroll,0),?) WHERE ${point.sql}`,at,payload.scroll,...point.values),...goals.map(([name,goal])=>statement(env,`INSERT OR IGNORE INTO vane_events(id,site_id,day,kind,path,source,campaign,consent,sample_rate,visitor,at,hostname,consented_visitor,consented_created_at,consented_expires_at) SELECT id||?,site_id,day,?,path,source,campaign,consent,sample_rate,visitor,at,hostname,consented_visitor,consented_created_at,consented_expires_at FROM vane_events WHERE ${point.sql} AND scroll>=?`,':'+name,name,...point.values,goal.depth))]);
+   await env.DB.batch([
+    // Keep the earlier signal even when requests arrive out of order. The
+    // same transaction still updates the latest signal and deepest scroll.
+    statement(env,`INSERT OR IGNORE INTO vane_raw_engagement_history(raw_id,at)
+     SELECT _raw_id,MIN(engaged_at,?1) FROM vane_events WHERE ${point.sql} AND engaged_at<>?1`,at,...point.values),
+    statement(env,`UPDATE vane_events SET engaged_at=MAX(COALESCE(engaged_at,0),?),scroll=MAX(COALESCE(scroll,0),?) WHERE ${point.sql}`,at,payload.scroll,...point.values),
+    ...goals.map(([name,goal])=>statement(env,`INSERT OR IGNORE INTO vane_events(id,site_id,day,kind,path,source,campaign,consent,sample_rate,visitor,at,hostname,consented_visitor,consented_created_at,consented_expires_at) SELECT id||?,site_id,day,?,path,source,campaign,consent,sample_rate,visitor,at,hostname,consented_visitor,consented_created_at,consented_expires_at FROM vane_events WHERE ${point.sql} AND scroll>=?`,':'+name,name,...point.values,goal.depth)),
+   ]);
    return Response.json({accepted:true},{status:202,headers:cors});
   }
   const plan=await validatePageview(request,value,origin,payload,clock());

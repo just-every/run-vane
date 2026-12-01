@@ -90,7 +90,7 @@ test('complete history restores atomically into an empty installation, rejects c
  assert.equal((await b.post('/api/vane/restore',{archive},b.owner)).status,409)
  const undone=await b.post('/api/vane/import-undo',{siteId:id,jobId:imported.applied.job.id},b.owner);assert.equal(undone.status,200,await undone.clone().text())
  assert.equal((await b.archive()).payload.tables.vane_import_events.length,0)
- const legacy=await withApp(t),earlier=structuredClone(archive);delete earlier.payload.tables.vane_signals;delete earlier.payload.tables.vane_audit;earlier.sha256=createHash('sha256').update(JSON.stringify(earlier.payload)).digest('hex')
+ const legacy=await withApp(t),earlier=structuredClone(archive);delete earlier.payload.tables.vane_signals;delete earlier.payload.tables.vane_audit;delete earlier.payload.tables.vane_engagement_history;earlier.sha256=createHash('sha256').update(JSON.stringify(earlier.payload)).digest('hex')
  assert.equal((await legacy.post('/api/vane/restore',{archive:earlier},legacy.owner)).status,200)
  assert.deepEqual((await legacy.archive()).payload.tables.vane_events,archive.payload.tables.vane_events)
 })

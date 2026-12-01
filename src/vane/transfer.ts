@@ -1,4 +1,5 @@
 import { RAW_COLUMNS } from './raw'
+import { restoreEngagementStatement } from './archive'
 import { atomic, digest, insist, role, rows, statement, type Actor, type Env } from './core'
 import { cleanSite } from './privacy'
 import { audit, auditStatement } from './audit'
@@ -6,7 +7,7 @@ import { audit, auditStatement } from './audit'
 // It carries the site's own events, privacy-signal and exclusion counts, automatic events, deletion journal and
 // imported rows, chart annotations, saved segments and its US metro-name table (DASH-005). Daily salts never leave an installation, and an import's journal and undo stay
 // with the source installation's whole archive (ARCHIVE-001), so imported rows arrive settled.
-const TABLES=['vane_heat_layouts','vane_heat_pages','vane_heat_clicks','vane_import_sources','vane_import_day_choices','vane_import_cutovers','vane_cutover_scans','vane_bing_rows','vane_search_days','vane_search_rows','vane_events','vane_signals','vane_exclusions','vane_auto_events','vane_deletions','vane_import_events','vane_import_reports','vane_annotations','vane_segments','vane_custom_events','vane_event_props','vane_ecommerce_lines','vane_exposures','vane_metro_names','vane_metro_tables'] as const
+const TABLES=['vane_heat_layouts','vane_heat_pages','vane_heat_clicks','vane_import_sources','vane_import_day_choices','vane_import_cutovers','vane_cutover_scans','vane_bing_rows','vane_search_days','vane_search_rows','vane_events','vane_engagement_history','vane_signals','vane_exclusions','vane_auto_events','vane_deletions','vane_import_events','vane_import_reports','vane_annotations','vane_segments','vane_custom_events','vane_event_props','vane_ecommerce_lines','vane_exposures','vane_metro_names','vane_metro_tables'] as const
 interface Payload { format:'vane-site/1'; exportedAt:number; site:Record<string,any>; tables:Record<string,Record<string,any>[]> }
 interface SiteArchive { payload:Payload; sha256:string }
 
@@ -42,6 +43,7 @@ export async function importSite(env:Env,actor:Actor,input:any) {
    insist(record&&typeof record==='object'&&Object.keys(record).every(c=>columns.includes(c))&&Object.values(record).every(v=>v===null||['string','number'].includes(typeof v)),'columns','Archive contains an invalid record.');
    insist(name==='vane_sites'?true:name==='vane_import_revisions'?events.has(record.event_id):record.site_id===id,'columns','Archive rows must all belong to its site.');
    insist(++count<=50000,'size','Use rer export/import for sites with more than 50,000 history rows.',413);
+   if(name==='vane_engagement_history'){inserts.push(restoreEngagementStatement(env,record));continue}
    const keys=Object.keys(record);
    inserts.push(statement(env,`INSERT ${name==='vane_deletions'?'OR IGNORE ':''}INTO "${name}" (${keys.map(c=>'"'+c+'"').join(',')}) VALUES(${keys.map(()=>'?').join(',')})`,...keys.map(c=>record[c])));
   }
