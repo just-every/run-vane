@@ -8,6 +8,29 @@ Open a site's **History**, choose an **Analytics document**, and select **Previe
 
 The **Import journal** records approval, checkpoints and committed records. **Undo import** removes that import's unchanged contributions. Repeat apply or undo while processing remains. Imported consent and sampling stay unknown.
 
+## Fathom Analytics
+
+In Fathom, open the site's **Custom Export**, choose **Pageviews**, and set
+date grouping to **Daily**. Leave dimensions empty for site totals, or select
+breakdowns such as Page, Referrer, UTM Campaign, Country or Device Type.
+To bring over historical goal counts, export **Events** separately with
+**Event Name** and **Completions** or **Unique Completions**. Download each CSV
+as described in [Fathom’s export guide](https://usefathom.com/docs/features/exporting).
+
+In the matching Vane site's **History → Import a document**, upload the CSV,
+select **Preview import**, then **Apply import** after checking the dates and
+counts. The limit is 500 data rows and 2 MB per file. Use smaller date ranges
+for larger exports. Choose the same cut-over date when reimporting overlapping
+ranges. Exact duplicates count once. If two rows describe the same group with
+different values, or if redaction makes groups collide, Vane reports the
+conflicting row before importing that file.
+
+Dates retain the export's local calendar day. Counts and breakdowns appear
+under **Imported Fathom reports** with unknown coverage. Event completions
+remain historical counts, and live goals are configured in Vane settings.
+Use **Custom Export** for dated history. The **Download Dashboard** ZIP contains
+period summaries.
+
 ## Whole event exports
 
 For a complete Umami `website_event` CSV, Simple Analytics data-point CSV or

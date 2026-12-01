@@ -44,22 +44,21 @@ function dimension(key: string, value: string, policy: SitePolicy, fail: (code: 
   }
   if (key === 'page') {
     const path = redactPath(value.split(/[?#]/, 1)[0]!)
-    if (!/^\/(?!\/)[^<>@\u0000-\u001f\\]{0,199}$/.test(path) || !pathAllowed(policy, path)) {
+    if (!/^\/(?!\/)[^<>@\u0000-\u001f\\]{0,199}$/.test(path) || /%40/i.test(path) || !pathAllowed(policy, path)) {
       return fail('INVALID_OR_EXCLUDED_PAGE')
     }
     return path
   }
   if (key === 'referrer' || key === 'hostname') {
     // Referrer exports can contain full URLs. Only keep the hostname.
-    try {
-      const url = new URL(value.includes('://') ? value : 'https://' + value)
-      if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password ||
-          !/^(?:[a-z0-9-]+\.)+[a-z0-9-]{2,63}$/.test(url.hostname) || /^\d+(?:\.\d+){3}$/.test(url.hostname) ||
-          url.hostname.length > 200) return fail('INVALID_HOSTNAME')
-      return url.hostname
-    } catch {
-      return fail('INVALID_HOSTNAME')
-    }
+    if (key === 'referrer' && /^direct\/unknown$/i.test(value)) return 'Direct/unknown'
+    let url: URL
+    try { url = new URL(value.includes('://') ? value : 'https://' + value) }
+    catch { return fail('INVALID_HOSTNAME') }
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password ||
+        !/^(?:[a-z0-9-]+\.)+[a-z0-9-]{2,63}$/.test(url.hostname) || /^\d+(?:\.\d+){3}$/.test(url.hostname) ||
+        url.hostname.length > 200) return fail('INVALID_HOSTNAME')
+    return url.hostname
   }
   let decoded = value
   try { decoded = decodeURIComponent(value) } catch { /* Plain text may contain percent signs. */ }

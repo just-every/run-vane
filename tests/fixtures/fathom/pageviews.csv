@@ -1,0 +1,15 @@
+Date,Page,Referrer,UTM Source,UTM Campaign,Pageviews,Site Visitors,Bounce Rate,Avg Time on Site
+2026-10-01,/,https://search.example/results?q=internal-search,search,fall-launch,190,146,26.71,74
+2026-10-01,/pricing,https://news.example/posts/fern,newsletter,"October, ""early access""",41,35,20.00%,108.5
+2026-10-01,/café,,newsletter,"Crème brûlée, édition d’automne",27,22,,
+2026-10-01,/docs,Direct/unknown,,,54,37,19,61
+2026-10-02,/docs/privacy,https://directory.example/listing,directory,,36,31,23.33,92
+2026-10-02,"/store/cups,plates",,print,open-studio,12,10,30,132
+2026-10-02,/ja/製品,https://search.example/,search,,33,30,10,71
+2026-10-02,/account/person%40fern.example?utm_content=private-label,,account,,6,5,0,31
+2026-10-02,/thanks,,newsletter,fall-launch,18,18,0,34
+2026-10-03,/,https://news.example/posts/release,news,fall-launch,203,154,25,56
+2026-10-03,/pricing,,print,,72,49,18,89
+2026-10-03,/blog/october,,newsletter,fall-launch,25,20,31,104
+2026-10-03,/docs,,,,31,24,14,72
+2026-10-01,/café,,newsletter,"Crème brûlée, édition d’automne",27,22,,

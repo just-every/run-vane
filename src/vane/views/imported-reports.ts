@@ -1,7 +1,7 @@
 import { count, escape, hidden, operation, panel } from './html'
 import type { AggregateRecord } from '../movein/aggregate-types'
 
-export function importedReportsPanel(records:AggregateRecord[],siteId?:string,prepare=false) {
+export function importedReportsPanel(records:AggregateRecord[],siteId?:string,prepare=false): string {
  if(!records.length)return ''
  const fathom = records.filter(row => row.provider === 'fathom')
  if (fathom.length && fathom.length < records.length) {
