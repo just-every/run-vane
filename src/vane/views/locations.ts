@@ -15,14 +15,19 @@ function locationTable(title: string, column: string, rows: any[] = [], cell: Ce
   const within = column !== 'Country' && column !== 'Metro area'
   return panel(title, `<div class="vane-table-scroll" role="region" aria-label="${escape(title)}" tabindex="0"><table data-locations="${escape(title)}"><caption class="vane-sr-only">${escape(title)}</caption><thead><tr><th scope="col">${escape(column)}</th>${within ? '<th scope="col">In</th>' : ''}<th scope="col" class="vane-number">Visitors</th><th scope="col" class="vane-number">Visits</th><th scope="col" class="vane-number">Bounce rate</th><th scope="col" class="vane-number">Visit duration (median / average)</th><th scope="col" class="vane-number">Conversions</th><th scope="col" class="vane-number">Conversion rate</th>${revenueHead(rows)}${changeHead}</tr></thead><tbody>${rows.map(row => `<tr><th scope="row">${cell(row)}</th>${within ? `<td>${escape([row.region, row.country].filter(Boolean).join(', '))}</td>` : ''}<td class="vane-number">${count(row.visitors)}</td><td class="vane-number">${count(row.visits)}</td><td class="vane-number">${percent(row.bounceRate)}</td><td class="vane-number">${duration(row.medianDuration)} / ${duration(row.averageDuration)}</td><td class="vane-number">${count(row.conversions)}</td><td class="vane-number">${percent(row.conversionRate)}</td>${revenueCells(row)}${change(row.visitors, row.previous)}</tr>`).join('')}</tbody></table></div>${note}`)
 }
-const plainCell = (filter?: FilterLink): Cell => row => UNLINKED.includes(row.label) ? escape(row.label) : filterCell(row.label, filter)
+const sitePrefix = (row: { siteName?: string }) => row.siteName ? `${escape(row.siteName)} · ` : ''
+const plainCell = (filter?: FilterLink): Cell => row => sitePrefix(row) + (UNLINKED.includes(row.label) ? escape(row.label) : filterCell(row.label, filter))
 // The signed-in report lists every row; each value filters the report by it (DASH-007), a metro by its code. A footnote
 // names the owner's table wherever its names show, and counts the codes in view that have no name.
 export function locationTables(report: any, filter: (dimension: string) => FilterLink, siteId?: string): string {
-  const metros: any[] = report.metros ?? [], byCode = filter('metro'), places: Record<string, Place> = report.metroPlaces ?? {}
-  const metroCell: Cell = row => row.metro_code ? `${filterCell(row.label, () => byCode(row.metro_code))}${row.metro_name ? '' : metroLabel('', places[row.metro_code])}` : escape(row.label)
+  const metros: any[] = report.metros ?? [], byCode = filter('metro')
+  const metroCell: Cell = row => {
+    if (!row.metro_code) return sitePrefix(row) + escape(row.label)
+    const places: Record<string, Place> | undefined = row.siteId ? report.metroPlaces?.[row.siteId] : report.metroPlaces
+    return sitePrefix(row) + filterCell(row.label, () => byCode(row.metro_code)) + (row.metro_name ? '' : metroLabel('', places?.[row.metro_code]))
+  }
   const unnamed = metros.filter(r => r.metro_code && !r.metro_name).length
-  const note = (metros.some(r => r.metro_name) ? ownerNamesNote(report.metroNames?.labels ?? []) : '') + (unnamed && siteId ? `<p class="vane-help" data-metro-unnamed>${count(unnamed)} metro code${unnamed === 1 ? '' : 's'} in this period ${unnamed === 1 ? 'has' : 'have'} no name. <a href="/app/sites/${encodeURIComponent(siteId)}?section=settings#metro-names">Name US metro areas in settings</a>.</p>` : '')
+  const note = (metros.some(r => r.metro_name) ? ownerNamesNote(report.metroNames?.labels ?? []) : '') + (unnamed && siteId && !report.rollup ? `<p class="vane-help" data-metro-unnamed>${count(unnamed)} metro code${unnamed === 1 ? '' : 's'} in this period ${unnamed === 1 ? 'has' : 'have'} no name. <a href="/app/sites/${encodeURIComponent(siteId)}?section=settings#metro-names">Name US metro areas in settings</a>.</p>` : '')
   return `<div class="vane-breakdowns">${LEVELS.map(([title, column, key, dimension]) => key === 'metros' ? locationTable(title, column, metros, metroCell, note) : locationTable(title, column, report[key], plainCell(filter(dimension)))).join('')}</div>`
 }
 // Shared links, embeds and the public stats page (SHARE-001, SHARE-002) fold small cities into "Other cities" in their

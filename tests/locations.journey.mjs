@@ -21,8 +21,53 @@ function unzip(buffer){const bytes=Buffer.from(buffer),files={};let end=bytes.le
 async function multipart(a,body,headers){const encoded=new Response(body);return a.request('/app/action',{method:'POST',headers:{origin:a.origin,...headers,'content-type':encoded.headers.get('content-type')},body:Buffer.from(await encoded.arrayBuffer())})}
 // Each visitor has its own address; cf carries Cloudflare's request geolocation at the Worker's fetch door (Miniflare
 // fills an absent field with its own Austin example, so an absent value is sent as null).
-function visitor(a,siteId){let n=0;return async(cf,at,paths=['/'])=>{const ip='198.51.100.'+(++n)
- for(const [i,path] of paths.entries()){await a.clock(at+i*20000);const response=await a.request('/api/vane/collect',{method:'POST',headers:{origin:'https://fern.example','content-type':'application/json','user-agent':'Synthetic Browser','cf-connecting-ip':ip},body:JSON.stringify(a.event(siteId,{path})),cf:{...cf,postalCode:'RAW_POSTAL_SENTINEL',latitude:'RAW_LATITUDE_SENTINEL',longitude:'RAW_LONGITUDE_SENTINEL',timezone:'RAW_TIMEZONE_SENTINEL'}});assert.equal(response.status,202,await response.clone().text())}}}
+function visitor(a,siteId,origin='https://fern.example'){let n=0;return async(cf,at,paths=['/'])=>{const ip='198.51.100.'+(++n)
+ for(const [i,path] of paths.entries()){await a.clock(at+i*20000);const response=await a.request('/api/vane/collect',{method:'POST',headers:{origin,'content-type':'application/json','user-agent':'Synthetic Browser','cf-connecting-ip':ip},body:JSON.stringify(a.event(siteId,{path})),cf:{...cf,postalCode:'RAW_POSTAL_SENTINEL',latitude:'RAW_LATITUDE_SENTINEL',longitude:'RAW_LONGITUDE_SENTINEL',timezone:'RAW_TIMEZONE_SENTINEL'}});assert.equal(response.status,202,await response.clone().text())}}}
+
+test('DASH-010 location breakdowns combine shared places and split into site rows with their own comparisons',async t=>{
+ const a=await installation();t.after(()=>a.close())
+ const fern=await a.addSite(),oak=await a.addSite({name:'Oak & Books',origin:'https://oak.example'}),owner={headers:{cookie:a.owner}}
+ const visitFern=visitor(a,fern),visitOak=visitor(a,oak,'https://oak.example')
+ const prior=Date.parse('2026-03-03T15:00:00Z'),now=Date.parse('2026-03-10T15:00:00Z')
+ await visitFern(austin,prior)
+ for(let n=0;n<3;n++)await visitOak(austin,prior+n*60000)
+ await visitFern(austin,now);await visitFern(austin,now+60000);await visitOak(austin,now+60000)
+ await a.clock(Date.parse('2026-03-17T15:00:00Z'))
+ const created=await a.form({operation:'rollup.create',name:'Studio and shop',[`site_${fern}`]:'on',[`site_${oak}`]:'on'},a.owner)
+ assert.equal(created.status,303)
+ const pagePath=new URL(created.headers.get('location'),a.origin).pathname,rollupId=pagePath.split('/').at(-1)
+ const summary=extra=>a.request(`/api/vane/summary?rollupId=${rollupId}&${range}${extra}`,owner).then(json)
+ const page=async extra=>{
+  const response=await a.request(`${pagePath}?${range}${extra}`,owner);assert.equal(response.status,200);return response.text()
+ }
+ const combined=await summary(''),split=await summary('&split=site'),combinedPage=await page(''),splitPage=await page('&split=site')
+ assert.match(splitPage,/name="split" value="site" checked/)
+ assert.equal(Object.hasOwn(split,'metroPlaces'),false)
+ const rows=(html,title)=>html.split(`<table data-locations="${title}">`)[1].split('</table>')[0].match(/<tr><th scope="row">.*?<\/tr>/g)
+ const figures=rows=>rows.map(r=>[r.siteName,r.label,r.visitors,r.visits,r.previous])
+ for(const [key,title,label,filter] of [
+  ['countries','Countries','United States','country:is:United States'],
+  ['regions','Regions','Texas','region:is:Texas'],
+  ['cities','Cities','Austin','city:is:Austin'],
+  ['metros','US metro areas','Metro 635 (unnamed)','metro:is:635'],
+ ]){
+  assert.deepEqual(figures(combined[key]),[[undefined,label,3,3,4]],key)
+  assert.deepEqual(figures(split[key]),[['Fern Studio',label,2,2,1],['Oak & Books',label,1,1,3]],key)
+  const together=rows(combinedPage,title),separate=rows(splitPage,title)
+  assert.equal(together.length,1,title)
+  assert.match(together[0],/data-change="-1">-1 \(-25\.0%\)/)
+  assert.equal(separate.length,2,title)
+  for(const [i,site,change] of [[0,'Fern Studio','+1 (+100.0%)'],[1,'Oak &amp; Books','-2 (-66.7%)']]){
+   assert.ok(separate[i].includes(`<th scope="row">${site} · <a `),title)
+   assert.ok(separate[i].includes(`data-filter-link>${label}</a>`),title)
+   assert.ok(separate[i].includes(change),title)
+   const href=separate[i].match(/href="([^"]+)" data-filter-link/)[1].replaceAll('&amp;','&')
+   const query=new URL(href,a.origin+pagePath).searchParams
+   assert.equal(query.get('filter'),filter)
+   assert.equal(query.get('split'),'site')
+  }
+ }
+})
 
 test('DASH-005 COLLECT-003 PRIVACY-003 US metro codes keyed on the code with unnamed labels and observed places across reports, segments, APIs, exports, public folding, live expiry and portable history',async t=>{
  let active=await installation();t.after(()=>active.close())
