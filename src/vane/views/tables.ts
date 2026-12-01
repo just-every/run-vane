@@ -43,10 +43,10 @@ export function pageTable(title: string, rows: any[] = [], journey?: (path: stri
 }
 
 // CONV-003: automatic events by kind and recorded detail.
-export function automaticTable(rows: any[] = [], kinds: string[] = []): string {
+export function automaticTable(rows: any[] = [], kinds: string[] = [], redirect?: (path: string) => string): string {
   if (!kinds.length) return ''
   if (!rows.length) return panel('Automatic events', '<p class="vane-empty">No automatic events in this period.</p>')
-  return panel('Automatic events', `<div class="vane-table-scroll" role="region" aria-label="Automatic events" tabindex="0"><table><caption class="vane-sr-only">Automatic events</caption><thead><tr><th scope="col">Event</th><th scope="col">Detail</th><th scope="col" class="vane-number">Events</th>${changeHead}</tr></thead><tbody>${rows.map(row => `<tr><th scope="row">${escape(({ outbound: 'Outbound link', download: 'File download', '404': '404 page', form: 'Form submission' } as Record<string, string>)[row.kind] ?? row.kind)}</th><td>${escape(row.label)}</td><td class="vane-number">${count(row.count)}</td>${change(row.count, row.previous)}</tr>`).join('')}</tbody></table></div>`)
+  return panel('Automatic events', `<div class="vane-table-scroll" role="region" aria-label="Automatic events" tabindex="0"><table><caption class="vane-sr-only">Automatic events</caption><thead><tr><th scope="col">Event</th><th scope="col">Detail</th><th scope="col" class="vane-number">Events</th>${changeHead}</tr></thead><tbody>${rows.map(row => `<tr><th scope="row">${escape(({ outbound: 'Outbound link', download: 'File download', '404': '404 page', form: 'Form submission' } as Record<string, string>)[row.kind] ?? row.kind)}</th><td>${escape(row.label)}${redirect && row.kind === '404' && row.count >= 2 && row.label.startsWith('/') ? ` <a href="${escape(redirect(row.label))}">Draft a redirect</a>` : ''}</td><td class="vane-number">${count(row.count)}</td>${change(row.count, row.previous)}</tr>`).join('')}</tbody></table></div>`)
 }
 
 // DASH-004: channel, source, referrer and UTM tables; each visit counts under its first page load's value.

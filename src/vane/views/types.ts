@@ -13,6 +13,8 @@ export interface ViewData {
   proxyCredential?:string
   proxySetup?:ReturnType<typeof import('../proxy/templates').generateProxySetup>
   proxyPlatform?:string
+  redirects?:Awaited<ReturnType<typeof import('../agent/drafts').redirectHistory>>
+  brokenPath?:string
 
   cutoverScans?:import('../cutover/scan').Scan[]
   actor: { id: string; role: string; displayName: string; access?: string; sites?: string[] | null }

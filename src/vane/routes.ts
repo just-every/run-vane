@@ -2,7 +2,7 @@ import * as ga4 from './ga4/oauth'
 import { readHistory as readGa4 } from './ga4/reader'
 import { connection as ga4Connection } from './ga4/storage'
 import { hostingUse } from './hosting'
-import { draftChange, refuseShipping, work as agentWork } from './agent/drafts'
+import { changeRedirect, draftChange, redirectHistory, refuseShipping, work as agentWork } from './agent/drafts'
 import { growthBrief, dismissOpportunity } from './agent/growth'
 import { measureChange } from './agent/results'
 import { pursueAnomaly } from './agent/pursuit'
@@ -103,7 +103,7 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
   const bingReport=selected&&!live?await bing.report(env,actor!,selected.id,report!.from,report!.to):undefined;
   const search=selected&&!live?await searchConsole.report(env,actor!,selected.id,report!.from,report!.to):undefined;
   const proxyConnections=settings&&actor!.role==='owner'?await listConnections(env,actor!,selected.id):undefined,proxyPlatform=url.searchParams.get('proxyPlatform')??'nextjs',setup=settings&&actor!.role==='owner'&&url.searchParams.get('proxyId')?await proxySetup(env,actor!,selected.id,url.searchParams.get('proxyId')!,proxyPlatform):undefined;
-  return renderApp({growth:settings&&actor!.role==='owner'?(await agentWork(env,actor!,selected.id)).filter(r=>r.kind==='brief'):undefined,ga4:selected&&actor!.role==='owner'?await ga4Connection(env,selected.id):undefined,hosting:asked==='history'&&actor!.role==='owner'?await hostingUse(env):undefined,movement:selected&&actor!.role==='owner'&&!settings&&!live?await movementHistory(env,actor!,selected.id):undefined,agentEvidence:settings&&actor!.role==='owner'?await evidenceSetting(env,actor!,selected.id):undefined,instrumentation:settings&&actor!.role==='owner'?await instrumentationHistory(env,actor!,selected.id):undefined,agency,heat,reportOrigin:selected?await reportOrigin(env,selected.id):undefined,reportFrame:selected&&(!asked||asked==='report')?await reportFrame(env,selected.id):undefined,proxyConnections,proxyPlatform,proxySetup:setup,metroTable,cutoverScans:settings?await scans(env,actor!,selected.id):undefined,actor:actor as ViewData['actor'],origin:env.AUTH_ORIGIN,store:await storeUse(env),sites:all,overview:list,rollups:(await rollups(env)).filter(r=>r.sites.every((s:any)=>open(s.id))),site:selected,hook,github,...hooks,...reports,warehouse:warehouse?{endpoint:warehouse.endpoint,bucket:warehouse.bucket,region:warehouse.region,prefix:warehouse.prefix,accessKeyId:warehouse.access_key_id,lastDay:warehouse.last_day,lastResult:warehouse.last_result,createdAt:warehouse.created_at}:warehouse,shares:settings?await shareLinks(env,selected.id):undefined,segments:selected&&!live?await segments(env,selected.id):undefined,live:live?await realtime(env,selected,clock()):undefined,liveVisitors:selected?await currentVisitors(env,selected,clock()):undefined,report,chat:chatData,bing:bingReport,bingKeywordPage:url.searchParams.get('bingKeywordPage'),searchConsole:search,googleKeywordPage:url.searchParams.get('googleKeywordPage'),proposals,imports,importDefinitions:recovered,audit,people,apiKeys:keys,...push,section:url.searchParams.get('section')??undefined,notice:url.searchParams.get('notice')??undefined,...extra,ask:askData});
+  return renderApp({growth:settings&&actor!.role==='owner'?(await agentWork(env,actor!,selected.id)).filter(r=>r.kind==='brief'):undefined,ga4:selected&&actor!.role==='owner'?await ga4Connection(env,selected.id):undefined,hosting:asked==='history'&&actor!.role==='owner'?await hostingUse(env):undefined,movement:selected&&actor!.role==='owner'&&!settings&&!live?await movementHistory(env,actor!,selected.id):undefined,agentEvidence:settings&&actor!.role==='owner'?await evidenceSetting(env,actor!,selected.id):undefined,instrumentation:settings&&actor!.role==='owner'?await instrumentationHistory(env,actor!,selected.id):undefined,agency,heat,reportOrigin:selected?await reportOrigin(env,selected.id):undefined,reportFrame:selected&&(!asked||asked==='report')?await reportFrame(env,selected.id):undefined,proxyConnections,proxyPlatform,proxySetup:setup,redirects:proxyConnections?await redirectHistory(env,actor!,selected!.id):undefined,brokenPath:url.searchParams.get('brokenPath')?.slice(0,120),metroTable,cutoverScans:settings?await scans(env,actor!,selected.id):undefined,actor:actor as ViewData['actor'],origin:env.AUTH_ORIGIN,store:await storeUse(env),sites:all,overview:list,rollups:(await rollups(env)).filter(r=>r.sites.every((s:any)=>open(s.id))),site:selected,hook,github,...hooks,...reports,warehouse:warehouse?{endpoint:warehouse.endpoint,bucket:warehouse.bucket,region:warehouse.region,prefix:warehouse.prefix,accessKeyId:warehouse.access_key_id,lastDay:warehouse.last_day,lastResult:warehouse.last_result,createdAt:warehouse.created_at}:warehouse,shares:settings?await shareLinks(env,selected.id):undefined,segments:selected&&!live?await segments(env,selected.id):undefined,live:live?await realtime(env,selected,clock()):undefined,liveVisitors:selected?await currentVisitors(env,selected,clock()):undefined,report,chat:chatData,bing:bingReport,bingKeywordPage:url.searchParams.get('bingKeywordPage'),searchConsole:search,googleKeywordPage:url.searchParams.get('googleKeywordPage'),proposals,imports,importDefinitions:recovered,audit,people,apiKeys:keys,...push,section:url.searchParams.get('section')??undefined,notice:url.searchParams.get('notice')??undefined,...extra,ask:askData});
  }
  try {
   const session=await operatorAuth(env).getSession(request);
@@ -160,7 +160,13 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
    const p=await input(request);
    for(const id of [p.siteId,p.input?.siteId])if(id!==undefined&&id!=='')inScope(actor,String(id));
    if(path==='/api/vane/agent/draft')return json(await draftChange(env,actor,p),201);
-   if(path==='/api/vane/agent/ship')return json(await refuseShipping(env,actor,p));
+   if(path==='/api/vane/agent/ship'){
+    if(p.target!=='nextjs')return json(await refuseShipping(env,actor,p));
+    insist(p.approved===true,'redirect_approval','Explicitly approve the exact redirect draft.',409);
+    return json(await changeRedirect(env,actor,p,'approved'));
+   }
+   if(path==='/api/vane/agent/redirect/verify')return json(await changeRedirect(env,actor,p,'verified'));
+   if(path==='/api/vane/agent/redirect/revoke')return json(await changeRedirect(env,actor,p,'revoked'));
    if(path==='/api/vane/agent/brief')return json(await growthBrief(env,actor,p));
    if(path==='/api/vane/agent/dismiss')return json(await dismissOpportunity(env,actor,p));
    if(path==='/api/vane/agent/measure')return json(await measureChange(env,actor,p));
@@ -271,6 +277,15 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
     if(p.operation==='export.run'){const sent=await runExportNow(env,actor,String(p.siteId??''));return redirect(`/app/sites/${encodeURIComponent(String(p.siteId))}?${new URLSearchParams({section:'settings',notice:sent.length?`Exported ${sent.join(', ')}.`:'Nothing new to export, or the bucket refused it: see the last result.'})}`)}
     if(p.operation==='rollup.create')return redirect('/app/rollups/'+encodeURIComponent(await createRollup(env,actor,p))+'?'+new URLSearchParams({notice:'Roll-up created.'}));
     if(p.operation?.startsWith('proxy.')){const made=await proxyCommand(env,actor,p);return view(p.siteId,{section:'settings',notice:'Proxy connection updated. Server credentials are shown only once.',proxyCredential:made?.credential??undefined});}
+    if(p.operation==='redirect.draft'||p.operation==='redirect.approve'||p.operation==='redirect.verify'||p.operation==='redirect.revoke'){
+     const siteId=String(p.siteId??'');let id:string;
+     if(p.operation==='redirect.draft'){
+      ({id}=await draftChange(env,actor,{siteId,target:'nextjs',source:p.source,destination:p.destination,from:p.from,to:p.to,connectionId:p.connectionId}));
+     }else{
+      ({id}=await changeRedirect(env,actor,p,p.operation==='redirect.approve'?'approved':p.operation==='redirect.verify'?'verified':'revoked'));
+     }
+     return redirect(`/app/sites/${encodeURIComponent(siteId)}?section=settings#redirect-${encodeURIComponent(id)}`);
+    }
     const result=await action(env,actor,p),query=new URLSearchParams({notice:result.notice,...(result.section?{section:result.section}:{})});
     if(result.continueImport){const reviewed=await preview(env,actor,{siteId:p.siteId,cutover:p.cutover,preferNew:p.preferNew,document:JSON.parse(p.document)});return view(p.siteId,{section:'history',notice:result.notice,importPreview:{fingerprint:reviewed.fingerprint,count:reviewed.aggregates.length+reviewed.normalized.length,aggregates:reviewed.aggregates,cutover:reviewed.cutover,overlap:reviewed.overlap},importCarry:JSON.stringify(reviewed.carry)});}
     // DASH-009: a new annotation secret is rendered once in this response, never put in a redirect URL.
