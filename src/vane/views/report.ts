@@ -3,7 +3,7 @@ import { proxyCoverage } from './proxy-coverage'
 import { consentedPanel } from './consented'
 import { searchKeywords } from './search-keywords'
 import { importedReportsPanel } from './imported-reports'
-import { breakdown, change, changeHead, changeText, count, escape, field, money, operation, panel, shortDay, timeOfDay, usDay, usRange, zoneName } from './html'
+import { breakdown, change, changeHead, changeText, count, escape, field, hidden, money, operation, panel, shortDay, timeOfDay, usDay, usRange, zoneName } from './html'
 import { automaticTable, conversionTable, definition, dimensionTable, duration, pageTable, percent, searchPanel, visitTable } from './tables'
 import { storage } from '../privacy-signals'
 import { csvTables, tableTitle } from '../csv'
@@ -24,14 +24,30 @@ import { experimentPanel } from './experiments'
 import { filterCell, type FilterLink } from './tables'
 import { locationTables } from './locations'
 import { checkoutTables, type CheckoutComparison } from '../ecommerce'
+import type { Annotation } from '../definitions'
 
 
 // DASH-009: the range's annotations, with a form to add a note and, for its author or the owner, to delete one.
 function annotationsPanel(data: ViewData, report: any): string {
-  const notes: any[] = report.annotations ?? [], actor = data.actor
-  const list = notes.length ? `<ul class="vane-annotations" data-annotation-list>${notes.map(n => `<li data-annotation-kind="${escape(n.kind)}"><time datetime="${escape(n.day)}">${escape(usDay(n.day))}</time> <strong>${escape((ANNOTATION_KINDS as Record<string, string>)[n.kind] ?? n.kind)}</strong> ${n.site ? `${escape(n.site)}: ` : ''}${escape(n.text)}${n.url ? ` <a href="${escape(n.url)}" rel="noreferrer nofollow">${escape(n.url)}</a>` : ''}${n.kind === 'note' && data.site && (n.author === actor.id || actor.role === 'owner') ? `<form action="/app/action" method="post" class="vane-inline-form">${operation('annotation.delete', data.site.id)}<input type="hidden" name="id" value="${escape(n.id)}"><button aria-label="Delete the note of ${escape(usDay(n.day))}">Delete</button></form>` : ''}</li>`).join('')}</ul>` : '<p class="vane-empty">No annotations in this range.</p>'
-  const form = data.site ? `<form action="/app/action" method="post" class="vane-filter">${operation('annotation.add', data.site.id)}${field('Date', 'day', day(Date.parse(report.to) - 86400000), 'type="date" required')}${field('Note', 'text', '', 'required maxlength="280" placeholder="Pricing page redesign shipped"')}<button>Add note</button></form><p class="vane-help">Notes are plain text, up to 280 characters, seen by the team only; their author or the owner can delete them. Settings changes, imports, definition changes and integration events are added by Vane.</p>` : ''
-  return panel('Annotations', `${list}${form}`)
+  const notes: Annotation[] = report.annotations ?? [], actor = data.actor
+  const dateField = field('Date', 'day', day(Date.parse(report.to) - 86400000), 'type="date" required')
+  const list = notes.length ? `<ul class="vane-annotations" data-annotation-list>${notes.map(n => {
+    const launch = n.kind === 'launch'
+    const canDelete = launch ? actor.role === 'owner' : n.kind === 'note' && (n.author === actor.id || actor.role === 'owner')
+    const remove = canDelete && data.site ? `<form action="/app/action" method="post" class="vane-inline-form">${operation(launch ? 'annotation.launch.delete' : 'annotation.delete', data.site.id)}${hidden('id', n.id)}<button aria-label="Delete the ${launch ? 'launch post' : 'note'} of ${escape(usDay(n.day))}">Delete</button></form>` : ''
+    const match = n.launch ? ` · ${n.launch.dimension === 'source' ? 'Source' : 'UTM campaign'} ${escape(n.launch.value)}` : ''
+    return `<li data-annotation-kind="${escape(n.kind)}"><time datetime="${escape(n.day)}">${escape(usDay(n.day))}</time> <strong>${escape((ANNOTATION_KINDS as Record<string, string>)[n.kind] ?? n.kind)}</strong> ${n.site ? `${escape(n.site)}: ` : ''}${escape(n.text)}${match}${n.url ? ` <a href="${escape(n.url)}" rel="noreferrer nofollow">${launch ? 'Open post' : escape(n.url)}</a>` : ''}${remove}</li>`
+  }).join('')}</ul>` : '<p class="vane-empty">No annotations in this range.</p>'
+  const form = data.site ? `<form action="/app/action" method="post" class="vane-filter">${operation('annotation.add', data.site.id)}${dateField}${field('Note', 'text', '', 'required maxlength="280" placeholder="Pricing page redesign shipped"')}<button>Add note</button></form><p class="vane-help">Notes are plain text, up to 280 characters, seen by the team only; their author or the owner can delete them. Settings changes, imports, definition changes and integration events are added by Vane.</p>` : ''
+  const launchForm = data.site && actor.role === 'owner' ? `<details><summary>Record a launch post</summary>
+    <form action="/app/action" method="post">${operation('annotation.launch.add', data.site.id)}
+    <div class="vane-form-grid">${dateField}${field('Post title', 'text', '', 'required maxlength="280"')}
+    ${field('Public post URL', 'url', '', 'type="url" required maxlength="500"')}
+    <label>Match traffic by<select name="dimension"><option value="source">Source</option><option value="campaign">UTM campaign</option></select></label>
+    ${field('Exact match value', 'match', '', 'required maxlength="253" aria-describedby="launch-match-help"')}</div>
+    <p id="launch-match-help" class="vane-help">Use the referring hostname or source tag exactly as collected, such as news.ycombinator.com, or the value of utm_campaign. Then investigate a period that includes the launch date.</p>
+    <button>Save launch post</button></form></details>` : ''
+  return panel('Annotations', `${list}${form}${launchForm}`)
 }
 
 // REPORT-003: what moved, with denominators, the range's annotations, coverage changes and normal variation.

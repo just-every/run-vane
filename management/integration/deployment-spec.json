@@ -660,6 +660,12 @@
       "name": "0123_vane_404_referrers.sql",
       "sha256": "db8154f6a9a44608b284c83b878cc5007fe87ecbefd23abf6f822d09139cdc30",
       "sql": "-- CONV-003: retain only the referring hostname for a marked 404 page.\nALTER TABLE vane_auto_events ADD COLUMN referrer_host TEXT;\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0124_vane_launch_annotations.sql",
+      "sha256": "0866166e42c13f791e4163b9506c2bf7a6c8768eada3cbab327ba05b86418a93",
+      "sql": "-- AGENT-002: an owner-recorded launch post matches a collected source or UTM campaign.\nALTER TABLE vane_annotations ADD COLUMN launch_dimension TEXT CHECK(launch_dimension IN ('source','campaign'));\nALTER TABLE vane_annotations ADD COLUMN launch_value TEXT;\n"
     }
   ],
   "compatibilityDate": "2026-09-08",
