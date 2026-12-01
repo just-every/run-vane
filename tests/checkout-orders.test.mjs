@@ -1,0 +1,188 @@
+import test from 'node:test'
+import { assert, browse, createHmac, withApp } from './vane-helpers.mjs'
+
+const DAY = '2026-11-24'
+const RANGE = `from=${DAY}&to=2026-11-25`
+const at = (day, time = '12:00') => Date.parse(`${day}T${time}:00Z`)
+
+const configure = (app, siteId, enabled = 'on', cookie = app.owner) =>
+ app.form({operation: 'checkout.configure', siteId, enabled}, cookie)
+
+async function enable(app, siteId) {
+ const response = await configure(app, siteId)
+ assert.equal(response.status, 200)
+ assert.match(response.headers.get('cache-control'), /no-store/)
+ const page = await response.text()
+ const key = page.match(/data-checkout-key>(vane_co_[0-9a-f]{64})</)?.[1]
+ assert.ok(Boolean(key), 'only the setup response exposes the signing key')
+ assert.ok(page.includes(`data-checkout-endpoint>${app.origin}/api/vane/checkout/${siteId}`))
+ return key
+}
+
+const path = siteId => `/api/vane/checkout/${siteId}`
+function send(app, siteId, key, payload, transmitted = JSON.stringify(payload)) {
+ const signed = JSON.stringify(payload)
+ const signature = key && 'sha256=' + createHmac('sha256', key).update(signed).digest('hex')
+ return app.request(path(siteId), {
+  method: 'POST',
+  headers: {'content-type': 'application/json', ...(signature ? {'x-vane-signature': signature} : {})},
+  body: transmitted,
+ })
+}
+
+const purchase = (orderId, amountMinor, extra) => ({
+ type: 'purchase', orderId, orderDay: DAY, currency: 'USD', amountMinor, ...extra,
+})
+async function expectStatus(response, status) {
+ assert.equal(response.status, status, await response.clone().text())
+}
+
+test('CONV-008 a self-hosted checkout reconciles matched, browser-blocked and browser-only orders with refunds and no customer details', async t => {
+ const app = await withApp(t)
+ const owner = {headers: {cookie: app.owner}}
+ const id = await app.addSite({publicReports: ['totals', 'revenue']})
+ const other = await app.addSite({name: 'Other shop', origin: 'https://other.example'})
+ const settings = `/app/sites/${id}?section=settings`
+ await app.clock(at(DAY, '23:00'))
+ const key = await enable(app, id)
+ const otherKey = await enable(app, other)
+ assert.ok(!(await (await app.request(settings, owner)).text()).includes(key), 'a later settings visit hides the key')
+
+ const matched = purchase(crypto.randomUUID(), 7500)
+ const blocked = purchase(crypto.randomUUID(), 4500)
+ const unconfirmed = purchase(crypto.randomUUID(), 9900)
+ await expectStatus(await send(app, id, key, matched), 202)
+ await expectStatus(await send(app, id, null, blocked), 401)
+ await expectStatus(await send(app, id, otherKey, blocked), 401)
+ await expectStatus(await send(app, id, key, blocked, JSON.stringify(blocked) + ' '), 401)
+ await expectStatus(await send(app, id, key, blocked), 202)
+ await expectStatus(await send(app, id, key, {...matched, type: 'refund', amountMinor: 2000}), 202)
+ await expectStatus(await send(app, id, key, {...matched, type: 'refund', amountMinor: 2000}), 202)
+ await expectStatus(await send(app, id, key, matched), 202)
+ // Same opaque ID on another site has no access to the first site's browser purchase.
+ await expectStatus(await send(app, other, otherKey, matched), 202)
+
+ const receipt = orderId => `<!doctype html><title>Checkout receipt</title>
+  <button type="button" onclick='vane("Purchase", {orderId:"${orderId}", revenue:{amount:99,currency:"USD"}})'>Send receipt</button>
+  <script src="${app.origin}/vane.js" data-site="${id}"></script>`
+ const fixture = {
+  'https://fern.example/thanks?utm_source=checkout-email': receipt(matched.orderId),
+  'https://fern.example/thanks?utm_source=blocked-email': receipt(blocked.orderId),
+  'https://fern.example/thanks?utm_source=browser-email': receipt(unconfirmed.orderId),
+ }
+ const {context} = await browse(t, app, fixture)
+ const checkout = await context.newPage()
+ const visit = async (source, block = false) => {
+  const pageview = checkout.waitForResponse(r => new URL(r.url()).pathname === '/api/vane/collect' && r.status() === 202)
+  await checkout.goto(`https://fern.example/thanks?utm_source=${source}-email`)
+  await (await pageview).finished()
+  if (block) {
+   // The browser executes the receipt code, but the custom event never reaches Vane.
+   await checkout.route('**/api/vane/custom', route => route.abort(), {times: 1})
+   const dropped = checkout.waitForEvent('requestfailed', r => r.url().endsWith('/api/vane/custom'))
+   await checkout.getByRole('button', {name: 'Send receipt'}).click()
+   await dropped
+   return
+  }
+  const sent = checkout.waitForResponse(r => new URL(r.url()).pathname === '/api/vane/custom')
+  await checkout.getByRole('button', {name: 'Send receipt'}).click()
+  assert.equal((await sent).status(), 202)
+ }
+ await visit('blocked', true)
+ await app.clock(at(DAY, '23:40'))
+ await visit('browser')
+ // Duplicate browser sends with fresh event IDs still represent one order.
+ const repeat = checkout.waitForResponse(r => new URL(r.url()).pathname === '/api/vane/custom')
+ await checkout.getByRole('button', {name: 'Send receipt'}).click()
+ assert.equal((await repeat).status(), 202)
+ await app.clock(at('2026-11-25', '00:01'))
+ await visit('checkout')
+
+ async function summary(siteId = id, query = '') {
+  const response = await app.request(`/api/vane/summary?siteId=${siteId}&${RANGE}${query}`, owner)
+  await expectStatus(response, 200)
+  return (await response.json()).checkoutOrders
+ }
+ const report = await summary()
+ assert.deepEqual(report.totals, {browserReported: 2, confirmed: 1, unconfirmed: 1, serverOnly: 1})
+ assert.deepEqual(report.revenue, [{currency: 'USD', gross: 120, refunds: 20, net: 100}])
+ assert.deepEqual(report.sources, [{source: 'checkout-email', currency: 'USD', orders: 1, net: 55}])
+ assert.deepEqual((await summary(other)).totals, {browserReported: 0, confirmed: 0, unconfirmed: 0, serverOnly: 1})
+ assert.deepEqual((await summary(id, '&filter=source:is:blocked-email')).totals, {
+  browserReported: 0, confirmed: 0, unconfirmed: 0, serverOnly: 0,
+ })
+
+ await context.addCookies(app.owner.split('; ').map(pair => {
+  const [name, ...value] = pair.split('=')
+  return {name, value: value.join('='), url: app.origin}
+ }))
+ const dashboard = await context.newPage()
+ await dashboard.goto(`${app.origin}/app/sites/${id}?section=report&${RANGE}`)
+ assert.ok(await dashboard.getByRole('heading', {name: 'Confirmed orders and refunds'}).isVisible())
+ assert.deepEqual(await dashboard.locator('[data-checkout-counts] th').allTextContents(),
+  ['Browser-reported', 'Confirmed', 'Unconfirmed', 'Server-only'])
+ assert.deepEqual(await dashboard.locator('[data-checkout-counts] td').allTextContents(), ['2', '1', '1', '1'])
+ assert.deepEqual(await dashboard.locator('[data-checkout-revenue] td').allTextContents(), ['$120.00', '$20.00', '$100.00'])
+ await dashboard.setViewportSize({width: 390, height: 844})
+ assert.equal(await dashboard.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true)
+ const publicPage = await app.request(`/stats/${id}?${RANGE}`)
+ await expectStatus(publicPage, 200)
+ assert.ok(!(await publicPage.text()).includes('data-checkout-counts'), 'public revenue reports do not expose checkout reconciliation')
+
+ const customer = 'checkout-privacy-marker@example.test'
+ const privatePayload = purchase(crypto.randomUUID(), 5000, {customer: {email: customer}})
+ await expectStatus(await send(app, id, key, privatePayload), 400)
+ await expectStatus(await send(app, id, key, purchase(customer, 5000)), 400)
+ await expectStatus(await send(app, id, key, {...matched, orderDay: [DAY]}), 400)
+ await expectStatus(await send(app, id, key, {...matched, amountMinor: 7.5}), 400)
+ const dump = await app.dump()
+ assert.equal(dump.vane_checkout_orders.length, 3)
+ for (const value of [customer, key, otherKey, matched.orderId, blocked.orderId, unconfirmed.orderId])
+  assert.equal(JSON.stringify(dump).includes(value), false, 'only allowlisted order fields and digests are stored')
+ assert.equal(new Set(dump.vane_checkout_orders.filter(o => o.gross_minor === 7500).map(o => o.order_key)).size, 2)
+})
+
+test('CONV-008 authorizes checkout settings and keeps cumulative refunds idempotent through retries, rotation and erasure', async t => {
+ const app = await withApp(t)
+ const owner = {headers: {cookie: app.owner}}
+ const id = await app.addSite()
+ await app.clock(at(DAY))
+ const edit = {operation: 'checkout.configure', siteId: id, enabled: 'on'}
+ await expectStatus(await app.form(edit, ''), 401)
+ const admin = await app.invite('checkout-admin@example.test', 'admin')
+ await expectStatus(await app.form(edit, admin), 403)
+ const order = purchase(crypto.randomUUID(), 1050, {currency: 'JPY'})
+ await expectStatus(await send(app, id, 'unregistered', order), 401)
+ const key = await enable(app, id)
+ const refund = amountMinor => ({...order, type: 'refund', amountMinor})
+ await expectStatus(await send(app, id, key, refund(150)), 202)
+ await expectStatus(await send(app, id, key, refund(50)), 202)
+ const summary = async () => (await (await app.request(`/api/vane/summary?siteId=${id}&${RANGE}`, owner)).json()).checkoutOrders
+ assert.deepEqual((await summary()).revenue, [], 'a refund alone does not confirm a purchase')
+ await expectStatus(await send(app, id, key, order), 202)
+ await expectStatus(await send(app, id, key, refund(250)), 202)
+ await expectStatus(await send(app, id, key, refund(150)), 202)
+ await expectStatus(await send(app, id, key, refund(1100)), 409)
+ await expectStatus(await send(app, id, key, {...order, amountMinor: 2000}), 409)
+ await expectStatus(await send(app, id, key, {...order, currency: 'USD'}), 409)
+ await expectStatus(await send(app, id, key, {...order, orderDay: '2026-11-23'}), 409)
+ assert.deepEqual((await summary()).revenue, [{currency: 'JPY', gross: 1050, refunds: 250, net: 800}])
+
+ const archive = await app.archive()
+ assert.equal(archive.payload.tables.vane_checkout_orders.length, 1)
+ assert.equal(Object.hasOwn(archive.payload.tables, 'vane_checkout_keys'), false)
+
+ const rotated = await enable(app, id)
+ await expectStatus(await send(app, id, key, order), 401)
+ await expectStatus(await send(app, id, rotated, order), 202)
+ await expectStatus(await configure(app, id, 'off'), 200)
+ await expectStatus(await send(app, id, rotated, order), 401)
+ assert.equal((await summary()).totals.serverOnly, 1, 'disabling the door retains recorded orders')
+
+ const active = await enable(app, id)
+ await app.clock(at('2027-03-01'))
+ await expectStatus(await app.form({operation: 'history.retention', siteId: id}, app.owner), 303)
+ assert.deepEqual((await summary()).revenue, [])
+ await expectStatus(await send(app, id, active, order), 409)
+ assert.equal((await app.dump()).vane_checkout_orders.length, 0)
+})

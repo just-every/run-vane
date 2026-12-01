@@ -77,6 +77,7 @@ export async function checkoutWebhook(request: Request, env: Env): Promise<Respo
   const {type, orderId, orderDay, currency: inputCurrency, amountMinor} = payload
   insist(type === 'purchase' || type === 'refund', 'type', 'Choose purchase or refund.')
   const orderKey = await checkoutOrderKey(siteId, orderId)
+  insist(typeof orderDay === 'string' && typeof inputCurrency === 'string', 'fields', 'Send orderDay and currency as strings.')
   const day = localDate(orderDay), currency = cleanCurrency(inputCurrency)
   insist(Number.isSafeInteger(amountMinor) && amountMinor >= 0 && amountMinor <= 1e9 * 10 ** minorDigits(currency),
    'amount', 'Send a non-negative whole amount in the currency’s minor units.')

@@ -2,11 +2,15 @@
 
 Open your site's **Settings** and select **Enable checkout webhook**. Save the signing key in your checkout server's secret store. Vane shows it once. Rotating or disabling the key stops deliveries signed with the old key. Previously recorded orders stay in the report.
 
+## Send the browser purchase
+
 Give each order a random, opaque ID, such as a UUID. Use that same ID in the purchase event on the receipt page and on the server. Use only letters, digits, underscores or hyphens, up to 128 characters. Keep customer names, contact information, payment details and the signing key out of the browser event.
 
 ```js
 vane('Purchase', { orderId, revenue: { amount: 75, currency: 'USD' } })
 ```
+
+## Sign checkout deliveries
 
 After payment succeeds, send a purchase to the site-specific webhook URL shown in Settings. Sign the exact UTF-8 JSON bytes with HMAC-SHA256 using the signing key as text. Send the lowercase hex digest as `X-Vane-Signature: sha256=<digest>`. This Node.js example reads the webhook URL and key from the checkout's environment.
 
@@ -35,6 +39,8 @@ await sendCheckoutEvent({ ...order, type: 'refund', amountMinor: 2000 })
 ```
 
 Use the original order's date in the Vane site's time zone and the original currency in both messages. Amounts are whole minor units, such as cents for USD or yen for JPY. For each refund, send the **total refunded so far** for that order. For example, send `3000` after another $10.00 is refunded on the order above. You can resend a delivery safely. A refund received before payment is applied when the purchase arrives. Vane returns HTTP 409 for conflicting order dates, currencies or purchase amounts, or refunds above the purchase amount.
+
+## Read the report
 
 Open **Goals → Confirmed orders and refunds** in the site report. Confirmed means the browser purchase matched a checkout payment for the same site. Unconfirmed means Vane saw a browser purchase and has no matching payment. Server-only means the checkout reported a payment but Vane saw no matching browser purchase. The panel shows net revenue after refunds by checkout currency. It assigns a source to matched orders using their browser purchase. Traffic filters only include orders with an eligible browser purchase. Paid orders and their refunds appear under the original order date, and unconfirmed orders appear under their browser event date.
 

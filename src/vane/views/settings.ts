@@ -98,7 +98,9 @@ function checkoutSettings(data: ViewData): string {
   const secret = checkoutKey ? `<p>Copy this signing key now. It is shown only once.</p><pre class="vane-code"><code data-checkout-key>${escape(checkoutKey)}</code></pre>` : ''
   return panel('Checkout webhook', `${secret}<p>${checkoutEnabled ? 'Enabled. Rotating the key revokes the previous key.' : 'Off. Enable to accept signed deliveries from your checkout server.'}</p>
     <p>POST to <code data-checkout-endpoint>${escape(new URL(checkoutPath(site.id), data.origin).href)}</code>.</p>
-    <p>Send a purchase with <code>vane('Purchase', {orderId})</code> in the browser and the same opaque order ID from your server. See <a href="/docs/checkout-webhook">the checkout webhook guide</a> for signing and refund examples.</p>
+    <p>Send <code>vane('Purchase', {orderId})</code> in the browser and use the same opaque order ID in the server delivery.</p>
+    <pre class="vane-code"><code>{"type":"purchase","orderId":"order_example","orderDay":"2026-12-01","currency":"USD","amountMinor":7500}</code></pre>
+    <p>Sign the exact JSON bytes with HMAC-SHA256 using the signing key as text. Send the lowercase hex digest in <code>X-Vane-Signature: sha256=&lt;digest&gt;</code>. Use the original local order date. For <code>type: "refund"</code>, send the total refunded so far in the original currency’s minor units.</p>
     ${form('on', checkoutEnabled ? 'Rotate signing key' : 'Enable checkout webhook')}${checkoutEnabled ? form('off', 'Disable checkout webhook') : ''}`)
 }
 
