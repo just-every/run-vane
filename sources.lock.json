@@ -191,7 +191,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "2f786bdb3e28617360d7ced59dd2791c4d1587beb8b887b0c72cbd46fb3146a4",
+      "sha256": "51144eda24fd62f31aaf533d385d024617c3cde7952b30ee69fe387268740b2c",
       "executable": false
     },
     "DEMO.md": {
@@ -5027,7 +5027,7 @@
       "executable": false
     },
     "tests/proxy-next.journey.mjs": {
-      "sha256": "4028bc488ebad1b46044ca2f34519c2021d8b02041862cdd1126f4eddcc18d84",
+      "sha256": "0b045483c79eee75eb1d7933c3a155c5072b38b6142d0892b7dcf1b3d8d36b8b",
       "executable": false
     },
     "tests/proxy.test.mjs": {

@@ -107,7 +107,7 @@ function reverse(request, response, target, headers) {
   })
 }
 
-test('INSTALL-006 and AGENT-003: downloaded production Next setup tracks pageviews and serves only approved, live-verified redirects', {
+test('INSTALL-006 and AGENT-003: production Next setup tracks pageviews, publishes approved redirects and annotates live verification', {
   timeout: 420_000,
 }, async t => {
   assert.notEqual(process.env.GITHUB_EVENT_NAME, 'push', 'Run the production Next journey outside push Verify')
