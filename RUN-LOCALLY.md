@@ -61,6 +61,41 @@ exports in a new shell. The last command places the exact Node on PATH for the
 whole rer invocation, including the setup process it starts. Substitute the
 original checkout command, such as `rer verify`, to use this Node for other work.
 
+## Run in a Linux container
+
+If first-run setup claims the owner and then reports
+`Your application is running locally failed (Error)`, check whether the
+container's PID 1 reaps exited children. The temporary setup Worker can leave an
+unreaped child in a container that uses a placeholder such as `tail` as PID 1.
+Use an init process when starting the container, for example Docker's `--init`,
+or run the launch under a subreaper in the current container.
+
+```sh
+tini -s -- npm exec --yes --package=node@22.20.0 -- rer dev
+```
+
+If Tini is unavailable, Python 3 can reap children for the same launch.
+
+```sh
+python3 -c '
+import ctypes, os, sys
+if ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0):
+    raise OSError(ctypes.get_errno(), "Cannot become child subreaper")
+pid = os.fork()
+if pid == 0:
+    os.execvp(sys.argv[1], sys.argv[1:])
+while True:
+    child, status = os.wait()
+    if child == pid:
+        sys.exit(os.waitstatus_to_exitcode(status))
+' npm exec --yes --package=node@22.20.0 -- rer dev
+```
+
+Retrying this way resumes setup with the saved local owner and port. Use
+`rer dev --json` for machine-readable readiness and keep its sign-in fields
+private. Human-readable output contains the same credential in the friendly
+opening instruction as well as in `RER_OPEN`.
+
 ## Install for a real owner
 
 To install with a real owner mailbox, run the verbs yourself from the runnable

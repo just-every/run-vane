@@ -13,6 +13,12 @@ normalized payload. The owner reviews and decides in **Approvals**. No collectio
 settings or history change at preparation. Approval/rejection records actor and
 time. Replayed approvals and stale configuration proposals refuse.
 
+An installation with a [site category configured](adapt-vane.md#add-a-website-category)
+accepts one configured option as `input.siteCategory`. Set it to an empty
+string to clear the category. Omit it in `site.configure` to preserve the
+saved value. If `site.create` omits retention, the installation's new-site
+default applies.
+
 GET `/api/vane/sites`, `/api/vane/summary?siteId=...` and
 `/api/vane/proposals` provide evidence (proposals require administrator/owner).
 The owner-only move-in doors are POST `/api/vane/import-preview` with

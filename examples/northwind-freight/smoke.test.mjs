@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import test from 'node:test'
+import { installation } from '../../tests/harness.mjs'
+
+test('Northwind branding, reviewed categories, and new-site retention reach the installed app and archives', async t => {
+  const app = await installation()
+  t.after(() => app.close())
+  const owner = { headers: { cookie: app.owner } }
+  const get = async (path, options = owner) => {
+    const response = await app.request(path, options)
+    assert.equal(response.status, 200, path)
+    return response
+  }
+
+  for (const path of ['/', '/signin', '/app']) {
+    assert.match(await (await get(path, path === '/signin' ? {} : owner)).text(), /Northwind Freight/)
+  }
+  const manifest = JSON.parse(await readFile('dist/client/manifest.webmanifest', 'utf8'))
+  assert.equal(manifest.name, 'Northwind Freight')
+  const entry = await (await get('/app')).text()
+  assert.match(entry, /--rer-brand-accent:#0B6155/)
+  assert.match(entry, /Track freight quote requests, driver applications/)
+  assert.match(entry, /Website role<select name="siteCategory"/)
+  assert.match(entry, /<option value="30" selected>30 days/)
+
+  const name = 'Careers microsite'
+  const origin = 'https://careers.northwind-freight.example'
+  const invalid = await app.post('/api/vane/commands',
+    { command: 'site.create', input: { name, origin, siteCategory: 'Payroll' } }, app.owner)
+  assert.equal(invalid.status, 400)
+  const prepared = await app.form({ operation: 'site.prepare', name, origin, siteCategory: 'Driver recruiting' }, app.owner)
+  assert.equal(prepared.status, 303)
+  const approvals = await (await get('/app?section=approvals')).text()
+  assert.match(approvals, /<dt>Website role<\/dt><dd>Driver recruiting<\/dd>/)
+  assert.match(approvals, /<dt>Retention<\/dt><dd>30 days<\/dd>/)
+  const [proposal] = await (await get('/api/vane/proposals')).json()
+  assert.equal((await app.form({ operation: 'proposal.approve', id: proposal.id }, app.owner)).status, 303)
+
+  const otherId = await app.addSite()
+  const [site, other] = await (await get('/api/vane/sites')).json()
+  assert.equal(site.config.siteCategory, 'Driver recruiting')
+  assert.equal(site.config.retentionDays, 30)
+  assert.equal(other.id, otherId)
+  assert.equal(other.config.retentionDays, 90)
+  const listing = await (await get('/app?q=RECRUITING')).text()
+  assert.match(listing, /Careers microsite/)
+  assert.match(listing, /Website role: Driver recruiting/)
+  assert.ok(!listing.includes(`data-site="${otherId}"`))
+
+  const updated = await app.post('/api/vane/commands',
+    { command: 'site.configure', input: { siteId: site.id, name, origin, retentionDays: 30 } }, app.owner)
+  assert.equal(updated.status, 201)
+  const update = await updated.json()
+  assert.equal(update.payload.config.siteCategory, 'Driver recruiting')
+  assert.equal((await app.form({ operation: 'proposal.approve', id: update.id }, app.owner)).status, 303)
+
+  const { payload } = await (await get('/api/vane/export?siteId=' + site.id)).json()
+  const exportedConfig = JSON.parse(payload.site.config_json)
+  assert.equal(exportedConfig.siteCategory, 'Driver recruiting')
+  assert.equal(exportedConfig.retentionDays, 30)
+  const archive = await app.archive()
+  const archivedSite = archive.payload.tables.vane_sites.find(row => row.id === site.id)
+  assert.equal(JSON.parse(archivedSite.config_json).siteCategory, 'Driver recruiting')
+})

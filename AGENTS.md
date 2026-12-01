@@ -26,8 +26,8 @@ or the installer script: `curl -fsSL https://runeditrun.com/install.sh | sh`.
 For the current shell, run `export PATH="$HOME/.local/bin:$PATH"` after installing.
 If pinned runtime downloads fail on a machine with working npm registry access,
 use [runtime recovery](RUN-LOCALLY.md#recover-runtime-downloads) and retry
-`rer dev` from this checkout. Both the install and PATH export are shell-local
-actions where applicable. Keep sign-in output private when capturing agent logs.
+`rer dev` from this checkout. Repeat PATH exports in new shells. Keep
+sign-in output private when capturing agent logs.
 
 ## Run it locally
 
@@ -110,6 +110,9 @@ D1 and a local development outbox, and has scheduled analytics and reporting
 jobs. Preserve the installed Lobby and review the edition UX before changing
 product behavior.
 
+For business adaptations, start with [Adapt Vane](docs/adapt-vane.md). It maps
+the edition files and the site prepare, approve, list, search and export path.
+
 When adding private HTTP routes or Start functions, reuse native sessions and
 enforce authorization in every server function handler, including direct
 transport calls; route guards alone are insufficient. Use server-only modules
@@ -140,7 +143,7 @@ Roll useful implementations and tests into shared source where that supports
 their maintenance.
 
 The edition source lock covers all tracked files, including docs and examples.
-Stage intentional changes, then run the edition authoring tool:
+Stage intentional changes, then run these edition authoring commands.
 
 ```sh
 node scripts/edition-authoring/cli.mjs changes

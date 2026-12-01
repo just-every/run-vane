@@ -27,6 +27,9 @@ may prompt for it or accept the documented owner-email flag. Managed secrets
 are kept private. The branding hook writes application values before the real
 build; the owner-claim step uses the declared owner and setup-token fields.
 Keep setup defaults factual and do not infer owner identity or credentials.
+For a business-specific starting point, see [Adapt Vane](docs/adapt-vane.md).
+It shows which branding is read by installed views and how to configure
+site categories and new-site retention while keeping the setup manifest shared.
 
 The adapter exports `install` and `commandAdapter`. The command adapter points
 to the same root manifest and declares the real internal targets: build,

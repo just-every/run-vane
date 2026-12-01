@@ -1,0 +1,8 @@
+{
+  "sitesIntro": "Track freight quote requests, driver applications and customer portal usage across Northwind Freight’s Ohio service area.",
+  "newSiteRetention": "30",
+  "siteCategory": {
+    "label": "Website role",
+    "options": ["Freight quotes", "Driver recruiting", "Customer portal"]
+  }
+}

@@ -6,8 +6,8 @@ export const RETENTION_CHOICES={'30':'30 days','90':'90 days','365':'365 days','
 export type RetentionChoice=keyof typeof RETENTION_CHOICES
 export const retentionChoice=(c:Partial<Config>):RetentionChoice=>(c.retainForever?'forever':c.retentionMonths?`${c.retentionMonths}m`:String(c.retentionDays??90)) as RetentionChoice
 export const retentionPhrase=(c:Partial<Config>)=>c.retainForever?'as long as this installation exists':RETENTION_CHOICES[retentionChoice(c)]
-export function retentionConfig(input:any):Pick<Config,'retentionDays'|'retentionMonths'|'retainForever'> {
- const choice=String(input.retention??(input.retainForever===true?'forever':input.retentionMonths?`${input.retentionMonths}m`:input.retentionDays??90))
+export function retentionConfig(input:any,defaultChoice:RetentionChoice='90'):Pick<Config,'retentionDays'|'retentionMonths'|'retainForever'> {
+ const choice=String(input.retention??(input.retainForever===true?'forever':input.retentionMonths?`${input.retentionMonths}m`:input.retentionDays??defaultChoice))
  insist(Object.hasOwn(RETENTION_CHOICES,choice),'retention','Choose 30, 90 or 365 days, 13 or 25 months, or as long as the installation exists.')
  return choice==='forever'?{retainForever:true}:choice.endsWith('m')?{retentionMonths:Number(choice.slice(0,-1))}:{retentionDays:Number(choice)}
 }
