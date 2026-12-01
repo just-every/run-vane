@@ -1,10 +1,11 @@
 import { agentCommitGuard, agentHistoryStamp } from '../agent-fence'
-import { atomic, insist, uid, rows, site, statement, type Actor, type Env, type Site } from '../core'
-import { comparableConsentHistory, investigateMovement } from '../movement'
+import { atomic, insist, uid, rows, site, statement, type Actor, type Config, type Env, type Site } from '../core'
+import { investigateMovement } from '../movement'
 import { followAction, followChange, type Item, type TrackingOutage } from '../follow-up'
 import { healthOf } from '../tracking-health'
 import { auditStatement } from '../audit'
 import { localDay } from '../visitors'
+import { localMidnight } from '../periods'
 import { agentSite, saveWork } from './drafts'
 export async function pursueAnomaly(env:Env,actor:Actor,p:any){
  const value=await agentSite(env,actor,String(p.siteId??'')),item=(await rows<any>(env,"SELECT * FROM vane_follow_items WHERE id=? AND site_id=? AND state!='resolved'",String(p.itemId??''),value.id))[0]
@@ -56,6 +57,38 @@ async function investigateOutage(env:Env,value:Site,actor:Actor,item:TrackingIte
  })
 }
 
+function collectionSettings(value:{origin:string;config:Config}) {
+ const c=value.config
+ return JSON.stringify([value.origin,c.origins??[],c.timeZone??'UTC',c.sampleRate,c.consent,c.consentRegions??[],
+  c.consentAdapter??null,c.declinedCounter===true,c.paths,c.rewrites??[],c.excludePaths??[],c.excludeIps??[],
+  c.excludeCountries??[],c.queryKeys??[]])
+}
+
+async function comparableCollection(env:Env,value:Site,baselineStart:string,recoveryDay:string) {
+ const zone=value.config.timeZone??'UTC',start=localMidnight(baselineStart,zone)
+ const approvals=await rows<{approved_at:number;payload_json:string}>(env,`SELECT approved_at,payload_json FROM vane_proposals
+  WHERE state='approved' AND command IN ('site.create','site.configure') AND json_extract(payload_json,'$.siteId')=?
+  AND approved_at<? ORDER BY approved_at,COALESCE(json_extract(payload_json,'$.version'),0),id`,
+ value.id,localMidnight(nextDay(recoveryDay),zone))
+ const first=approvals.findLastIndex(entry=>entry.approved_at<=start)
+ const settings=collectionSettings(value)
+ return first>=0&&approvals.slice(first).every(entry=>collectionSettings(JSON.parse(entry.payload_json))===settings)
+}
+
+async function measuredConsent(env:Env,siteId:string,days:string[],accepted:number,reached:number) {
+ const baseline=await rows<{accepted:number;declined:number}>(env,`WITH loads AS (
+  SELECT day,COUNT(*) AS accepted FROM vane_events WHERE site_id=?1 AND kind='pageview'
+   AND day IN (SELECT value FROM json_each(?2)) GROUP BY day
+ ), declines AS (
+  SELECT day,SUM(count) AS declined FROM vane_exclusions WHERE site_id=?1 AND reason='consent-declined'
+   AND day IN (SELECT value FROM json_each(?2)) GROUP BY day
+ )
+ SELECT accepted,COALESCE(declined,0) AS declined FROM loads LEFT JOIN declines USING(day)`,siteId,JSON.stringify(days))
+ if(baseline.length!==days.length||reached<20)return null
+ const rate=accepted/reached,usual=baseline.reduce((sum,d)=>sum+d.accepted/(d.accepted+d.declined),0)/days.length
+ return rate>=usual?{admitted:accepted,reached,rate:rate*100,baselineRate:usual*100,baselineDays:baseline.length}:null
+}
+
 async function verifyOutageRecovery(env:Env,value:Site,actor:Actor,item:TrackingItem,outage:TrackingOutage,now:number) {
  const zone=value.config.timeZone??'UTC'
  // The reviewed instrumentation proposal changes the definition version once. Other settings changes
@@ -66,8 +99,9 @@ async function verifyOutageRecovery(env:Env,value:Site,actor:Actor,item:Tracking
   healthOf(env,value.id),
   rows<{id:string;day:string;at:number}>(env,`SELECT id,day,at FROM vane_annotations
    WHERE site_id=? AND kind IN ('deploy','release') AND at>? ORDER BY at DESC,id DESC LIMIT 1`,value.id,item.created_at),
-  rows<{id:string;verified_at:number}>(env,`SELECT f.id,f.verified_at FROM vane_instrumentation_fixes f
+  rows<{id:string;created_at:number;approved_at:number;verified_at:number}>(env,`SELECT f.id,f.created_at,p.approved_at,f.verified_at FROM vane_instrumentation_fixes f
    JOIN vane_instrumentation_runs r ON r.id=f.run_id AND r.site_id=f.site_id
+   JOIN vane_proposals p ON p.id=f.proposal_id AND p.state='approved'
    WHERE f.site_id=? AND f.created_at>=? AND f.verified_at IS NOT NULL
    AND r.from_day<=? AND r.to_day>? AND json_extract(r.report_json,'$.siteVersion')=?
    AND EXISTS(SELECT 1 FROM json_each(f.draft_json,'$.problems') WHERE json_extract(value,'$.kind')='missing-script')
@@ -75,9 +109,11 @@ async function verifyOutageRecovery(env:Env,value:Site,actor:Actor,item:Tracking
  ])
  const deploy=deploys[0],fix=fixes[0]
  if(!health||health.notJudged||!health.pageviews||health.errors.count||health.silentPages.length||health.silentGoals.length||!deploy||!fix
-  ||fix.verified_at<=deploy.at||health.day<=deploy.day||health.day<=localDay(deploy.at,zone))return
- if(value.config.consent==='required'&&(!health.consent||health.consent.reached<20||health.consent.rate<health.consent.usual
-  ||!await comparableConsentHistory(env,value.id,outage.baseline.at(-1)!,nextDay(health.day),zone)))return
+  ||deploy.at<=fix.created_at||deploy.at<fix.approved_at||fix.verified_at<=deploy.at
+  ||health.day<=deploy.day||health.day<=localDay(deploy.at,zone))return
+ if(!await comparableCollection(env,value,[...outage.baseline].sort()[0]!,health.day))return
+ const consent=health.consent&&await measuredConsent(env,value.id,outage.baseline,health.pageviews,health.consent.reached)
+ if(value.config.consent==='required'&&!consent)return
  const [paths]=await rows<{expected:number;covered:number}>(env,`WITH usual AS (
   SELECT path FROM vane_events WHERE site_id=?1 AND kind='pageview' AND day IN (SELECT value FROM json_each(?2))
   GROUP BY path HAVING COUNT(DISTINCT day)=?3
@@ -88,7 +124,7 @@ async function verifyOutageRecovery(env:Env,value:Site,actor:Actor,item:Tracking
  value.id,JSON.stringify(outage.baseline),outage.baseline.length,health.day)
  if(!paths?.expected||paths.covered!==paths.expected)return
  const recovery={day:health.day,acceptedPageviews:health.pageviews,collectionErrors:health.errors.count,
-  consent:health.consent,baselinePaths:paths.expected,recoveredPaths:paths.covered,fixId:fix.id,verifiedAt:fix.verified_at,deployId:deploy.id}
+  consent,baselinePaths:paths.expected,recoveredPaths:paths.covered,fixId:fix.id,verifiedAt:fix.verified_at,deployId:deploy.id}
  const detail=`Verified tracking repair, with ${health.pageviews} native page loads across all ${paths.expected} recurring baseline paths on ${health.day} and no collection errors that day. ${evidenceLink(item)}`
  await atomic(env,actor,[agentCommitGuard(env,value,stamp),outageGuard(env,item),
   statement(env,`INSERT INTO vane_guard(value) SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM vane_annotations

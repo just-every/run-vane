@@ -16,7 +16,7 @@ test('Scheduled silent-site pursuit contacts the assigned teammate once, reminds
  const clock=when=>a.clock(Date.parse(when))
  const tick=async (offset,time)=>{await clock(at(offset,time));assert.equal((await a.scheduled()).outcome,'ok')}
  await clock(at(-45,'12:00'))
- const id=await a.addSite({name:'Fern',paths:['/','/pricing'],goals:{}})
+ const id=await a.addSite({name:'Fern',paths:['/','/pricing'],goals:{},consent:'required',declinedCounter:true})
  const otherOrigin='https://other.example',other=await a.addSite({name:'Other',origin:otherOrigin})
  const developer='developer@example.test',outsider='other-developer@example.test'
  const invite=async (email,siteId)=>{
@@ -26,22 +26,36 @@ test('Scheduled silent-site pursuit contacts the assigned teammate once, reminds
  const teammate=await invite(developer,id),otherTeammate=await invite(outsider,other)
  const account=async email=>(await a.dump()).oa_operators.find(person=>person.email===email).id
  const trackingAssignee=await account(developer)
+ assert.equal((await a.form({operation:'agency.client.create',name:'Other Company'},a.owner)).status,303)
+ const clientId=(await json(await a.request('/api/vane/agency',{headers:{cookie:a.owner}}))).clients[0].id
+ assert.equal((await a.form({operation:'agency.site.assign',siteId:other,clientId},a.owner)).status,303)
+ const clientEmail='client@example.test'
+ assert.equal((await a.form({operation:'agency.invite',email:clientEmail,clientId},a.owner)).status,303)
+ await a.accept(clientEmail)
+ const clientOperator=await account(clientEmail)
+ // Exercise an older installation whose grant projection predates its client boundary.
+ await a.inspectDb.prepare('UPDATE vane_grants SET site_ids=NULL WHERE operator_id=?').bind(clientOperator).run()
  const settings=(siteId=id,cookie=a.owner)=>a.request(`/app/sites/${siteId}?section=settings`,{headers:{cookie}})
  const policy={operation:'follow.policy',siteId:id,remind:'1',escalate:'4',start:'9',end:'17'}
  assert.match(await (await settings()).text(),/name="trackingAssignee"><option value="" selected>Off<\/option>/)
  assert.equal((await a.form({...policy,trackingAssignee},teammate)).status,403)
  assert.equal((await a.form({...policy,trackingAssignee:await account(outsider)},a.owner)).status,400)
+ assert.equal((await a.form({...policy,second:clientOperator,trackingAssignee},a.owner)).status,400,'an all-sites grant cannot override an agency boundary')
+ assert.equal((await a.form({operation:'alert.create',siteId:id,metric:'silent-site',['person_'+clientOperator]:'on'},a.owner)).status,400)
  assert.equal((await a.form({...policy,trackingAssignee},a.owner)).status,303)
+ assert.equal((await a.form(policy,a.owner)).status,303,'the original policy payload remains supported')
  assert.match(await (await settings()).text(),new RegExp(`value="${trackingAssignee}" selected`))
 
  const load=async (siteId,path='/',origin='https://fern.example')=>{
-  assert.equal((await a.collect(a.event(siteId,{path}),origin)).status,202)
+  assert.equal((await a.collect(a.event(siteId,{path,consent:siteId===id?'granted':'not-required'}),origin)).status,202)
  }
+ const decline=async()=>assert.equal((await a.post('/api/vane/declined/'+id,undefined,'',{origin:'https://fern.example'})).status,202)
  const baseline=[-28,-21,-14,-7]
- for(const weekday of [0,2,3]){
+ for(const weekday of [0,2,3,4]){
   for(const offset of baseline){
    await clock(at(offset+weekday,'12:00'))
    await load(id);await load(id,'/pricing')
+   if(weekday===3){await decline();await decline()}
    if(weekday===0)await load(other,'/',otherOrigin)
   }
  }
@@ -99,7 +113,7 @@ test('Scheduled silent-site pursuit contacts the assigned teammate once, reminds
  await tick(1,'10:04')
  assert.equal(reminder().length,0)
  await clock(at(1,'10:06'))
- await Promise.all([a.scheduled(),a.scheduled()])
+ assert.deepEqual((await Promise.all([a.scheduled(),a.scheduled()])).map(result=>result.outcome),['ok','ok'])
  assert.deepEqual(reminder().flatMap(message=>message.to),[developer])
 
  const investigation=await json(await a.post('/api/vane/instrumentation/run',{siteId:id,from:date(0),to:date(1)},a.owner))
@@ -114,22 +128,69 @@ test('Scheduled silent-site pursuit contacts the assigned teammate once, reminds
  const verified=await json(await a.post('/api/vane/instrumentation/verify',{siteId:id,fixId:fix.id},a.owner))
  assert.equal(verified.state,'verified',verified.missing?.join(' '))
  await clock(at(2,'12:00'));await load(id)
+ for(let n=0;n<20;n++)await load(id)
  await tick(3,'09:05')
  await itemPage('open')
  assert.equal((await evidence()).state,'awaiting-recovery','one recurring page is still missing')
 
  await clock(at(3,'12:00'));await load(id);await load(id,'/pricing')
+ for(let n=0;n<20;n++)await load(id)
+ await decline()
  await tick(4,'09:05')
+ await itemPage('open')
+ assert.equal((await evidence()).state,'awaiting-recovery','both paths returned, but consent fell below the pre-outage baseline')
+
+ await clock(at(4,'12:00'));await load(id);await load(id,'/pricing')
+ for(let n=0;n<20;n++)await load(id)
+ await tick(5,'09:05')
  const recovered=await evidence()
  assert.equal(recovered.state,'recovered')
  assert.equal(recovered.recovery.fixId,fix.id)
- assert.equal(recovered.recovery.day,date(3))
- assert.equal(recovered.recovery.acceptedPageviews,2)
+ assert.equal(recovered.recovery.day,date(4))
+ assert.equal(recovered.recovery.acceptedPageviews,22)
  assert.equal(recovered.recovery.recoveredPaths,2)
+ assert.deepEqual(recovered.recovery.consent,{admitted:22,reached:22,rate:100,baselineRate:100,baselineDays:4})
  assert.match(await itemPage('resolved'),/Tracking fault fixed by Vane/)
- await tick(4,'10:05')
+ await tick(5,'10:05')
  assert.equal(assignment().length,1)
  assert.equal(reminder().length,1)
  const history=(await a.dump()).vane_follow_events.filter(event=>event.item_id===pursuit.itemId)
  assert.deepEqual(history.map(event=>event.action),['open','investigate','notify','remind','resolve'])
+
+ const archive=await a.archive(),restored=await installation();t.after(()=>restored.close())
+ await json(await restored.post('/api/vane/restore',{archive},restored.owner))
+ const roundTrip=(await restored.archive()).payload.tables
+ for(const table of ['vane_follow_policy','vane_follow_items','vane_follow_events','vane_agent_work','vane_movement_investigations']){
+  const select=rows=>rows.filter(row=>row.site_id===id)
+  assert.deepEqual(select(roundTrip[table]),select(archive.payload.tables[table]),table)
+ }
+})
+
+test('A second silent-site crossing opens its own tracking follow-up while the first is unresolved',async t=>{
+ const a=await installation();t.after(()=>a.close())
+ const year=new Date().getUTCFullYear()+1,april=Date.UTC(year,3,1)
+ const monday=22+(8-new Date(april).getUTCDay())%7
+ const time=(offset,hour)=>a.clock(Date.UTC(year,3,monday+offset,hour,5))
+ await time(-40,12)
+ const siteId=await a.addSite({goals:{}})
+ const {id:ownerId}=await a.inspectDb.prepare("SELECT id FROM oa_operators WHERE role='owner'").first()
+ const policy={operation:'follow.policy',siteId,trackingAssignee:ownerId,remind:'1',escalate:'4'}
+ assert.equal((await a.form(policy,a.owner)).status,303)
+ assert.equal((await a.form({operation:'alert.create',siteId,metric:'silent-site'},a.owner)).status,303)
+ const load=async offset=>{
+  await time(offset,12)
+  assert.equal((await a.collect(a.event(siteId))).status,202)
+ }
+ for(const offset of [-28,-21,-14,-7]){await load(offset);await load(offset+2)}
+ const tick=async offset=>{await time(offset,9);assert.equal((await a.scheduled()).outcome,'ok')}
+ await tick(1)
+ await load(1)
+ await tick(2)
+ await tick(3)
+ await tick(3)
+ const items=(await a.dump()).vane_follow_items.filter(item=>item.site_id===siteId)
+ assert.equal(items.length,2)
+ assert.ok(items.every(item=>item.state==='open'&&item.notified_at!==null))
+ assert.equal(new Set(items.map(item=>JSON.parse(item.outage_json).day)).size,2)
+ assert.equal(a.sentMail.filter(message=>message.subject.endsWith('Tracking follow-up assigned')).length,2)
 })

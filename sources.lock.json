@@ -215,7 +215,7 @@
       "executable": false
     },
     "docs/agents.md": {
-      "sha256": "fad1f598bc952381671ae614d1926b19628a13c7fb8a7ce60d57ad5ba4da5e91",
+      "sha256": "d20f8273c4ee12d6223af85328d7859baa75225069432fde3889ab37618ee590",
       "executable": false
     },
     "docs/approvals.md": {
@@ -283,7 +283,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "882fdc4e5009fd247dfcbc587757bbcec1710fe766221d46d5b44fb540d100e9",
+      "sha256": "be6f448de55245f13835ccc4612c0c2c389ed26cf5149214590dfebde7ecae88",
       "executable": false
     },
     "migrations/core/0001_owner.sql": {
@@ -716,6 +716,10 @@
     },
     "migrations/core/0122_vane_tracking_pursuit.sql": {
       "sha256": "daeaeeb503f3a7421e477e1c5c67a06aa7e6e20ece1e0999fed803e5598ac7b6",
+      "executable": false
+    },
+    "migrations/core/0123_vane_tracking_outage_day.sql": {
+      "sha256": "63e7cba28138eac292b9f5cd5b78dece0973ec52def75abf4192396f2d317ce1",
       "executable": false
     },
     "ONBOARDING.md": {
@@ -3599,7 +3603,7 @@
       "executable": false
     },
     "src/vane/agent/pursuit.ts": {
-      "sha256": "75960c81e4a82cb6a113c50ad666877f9cfa33b47a91c110d7e105b16200f2fc",
+      "sha256": "f9a07baeb04716cc956b58521719e9bd0c53ca90babf241c1d0e24b136ec4b3b",
       "executable": false
     },
     "src/vane/agent/results.ts": {
@@ -3971,7 +3975,7 @@
       "executable": false
     },
     "src/vane/follow-up.ts": {
-      "sha256": "586970ff65a59d2e0cd0350592c1db2b7e2554c23ab376114e46e2c11a192214",
+      "sha256": "3d6a40d1501a71a5d6857341582e582338a85dacc65137bd39c27649836f01d5",
       "executable": false
     },
     "src/vane/funnel-loads.ts": {
@@ -4227,7 +4231,7 @@
       "executable": false
     },
     "src/vane/movement/index.ts": {
-      "sha256": "c996866f9c178e361ab99ab54786025967428f016fd7e6de45653159c7d0aadf",
+      "sha256": "b79857f617d90069f8d520f3808fd81b9100592ebc4c8f86156ef623ba41ee94",
       "executable": false
     },
     "src/vane/overview.ts": {
@@ -4499,7 +4503,7 @@
       "executable": false
     },
     "src/vane/team.ts": {
-      "sha256": "d8e354a1210874f35e4b7428f7dee768f76e8f3a9181eb0bd02bf40d8bdeaffa",
+      "sha256": "4f5209430919529ba1b608080aa67a0514ca590ce7ee6da066aac2ee5bde27ec",
       "executable": false
     },
     "src/vane/tracker-compat-options.ts": {
@@ -4519,11 +4523,11 @@
       "executable": false
     },
     "src/vane/tracking-health.ts": {
-      "sha256": "03b25e7aef198298173901955d5bd528d06c6555dd4cbd8a151e45e2638a816e",
+      "sha256": "ed66bf5b2fe76a4a9bc3cf1ebfcbb2ce28d4694a1e1e434c84d91fad3265d3bd",
       "executable": false
     },
     "src/vane/traffic-alerts.ts": {
-      "sha256": "d2b7e44fbca8344284caa714bcdfefaa0bca7d8cafbc8468c36d64d3c16c85a9",
+      "sha256": "0893ee7734a646327aaa5be7f768f677146170ee954d1df413145b3bcce0d415",
       "executable": false
     },
     "src/vane/traffic.ts": {
@@ -5051,7 +5055,7 @@
       "executable": false
     },
     "tests/tracking-pursuit.test.mjs": {
-      "sha256": "696027934dcead4fb89d9be5590a36245ad05defe54b487672dc028dd46d4402",
+      "sha256": "d63c9b7aaf2bebd8320f94c672023f2e5b8054279caa81c53c72b4e8639600e7",
       "executable": false
     },
     "tests/vane-access.mjs": {

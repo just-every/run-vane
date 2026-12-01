@@ -29,7 +29,7 @@ const comparable=(list:AggregateEvidence[],metric:EvidenceMetric,wanted:string[]
 }
 // Current settings cannot establish past consent coverage. Require preserved, approved configuration history
 // already active at the start of the compared period, with the same unsampled declined-counter regime throughout.
-export async function comparableConsentHistory(env:Env,siteId:string,from:string,to:string,zone:string) {
+async function comparableConsentHistory(env:Env,siteId:string,from:string,to:string,zone:string) {
  const history=await rows<{approved_at:number;payload_json:string}>(env,"SELECT approved_at,payload_json FROM vane_proposals WHERE state='approved' AND command IN ('site.create','site.configure') AND json_extract(payload_json,'$.siteId')=? AND approved_at<? ORDER BY approved_at,id",siteId,localMidnight(to,zone))
  const start=localMidnight(from,zone),before=history.filter(h=>h.approved_at<=start).at(-1)
  if(!before)return false

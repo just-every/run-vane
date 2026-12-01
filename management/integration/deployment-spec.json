@@ -654,6 +654,12 @@
       "name": "0122_vane_tracking_pursuit.sql",
       "sha256": "daeaeeb503f3a7421e477e1c5c67a06aa7e6e20ece1e0999fed803e5598ac7b6",
       "sql": "ALTER TABLE vane_follow_policy ADD COLUMN tracking_assignee TEXT;\nALTER TABLE vane_follow_items ADD COLUMN outage_json TEXT;\nALTER TABLE vane_follow_items ADD COLUMN notified_at INTEGER;\nCREATE UNIQUE INDEX vane_follow_active_outage ON vane_follow_items(site_id,alert_id)\n WHERE outage_json IS NOT NULL AND state<>'resolved';\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0123_vane_tracking_outage_day.sql",
+      "sha256": "63e7cba28138eac292b9f5cd5b78dece0973ec52def75abf4192396f2d317ce1",
+      "sql": "-- A new sent alert gets its own item even if an earlier outage still needs review.\nDROP INDEX vane_follow_active_outage;\nCREATE UNIQUE INDEX vane_follow_outage_day ON vane_follow_items(site_id,alert_id,json_extract(outage_json,'$.day'))\n WHERE outage_json IS NOT NULL;\n"
     }
   ],
   "compatibilityDate": "2026-09-08",

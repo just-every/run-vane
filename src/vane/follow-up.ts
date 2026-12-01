@@ -4,7 +4,8 @@ import { clock } from './clock'
 import { instant } from './email-reports'
 import { localDay } from './visitors'
 import { sendPush } from './push'
-import { teamActor } from './team'
+import { siteOperators } from './team'
+import { escape } from './views/html'
 import { operatorMail } from '../mail.server.mjs'
 // FOLLOW-001: by default, every sent alert opens an item for its creator with the next action "Acknowledge and check the change",
 // due after the policy's reminder hours counted in business hours (Monday to Friday, start to end hour in the site's
@@ -31,15 +32,8 @@ export function businessAfter(from:number,hours:number,p:Pick<Policy,'start_hour
  }
  return at
 }
-const people=async(env:Env,siteId:string)=>(await rows<{id:string,email:string,role:string,site_ids:string|null,name:string}>(env,"SELECT o.id,o.email,o.role,g.site_ids,COALESCE(NULLIF(o.display_name,''),o.email) AS name FROM oa_operators o LEFT JOIN vane_grants g ON g.operator_id=o.id WHERE o.status='active'")).filter(p=>p.role==='owner'||!p.site_ids||(JSON.parse(p.site_ids) as string[]).includes(siteId))
-async function canHandleOutage(env:Env,person:{id:string;role:string},siteId:string) {
- const actor=await teamActor(env,person)
- return (!actor.sites||actor.sites.includes(siteId))&&actor.access!=='viewer'
-}
 export async function trackingPeople(env:Env,siteId:string) {
- const list=await people(env,siteId)
- const eligible=await Promise.all(list.map(person=>canHandleOutage(env,person,siteId)))
- return list.filter((_,index)=>eligible[index])
+ return (await siteOperators(env,siteId)).filter(person=>person.access!=='viewer')
 }
 export const followChange=(env:Env,item:{id:string,site_id:string,title:string},actor:string,action:string,detail:string,now:number,state:string,outcome:string|null=null)=>[
  statement(env,'INSERT INTO vane_follow_events(id,item_id,site_id,actor,action,detail,at) VALUES(?,?,?,?,?,?,?)',uid(),item.id,item.site_id,actor,action,detail,now),
@@ -50,21 +44,26 @@ export async function openItem(env:Env,value:Site,alertId:string,title:string,re
  const p=await policyOf(env,value.id),zone=value.config.timeZone??'UTC',item={id:uid(),site_id:value.id,title}
  const assignee=outage&&p.tracking_assignee&&!p.ended
   ?(await trackingPeople(env,value.id)).find(person=>person.id===p.tracking_assignee):undefined
- const hasActiveOutage=()=>rows(env,"SELECT 1 FROM vane_follow_items WHERE site_id=? AND alert_id=? AND outage_json IS NOT NULL AND state<>'resolved'",value.id,alertId)
- if(outage&&(await hasActiveOutage()).length)return
  try {
-  await env.DB.batch([statement(env,"INSERT INTO vane_follow_items(id,site_id,alert_id,title,responsible,state,next_action,due_at,escalate_at,created_at,outage_json) VALUES(?,?,?,?,?,'open',?,?,?,?,?)",item.id,value.id,alertId,title,assignee?.id??responsible,assignee?'Check the site and restore tracking':'Acknowledge and check the change',businessAfter(now,p.remind_hours,p,zone),businessAfter(now,p.escalate_hours,p,zone),now,assignee?JSON.stringify(outage):null),...followChange(env,item,'alert','open','opened by the alert',now,'open')])
+  await env.DB.batch([statement(env,"INSERT INTO vane_follow_items(id,site_id,alert_id,title,responsible,state,next_action,due_at,escalate_at,created_at,outage_json) VALUES(?,?,?,?,?,'open',?,?,?,?,?)",item.id,value.id,alertId,title,assignee?.id??responsible,assignee?'Check the site’s tracking':'Acknowledge and check the change',businessAfter(now,p.remind_hours,p,zone),businessAfter(now,p.escalate_hours,p,zone),now,assignee?JSON.stringify(outage):null),...followChange(env,item,'alert','open','opened by the alert',now,'open')])
  } catch(error) {
-  if(!assignee||!(await hasActiveOutage()).length)throw error
+  if(!assignee||!(await rows(env,"SELECT 1 FROM vane_follow_items WHERE site_id=? AND alert_id=? AND json_extract(outage_json,'$.day')=?",value.id,alertId,outage!.day)).length)throw error
  }
 }
 async function notify(env:Env,value:Site,to:string,subject:string,item:Item,requireOutageAccess:boolean) {
- const person=(await people(env,value.id)).find(p=>p.id===to);if(!person)return 'not sent: the person can no longer open the site'
- if(requireOutageAccess&&!await canHandleOutage(env,person,value.id))return 'not sent: the person can no longer manage this follow-up'
+ const person=(await siteOperators(env,value.id)).find(p=>p.id===to);if(!person)return 'not sent: the person can no longer open the site'
+ if(requireOutageAccess&&person.access==='viewer')return 'not sent: the person can no longer manage this follow-up'
  const link=`${env.AUTH_ORIGIN.replace(/\/$/,'')}/app/sites/${encodeURIComponent(value.id)}?section=settings#follow-up`,mail=operatorMail(env)
- let emailed=false;if(mail)try{const r=await mail.send({deliveryId:uid(),from:env.MAIL_FROM!,to:[person.email],subject:`${value.name}: ${subject}`,text:`${value.name}: ${subject}: ${item.title}. Next: ${item.next_action}.\n\nOpen Vane: ${link}`} as any);emailed=r.status==='accepted'||r.status==='development'}catch{}
+ const summary=`${value.name}: ${subject}: ${item.title}. Next: ${item.next_action}.`
+ let emailStatus='not sent'
+ if(mail)try{
+  const r=await mail.send({deliveryId:uid(),from:env.MAIL_FROM!,to:[person.email],subject:`${value.name}: ${subject}`,
+   text:`${summary}\n\nOpen Vane: ${link}`,html:`<p>${escape(summary)}</p><p><a href="${escape(link)}">Open Vane</a></p>`,headers:{}})
+  if(r.status==='accepted')emailStatus='accepted'
+  if(r.status==='development')emailStatus='suppressed in local development'
+ }catch{}
  const pushed=await sendPush(env,[person.id],{title:subject,site:value.name,link})
- return `to ${person.name}: email ${emailed?'accepted':'not sent'}, push accepted by ${pushed} ${pushed===1?'browser':'browsers'}`
+ return `to ${person.name}: email ${emailStatus}, push accepted by ${pushed} ${pushed===1?'browser':'browsers'}`
 }
 // Claim before delivery. A replay or overlapping scheduler run cannot send the same step again.
 const deliverySteps={
@@ -113,7 +112,7 @@ export async function followAction(env:Env,actor:Actor,p:any) {
   return item.site_id
  }
  if(op==='follow.ack'){insist(item.state==='open','state','This item is already acknowledged.',409);return update(statement(env,"UPDATE vane_follow_items SET state='acknowledged',next_action='Resolve with an outcome' WHERE id=?",item.id),'acknowledge','acknowledged','acknowledged')}
- if(op==='follow.assign'){const to=String(p.to??''),person=(await (item.outage_json?trackingPeople:people)(env,item.site_id)).find(x=>x.id===to);insist(person,'to','Choose a person who can manage this follow-up.');return update(statement(env,'UPDATE vane_follow_items SET responsible=? WHERE id=?',to,item.id),'assign',`assigned to ${person.name}`,item.state)}
+ if(op==='follow.assign'){const to=String(p.to??''),person=(await (item.outage_json?trackingPeople:siteOperators)(env,item.site_id)).find(x=>x.id===to);insist(person,'to','Choose a person who can manage this follow-up.');return update(statement(env,'UPDATE vane_follow_items SET responsible=? WHERE id=?',to,item.id),'assign',`assigned to ${person.name}`,item.state)}
  if(op==='follow.resolve'){const outcome=String(p.outcome??'');insist(Object.hasOwn(OUTCOMES,outcome),'outcome','Choose real change, tracking fault fixed, expected or ignored.')
   return update(statement(env,"UPDATE vane_follow_items SET state='resolved',outcome=?,resolved_by=?,resolved_at=?,next_action='None' WHERE id=?",outcome,actor.id,now,item.id),'resolve',`resolved: ${OUTCOMES[outcome as keyof typeof OUTCOMES]}`,'resolved',outcome)}
  throw new Error('unknown follow-up operation')
@@ -123,16 +122,20 @@ export async function savePolicy(env:Env,actor:Actor,p:any) {
  const remind=Number(p.remind),escalate=Number(p.escalate),start=Number(p.start??9),end=Number(p.end??17),second=String(p.second??'')||null,ended=p.ended==='on'?1:0
  insist([remind,escalate].every(n=>Number.isInteger(n)&&n>=1&&n<=168)&&escalate>remind,'hours','Escalate later than the reminder, each 1 to 168 business hours.')
  insist([start,end].every(n=>Number.isInteger(n)&&n>=0&&n<=24)&&end>start,'business','Business hours end after they start, between 0 and 24.')
- const trackingAssignee=String(p.trackingAssignee??'')||null
- const eligible=await people(env,value.id)
+ const trackingProvided=Object.hasOwn(p,'trackingAssignee'),trackingAssignee=String(p.trackingAssignee??'')||null
+ const eligible=await siteOperators(env,value.id)
  insist(!second||eligible.some(x=>x.id===second),'second','Choose a person who can open this site.')
  insist(!trackingAssignee||(await trackingPeople(env,value.id)).some(x=>x.id===trackingAssignee),'trackingAssignee','Choose an analyst, admin or owner who can manage follow-up on this site.')
  await atomic(env,actor,[statement(env,`INSERT INTO vane_follow_policy(site_id,remind_hours,escalate_hours,second_id,start_hour,end_hour,ended,updated_by,updated_at,tracking_assignee)
   VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(site_id) DO UPDATE SET remind_hours=excluded.remind_hours,escalate_hours=excluded.escalate_hours,
   second_id=excluded.second_id,start_hour=excluded.start_hour,end_hour=excluded.end_hour,ended=excluded.ended,
-  updated_by=excluded.updated_by,updated_at=excluded.updated_at,tracking_assignee=excluded.tracking_assignee`,value.id,remind,escalate,second,start,end,ended,actor.id,clock(),trackingAssignee),auditStatement(env,actor.id,'follow.policy',value.id,`${ended?'reminders ended':`remind after ${remind} h, escalate after ${escalate} h, ${start}:00-${end}:00`}. Automatic tracking follow-up ${trackingAssignee?'assigned to '+trackingAssignee:'off'}`)])
+  updated_by=excluded.updated_by,updated_at=excluded.updated_at,
+  tracking_assignee=CASE WHEN ? THEN excluded.tracking_assignee ELSE vane_follow_policy.tracking_assignee END`,
+  value.id,remind,escalate,second,start,end,ended,actor.id,clock(),trackingAssignee,Number(trackingProvided)),
+  auditStatement(env,actor.id,'follow.policy',value.id,
+   (ended?'reminders ended':`remind after ${remind} h, escalate after ${escalate} h, ${start}:00-${end}:00`)
+   +(trackingProvided?`. Automatic tracking follow-up ${trackingAssignee?'assigned to '+trackingAssignee:'off'}`:''))])
  return value.id
 }
 export const followItems=(env:Env,siteId:string)=>rows<Item&{responsible_name:string|null,resolver_name:string|null}>(env,"SELECT i.*,COALESCE(NULLIF(r.display_name,''),r.email) AS responsible_name,COALESCE(NULLIF(x.display_name,''),x.email) AS resolver_name FROM vane_follow_items i LEFT JOIN oa_operators r ON r.id=i.responsible LEFT JOIN oa_operators x ON x.id=i.resolved_by WHERE i.site_id=? ORDER BY i.state='resolved',i.created_at DESC LIMIT 20",siteId)
 export const followHistory=(env:Env,siteId:string)=>rows<{item_id:string,actor:string,action:string,detail:string,at:number}>(env,'SELECT item_id,actor,action,detail,at FROM vane_follow_events WHERE site_id=? ORDER BY at DESC LIMIT 100',siteId)
-export { people as followPeople }

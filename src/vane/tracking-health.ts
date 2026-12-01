@@ -83,7 +83,7 @@ export async function runHealth(env:Env,now=clock()) {
   const result=await checkHealth(env,value,now)
   const saved=await statement(env,`INSERT INTO vane_health(site_id,check_minute,checked_day,checked_at,result_json) VALUES(?,?,?,?,?)
    ON CONFLICT(site_id) DO UPDATE SET checked_day=excluded.checked_day,checked_at=excluded.checked_at,result_json=excluded.result_json
-   WHERE vane_health.checked_day IS NULL OR vane_health.checked_day<excluded.checked_day`,value.id,minute,today,now,JSON.stringify(result)).run()
+   WHERE vane_health.checked_day IS NULL OR (vane_health.checked_day<>excluded.checked_day AND vane_health.checked_at<excluded.checked_at)`,value.id,minute,today,now,JSON.stringify(result)).run()
   if(!saved.meta.changes)continue
   const from=instant(result.day,0,zone),to=instant(shift(result.day,1),0,zone)
   for(const alert of await rows<Alert>(env,'SELECT * FROM vane_alerts WHERE site_id=? AND metric IN (SELECT value FROM json_each(?)) ORDER BY created_at',value.id,metrics)){
