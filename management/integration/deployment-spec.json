@@ -648,6 +648,12 @@
       "name": "0121_business_retired.sql",
       "sha256": "1bfc79bfe6432e03a4eba9843ab10fae6a501e7ac5b9fd98caf42054c9f36c0c",
       "sql": "-- Value-free tombstones of people erased from the installation: domain-separated SHA-256 digests of the roster\n-- address and the Business member id, with the invite number they had. Never a name, address or id.\nCREATE TABLE bs_retired (\n  digest TEXT PRIMARY KEY,\n  invite INTEGER NOT NULL CHECK(invite >= 0),\n  erasure_id TEXT NOT NULL\n);\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0122_vane_checkout_orders.sql",
+      "sha256": "c89681933a9bb9c23ef2327b17ac43754a2c13b49703a4bc69f524310dd5f015",
+      "sql": "-- CONV-008: linked browser purchases carry only a site-scoped digest of the checkout order ID.\nALTER TABLE vane_custom_events ADD COLUMN order_key TEXT;\nCREATE INDEX vane_custom_events_order ON vane_custom_events(site_id,order_key,day,at) WHERE order_key IS NOT NULL;\n\nCREATE TABLE vane_checkout_keys (\n site_id TEXT PRIMARY KEY REFERENCES vane_sites(id) ON DELETE CASCADE,\n sealed_key TEXT NOT NULL\n);\n\n-- One row per order. A cumulative refund can arrive before payment confirmation.\nCREATE TABLE vane_checkout_orders (\n site_id TEXT NOT NULL REFERENCES vane_sites(id) ON DELETE CASCADE,\n order_key TEXT NOT NULL,\n day TEXT NOT NULL,\n currency TEXT NOT NULL,\n gross_minor INTEGER CHECK(gross_minor >= 0),\n refunded_minor INTEGER NOT NULL CHECK(refunded_minor >= 0 AND (gross_minor IS NULL OR refunded_minor <= gross_minor)),\n PRIMARY KEY(site_id,order_key)\n);\nCREATE INDEX vane_checkout_orders_site_day ON vane_checkout_orders(site_id,day);\n"
     }
   ],
   "compatibilityDate": "2026-09-08",

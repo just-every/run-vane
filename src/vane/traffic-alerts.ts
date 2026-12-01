@@ -25,7 +25,7 @@ import { count, hourToJudge, judge, localHour, maintenanceFor, windowText, WEEKD
 // quiet hours (local times, wrapping past midnight) is held and logged, not sent later. Every sent alert opens a
 // follow-up item (FOLLOW-001). ALERT-002's tracking-health alerts are judged by the daily check (tracking-health.ts).
 const HOUR=3600000
-export const HEALTH_METRICS={'silent-site':'Tracking health: the site stops sending page loads','silent-goal':'Tracking health: a goal stops firing','silent-page':'Tracking health: a page stops sending pageviews','error-surge':'Tracking health: collection errors surge','consent-collapse':'Tracking health: the consent rate collapses'} as const
+export const HEALTH_METRICS={'silent-site':'Tracking health: the site stops sending page loads','silent-goal':'Tracking health: a goal stops firing','silent-page':'Tracking health: a page stops sending pageviews','error-surge':'Tracking health: collection errors surge','consent-collapse':'Tracking health: the consent rate collapses','checkout-divergence':'Tracking health: browser and checkout orders diverge'} as const
 export const ALERT_METRICS={current:'Current visitors',visitors:'Visitors in the last 60 minutes',visits:'Visits in the last 60 minutes',pageviews:'Pageviews in the last 60 minutes',revenue:'Revenue in the last 60 minutes (site currency)',conversions:'Goal conversions in the last 60 minutes','conversion-rate':'Conversion rate (%) in the last 60 minutes',...HEALTH_METRICS} as const
 export const isHealth=(metric:string):metric is keyof typeof HEALTH_METRICS=>Object.hasOwn(HEALTH_METRICS,metric)
 type Metric=keyof typeof ALERT_METRICS
@@ -44,7 +44,7 @@ export const alertName=(a:{metric:string,condition?:string,direction:string,thre
 export async function createAlert(env:Env,actor:Actor,p:any) {
  allow(actor,'analyst');const value=await site(env,String(p.siteId??''));inScope(actor,value.id)
  // ALERT-002: a tracking-health alert has no threshold or comparison; the daily check finds its condition.
- const metric=String(p.metric??'') as Metric,health=isHealth(metric),direction=health?metric==='error-surge'?'above':'below':String(p.direction??'above'),condition=health?'threshold':String(p.condition??'threshold'),threshold=health||condition==='anomaly'?0:Number(p.threshold),cooldown=Number(p.cooldown??6)
+ const metric=String(p.metric??'') as Metric,health=isHealth(metric),direction=health?(metric==='error-surge'||metric==='checkout-divergence'?'above':'below'):String(p.direction??'above'),condition=health?'threshold':String(p.condition??'threshold'),threshold=health||condition==='anomaly'?0:Number(p.threshold),cooldown=Number(p.cooldown??6)
  insist(Object.hasOwn(ALERT_METRICS,metric),'metric','Choose current visitors, visitors, visits, pageviews, revenue, goal conversions, the conversion rate or a tracking-health check.');insist(direction==='above'||direction==='below','direction','Choose above or below.')
  insist(condition==='threshold'||condition==='anomaly','condition','Choose a fixed threshold or the usual range.');insist(condition==='threshold'||metric!=='current','metric','The usual range is judged for visitors, visits or pageviews per hour, not current visitors.')
  const goal=String(p.goal??'')||null;if(goal){insist(metric==='conversions'||metric==='conversion-rate'||metric==='silent-goal','goal','A goal applies to goal conversions, the conversion rate or a goal that stops firing.');insist(Object.hasOwn({...value.config.goals,...value.config.customGoals},goal),'goal','Choose one of this site’s goals.')}

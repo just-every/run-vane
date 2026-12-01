@@ -1,6 +1,7 @@
-import { insist, statement, type Env } from './core'
+import { digest, insist, rows, statement, type Env, type Site } from './core'
 import type { Funnel } from './funnels'
 import { nativePageJoinSql } from './raw/page-joins'
+import { sourceNameSql } from './sources'
 // CONV-007: the standard ecommerce events are custom events (CONV-002) with these names. Each may carry up to 50
 // product lines (items) with one ISO 4217 currency for the event: a line is a SKU (1 to 64 characters), a name
 // (1 to 100), an optional category (1 to 100), a whole quantity from 1 to 10,000 and a unit price from 0 to
@@ -43,4 +44,114 @@ export async function productReport(env:Env,scope:string,from:string,to:string,e
  const pageJoin=events==='vane_events'?nativePageJoinSql('ce.page_id'):`JOIN (SELECT id FROM ${events} WHERE kind='pageview' AND site_id IN (SELECT value FROM json_each(?1)) AND day>=?2 AND day<?3) p ON p.id=ce.page_id`
  const result=await env.DB.prepare(`SELECT l.sku,l.name,l.category,l.currency,SUM(CASE WHEN ce.name='Product view' THEN 1 ELSE 0 END) AS views,SUM(CASE WHEN ce.name='Add to cart' THEN l.quantity ELSE 0 END) AS added,SUM(CASE WHEN ce.name='Begin checkout' THEN l.quantity ELSE 0 END) AS checkouts,SUM(CASE WHEN ce.name='Purchase' THEN l.quantity ELSE 0 END) AS purchased,SUM(CASE WHEN ce.name='Purchase' THEN l.quantity*l.price_minor ELSE 0 END) AS revenue_minor FROM vane_ecommerce_lines l JOIN vane_custom_events ce ON ce.id=l.event_id ${pageJoin} GROUP BY 1,2,3,4 ORDER BY purchased DESC,revenue_minor DESC,views DESC,l.sku`).bind(scope,from,to).all<any>()
  return result.results.map(r=>({sku:r.sku,name:r.name,category:r.category,currency:r.currency,views:Number(r.views),added:Number(r.added),checkouts:Number(r.checkouts),purchased:Number(r.purchased),revenue:Number(r.revenue_minor)/10**minorDigits(r.currency)}))
+}
+
+// The checkout sends the same opaque ID through the browser and the signed door.
+// The site-scoped digest is enough to match them. Neither door stores the raw ID.
+export function checkoutOrderKey(siteId: string, id: unknown) {
+ insist(typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id),
+  'order_id', 'Send an opaque order ID of 1 to 128 letters, digits, underscores or hyphens.')
+ return digest(JSON.stringify(['vane-checkout-order-v1', siteId, id]))
+}
+
+interface CheckoutOutcome {
+ status: 'confirmed' | 'serverOnly' | 'unconfirmed'
+ currency: string | null
+ source: string | null
+ orders: number
+ gross: number
+ refunded: number
+}
+
+export async function checkoutReport(env: Env, site: Site, from: string, to: string, events: string) {
+ const active = await statement(env, `SELECT 1 FROM vane_checkout_keys WHERE site_id=?1
+  UNION ALL SELECT 1 FROM vane_checkout_orders WHERE site_id=?1
+  UNION ALL SELECT 1 FROM vane_custom_events WHERE site_id=?1 AND order_key IS NOT NULL
+  LIMIT 1`, site.id).first()
+ if (!active) return null
+
+ const wholeSite = events === 'vane_events'
+ const pageJoin = wholeSite
+  ? nativePageJoinSql('ce.page_id', false)
+  : `JOIN (SELECT id,source FROM ${events} WHERE kind='pageview' AND site_id=?4) p ON p.id=ce.page_id`
+ // Paid orders belong to the checkout's order day. Look up matching browser
+ // purchases across days so, for example, a return after midnight still matches.
+ // With traffic filters, require a matching page load in the filtered set.
+ const outcomes = await rows<CheckoutOutcome>(env, `
+  WITH paid AS (
+   SELECT order_key, currency, gross_minor, refunded_minor FROM vane_checkout_orders
+   WHERE site_id=?4 AND day>=?2 AND day<?3 AND gross_minor IS NOT NULL
+  ), candidates AS (
+   SELECT id, day, at, page_id, order_key FROM vane_custom_events
+   WHERE site_id=?4 AND day>=?2 AND day<?3 AND name='Purchase'
+   UNION ALL
+   SELECT ce.id, ce.day, ce.at, ce.page_id, ce.order_key FROM paid o
+   JOIN vane_custom_events ce ON ce.site_id=?4 AND ce.order_key=o.order_key
+   WHERE ce.day<?2 OR ce.day>=?3
+  ), browser AS (
+   SELECT ce.id, ce.order_key, ${sourceNameSql(site.config.sourceRules, 'p.source')} AS source,
+    ROW_NUMBER() OVER(PARTITION BY COALESCE(ce.order_key,ce.id) ORDER BY ce.day,ce.at,ce.id) AS ordinal
+   FROM candidates ce ${pageJoin}
+  ), outcomes AS (
+   SELECT CASE WHEN b.id IS NULL THEN 'serverOnly' ELSE 'confirmed' END AS status,
+    o.currency, b.source, o.gross_minor, o.refunded_minor
+   FROM paid o LEFT JOIN browser b ON b.order_key=o.order_key AND b.ordinal=1
+   WHERE ?5=1 OR b.id IS NOT NULL
+   UNION ALL
+   SELECT 'unconfirmed', NULL, NULL, 0, 0 FROM browser b
+   WHERE b.ordinal=1 AND NOT EXISTS (
+    SELECT 1 FROM vane_checkout_orders o WHERE o.site_id=?4 AND o.order_key=b.order_key AND o.gross_minor IS NOT NULL
+   )
+  )
+  SELECT status,currency,source,COUNT(*) AS orders,SUM(gross_minor) AS gross,SUM(refunded_minor) AS refunded
+  FROM outcomes GROUP BY status,currency,source ORDER BY currency,source
+ `, JSON.stringify([site.id]), from, to, site.id, Number(wholeSite))
+
+ const totals = {browserReported: 0, confirmed: 0, unconfirmed: 0, serverOnly: 0}
+ const byCurrency = new Map<string, {currency: string; gross: number; refunds: number}>()
+ const sources: {source: string; currency: string; orders: number; net: number}[] = []
+ for (const outcome of outcomes) {
+  totals[outcome.status] += outcome.orders
+  if (!outcome.currency) continue
+  const {currency, gross, refunded} = outcome
+  const row = byCurrency.get(currency) ?? {currency, gross: 0, refunds: 0}
+  row.gross += gross
+  row.refunds += refunded
+  byCurrency.set(currency, row)
+  if (outcome.source !== null) {
+   sources.push({source: outcome.source, currency, orders: outcome.orders, net: (gross - refunded) / 10 ** minorDigits(currency)})
+  }
+ }
+ totals.browserReported = totals.confirmed + totals.unconfirmed
+ const revenue = [...byCurrency.values()].map(({currency, gross, refunds}) => {
+  const divisor = 10 ** minorDigits(currency)
+  return {currency, gross: gross / divisor, refunds: refunds / divisor, net: (gross - refunds) / divisor}
+ })
+ return {totals, revenue, sources}
+}
+
+type CheckoutReport = NonNullable<Awaited<ReturnType<typeof checkoutReport>>>
+export type CheckoutComparison = CheckoutReport & {previous: CheckoutReport | null}
+
+function compareRows<T>(current: T[], previous: T[], key: (row: T) => string) {
+ const now = new Map(current.map(row => [key(row), row]))
+ const then = new Map(previous.map(row => [key(row), row]))
+ return [...new Set([...now.keys(), ...then.keys()])].map(key => [now.get(key), then.get(key)] as const)
+}
+
+export function checkoutTables(report: CheckoutComparison) {
+ const {totals, revenue, sources, previous} = report
+ const checkoutCounts = (Object.keys(totals) as (keyof typeof totals)[]).map(status => ({
+  status, orders: totals[status], previousOrders: previous?.totals[status] ?? 0,
+ }))
+ const checkoutRevenue = compareRows(revenue, previous?.revenue ?? [], row => row.currency).map(([now, then]) => ({
+  currency: (now ?? then)!.currency, gross: now?.gross ?? 0, refunds: now?.refunds ?? 0, net: now?.net ?? 0,
+  previousGross: then?.gross ?? 0, previousRefunds: then?.refunds ?? 0, previousNet: then?.net ?? 0,
+ }))
+ const checkoutSources = compareRows(sources, previous?.sources ?? [], row => JSON.stringify([row.source, row.currency]))
+  .map(([now, then]) => ({
+   source: (now ?? then)!.source, currency: (now ?? then)!.currency, orders: now?.orders ?? 0, net: now?.net ?? 0,
+   previousOrders: then?.orders ?? 0, previousNet: then?.net ?? 0,
+  }))
+ return {checkoutCounts, checkoutRevenue, checkoutSources}
 }

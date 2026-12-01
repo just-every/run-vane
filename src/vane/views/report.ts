@@ -3,7 +3,7 @@ import { proxyCoverage } from './proxy-coverage'
 import { consentedPanel } from './consented'
 import { searchKeywords } from './search-keywords'
 import { importedReportsPanel } from './imported-reports'
-import { breakdown, change, changeHead, count, escape, field, operation, panel, shortDay, timeOfDay, usDay, usRange, zoneName } from './html'
+import { breakdown, change, changeHead, changeText, count, escape, field, money, operation, panel, shortDay, timeOfDay, usDay, usRange, zoneName } from './html'
 import { automaticTable, conversionTable, definition, dimensionTable, duration, pageTable, percent, searchPanel, visitTable } from './tables'
 import { storage } from '../privacy-signals'
 import { csvTables, tableTitle } from '../csv'
@@ -23,6 +23,7 @@ import { revenuePanel } from './revenue'
 import { experimentPanel } from './experiments'
 import { filterCell, type FilterLink } from './tables'
 import { locationTables } from './locations'
+import { checkoutTables, type CheckoutComparison } from '../ecommerce'
 
 
 // DASH-009: the range's annotations, with a form to add a note and, for its author or the owner, to delete one.
@@ -49,13 +50,39 @@ function explanationPanel(report: any): string {
 // API-002: each table of this report as CSV, for the same range, comparison, filters and segment.
 function csvPanel(data: ViewData, report: any): string {
   if (!data.site || data.rollup) return ''
-  const query = (table: string) => new URLSearchParams([['siteId', data.site.id], ['table', table], ['from', report.from], ['to', report.to], ['compare', report.compare], ...(report.compare === 'custom' ? [['compareFrom', report.previousFrom], ['compareTo', report.previousTo]] : []), ...(report.filterParams ?? []).map((f: string) => ['filter', f]), ...(report.segment ? [['segment', report.segment.id]] : []), ...(report.importedOff ? [['imported', 'off']] : [])] as [string, string][]).toString()
-  return panel('Download tables as CSV', `<ul class="vane-csv-links">${csvTables(report).map(table => `<li><a href="/api/vane/csv?${escape(query(table))}" data-csv="${escape(table)}" download>${escape(tableTitle(table))}</a></li>`).join('')}</ul><p><a href="/api/vane/site-zip?siteId=${escape(encodeURIComponent(data.site.id))}${report.importedOff?'&amp;imported=off':''}" data-site-zip download>Whole site as a ZIP of CSVs</a> (every date, in Plausible’s export layout).</p>`)
+  const query = (table: string) => new URLSearchParams([
+    ['siteId', data.site.id], ['table', table], ['from', report.from], ['to', report.to], ['compare', report.compare],
+    ...(report.compare === 'custom' ? [['compareFrom', report.previousFrom], ['compareTo', report.previousTo]] : []),
+    ...(report.weekdays ? [['weekdays', 'on']] : []),
+    ...(report.host ? [['host', report.host.value], ['hostOp', report.host.op]] : []),
+    ...(report.searchQuery ? [['searchQuery', report.searchQuery], ['searchProvider', report.searchProvider]] : []),
+    ...(report.filterParams ?? []).map((f: string) => ['filter', f]),
+    ...(report.segment ? [['segment', report.segment.id]] : []), ...(report.importedOff ? [['imported', 'off']] : []),
+  ] as [string, string][]).toString()
+  return panel('Download tables as CSV', `<ul class="vane-csv-links">${Object.keys(csvTables(report)).map(table => `<li><a href="/api/vane/csv?${escape(query(table))}" data-csv="${escape(table)}" download>${escape(tableTitle(table))}</a></li>`).join('')}</ul><p><a href="/api/vane/site-zip?siteId=${escape(encodeURIComponent(data.site.id))}${report.importedOff?'&amp;imported=off':''}" data-site-zip download>Whole site as a ZIP of CSVs</a> (every date, in Plausible’s export layout).</p>`)
 }
 
 // Each rail destination below the Overview is a group of the full report tables, reached by its anchor.
 const group = (id: string, title: string, lead: string, body: string) => `<section class="vane-group" id="${id}" aria-labelledby="${id}-title"><header class="vane-group-head"><h2 class="vane-group-title" id="${id}-title">${escape(title)}</h2>${lead ? `<p>${lead}</p>` : ''}</header>${body}</section>`
 export const REPORT_GROUPS = [['pages', 'Pages', 'pages'], ['sources', 'Sources', 'sources'], ['devices', 'Devices', 'devices'], ['goals', 'Goals', 'goals'], ['funnels', 'Funnels', 'funnels'], ['search', 'Site search', 'search'], ['notes', 'Notes and coverage', 'note', 'Coverage']] as const
+
+function checkoutPanel(report: CheckoutComparison | null): string {
+  if (!report) return ''
+  const {checkoutCounts, checkoutRevenue, checkoutSources} = checkoutTables(report)
+  const table = (label: string, headings: string[], cells: string, attribute: string) =>
+    `<div class="vane-table-scroll" role="region" aria-label="${label}" tabindex="0"><table ${attribute}><caption class="vane-sr-only">${label}</caption><thead><tr>${headings.map(name => `<th scope="col">${name}</th>`).join('')}</tr></thead><tbody>${cells}</tbody></table></div>`
+  const number = (value: string) => `<td class="vane-number">${value}</td>`
+  const countRow = (label: string, cells: string[]) => `<tr><th scope="row">${label}</th>${cells.join('')}</tr>`
+  const counts = table('Order counts', ['Period', 'Browser-reported', 'Confirmed', 'Unconfirmed', 'Server-only'],
+    countRow('Selected', checkoutCounts.map(row => number(count(row.orders))))
+    + countRow('Compared', checkoutCounts.map(row => number(count(row.previousOrders))))
+    + countRow('Change', checkoutCounts.map(row => change(row.orders, row.previousOrders))), 'data-checkout-counts')
+  const amounts = checkoutRevenue.length ? table('Checkout revenue', ['Currency', 'Gross revenue', 'Refunds', 'Net revenue', 'Compared net', 'Net change'],
+    checkoutRevenue.map(row => `<tr><th scope="row">${escape(row.currency)}</th>${[row.gross, row.refunds, row.net, row.previousNet].map(amount => number(money(amount, row.currency))).join('')}${number(changeText(row.net, row.previousNet, amount => money(amount, row.currency)))}</tr>`).join(''), 'data-checkout-revenue') : ''
+  const attributed = checkoutSources.length ? table('Matched orders by source', ['Source', 'Currency', 'Confirmed orders', 'Compared orders', 'Order change', 'Net revenue', 'Compared net'],
+    checkoutSources.map(row => `<tr><th scope="row">${escape(row.source)}</th><td>${escape(row.currency)}</td>${number(count(row.orders))}${number(count(row.previousOrders))}${change(row.orders, row.previousOrders)}${number(money(row.net, row.currency))}${number(money(row.previousNet, row.currency))}</tr>`).join(''), 'data-checkout-sources') : ''
+  return panel('Confirmed orders and refunds', `${counts}${amounts}${attributed}<p class="vane-help">Browser-reported orders include confirmed matches and unconfirmed purchases. Net revenue covers confirmed and server-only orders, after refunds, in each checkout currency. Server-only orders have no browser source and appear in the whole-site report. Comparisons use whole order days.</p>`)
+}
 
 export function reportPage(data: ViewData, heading: { title: string; eyebrow?: string } = { title: 'Overview' }): string {
   const report = data.report
@@ -64,19 +91,19 @@ export function reportPage(data: ViewData, heading: { title: string; eyebrow?: s
   const pageviews = Number(report.pageviews) || 0
   const goals = Number(report.goals) || 0
   // S1: US dates, the last day named (never the exclusive end), the zone by name; with today in the range, both periods to the same time.
-  const running = report.running ? `<p class="vane-help vane-so-far" role="note">Today is still running: every total and change counts to ${escape(timeOfDay(report.running.at, report.timeZone))}, and the compared period to the same time on ${escape(shortDay(report.running.thenDay))}.</p>` : ''
+  const running = report.running ? `<p class="vane-help vane-so-far" role="note">Today is still running: ${report.checkoutOrders ? 'traffic totals and changes count' : 'every total and change counts'} to ${escape(timeOfDay(report.running.at, report.timeZone))}, and the compared period to the same time on ${escape(shortDay(report.running.thenDay))}.</p>` : ''
   const period = `<p class="vane-subtitle">${escape(({ ...PERIODS, custom: 'Custom range' } as Record<string, string>)[report.period] ?? '')} · ${escape(usRange(report.from, report.to))} · ${escape(zoneName(report.timeZone))} · compared with ${escape(usRange(report.previousFrom, report.previousTo, report.previousFrom.slice(0, 4) !== report.from.slice(0, 4)))}${report.weekdays ? ', matching weekdays' : ''}</p>${running}`
   const summed = data.rollup ? ' (summed per site)' : ''
   const rolled = data.rollup ? `<p class="vane-notice" role="note" data-rollup-note>Visitors and visits are summed per site: one person who visits two of these sites counts once per site, because each site’s visitor hash includes its site ID. Pageviews, goal conversions and revenue are exact sums; bounce rate, visit duration and conversion rate are recomputed from the summed visits. <a href="/methodology#roll-ups">How roll-ups combine</a>${report.rollup?.split ? '. Tables are split by site: each row is one site’s own.' : ''}</p>` : ''
   const partial = '<p class="vane-help vane-partial" role="note">Every total below is partial: it counts what Vane observed, and how much traffic blockers, declined consent and sampling hid is not measured. See <a href="#coverage">Coverage and collection limits</a>.</p>'
   const importedSource=importedReportsPanel(report.importedReports??[]);
-  const quiet = !pageviews && !goals && !(report.importedReports?.length) ? '<p class="vane-notice" role="status">No recorded activity for this period. Counts will appear when eligible page loads arrive or supported history is imported.</p>' : ''
+  const quiet = !pageviews && !goals && !(report.importedReports?.length) && !report.checkoutOrders?.totals.serverOnly ? '<p class="vane-notice" role="status">No recorded activity for this period. Counts will appear when eligible page loads arrive or supported history is imported.</p>' : ''
   const explanation = `<p>${escape(usRange(report.from, report.to))} (${escape(zoneName(report.timeZone))}): ${count(pageviews)} accepted page ${pageviews === 1 ? 'load' : 'loads'}; ${escape(usRange(report.previousFrom, report.previousTo))}: ${count(report.previousPageviews)}${report.running ? `, both to ${escape(timeOfDay(report.running.at, report.timeZone))} on their last day` : ''}. ${escape(String(report.explanation ?? '').replace(/^.*?(?=Difference:)/, ''))}</p>`
   const overview = `${rangeBar(data, report)}${filterPanel(data, report)}<div class="vane-overview"><div class="vane-overview-main">${head(period)}${rolled}${quiet}${metricCards(report, summed)}${partial}${chartPanel(report, moreMetrics(report))}${shortTables(report, name => `#${name}`)}</div>${movedPanel(data, report)}</div>`
   const pages = `${breakdown('Pages', report.pages, filterBy(report, 'page'))}${hostTable(report.hostnames, report.host, filterBy(report, 'hostname'))}${panel('Pages, entries and exits', `<p class="vane-help">Each table counts its page loads: all of them, the first of each visit, or the last. Bounce rate, visit duration and conversion rate (visits with a goal) are over the visits those page loads belong to. Time on a page runs to the next page load of the visit, or on the last page to its last engagement ping; scroll depth comes from the page loads that sent a ping.${definition('time-on-page', 'Time on page')}${definition('scroll-depth', 'Scroll depth')}</p>`)}${pageTable('Top pages', report.topPages, report.group ? undefined : path => journeyLink(report, path, 'page'), report.group ? undefined : filterBy(report, 'page'))}${pageTable('Entry pages', report.entryPages, report.group ? undefined : path => journeyLink(report, path, 'entry'), report.group ? undefined : filterBy(report, 'entry'))}${journeyPanel(report)}${pageTable('Exit pages', report.exitPages, undefined, report.group ? undefined : filterBy(report, 'page'))}${perfPanel(report)}`
   const sources = `<div class="vane-breakdowns">${breakdown('Sources', report.sources, filterBy(report, 'source'))}${breakdown('Campaigns', report.campaigns, filterBy(report, 'utm_campaign'))}</div>${panel('Channels, sources and campaigns', '<p class="vane-help">Each visit counts under its first page load: its channel (published on the methodology page), source, referring page and UTM fields. Bounce rate, visit duration and conversion rate (visits with a goal) are over those visits.</p>')}${referrerPanel(report.sourceReferrers, data.site?.config?.sourceRules, filterBy(report, 'source'))}<div class="vane-breakdowns">${[['Channels', 'Channel', report.channels], ['Sources by visit', 'Source', report.sourceVisits], ['Referring pages', 'Referring page', report.referrers], ['UTM sources', 'utm_source', report.utmSources], ['UTM mediums', 'utm_medium', report.utmMediums], ['UTM campaigns', 'utm_campaign', report.utmCampaigns], ['UTM terms', 'utm_term', report.utmTerms], ['UTM contents', 'utm_content', report.utmContents]].map(([title, column, rows], i) => visitTable(title as string, column as string, rows as any[], filterBy(report, ['channel', 'source', 'referrer', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content'][i]!))).join('')}</div>${panel('Countries, regions and cities', '<p class="vane-help">Each visit counts under the location of its first page load, from Cloudflare’s location of the request; no IP address is stored.</p>')}${locationTables(report, dimension => filterBy(report, dimension), data.site?.id)}`
   const devices = `<div class="vane-breakdowns">${[['Devices', report.devices], ['Browsers', report.browsers], ['Browser versions', report.browserVersions], ['Operating systems', report.systems], ['Operating system versions', report.systemVersions], ['Screen sizes', report.screens]].map(([title, rows]) => dimensionTable(title, rows, filterBy(report, ({ Devices: 'device', Browsers: 'browser', 'Browser versions': 'browser_version', 'Operating systems': 'os', 'Operating system versions': 'os_version', 'Screen sizes': 'screen' } as Record<string, string>)[title]!))).join('')}</div>`
-  const goalsGroup = `${breakdown('Goals', report.goalBreakdown, filterBy(report, 'goal'))}${conversionTable(report.goalBreakdown, filterBy(report, 'goal'))}${revenuePanel(report, summed)}${customPanel(report)}${productPanel(report)}${automaticTable(report.automaticEvents, data.site?.config?.autoEvents)}${experimentPanel(report)}`
+  const goalsGroup = `${breakdown('Goals', report.goalBreakdown, filterBy(report, 'goal'))}${conversionTable(report.goalBreakdown, filterBy(report, 'goal'))}${revenuePanel(report, summed)}${checkoutPanel(report.checkoutOrders)}${customPanel(report)}${productPanel(report)}${automaticTable(report.automaticEvents, data.site?.config?.autoEvents)}${experimentPanel(report)}`
   const funnels = funnelPanel(report) || panel('Funnels', '<p class="vane-empty">No funnels yet. An owner or administrator adds them under Funnels in this site’s settings: 2 to 8 ordered steps within one visit.</p>')
   const search = searchPanel(report.siteSearch, data.site?.config?.searchParam, { term: filterBy(report, 'search'), page: filterBy(report, 'page') }) || panel('Site search', '<p class="vane-empty">Site search is off. Name the search query parameter, such as q, in this site’s settings to report what visitors search for.</p>')
   const notes = `${annotationsPanel(data, report)}<section class="vane-panel" id="explanation"><h2>Weekly explanation</h2>${explanation}${explanationPanel(report)}<p class="vane-help">The source, campaign, page and goal counts below are the evidence for this period. Changes in recorded activity alone do not establish why people acted.</p></section>${movementPanel(data)}${csvPanel(data, report)}${limits(data)}`

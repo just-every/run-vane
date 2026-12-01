@@ -1,4 +1,5 @@
 import { runGrowthBriefs } from './vane/agent/growth'
+import { checkoutWebhook } from './vane/checkout-webhook'
 import { evidenceDoor } from './vane/movement/evidence'
 import { securityFence } from './vane/security/routes'
 import { rawOperatorAuth } from './auth.server'
@@ -77,6 +78,8 @@ export default withDemo({
     const collected = await collector(request, env)
     if (collected) return collected
     if (proxied) return new Response(null, {status:404})
+    const checkout = await checkoutWebhook(request, runtimeBindings(env))
+    if (checkout) return checkout
     const evidence = await evidenceDoor(request, runtimeBindings(env))
     if (evidence) return evidence
     const annotated = await annotationDoor(request, runtimeBindings(env))

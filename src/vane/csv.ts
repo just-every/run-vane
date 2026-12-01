@@ -1,8 +1,12 @@
+import { checkoutTables, type CheckoutComparison } from './ecommerce'
+
 // API-002: every table of a report as CSV, read from the same report the dashboard renders, so each file has the
 // dashboard's figures for the same site, range, comparison, filters and segment. A table is any list of rows in the
 // report (breakdowns, pages, goals, the chart's series, annotations); its columns are the rows' plain fields.
-export function csvTables(report:Record<string,unknown>):string[] {
- return Object.entries(report).filter(([key,value])=>key!=='importedReports'&&Array.isArray(value)&&value.length>0&&value.every(row=>row!==null&&typeof row==='object'&&!Array.isArray(row))).map(([key])=>key)
+export function csvTables(report:Record<string,unknown>):Record<string,Record<string,unknown>[]> {
+ const checkout = report.checkoutOrders as CheckoutComparison | null
+ const tables = {...report, ...(checkout ? checkoutTables(checkout) : {})}
+ return Object.fromEntries(Object.entries(tables).filter(([key,value])=>key!=='importedReports'&&Array.isArray(value)&&value.length>0&&value.every(row=>row!==null&&typeof row==='object'&&!Array.isArray(row))))
 }
 export const tableTitle=(key:string)=>key.replace(/([A-Z])/g,' $1').replace(/^./,c=>c.toUpperCase())
 // RFC 4180 quoting; a text cell starting with =, +, - or @ gets a leading apostrophe so a spreadsheet never runs it.

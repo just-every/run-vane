@@ -27,10 +27,10 @@ export function textarea(label: string, name: string, value: unknown, help: stri
 }
 
 // DASH-008: a row's change against the compared period, absolute and in percent (none when it had nothing then).
-export function changeText(current: unknown, previous: unknown): string {
+export function changeText(current: unknown, previous: unknown, format = count): string {
   const now = Number(current) || 0, then = Number(previous) || 0, difference = now - then
   const percent = then ? `${difference > 0 ? '+' : ''}${((difference / then) * 100).toFixed(1)}%` : now ? 'new' : 'no change'
-  return `${difference > 0 ? '+' : ''}${count(difference)} (${percent})`
+  return `${difference > 0 ? '+' : ''}${format(difference)} (${percent})`
 }
 export const change = (current: unknown, previous: unknown) => `<td class="vane-number" data-change="${(Number(current) || 0) - (Number(previous) || 0)}">${changeText(current, previous)}</td>`
 // CONV-007/CONV-006: an amount in the currency it was recorded in, never converted here.

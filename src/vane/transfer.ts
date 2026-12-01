@@ -6,7 +6,7 @@ import { audit, auditStatement } from './audit'
 // It carries the site's own events, privacy-signal and exclusion counts, automatic events, deletion journal and
 // imported rows, chart annotations, saved segments and its US metro-name table (DASH-005). Daily salts never leave an installation, and an import's journal and undo stay
 // with the source installation's whole archive (ARCHIVE-001), so imported rows arrive settled.
-const TABLES=['vane_heat_layouts','vane_heat_pages','vane_heat_clicks','vane_import_sources','vane_import_day_choices','vane_import_cutovers','vane_cutover_scans','vane_bing_rows','vane_search_days','vane_search_rows','vane_events','vane_signals','vane_exclusions','vane_auto_events','vane_deletions','vane_import_events','vane_import_reports','vane_annotations','vane_segments','vane_custom_events','vane_event_props','vane_ecommerce_lines','vane_exposures','vane_metro_names','vane_metro_tables'] as const
+const TABLES=['vane_heat_layouts','vane_heat_pages','vane_heat_clicks','vane_import_sources','vane_import_day_choices','vane_import_cutovers','vane_cutover_scans','vane_bing_rows','vane_search_days','vane_search_rows','vane_events','vane_signals','vane_exclusions','vane_auto_events','vane_deletions','vane_import_events','vane_import_reports','vane_annotations','vane_segments','vane_custom_events','vane_checkout_orders','vane_event_props','vane_ecommerce_lines','vane_exposures','vane_metro_names','vane_metro_tables'] as const
 interface Payload { format:'vane-site/1'; exportedAt:number; site:Record<string,any>; tables:Record<string,Record<string,any>[]> }
 interface SiteArchive { payload:Payload; sha256:string }
 
@@ -27,6 +27,8 @@ export async function importSite(env:Env,actor:Actor,input:any) {
  insist(input?.payload?.format==='vane-site/1'&&input.payload.site&&input.payload.tables&&typeof input.sha256==='string','archive','Select a Vane site archive.');
  insist(await digest(JSON.stringify(input.payload))===input.sha256,'integrity','Archive integrity check failed.');
  const {site:value,tables,exportedAt}=input.payload as Payload,id=String(value.id);
+ insist(Object.keys(tables).every(name=>name==='vane_import_revisions'||(TABLES as readonly string[]).includes(name)),
+  'schema','This Vane release cannot import every table in the site archive.');
  cleanSite({...value,config:JSON.parse(value.config_json)});
  insist((await rows(env,'SELECT 1 FROM vane_sites WHERE id=? OR origin=?',id,value.origin)).length===0,'site_exists','This installation already has this site or its origin. Delete it first to replace it.',409);
  // A site deleted or erased here after the archive was made never comes back from it.
