@@ -247,7 +247,7 @@
       "executable": false
     },
     "docs/history.md": {
-      "sha256": "b904bf1d9308298d2cf96d780dddb69d3d09b4f209f850361a4576a96e5d8944",
+      "sha256": "f736e14799b9431d7c931e5644d30e7e5529ba58419e493ec3e78aa777a937ca",
       "executable": false
     },
     "docs/hosting-cost.md": {
@@ -4239,7 +4239,7 @@
       "executable": false
     },
     "src/vane/overview.ts": {
-      "sha256": "61baa00c85e3057454ef9b2cecfa16c0a1ca0e25400f51cb9f6698413e9f23d7",
+      "sha256": "54d3d9ead542f67699d9f41f11046af932a557d30ceb253ba1a89a1555f82283",
       "executable": false
     },
     "src/vane/paths.ts": {
@@ -4399,7 +4399,7 @@
       "executable": false
     },
     "src/vane/routes.ts": {
-      "sha256": "d6645e2d1855c54e4d914179bc03effa2b41c29bd052703672cb314e73f00b64",
+      "sha256": "2ec44437d4e721326e97309bf369bb72496be54cad8da50db0775ecc5377a90c",
       "executable": false
     },
     "src/vane/sealed.ts": {

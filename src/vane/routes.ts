@@ -143,12 +143,12 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
    if(path==='/api/vane/summary')return json(withoutPlaces(await createInsightsService(env,await site(env,url.searchParams.get('siteId')??''),clock(),range).list()));
    // API-002: one report table as CSV, with the dashboard's range, comparison, filters and segment.
    if(path==='/api/vane/csv'){const value=await site(env,url.searchParams.get('siteId')??''),report=await createInsightsService(env,value,clock(),range).list() as Record<string,any>,table=url.searchParams.get('table')??'';insist(csvTables(report).includes(table),'table','Choose one of the report’s tables.',404);return new Response(toCsv(report[table]),{headers:{...headers,'content-type':'text/csv; charset=utf-8','content-disposition':`attachment; filename="vane-${value.id}-${table}-${report.from}-${report.to}.csv"`}})}
-   // API-002: the whole site as a ZIP of CSVs in Plausible's export layout, for anyone who may open the site.
    if(path==='/api/vane/sites.csv'){
     const visible=searchSites((await sites(env)).filter(s=>open(s.id)),url.searchParams.get('q'));
     const data=visible.map(s=>({id:s.id,name:s.name,origin:s.origin,category:s.config.category??''}));
     return new Response(data.length?toCsv(data):'id,name,origin,category\r\n',{headers:{...headers,'content-type':'text/csv; charset=utf-8','content-disposition':'attachment; filename="vane-sites.csv"'}});
    }
+   // API-002: the whole site as a ZIP of CSVs in Plausible's export layout, for anyone who may open the site.
    if(path==='/api/vane/site-zip'){const value=await site(env,url.searchParams.get('siteId')??''),file=await siteZip(env,value,clock(),range.imported!=='off');return new Response(file.bytes,{headers:{...headers,'content-type':'application/zip','content-disposition':`attachment; filename="${file.name}"`}})}
    if(path==='/api/vane/realtime'){const live=await realtime(env,await site(env,url.searchParams.get('siteId')??''),clock());return json({...live,metros:live.metros.map(({place,...row})=>row)})}
    if(path==='/api/vane/inventory'){const id=url.searchParams.get('siteId')??'',value=await site(env,id),connected=Boolean((await rows(env,'SELECT 1 FROM vane_search_connections WHERE site_id=?',id)).length);const bingConnected=Boolean((await rows(env,'SELECT 1 FROM vane_bing_connections WHERE site_id=?',id)).length);return json(inventory(value,connected,bingConnected,[...new Set((await chat.connections(env,id)).map(c=>c.provider))]));}

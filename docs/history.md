@@ -158,6 +158,11 @@ rer dev --stop
 rer export --output /absolute/private/vane-installation.rer
 ```
 
+If the pinned runner reports `SyntaxError` during shutdown, check that the
+source health URL has stopped responding, then run export. If it still
+responds, stop the foreground listener with Ctrl-C or retry the stop command.
+The export still checks its own local state lock.
+
 In the empty destination checkout, install dependencies and import before
 running setup. Run setup with the archived owner's mailbox to establish local
 private configuration, and sign in again.

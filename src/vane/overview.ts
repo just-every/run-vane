@@ -6,8 +6,8 @@ import { annotationsFor } from './annotations'
 import { healthOf } from './tracking-health'
 // DASH-010: the sites list shows each site's unique visitors for a preset range in the site's own time zone, the change
 // from the previous period of the same length, and a sparkline of the chart's buckets for that range. It sorts by name,
-// by visitors (most first) or by change (the largest absolute increase first), and a search keeps the sites whose name
-// or origin contains the text, ignoring case. With today in the range, the previous period stops at the same moment of its matching day (DASH-008).
+// by visitors (most first) or by change (the largest absolute increase first), and searches name, origin and category
+// without regard to case. With today in the range, the previous period stops at the same moment of its matching day (DASH-008).
 // ALERT-002: each site's row carries its tracking-health line (its goals tracking and when the daily check ran).
 export const SORTS={added:'Date added',name:'Name',visitors:'Visitors',change:'Change'} as const
 export function searchSites<T extends Site>(list:T[],search:string|null|undefined):T[] {
