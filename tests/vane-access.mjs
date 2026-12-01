@@ -72,9 +72,15 @@ test('Umami dry run retains no raw identifiers; exact reviewed import is idempot
  const undone=await a.post('/api/vane/import-undo',{siteId:id,jobId:first.applied.job.id},a.owner);assert.equal(undone.status,200,await undone.clone().text());assert.equal((await a.archive()).payload.tables.vane_import_events.length,0)
 })
 test('complete history restores atomically into an empty installation, rejects corruption and preserves import undo',async t=>{
- const a=await withApp(t),b=await withApp(t),id=await a.addSite({signalCounter:true});await a.collect(a.event(id));assert.equal((await a.post('/api/vane/signal/'+id,undefined,'',{origin:'https://fern.example'})).status,202);const imported=await movein(a,id),archive=await a.archive()
+ const a=await withApp(t),b=await withApp(t),id=await a.addSite({signalCounter:true});await a.collect(a.event(id));assert.equal((await a.post('/api/vane/signal/'+id,undefined,'',{origin:'https://fern.example'})).status,202)
+ assert.equal((await a.form({operation:'tracking-outage.record',siteId:id,start:'2026-10-13T19:12',end:'2026-10-13T20:05'},a.owner)).status,303)
+ const imported=await movein(a,id),archive=await a.archive()
+ assert.equal(archive.payload.tables.vane_tracking_outages.length,1)
  const before=await b.dump(),corrupt=structuredClone(archive);corrupt.payload.tables.vane_events[0].path='/changed'
  assert.equal((await b.post('/api/vane/restore',{archive:corrupt},b.owner)).status,400)
+ const invalid=structuredClone(archive);invalid.payload.tables.vane_tracking_outages[0].end_at=9e15
+ invalid.sha256=createHash('sha256').update(JSON.stringify(invalid.payload)).digest('hex')
+ assert.equal((await b.post('/api/vane/restore',{archive:invalid},b.owner)).status,400)
  assert.deepEqual(await b.dump(),before,'a corrupt restore changes no row in any destination table')
  const result=await b.post('/api/vane/restore',{archive},b.owner);assert.equal(result.status,200,await result.clone().text())
  const restored=await b.archive(),expected=structuredClone(archive.payload.tables)
@@ -90,9 +96,11 @@ test('complete history restores atomically into an empty installation, rejects c
  assert.equal((await b.post('/api/vane/restore',{archive},b.owner)).status,409)
  const undone=await b.post('/api/vane/import-undo',{siteId:id,jobId:imported.applied.job.id},b.owner);assert.equal(undone.status,200,await undone.clone().text())
  assert.equal((await b.archive()).payload.tables.vane_import_events.length,0)
- const legacy=await withApp(t),earlier=structuredClone(archive);delete earlier.payload.tables.vane_signals;delete earlier.payload.tables.vane_audit;earlier.sha256=createHash('sha256').update(JSON.stringify(earlier.payload)).digest('hex')
+ const legacy=await withApp(t),earlier=structuredClone(archive);delete earlier.payload.tables.vane_signals;delete earlier.payload.tables.vane_audit;delete earlier.payload.tables.vane_tracking_outages;earlier.sha256=createHash('sha256').update(JSON.stringify(earlier.payload)).digest('hex')
  assert.equal((await legacy.post('/api/vane/restore',{archive:earlier},legacy.owner)).status,200)
- assert.deepEqual((await legacy.archive()).payload.tables.vane_events,archive.payload.tables.vane_events)
+ const legacyTables=(await legacy.archive()).payload.tables
+ assert.deepEqual(legacyTables.vane_events,archive.payload.tables.vane_events)
+ assert.deepEqual(legacyTables.vane_tracking_outages,[])
 })
 test('owner erasure removes live and imported custody and later journals fence old backups',async t=>{
  const a=await withApp(t),b=await withApp(t),id=await a.addSite();await a.collect(a.event(id));await movein(a,id);const old=await a.archive()

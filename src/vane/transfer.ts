@@ -2,11 +2,13 @@ import { RAW_COLUMNS } from './raw'
 import { atomic, digest, insist, role, rows, statement, type Actor, type Env } from './core'
 import { cleanSite } from './privacy'
 import { audit, auditStatement } from './audit'
+import { validateArchivedTrackingOutage } from './archive'
 // SITE-001: a site archive moves one site, its settings and its history to another installation.
 // It carries the site's own events, privacy-signal and exclusion counts, automatic events, deletion journal and
-// imported rows, chart annotations, saved segments and its US metro-name table (DASH-005). Daily salts never leave an installation, and an import's journal and undo stay
+// imported rows, chart annotations, tracking outages, saved segments and its US metro-name table (DASH-005). Daily salts never leave an installation, and an import's journal and undo stay
 // with the source installation's whole archive (ARCHIVE-001), so imported rows arrive settled.
 const TABLES=['vane_heat_layouts','vane_heat_pages','vane_heat_clicks','vane_import_sources','vane_import_day_choices','vane_import_cutovers','vane_cutover_scans','vane_bing_rows','vane_search_days','vane_search_rows','vane_events','vane_signals','vane_exclusions','vane_auto_events','vane_deletions','vane_import_events','vane_import_reports','vane_annotations','vane_tracking_outages','vane_segments','vane_custom_events','vane_event_props','vane_ecommerce_lines','vane_exposures','vane_metro_names','vane_metro_tables'] as const
+const ARCHIVE_TABLES: readonly string[] = [...TABLES, 'vane_import_revisions']
 interface Payload { format:'vane-site/1'; exportedAt:number; site:Record<string,any>; tables:Record<string,Record<string,any>[]> }
 interface SiteArchive { payload:Payload; sha256:string }
 
@@ -27,13 +29,14 @@ export async function importSite(env:Env,actor:Actor,input:any) {
  insist(input?.payload?.format==='vane-site/1'&&input.payload.site&&input.payload.tables&&typeof input.sha256==='string','archive','Select a Vane site archive.');
  insist(await digest(JSON.stringify(input.payload))===input.sha256,'integrity','Archive integrity check failed.');
  const {site:value,tables,exportedAt}=input.payload as Payload,id=String(value.id);
+ insist(Object.keys(tables).every(name=>ARCHIVE_TABLES.includes(name)),'schema','Site archive includes tables unsupported by this Vane release.');
  cleanSite({...value,config:JSON.parse(value.config_json)});
  insist((await rows(env,'SELECT 1 FROM vane_sites WHERE id=? OR origin=?',id,value.origin)).length===0,'site_exists','This installation already has this site or its origin. Delete it first to replace it.',409);
  // A site deleted or erased here after the archive was made never comes back from it.
  insist((await rows(env,'SELECT 1 FROM vane_deletions WHERE site_id=? AND at>=?',id,Number(exportedAt))).length===0,'erased_history','This archive predates a deletion of this site here. Transfer a newer archive.',409);
  const events=new Set([...(tables.vane_import_events??[]),...(tables.vane_import_reports??[])].map(row=>row.id)),inserts:D1PreparedStatement[]=[statement(env,'INSERT INTO vane_guard(value) SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM vane_sites WHERE id=? OR origin=?) THEN 1 ELSE 0 END',id,value.origin)];
  let count=0;
- for(const name of ['vane_sites',...TABLES,'vane_import_revisions']) {
+ for(const name of ['vane_sites',...ARCHIVE_TABLES]) {
   const records=name==='vane_sites'?[value]:tables[name]??[];insist(Array.isArray(records),'archive','Invalid archive table.');
   // Site archives from earlier releases carried an always-empty per-event metro_name (DASH-005).
   if(name==='vane_events')for(const record of records)if(record&&typeof record==='object')delete record.metro_name;
@@ -41,6 +44,7 @@ export async function importSite(env:Env,actor:Actor,input:any) {
   for(const record of records) {
    insist(record&&typeof record==='object'&&Object.keys(record).every(c=>columns.includes(c))&&Object.values(record).every(v=>v===null||['string','number'].includes(typeof v)),'columns','Archive contains an invalid record.');
    insist(name==='vane_sites'?true:name==='vane_import_revisions'?events.has(record.event_id):record.site_id===id,'columns','Archive rows must all belong to its site.');
+   if(name==='vane_tracking_outages')validateArchivedTrackingOutage(record);
    insist(++count<=50000,'size','Use rer export/import for sites with more than 50,000 history rows.',413);
    const keys=Object.keys(record);
    inserts.push(statement(env,`INSERT ${name==='vane_deletions'?'OR IGNORE ':''}INTO "${name}" (${keys.map(c=>'"'+c+'"').join(',')}) VALUES(${keys.map(()=>'?').join(',')})`,...keys.map(c=>record[c])));

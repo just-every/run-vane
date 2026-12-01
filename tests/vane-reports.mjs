@@ -215,13 +215,24 @@ test('SITE-001 a site with apex and www origins counts both, changes time zone a
  assert.deepEqual([(await config(a)).currency,(await config(a)).timeZone],['USD','America/Chicago'])
  assert.match(await (await get(a,`/app/sites/${id}?section=settings`)).text(),/name="currency"[^>]*value="USD"/)
  // Transfer: the site archive carries settings, native and imported history into another installation.
+ assert.equal((await a.form({operation:'tracking-outage.record',siteId:id,start:'2026-10-13T19:12',end:'2026-10-13T20:05'},a.owner)).status,303)
  const admin=await a.invite('admin@example.test','admin'),member=await a.invite('member@example.test','member')
  for(const person of [admin,member])assert.equal((await a.request('/api/vane/export?siteId='+id,{headers:{cookie:person}})).status,403)
  const response=await get(a,'/api/vane/export?siteId='+id);assert.equal(response.status,200);const archive=await response.json()
  assert.equal((await b.post('/api/vane/site-import',{archive},(await b.invite('admin@example.test','admin')))).status,403)
  const corrupt=structuredClone(archive);corrupt.payload.tables.vane_events[0].path='/changed'
  assert.equal((await b.post('/api/vane/site-import',{archive:corrupt},b.owner)).status,400)
+ for(const change of [tables=>{tables.vane_tracking_outages[0].end_at=9e15},tables=>{tables.vane_tracking_outages[0].site_id='another-site'},tables=>{tables.vane_unknown=[{id:'new-field'}]}]){
+  const invalid=structuredClone(archive);change(invalid.payload.tables)
+  invalid.sha256=createHash('sha256').update(JSON.stringify(invalid.payload)).digest('hex')
+  assert.equal((await b.post('/api/vane/site-import',{archive:invalid},b.owner)).status,400)
+ }
  assert.equal((await b.post('/api/vane/site-import',{archive},b.owner)).status,201)
+ const reexported=await (await get(b,'/api/vane/export?siteId='+id)).json()
+ assert.equal(archive.payload.tables.vane_tracking_outages.length,1)
+ assert.deepEqual(reexported.payload.site,archive.payload.site)
+ const sortedRows=rows=>rows.map(row=>JSON.stringify(Object.entries(row).sort(([a],[b])=>a.localeCompare(b)))).sort()
+ for(const [name,rows] of Object.entries(archive.payload.tables))assert.deepEqual(sortedRows(reexported.payload.tables[name]),sortedRows(rows),name)
  const moved=await summary(b),after=await summary(a);assert.deepEqual([moved.pageviews,moved.imported,moved.goals],[after.pageviews,after.imported,after.goals])
  assert.ok(archive.payload.tables.vane_import_events.length>0);assert.deepEqual((await b.dump()).vane_import_events,archive.payload.tables.vane_import_events)
  assert.deepEqual(await config(b),await config(a))
@@ -492,13 +503,24 @@ test('COVERAGE-001 an owner-recorded outage breaks the hourly goal chart between
  const report=await summary(id)
  assert.deepEqual(byHour(report),[2,null,null,3,0])
  assert.equal(report.goals,6,'a gap preserves the conversions that actually arrived')
- assert.deepEqual(byHour(await summary(other)),[0,0,0,0,0],'another site does not inherit the outage')
+ const otherReport=await summary(other)
+ assert.deepEqual(byHour(otherReport),[0,0,0,0,0],'another site does not inherit the outage')
+ assert.equal(otherReport.trackingOutages,undefined)
  const archive=await (await a.request(`/api/vane/export?siteId=${id}`,owner)).json()
  assert.deepEqual(archive.payload.tables.vane_tracking_outages.map(outage=>[outage.site_id,outage.start_at,outage.end_at]),[
   [id,Date.parse('2026-10-13T19:12Z'),Date.parse('2026-10-13T20:05Z')],
  ])
  const compared=await summary(id,'from=2026-10-14&to=2026-10-15&interval=hour')
  assert.deepEqual(compared.previousSeries.slice(13,18).map(bucket=>bucket.conversions),[2,null,null,3,0])
+
+ await page.goto(a.origin+`/app/sites/${id}?section=report&${range.replace('interval=hour','interval=day')}`)
+ assert.match(await page.getByRole('list',{name:'Tracking outages'}).innerText(),/Coverage gap.*2:12 PM CDT.*3:05 PM CDT/)
+ assert.equal(await page.locator('.vane-chart-outage').count(),0)
+ assert.equal(await page.locator('.vane-chart-point').getAttribute('data-value'),'6','a daily chart keeps the recorded total alongside the outage note')
+
+ const outageId=archive.payload.tables.vane_tracking_outages[0].id
+ assert.equal((await a.form({operation:'tracking-outage.remove',siteId:other,id:outageId},a.owner)).status,400)
+ assert.deepEqual(byHour(await summary(id)),[2,null,null,3,0],'a removal under another site cannot change the original site')
 
  await page.goto(a.origin+`/app/sites/${id}?section=settings`)
  await submit(/Remove tracking outage/)
@@ -510,6 +532,8 @@ test('COVERAGE-001 the outage action requires a signed-in site owner and valid i
  const a=await withApp(t),id=await a.addSite(),admin=await a.invite('admin@example.test','admin')
  const form={operation:'tracking-outage.record',siteId:id,start:'2026-10-13T19:12',end:'2026-10-13T20:05'}
  for(const [cookie,status] of [['',401],[admin,403]])assert.equal((await a.form(form,cookie)).status,status)
+ const foreign=await a.request('/app/action',{method:'POST',headers:{cookie:a.owner,origin:'https://foreign.example','content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams(form)})
+ assert.equal(foreign.status,403)
  for(const input of [{start:form.end},{end:'2026-10-13T18:00'},{start:'2026-02-30T19:12'},{start:'2026-10-13T19:12Z'}]){
   assert.equal((await a.form({...form,...input},a.owner)).status,400,JSON.stringify(input))
  }

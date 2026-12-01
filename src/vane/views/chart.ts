@@ -58,7 +58,8 @@ export function chartPanel(report: any, companions = ''): string {
   const bands = metric === 'conversions' ? gaps(buckets) + gaps(before, true) : ''
   const coverageNotes = (outages: TrackingOutage[] = [], compared = false) => outages.map(outage =>
     `<li><strong>${COVERAGE_GAP}${compared ? ' (compared period)' : ''}</strong> · ${escape(outageRange(outage, report.timeZone))}</li>`).join('')
-  const coverage = bands ? `<ul class="vane-chart-coverage" id="vane-chart-coverage" aria-label="Tracking outages">${coverageNotes(report.trackingOutages)}${coverageNotes(report.previousTrackingOutages, true)}</ul>` : ''
+  const outageNotes = coverageNotes(report.trackingOutages) + coverageNotes(report.previousTrackingOutages, true)
+  const coverage = outageNotes ? `<ul class="vane-chart-coverage" id="vane-chart-coverage" aria-label="Tracking outages">${outageNotes}</ul>` : ''
   // Missing coverage, bounce rate or duration breaks the relevant line.
   const runs = (series: (number | null)[]) => { const all: [number, number][][] = [[]]; series.forEach((v, i) => v === null ? all.push([]) : all[all.length - 1]!.push([x(i), y(v)])); return all.filter(r => r.length) }
   const points = (run: [number, number][]) => run.map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`).join(' ')

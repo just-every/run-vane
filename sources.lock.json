@@ -3755,7 +3755,7 @@
       "executable": false
     },
     "src/vane/archive.ts": {
-      "sha256": "1d4bc920c1d8d4d776f2b76b4f161d41e01836d1c17a04087687ef01537c9389",
+      "sha256": "b98c692a99d7f8c9fa1ada527bbc3bc1fa81af285f4db0119da25561b89a9848",
       "executable": false
     },
     "src/vane/ask/answer.ts": {
@@ -4371,7 +4371,7 @@
       "executable": false
     },
     "src/vane/reports.ts": {
-      "sha256": "dbaf6f20decb90f7318ef93698b990190572fe76a227bdfb4680f6ecb6057a3c",
+      "sha256": "ed0f4e949b2e8e6a4e6e6e8dbfe19af5d61976bf5160aa8c6f3886f04baaa7f4",
       "executable": false
     },
     "src/vane/retention.ts": {
@@ -4535,7 +4535,7 @@
       "executable": false
     },
     "src/vane/transfer.ts": {
-      "sha256": "af6178a37e876a626f1aabac86016e39a640deb89504633497e6e49071f857a9",
+      "sha256": "b03a7c943cbba4fd38acb61e7334c9178fa0ee7a6c90d8f42670715ef70880ae",
       "executable": false
     },
     "src/vane/views/agency.ts": {
@@ -4563,7 +4563,7 @@
       "executable": false
     },
     "src/vane/views/chart.ts": {
-      "sha256": "4d3738ef8f282f6debc80972dce009f6958623d2ea1d3bbc20cda756b5c01fe3",
+      "sha256": "3e409e7b26789d13f5b5cc110e48f08186ad6e9bfb851748dd0f15996b11e6c0",
       "executable": false
     },
     "src/vane/views/chat-settings.ts": {
@@ -5059,7 +5059,7 @@
       "executable": false
     },
     "tests/vane-access.mjs": {
-      "sha256": "954d72e12404e7db0bfa1159e7c03213411fa741ccd6b889cc2435be0ff195bd",
+      "sha256": "1b8db98b9e3677e7db9ca07c85df21ecf902649caf0d4afbb559ca44846a38cb",
       "executable": false
     },
     "tests/vane-alerts.mjs": {
@@ -5087,7 +5087,7 @@
       "executable": false
     },
     "tests/vane-reports.mjs": {
-      "sha256": "795f0f0877ea844e68f93b9c7c7b5ac7a3ed7f968b7bc6b6ba0527642b6ccc78",
+      "sha256": "437811e596ef418fdafca44af8171c1b96f1fd922873c493617f1af746ae8d62",
       "executable": false
     },
     "tests/vane-team-and-exports.mjs": {

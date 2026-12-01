@@ -92,10 +92,9 @@ export function createInsightsService(env:Env,value:Site,now=clock(),range?:{fro
   const seriesFor=(from:string,to:string,interval:Interval,set:string,events:string,revenue='NULL')=>events==='vane_events'&&interval!=='hour'?analyticsReportSeries(env,analyticalRange(from,to),interval,timeZone,revenue,!importedOff):timeSeries(env,scope,from,to,interval,timeZone,set,events,revenue);
   // COVERAGE-001: a partly tracked hour has no reliable conversion count. Each compared range uses its own real hours.
   const chartSeriesFor=async(from:string,to:string,set:string,events:string,through?:number)=>{
-   const series=seriesFor(from,to,interval,set,events,converted);
-   if(interval!=='hour')return {buckets:await series,outages:[]};
    const start=localMidnight(from,timeZone),end=Math.min(localMidnight(to,timeZone),through===undefined?Infinity:through+1);
-   const [buckets,outages]=await Promise.all([series,trackingOutagesFor(env,scope,start,end)]);
+   const [buckets,outages]=await Promise.all([seriesFor(from,to,interval,set,events,converted),trackingOutagesFor(env,scope,start,end)]);
+   if(interval!=='hour'||!outages.length)return {buckets,outages};
    return {outages,buckets:buckets.map(bucket=>{
     const at=start+Number(bucket.key)*3600000;
     return at<end&&outages.some(outage=>outage.start_at<at+3600000&&outage.end_at>at)?{...bucket,conversions:null}:bucket;
