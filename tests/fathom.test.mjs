@@ -38,6 +38,8 @@ test('IMPORT-004 Fathom CSV previews source totals, prepares named goals for app
     { ...document, breakdown: breakdown.replace('/pricing', '/checkout/private%40example.test') },
     { ...document, events: events.replace('4999', '49.99') },
     { ...document, events: events + '\n2026-10-01,Purchase,2,2,4999,USD' },
+    { ...document, events: 'Date,Completions,Event Name\n2026-10-01,2,"Unclosed' },
+    { ...document, breakdown: breakdown + '\n' + breakdown.split('\n')[1].replace('private-path', 'another-path') },
   ]) assert.equal((await preview(bad)).status, 400)
 
   const response = await preview(document)
@@ -58,10 +60,27 @@ test('IMPORT-004 Fathom CSV previews source totals, prepares named goals for app
   assert.equal((await preview(forged)).status, 400)
   const dashboard = { format: document.format, events: 'Event Name,Completions,Value\nPurchase,2,4999', currency: 'CAD', valueUnit: 'cents' }
   assert.equal((await preview(dashboard)).status, 400, 'a dashboard CSV needs its source date')
-  const singleDay = await preview({ ...dashboard, day: from })
+  assert.equal((await preview({ ...dashboard, day: from, currency: '' })).status, 400, 'a value needs its source currency')
+  const singleDay = await preview({
+    ...dashboard, day: from,
+    traffic: 'Site Visitors,Pageviews,Bounce Rate,Avg Time on Site\n12,18,27.5%,34.25',
+    breakdown: 'Entry Page,Referrer URL,Device Type,Pageviews\n/pricing,https://news.example/article,Mobile,17',
+    events: dashboard.events + '\nNewsletter,12,0',
+  })
   assert.equal(singleDay.status, 200, await singleDay.clone().text())
-  const [dashboardRow] = (await singleDay.json()).aggregates
+  const dashboardRows = (await singleDay.json()).aggregates
+  const dashboardRow = dashboardRows.find(row => row.dimensions.event_name === 'Purchase')
   assert.deepEqual([dashboardRow.day, dashboardRow.metrics.revenue, dashboardRow.dimensions.currency], [from, 49.99, 'CAD'])
+  const zero = dashboardRows.find(row => row.dimensions.event_name === 'Newsletter')
+  assert.equal(zero.metrics.revenue, 0)
+  assert.equal(zero.definitions[0].kind, 'event')
+  assert.deepEqual(dashboardRows.find(row => row.report === 'Fathom.traffic').metrics,
+    { visitors: 12, pageviews: 18, bounce_rate: 27.5, avg_time_on_site: 34.25 })
+  assert.deepEqual(dashboardRows.find(row => row.report === 'Fathom.breakdown').dimensions,
+    { entry_page: '/pricing', referrer: 'news.example', device_type: 'Mobile' })
+  const explicitZero = await preview({ format: document.format, events: 'Date,Event Name,Completions,_value,Currency\n2026-10-01,Free order,1,0,CAD' })
+  assert.equal(explicitZero.status, 200, await explicitZero.clone().text())
+  assert.equal((await explicitZero.json()).aggregates[0].definitions[0].kind, 'revenue')
   const upload = { siteId, document: reviewed.carry, fingerprint: reviewed.fingerprint }
   const apply = (input = upload) => app.post('/api/vane/import-apply', input, app.owner)
   assert.equal((await apply({ ...upload, siteId: otherSite })).status, 409, 'review is bound to the selected site')
@@ -73,6 +92,7 @@ test('IMPORT-004 Fathom CSV previews source totals, prepares named goals for app
   }))
   const page = await context.newPage()
   await page.goto(history)
+  assert.equal(await page.getByLabel('Source currency for event values without a currency column').inputValue(), '')
   for (const [label, csv] of [['traffic', traffic], ['traffic breakdown', breakdown], ['events', events]]) {
     await page.getByLabel(`Fathom ${label} CSV`, { exact: true }).setInputFiles({
       name: `${label}.csv`, mimeType: 'text/csv', buffer: Buffer.from(csv),
@@ -111,6 +131,7 @@ test('IMPORT-004 Fathom CSV previews source totals, prepares named goals for app
   assert.equal(journal.job.state, 'completed')
   assert.equal(journal.provenance.length, 7)
   assert.equal(journal.approval.fingerprint, reviewed.fingerprint)
+  assert.equal((await app.request(`/api/vane/import-journal?siteId=${otherSite}&jobId=${job.id}`, owner)).status, 404)
 
   const recovered = async () => (await app.request(`/api/vane/import-definitions?siteId=${siteId}`, owner)).json()
   assert.deepEqual((await recovered()).map(d => [d.name, d.kind, d.currency, d.importedConversions]).sort(), [

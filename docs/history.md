@@ -21,17 +21,28 @@ Upload the reports you want to move.
 | Pageviews, traffic breakdown | Pageviews and the dimensions to keep, such as Page, Referrer, UTM Campaign, Country, Browser or Device Type |
 | Events | Event Name and Completions, plus Unique Completions and values when available |
 
-You can review up to 500 report rows at once. For an undated single-day
-dashboard CSV, enter its source date. Event values in `_value` or a cents
-column are divided by 100. For a plain Value or Revenue column, choose the
-units used in the CSV. Supply the source currency if the CSV has no currency column.
-When currencies vary by event, include the currency with each valued event
-or review separate CSVs by currency.
+You can review up to 500 report rows at once. For larger exports, upload
+shorter date ranges or separate reports. Use the same cut-over date for the
+whole migration if the uploads include any of the same rows.
+
+For a dashboard download, unzip the files and upload `Summary.csv` as traffic,
+`Events.csv` as events, or one breakdown CSV at a time. Export a single day and
+enter its source date for undated files. If a file has an unsupported column,
+Vane refuses the file and leaves history untouched.
+
+Values in `_value` or a cents column are divided by 100. For a plain Value or
+Revenue column, select the units used in the CSV. Enter the Fathom source
+currency if the CSV has monetary values without a currency. If currencies vary
+by event, include the currency in each row or review separate CSVs by currency.
+A plain zero with no row currency stays visible as zero. By itself it does not
+establish that the event is a revenue goal.
 
 Check the totals and separate breakdowns, then apply the reviewed import.
 The visitor total sums Fathom's daily visitor counts. Vane retains Fathom's
 aggregates separately from live metrics and keeps only the hostname from
-referrer URLs. In **Recovered definitions**, prepare a goal under each
+referrer URLs. A preview that contains multiple referrer rows that would map to
+the same hostname and dimensions is refused rather than combining visitor counts
+or rates. In **Recovered definitions**, prepare a goal under each
 source event's name. Events with recorded values are eligible for revenue
 goals. The owner approves those settings in **Approvals**. **Undo import**
 removes the source history and keeps any separately approved settings.
