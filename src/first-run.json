@@ -1,6 +1,6 @@
 {
   "opens": "Your sites, counting the company's website from its first page view",
   "takes": {
-    "website": { "label": "website to count" }
+    "website": { "label": "website to count", "optional": true }
   }
 }
