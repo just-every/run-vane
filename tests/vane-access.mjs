@@ -167,9 +167,13 @@ test('LOBBY-001 a fresh installation keeps its themed Lobby, first-run setup, em
  const {name:brand}=JSON.parse(await readFile(new URL('../src/branding.json',import.meta.url),'utf8'))
  for(const path of ['/','/app']){
   assert.equal((await page.goto(a.origin+path,{waitUntil:'networkidle'})).status(),200,path)
-  const title=await page.title()
-  if(path==='/')assert.equal(title,`${brand} · ${brand}`,path)
-  else assert.ok(title.includes('Sites'),path)
+  if(path==='/'){
+   assert.ok(await page.getByRole('heading',{name:brand,level:1,exact:true}).isVisible(),'Lobby displays the configured brand')
+   assert.ok(await page.locator('main a[href^="/signin"]').isVisible(),'Lobby leads to sign-in')
+  }else{
+   const siteForm=page.locator('main form[action="/app/action"]').filter({has:page.locator('input[name="operation"][value="site.prepare"]')})
+   assert.ok(await siteForm.locator('input[name="origin"]').isVisible(),'the owner can enter a site origin')
+  }
   assert.notEqual(await page.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue('--rer-page').trim()),'',`${path} carries the shared theme tokens`)
   assert.equal(await page.evaluate(()=>/Juniper|4,812|21,640|9,312\.00/.test(document.body.innerText)),false,path)
  }
