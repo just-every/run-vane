@@ -1539,7 +1539,7 @@
       "executable": false
     },
     "src/first-run.json": {
-      "sha256": "f70946d2bc5641be22642709e48b4d3f641a74fd67639faaf1456e17325e45f1",
+      "sha256": "9619a31cbfbf3ebd590e0b41de23a7c5bc6c081e1dfa18ac73186b019d1f9ec4",
       "executable": false
     },
     "src/foundation/runtime/icon-head.ts": {
