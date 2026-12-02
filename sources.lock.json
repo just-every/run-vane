@@ -1155,7 +1155,7 @@
       "executable": false
     },
     "README.md": {
-      "sha256": "2e8f41146d83924dfb19d02ed0f27b92b205f73fe3bc1d9c9ea716f1501d4261",
+      "sha256": "328fd4f1f77a638da56646b285f0db97049edc08578555f0818284a92c6e8311",
       "executable": false
     },
     "RELEASE.json": {
@@ -1407,7 +1407,7 @@
       "executable": false
     },
     "seed.json": {
-      "sha256": "49d05dad57a2f4b1fe00bf1334d0a5f29fcb53f0c3fd27c11c99a76dc4f3ff53",
+      "sha256": "d6128c31e45e8100daa5d9af81a433b98a8a243d33d5c3be07fae98f815b178d",
       "executable": false
     },
     "SOURCES.md": {
@@ -3939,7 +3939,7 @@
       "executable": false
     },
     "src/vane/chat/delivery.ts": {
-      "sha256": "6c413ecf8e52d059e5a6ff68b89daeaeac30599dea5561bdad1ed8171a4c7b5a",
+      "sha256": "52c3d91c2a3e3d383a525809842cfc8a9068a09dc1d367fe446a2651f9c619a4",
       "executable": false
     },
     "src/vane/checkout-webhook.ts": {
@@ -4067,7 +4067,7 @@
       "executable": false
     },
     "src/vane/email-reports.ts": {
-      "sha256": "06652115d7d4de73db2fbcafe58ce183abee97751e9cfd46059b09b41a240aaa",
+      "sha256": "7a5db5cfaa6f527ecf8513055356c2b9b781247db37cf17cf2d79f584f1c206b",
       "executable": false
     },
     "src/vane/event-definitions.ts": {
@@ -4207,7 +4207,7 @@
       "executable": false
     },
     "src/vane/inventory.ts": {
-      "sha256": "f731f1ed2ef35716eb625b10b459e822e1008fff80145c3b4824333e4ab0757b",
+      "sha256": "773fab445fa8178b5d8cad8cb228854dc0137ee91ac891307b0901c98636f5b2",
       "executable": false
     },
     "src/vane/journeys.ts": {
@@ -4939,7 +4939,7 @@
       "executable": false
     },
     "src/vane/webhooks.ts": {
-      "sha256": "b1825507247bc310e865feae84b6079f1022d1bd404acfd6948f0505e9c1867c",
+      "sha256": "85c7cf0180174e0f383a432f3fa14283d25c454118373048eebf2bae4631c47f",
       "executable": false
     },
     "src/vane/wordpress.ts": {
@@ -5275,7 +5275,7 @@
       "executable": false
     },
     "tests/vane-alerts.mjs": {
-      "sha256": "a355acf05b960d211db459278ba8810bb005d7a9dd32e25f1d1b5277acd313c2",
+      "sha256": "6b479c1d37d0ef480c25e495c42fd579d2d20128f864e3d24782e808ea584a6a",
       "executable": false
     },
     "tests/vane-conversions.mjs": {
