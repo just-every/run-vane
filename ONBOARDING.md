@@ -1,8 +1,8 @@
-# Foundation setup adapter
+# Vane setup adapter
 
 First-party setup runs through `rer setup`. To set up a fresh clone in one line,
-run `npx -y @runeditrun/rer setup just-every/run-foundation` (`dev` in place of
-`setup` also starts the app; without Node, `curl -fsSL https://runeditrun.com/install.sh | sh -s -- setup just-every/run-foundation`).
+run `npx -y @runeditrun/rer setup just-every/run-vane` (`dev` in place of
+`setup` also starts the app; without Node, `curl -fsSL https://runeditrun.com/install.sh | sh -s -- setup just-every/run-vane`).
 Inside the checkout, the bare `rer setup` does the same. The public
 command's flags, effects, state handling and exits are defined in
 `SEED-COMMAND-CONTRACT.md`; use `RUN-LOCALLY.md` for the owner workflow. The
@@ -11,7 +11,7 @@ It is not a separate first-party setup command.
 
 ## Edition-owned inputs
 
-The foundation edition owns:
+The Vane edition owns:
 
 - `rer-setup.json`, the single source of setup fields, groups, defaults,
   managed secrets and ordered setup steps;
@@ -19,14 +19,18 @@ The foundation edition owns:
   migration, start, health, owner, sign-in, deployment and portability behavior;
 - `scripts/installer/ui/seed.mjs` and its background artwork, which describe
   the product presentation for setup surfaces;
-- `src/branding.json`, which stores the app's actual name and color.
+- `src/branding.json`, which stores the installed app's name and color.
 
-The current manifest collects `APP_NAME`, `PRIMARY_COLOR`, `OWNER_EMAIL`,
-`SESSION_SECRET` and `SETUP_TOKEN`. The owner email is required; the local CLI
+The manifest includes `APP_NAME`, `PRIMARY_COLOR`, `OWNER_EMAIL`,
+`SESSION_SECRET`, `SETUP_TOKEN` and conditional identity and mail inputs. The owner email is required; the local CLI
 may prompt for it or accept the documented owner-email flag. Managed secrets
 are kept private. The branding hook writes application values before the real
 build; the owner-claim step uses the declared owner and setup-token fields.
+See the [customization reference](CUSTOMIZING.md) for business settings.
 Keep setup defaults factual and do not infer owner identity or credentials.
+For a business-specific starting point, see [Adapt Vane](docs/adapt-vane.md).
+It shows which branding is read by installed views and how to configure
+site categories and new-site retention while keeping the setup manifest shared.
 
 The adapter exports `install` and `commandAdapter`. The command adapter points
 to the same root manifest and declares the real internal targets: build,
@@ -42,7 +46,8 @@ rotate secrets. It performs the real build and local migrations, prepares the
 first owner through operator-auth.
 The temporary local Worker stops before setup exits. Local tooling proves
 installation ownership using the session secret, without sending mail.
-Development and demo mail is silently suppressed.
+Local development sign-in mail goes to the private outbox without external
+delivery. The hosted demo suppresses mail.
 
 The shared adapter lifecycle captures declared child commands, redacts
 credential values from output and private logs, stops owned descendants on

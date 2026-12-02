@@ -43,7 +43,7 @@ test('DASH-007 filtering the report by Organic Search, mobile and not /blog/* ke
  const a=await withApp(t),owner={headers:{cookie:a.owner}},id=await a.addSite({paths:[],goals:{signup:'/thanks'},funnels:'buy=/ > /pricing'})
  const desktop='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36',iphone='Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1'
  const start=Date.parse('2026-03-03T10:00:00Z'),google={referrer:'https://www.google.com/'},email={campaign:'spring',utm:{source:'newsletter',medium:'email'}}
- const visit=async(n,agent,first,paths)=>{for(const [i,path] of paths.entries()){await a.clock(start+n*600000+i*60000);assert.equal((await a.post('/api/vane/collect',a.event(id,{source:undefined,campaign:undefined,...(i?{}:first),path}),'',{origin:'https://fern.example','cf-connecting-ip':'203.0.113.'+n,'user-agent':agent})).status,202)}}
+ const visit=async(n,agent,first,paths,day=start)=>{for(const [i,path] of paths.entries()){await a.clock(day+n*600000+i*60000);assert.equal((await a.post('/api/vane/collect',a.event(id,{source:undefined,campaign:undefined,...(i?{}:first),path}),'',{origin:'https://fern.example','cf-connecting-ip':'203.0.113.'+n,'user-agent':agent})).status,202)}}
  // Organic Search + mobile + not /blog/* keeps visits 1, 5 and 6: 2 has /blog/a, 3 is desktop, 4 came from email, and /blog/* (one segment) does not match /blog/deep/post.
  await visit(1,iphone,google,['/','/pricing','/thanks']);await visit(2,iphone,google,['/blog/a','/pricing']);await visit(3,desktop,google,['/','/thanks'])
  await visit(4,iphone,email,['/','/pricing']);await visit(5,iphone,google,['/pricing']);await visit(6,iphone,google,['/','/blog/deep/post'])
@@ -70,6 +70,44 @@ test('DASH-007 filtering the report by Organic Search, mobile and not /blog/* ke
  const kept=await summary('segment='+segment);assert.deepEqual(totals(kept),[3,6,1,3]);assert.deepEqual(kept.channels.map(r=>[r.label,r.visits]),[['Organic Search',3]]);assert.deepEqual(kept.devices.map(r=>r.label),['mobile'])
  assert.deepEqual(kept.funnels[0].steps.map(s=>s.visits),[2,1],'the funnel counts visits 1 and 6 entering and visit 1 reaching /pricing')
  assert.deepEqual(totals(await summary(`segment=${segment}&filter=${encodeURIComponent('page:is:/pricing')}`)),[2,4,1,2],'an added filter narrows the segment')
+
+ // On the next day, visit 7 matches both selections, 8 matches only the segment, and 9 matches only the page filter.
+ const nextDay=Date.parse('2026-03-04T10:00:00Z')
+ await visit(7,iphone,google,['/pricing','/thanks'],nextDay)
+ await visit(8,iphone,google,['/'],nextDay)
+ await visit(9,iphone,email,['/pricing'],nextDay)
+ await a.clock(Date.parse('2026-03-05T12:00:00Z'))
+ await tab.goto(`${a.origin}/app/sites/${id}?section=report&${range}#filters`)
+ await tab.getByLabel('Saved segment').selectOption({label:'Organic mobile'})
+ await Promise.all([tab.waitForURL(url=>url.searchParams.get('segment')===segment),tab.getByRole('button',{name:'Apply segment'}).click()])
+ await tab.getByLabel('Filter dimension').selectOption('page')
+ await tab.getByLabel('Filter comparison').selectOption('is')
+ await tab.getByLabel('Filter value').fill('/pricing')
+ await Promise.all([tab.waitForURL(url=>url.searchParams.get('filterValue')==='/pricing'),tab.getByRole('button',{name:'Add filter'}).click()])
+
+ const reportForm=tab.getByRole('form',{name:'Reporting period'}),more=reportForm.getByText('More options',{exact:true}),update=reportForm.getByRole('button',{name:'Update report'})
+ const visits=tab.locator('.vane-kpi').filter({has:tab.getByRole('heading',{name:'Visits',exact:true})})
+ const assertFilteredReport=async()=>{
+  const chips=tab.locator('.vane-chips')
+  assert.ok(await chips.getByText('Segment: Organic mobile',{exact:true}).isVisible(),'the saved segment is visible after updating the report')
+  assert.ok(await chips.getByRole('link',{name:/^Page is \/pricing/}).isVisible(),'the added page filter is visible after updating the report')
+  assert.equal(await visits.locator('.vane-metric').textContent(),'1','only visit 7 matches both filters in the new range')
+  assert.equal(await tab.locator('.vane-metrics-more .vane-metric').first().textContent(),'2','the two pageviews of visit 7 count')
+ }
+ await more.click()
+ await reportForm.getByLabel('From',{exact:true}).fill('2026-03-04')
+ await reportForm.getByLabel('Until (exclusive)',{exact:true}).fill('2026-03-05')
+ await Promise.all([tab.waitForURL(url=>url.searchParams.get('from')==='2026-03-04'&&url.searchParams.get('to')==='2026-03-05'),update.click()])
+ await assertFilteredReport()
+
+ await reportForm.getByLabel('Compare with').selectOption('custom')
+ await more.click()
+ await reportForm.getByLabel('Compared from').fill('2026-03-03')
+ await reportForm.getByLabel('Compared until (exclusive)').fill('2026-03-04')
+ await Promise.all([tab.waitForURL(url=>url.searchParams.get('compare')==='custom'),update.click()])
+ await assertFilteredReport()
+ assert.match(await visits.locator('.vane-delta').textContent(),/compared with the custom period \(2\)/,'only visits 1 and 5 match both filters in the compared range')
+
  // Members apply saved segments; only the owner and administrators save or delete them, and each change is audited.
  assert.equal((await a.form({operation:'team.invite',email:'viewer@example.test',role:'viewer',scope:'all'},a.owner)).status,303);const viewer=await a.accept('viewer@example.test')
  assert.equal((await (await a.request(`/api/vane/summary?siteId=${id}&${range}&segment=${segment}`,{headers:{cookie:viewer}})).json()).visits,3)
@@ -188,7 +226,12 @@ test('CONV-007 a test purchase through the standard ecommerce events fills the r
  const {context:other}=await browse(t,a,pages,{extraHTTPHeaders:{'cf-connecting-ip':'198.51.100.7'}}),two=await other.newPage();await visit(two,'https://fern.example/product');await send(two,'Product view',[tee()]);await send(two,'Add to cart',[tee()])
  // Through the public door: a euro purchase keeps its own currency, rounded to its minor units; malformed or personal lines are refused.
  const pageId=(await a.dump()).vane_events.find(e=>e.kind==='pageview'&&e.path==='/thanks').id.split(':')[1],custom=body=>a.post('/api/vane/custom',{id:crypto.randomUUID(),siteId:id,page:pageId,consent:'not-required',...body},'',{origin:'https://fern.example'})
- assert.equal((await custom({name:'Purchase',items:[{...tee(),price:19.999}],currency:'eur'})).status,202)
+ const purchase={id:crypto.randomUUID(),name:'Purchase',items:[{...tee(),price:19.999}],currency:'eur'}
+ assert.equal((await custom(purchase)).status,202)
+ const retriedPage=(await a.dump()).vane_events.find(e=>e.kind==='pageview'&&e.path==='/cart').id.split(':')[1]
+ const replay=await custom({...purchase,page:retriedPage})
+ assert.equal(replay.status,200)
+ assert.deepEqual(await replay.json(),{accepted:true,duplicate:true},'another page load can retry the same purchase')
  for(const [body,why] of [[{name:'Signup',items:[tee()],currency:'USD'},'only the standard events carry lines'],[{name:'Purchase',items:[{...tee(),name:'jo@example.com'}],currency:'USD'},'an email address refuses the event'],[{name:'Purchase',items:[tee(0)],currency:'USD'},'a quantity is at least 1'],[{name:'Purchase',items:[tee()],currency:'XYZ'},'an unknown currency'],[{name:'Purchase',items:[tee()]},'lines need a currency'],[{name:'Purchase',items:[{...tee(),email:'x'}],currency:'USD'},'only the declared line fields'],[{name:'Purchase',items:Array.from({length:51},tee),currency:'USD'},'at most 50 lines']])assert.equal((await custom(body)).status,400,why)
  assert.ok(!JSON.stringify(await a.dump()).includes('jo@example.com'),'the refused line is not stored')
  const day=(await a.dump()).vane_events[0].day,to=new Date(Date.parse(day)+86400000).toISOString().slice(0,10),summary=await (await a.request(`/api/vane/summary?siteId=${id}&from=${day}&to=${to}`,owner)).json()
@@ -197,6 +240,18 @@ test('CONV-007 a test purchase through the standard ecommerce events fills the r
  const html=unlinked(await (await a.request(`/app/sites/${id}?section=report&from=${day}&to=${to}`,owner)).text())
  for(const row of ['<th scope="row">Fern tee</th><td>TEE-1</td><td>Shirts</td><td class="vane-number">2</td>','$50.00','€20.00','$12.50','data-funnel="Ecommerce"','<th scope="row">4. event:Purchase</th><td class="vane-number">1</td>'])assert.ok(html.includes(row),row)
  assert.ok((await (await a.request('/api/vane/inventory?siteId='+id,owner)).json()).fields.some(f=>f.table==='vane_ecommerce_lines'))
+ const concurrentId=crypto.randomUUID()
+ const attempts=Array.from({length:8},(_,i)=>({
+  id:concurrentId,page:i%2?pageId:retriedPage,name:'Purchase',currency:'USD',
+  items:i%2?[tee(),mug]:[tee()],props:{['attempt-'+i]:'checkout',discarded:'https://example.test'},
+ }))
+ const results=await Promise.all(attempts.map(custom))
+ assert.deepEqual(results.map(r=>r.status).sort(),[200,200,200,200,200,200,200,202])
+ const winner=results.findIndex(r=>r.status===202),stored=await a.dump(),eventId=id+':'+concurrentId
+ assert.equal(stored.vane_custom_events.find(e=>e.id===eventId).page_id,id+':'+attempts[winner].page)
+ assert.deepEqual(stored.vane_event_props.filter(p=>p.event_id===eventId).map(p=>p.key),['attempt-'+winner])
+ assert.deepEqual(stored.vane_ecommerce_lines.filter(l=>l.event_id===eventId).map(l=>l.sku).sort(),attempts[winner].items.map(l=>l.sku).sort())
+ assert.equal(stored.vane_exclusions.find(e=>e.site_id===id&&e.reason==='dropped-property').count,1)
 })
 test('EXPERIMENT-001 a seeded 20% lift reaches significance with the expected interval once powered, a null test never does, a skewed exposure split triggers the mismatch warning, and the script applies and reports its variant',async t=>{
  const a=await withApp(t),owner={headers:{cookie:a.owner}},id=await a.addSite({paths:[],goals:{signup:'/signup',demo:'/demo'},experiments:'lift = /pricing > signup : control, cheaper\nnull = /pricing > demo : a, b\nskew = /pricing > signup : left, right'})

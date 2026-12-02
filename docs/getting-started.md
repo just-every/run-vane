@@ -36,13 +36,27 @@ Select **Prepare site**. The owner reviews the proposal in **Approvals** and sel
 
 Open your site, then **Settings**. Copy the tag under **Install the script** into every page of your website.
 
+If your site uses Google Tag Manager, follow [Install with Google Tag Manager](google-tag-manager.md) to install Vane and map custom events.
+
 When consent is required, load the script after consent and set `window.vaneConsent = true` before it runs. If your website uses a Content Security Policy, allow your Vane origin in `script-src` and `connect-src`.
+
+### WordPress and WooCommerce
+
+1. Register the exact WordPress site origin in Vane. In the site's **Settings**, download the plugin under **WordPress and WooCommerce**.
+2. In wp-admin, open **Plugins → Add New → Upload Plugin**. Upload the ZIP and activate **Vane Analytics**.
+3. Open **Settings → Vane Analytics**, copy the tracker URL, site token and dashboard URL from Vane, then save. The token identifies the site in public pages. The wp-admin widget links to the site's signed-in Vane dashboard.
+4. Keep **Exclude logged-in administrators** selected to skip their visits. When using full-page caching, bypass it for signed-in WordPress users and for WooCommerce cart, checkout and order confirmation pages.
+5. In Vane's **Collection settings**, enable the automatic events you want and have the owner approve the change. The plugin marks WordPress 404 pages automatically. For a first-party proxy, use the absolute tracker URL in your existing proxy snippet.
+
+The plugin uses Vane's usual consent and exclusion rules. For a test order, visit a product, add it to the cart, check out and open the order confirmation as a buyer. Open **Report** to see the Ecommerce funnel and product report. Purchases are recorded when an authorized buyer opens the confirmation for a processing, completed or on-hold order. Reloads reuse the same event ID. Item prices use the order's currency and reflect merchandise after discounts, before tax and shipping. The plugin distributes discounts across units to preserve the merchandise total when those allocations fit within Vane's 50-line limit. Otherwise Vane rounds the average unit price. Browser collection depends on a buyer reaching the confirmation and being eligible for tracking.
 
 ### Trying the script on your computer
 
 `rer dev` runs Vane on your own computer at `http://127.0.0.1`. Chrome does not let a page served from a public website send requests to `127.0.0.1` or `localhost` (Local Network Access) unless the visitor allows it, so a tag pasted into your live website does not reach a local Vane, and the page shows no error. To try the script locally, serve a test page from your computer as well: for example, put the tag in an `index.html` in an empty folder, run `npx serve` there, and add a site whose origin is that page's exact address, such as `http://localhost:3000`. For your live website, deploy Vane and copy the tag from the deployed installation.
 
-Owners and administrators can then choose **Verify installation**. Vane loads your homepage, checks the script, its site ID, your origin, your Content Security Policy, the consent flag and the path, and names the exact cause of any failure. It then waits up to 60 seconds for the homepage's first page load, so open it in another tab while it waits. Until a first page load arrives, the site shows **Awaiting first event** on the sites overview.
+Owners and administrators can then choose **Verify installation**. Enter a path on your registered site or leave the default `/` for the homepage. Vane checks the script, its site ID, your origin, your Content Security Policy, the consent flag and the path. It then waits up to 60 seconds for a tracked pageview, so open the page in another tab while it waits. Until a first page load arrives, the site shows **Awaiting first event** on the sites overview.
+
+The **Static site setup** links in Settings show how to install the tag and count form submissions on Netlify, Vercel and GitHub Pages. For a GitHub Pages project at `https://you.github.io/repository/`, register `https://you.github.io` and verify `/repository/`.
 
 Visit a page, then `/thanks?utm_campaign=launch`. A load of `/thanks` counts as the `signup` goal. You do not need a second event script.
 

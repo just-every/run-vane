@@ -2,7 +2,7 @@ import type { MoveinEnvironment } from './types'
 import { MoveinError } from './types'
 
 export interface HeldDay { day:string; provider:string }
-export const providers=['matomo','plausible','ga4','umami','simple','posthog']
+export const providers=['matomo','plausible','ga4','fathom','umami','simple','posthog']
 
 /** Ask the small job/source index first. A whole export from the same provider
  * must not repeatedly scan millions of its own rows on every continuation. */

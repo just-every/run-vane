@@ -648,6 +648,54 @@
       "name": "0121_business_retired.sql",
       "sha256": "1bfc79bfe6432e03a4eba9843ab10fae6a501e7ac5b9fd98caf42054c9f36c0c",
       "sql": "-- Value-free tombstones of people erased from the installation: domain-separated SHA-256 digests of the roster\n-- address and the Business member id, with the invite number they had. Never a name, address or id.\nCREATE TABLE bs_retired (\n  digest TEXT PRIMARY KEY,\n  invite INTEGER NOT NULL CHECK(invite >= 0),\n  erasure_id TEXT NOT NULL\n);\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0122_vane_checkout_orders.sql",
+      "sha256": "c89681933a9bb9c23ef2327b17ac43754a2c13b49703a4bc69f524310dd5f015",
+      "sql": "-- CONV-008: linked browser purchases carry only a site-scoped digest of the checkout order ID.\nALTER TABLE vane_custom_events ADD COLUMN order_key TEXT;\nCREATE INDEX vane_custom_events_order ON vane_custom_events(site_id,order_key,day,at) WHERE order_key IS NOT NULL;\n\nCREATE TABLE vane_checkout_keys (\n site_id TEXT PRIMARY KEY REFERENCES vane_sites(id) ON DELETE CASCADE,\n sealed_key TEXT NOT NULL\n);\n\n-- One row per order. A cumulative refund can arrive before payment confirmation.\nCREATE TABLE vane_checkout_orders (\n site_id TEXT NOT NULL REFERENCES vane_sites(id) ON DELETE CASCADE,\n order_key TEXT NOT NULL,\n day TEXT NOT NULL,\n currency TEXT NOT NULL,\n gross_minor INTEGER CHECK(gross_minor >= 0),\n refunded_minor INTEGER NOT NULL CHECK(refunded_minor >= 0 AND (gross_minor IS NULL OR refunded_minor <= gross_minor)),\n PRIMARY KEY(site_id,order_key)\n);\nCREATE INDEX vane_checkout_orders_site_day ON vane_checkout_orders(site_id,day);\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0123_vane_404_referrers.sql",
+      "sha256": "db8154f6a9a44608b284c83b878cc5007fe87ecbefd23abf6f822d09139cdc30",
+      "sql": "-- CONV-003: retain only the referring hostname for a marked 404 page.\nALTER TABLE vane_auto_events ADD COLUMN referrer_host TEXT;\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0124_vane_launch_annotations.sql",
+      "sha256": "0866166e42c13f791e4163b9506c2bf7a6c8768eada3cbab327ba05b86418a93",
+      "sql": "-- AGENT-002: an owner-recorded launch post matches a collected source or UTM campaign.\nALTER TABLE vane_annotations ADD COLUMN launch_dimension TEXT CHECK(launch_dimension IN ('source','campaign'));\nALTER TABLE vane_annotations ADD COLUMN launch_value TEXT;\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0125_vane_tracking_outages.sql",
+      "sha256": "2834da8e5de07de0f377f48f6abfdfb302741c043d572f7334f777c410aaa986",
+      "sql": "-- COVERAGE-001: owner-reported tracking gaps, stored as half-open UTC intervals.\nCREATE TABLE vane_tracking_outages (\n  id TEXT PRIMARY KEY,\n  site_id TEXT NOT NULL REFERENCES vane_sites(id) ON DELETE CASCADE,\n  start_at INTEGER NOT NULL,\n  end_at INTEGER NOT NULL CHECK (end_at > start_at),\n  UNIQUE (site_id, start_at, end_at)\n);\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0126_vane_redirect_rules.sql",
+      "sha256": "e5571b9e402aa7c0a19922c2961b7c946b4ea374950d0041e9aabdac66ed7804",
+      "sql": "CREATE TABLE vane_redirect_rules (\n  id TEXT PRIMARY KEY,\n  site_id TEXT NOT NULL REFERENCES vane_sites(id) ON DELETE CASCADE,\n  connection_id TEXT NOT NULL REFERENCES vane_proxy_connections(id) ON DELETE CASCADE,\n  site_origin TEXT NOT NULL,\n  source TEXT NOT NULL,\n  destination TEXT NOT NULL,\n  approved_by TEXT NOT NULL,\n  approved_at INTEGER NOT NULL,\n  verified_at INTEGER,\n  revoked_at INTEGER\n);\nCREATE INDEX vane_redirect_rules_active ON vane_redirect_rules(site_id, connection_id) WHERE revoked_at IS NULL;\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0127_vane_redirect_authority.sql",
+      "sha256": "04ce35a87754d897303068af219827f4846620f3c23e0140d7cdf1a3f5fb42a1",
+      "sql": "-- A withdrawal of redirect authority is permanent.\nUPDATE vane_redirect_rules\nSET revoked_at=CAST(strftime('%s','now') AS INTEGER)*1000\nWHERE revoked_at IS NULL AND NOT EXISTS (\n  SELECT 1 FROM oa_operators o, vane_sites s\n  WHERE o.id=vane_redirect_rules.approved_by AND o.role='owner' AND o.status='active'\n    AND s.id=vane_redirect_rules.site_id AND s.origin=vane_redirect_rules.site_origin\n);\n\nCREATE TRIGGER vane_redirect_revoke_on_owner_loss\nAFTER UPDATE OF role,status ON oa_operators\nWHEN OLD.role='owner' AND OLD.status='active' AND (NEW.role<>'owner' OR NEW.status<>'active')\nBEGIN\n  UPDATE vane_redirect_rules SET revoked_at=CAST(strftime('%s','now') AS INTEGER)*1000\n  WHERE approved_by=OLD.id AND revoked_at IS NULL;\nEND;\n\nCREATE TRIGGER vane_redirect_revoke_on_origin_change\nAFTER UPDATE OF origin ON vane_sites\nWHEN OLD.origin<>NEW.origin\nBEGIN\n  UPDATE vane_redirect_rules SET revoked_at=CAST(strftime('%s','now') AS INTEGER)*1000\n  WHERE site_id=OLD.id AND revoked_at IS NULL;\nEND;\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0128_vane_tracking_pursuit.sql",
+      "sha256": "daeaeeb503f3a7421e477e1c5c67a06aa7e6e20ece1e0999fed803e5598ac7b6",
+      "sql": "ALTER TABLE vane_follow_policy ADD COLUMN tracking_assignee TEXT;\nALTER TABLE vane_follow_items ADD COLUMN outage_json TEXT;\nALTER TABLE vane_follow_items ADD COLUMN notified_at INTEGER;\nCREATE UNIQUE INDEX vane_follow_active_outage ON vane_follow_items(site_id,alert_id)\n WHERE outage_json IS NOT NULL AND state<>'resolved';\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0129_vane_tracking_outage_day.sql",
+      "sha256": "63e7cba28138eac292b9f5cd5b78dece0973ec52def75abf4192396f2d317ce1",
+      "sql": "-- A new sent alert gets its own item even if an earlier outage still needs review.\nDROP INDEX vane_follow_active_outage;\nCREATE UNIQUE INDEX vane_follow_outage_day ON vane_follow_items(site_id,alert_id,json_extract(outage_json,'$.day'))\n WHERE outage_json IS NOT NULL;\n"
     }
   ],
   "compatibilityDate": "2026-09-08",

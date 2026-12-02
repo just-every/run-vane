@@ -8,12 +8,14 @@ Review the evidence and the PR draft. **The investigation itself does not open a
 
 Deploy the page change and send a deploy/release annotation through the existing owner-created annotation hook. Exercise the affected pages and controls. **Verify deployed instrumentation fix** requires the approved settings version, a later deploy/release receipt, matching live-page structure, and accepted page/event payloads after both approval and deployment. A missing page, missing selector, failed scan or absent payload leaves the fix unverified. Successful verification adds one dated annotation, even if repeated.
 
+Under **Verified fix**, choose **Compare conversion rates** to measure the result. The card saves the matched dates, conversion-rate change and confidence interval, bounce rate, observed consent coverage and verdict. The comparison can be inconclusive even when the observed conversion rate rises. See [Local agent work](agents.md) for the date and coverage rules.
+
 Only the owner can investigate, prepare, read or verify agent records. With GitHub off, only the already-declared public-page scan runs. With it enabled, the fixed GitHub data flow below applies. Native snapshots retain script counts, declared selector counts, and at most 40 word-only control IDs with tags/ordinals; fetched bodies, element text, form values and visitor fields are discarded. Derived findings and fixes travel in whole-installation archives, not pending authority in per-site transfers. History erasure removes investigations, fixes and scans; applying event retention removes investigations overlapping erased dates and their fixes. Audit rows retain only action/actor/time and record references.
 
 Public native-session doors (same-origin POSTs only):
 
 - `POST /api/vane/instrumentation/run`: `siteId`, `from`, `to` (exclusive), `pageLimit`.
-- `GET /api/vane/instrumentation?siteId=…`: latest ten investigations and fixes.
+- `GET /api/vane/instrumentation?siteId=…`: latest ten investigations and fixes, plus up to 100 saved measurements.
 - `POST /api/vane/instrumentation/prepare`: `siteId`, `runId`, `confirm: "on"`.
 - `POST /api/vane/instrumentation/verify`: `siteId`, `fixId`.
 

@@ -1,5 +1,5 @@
 import type { Env } from '../../core'
-import { ENTRY_DIMENSIONS, type PageGroup, type PageRow, type VisitRow } from '../../visits'
+import { ENTRY_DIMENSIONS, entryVisitRow, type EntryVisitRow, type PageGroup, type PageRow } from '../../visits'
 import { refreshVisitFacts } from './maintenance'
 import { contextIdentity, dimension, rangePredicate, reportFrom, visitScope, weightedMedian } from './sql'
 
@@ -14,7 +14,7 @@ const ENTRY_COLUMNS = ['path', 'hostname', 'device', 'channel', 'source', 'refer
 // dimension from each frequency row's JSON would cost time per row at volume.
 const PAGE_COLUMNS = ['path', 'hostname'] as const
 function pointRows(which: 'first' | 'last', columns: readonly (typeof ENTRY_COLUMNS[number])[] = ENTRY_COLUMNS) {
- return `SELECT v.visit,v.day,v.identity AS visit_identity,v.bounce,v.duration,v.visit_converted,v.visit_revenue,c.context,c.dimensions,${contextIdentity()} AS identity,
+ return `SELECT v.visit,v.day,v.pages,v.identity AS visit_identity,v.bounce,v.duration,v.visit_converted,v.visit_revenue,c.context,c.dimensions,${contextIdentity()} AS identity,
  ${columns.map(name => `${dimension(name)} AS ${name}`).join(',')},
  1 AS n,${which === 'first' ? 'v.first_on_page' : 'COALESCE(d.engaged_at-(e.at_offset+unixepoch(c.day)*1000),0)'} AS on_page,d.scroll
  FROM v JOIN vane_raw_events e ON e.raw_id=v.${which}_raw JOIN vane_raw_contexts c ON c.context=e.context JOIN vane_raw_sites s ON s.site=c.site LEFT JOIN vane_raw_details d ON d.raw_id=e.raw_id`
@@ -90,7 +90,7 @@ export async function readVisitMetrics(env: Env, scope: string, from: string, to
  return { visits, timedPageviews: pageviews, pagesPerVisit: visits ? Math.round(pageviews / visits * 100) / 100 : null, bounces, bounceRate: rate(bounces, visits), medianDuration: seconds(total.median), averageDuration: seconds(total.average), topPages: top.results.map(pageRow), entryPages: entry.results.map(pageRow), exitPages: exit.results.map(pageRow), hostnames: hostnames.results.map(pageRow) }
 }
 
-export async function readEntryMetrics(env: Env, scope: string, from: string, to: string, goal: string | null, sourceName: string, revenue = 'NULL'): Promise<Record<keyof typeof ENTRY_DIMENSIONS, VisitRow[]> & { sourceReferrers: { source: string; referrer: string; visits: number }[] }> {
+export async function readEntryMetrics(env: Env, scope: string, from: string, to: string, goal: string | null, sourceName: string, revenue = 'NULL'): Promise<Record<keyof typeof ENTRY_DIMENSIONS, EntryVisitRow[]> & { sourceReferrers: { source: string; referrer: string; visits: number }[] }> {
  await refreshVisitFacts(env, scope, from, to)
  const names = Object.keys(ENTRY_DIMENSIONS) as (keyof typeof ENTRY_DIMENSIONS)[]
  if (!await hasVisits(env, scope, from, to)) return { ...Object.fromEntries(names.map(name => [name, []])), sourceReferrers: [] } as any
@@ -98,10 +98,20 @@ export async function readEntryMetrics(env: Env, scope: string, from: string, to
  const results = await env.DB.batch<any>(names.map(name => env.DB.prepare(`${base},
   x AS (SELECT ${name === 'sourceVisits' ? sourceName : ENTRY_DIMENSIONS[name]} AS label,* FROM entry),
   xr AS (SELECT *,ROW_NUMBER() OVER (PARTITION BY label ORDER BY duration) AS r,COUNT(*) OVER (PARTITION BY label) AS c FROM x WHERE label IS NOT NULL)
-  SELECT label,COUNT(DISTINCT visit_identity) AS visitors,COUNT(*) AS visits,SUM(bounce) AS bounces,SUM(visit_converted) AS conversions,
+  SELECT label,COUNT(DISTINCT visit_identity) AS visitors,COUNT(*) AS visits,SUM(pages) AS pageviews,SUM(bounce) AS bounces,SUM(visit_converted) AS conversions,
   COALESCE(SUM(CASE WHEN ?4 IS NULL OR visit_converted=1 THEN visit_revenue END),0) AS revenue,AVG(duration) AS average,
   AVG(CASE WHEN r IN ((c+1)/2,(c+2)/2) THEN duration END) AS median FROM xr GROUP BY label ORDER BY visits DESC,label`).bind(scope, from, to, goal)).concat(
   env.DB.prepare(`${base} SELECT ${sourceName} AS source,lower(source) AS referrer,COUNT(*) AS visits FROM entry WHERE source<>'direct' GROUP BY 1,2 ORDER BY 1,visits DESC,2`).bind(scope, from, to, goal)))
- const tables = Object.fromEntries(names.map((name, i) => [name, results[i]!.results.map((r: any): VisitRow => ({ label: r.label, visitors: Number(r.visitors), visits: Number(r.visits), bounceRate: rate(Number(r.bounces), Number(r.visits)), medianDuration: seconds(r.median), averageDuration: seconds(r.average), conversions: Number(r.conversions), conversionRate: rate(Number(r.conversions), Number(r.visits)), revenue: Number(r.revenue) / 1e6 }))]))
+ const tables = Object.fromEntries(names.map((name, i) => [name, results[i]!.results.map(entryVisitRow)]))
  return { ...tables, sourceReferrers: results[names.length]!.results.map((r: any) => ({ source: r.source, referrer: r.referrer, visits: Number(r.visits) })) } as any
+}
+
+export async function readEmailCampaigns(env: Env, siteId: string, from: string, to: string) {
+ const scope = JSON.stringify([siteId])
+ await refreshVisitFacts(env, scope, from, to)
+ const result = await env.DB.prepare(`${visitScope()}, entry AS (${pointRows('first', ['campaign', 'channel'])})
+  SELECT campaign AS label,COUNT(*) AS visits,SUM(visit_converted) AS conversions FROM entry
+  WHERE channel='Email' AND campaign IS NOT NULL AND campaign<>'none'
+  GROUP BY campaign ORDER BY visits DESC,campaign`).bind(scope, from, to, null).all<{ label: string; visits: number; conversions: number }>()
+ return result.results.map(row => ({ ...row, conversionRate: rate(row.conversions, row.visits)! }))
 }

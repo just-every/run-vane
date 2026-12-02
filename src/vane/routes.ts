@@ -1,8 +1,10 @@
+import { checkoutEnabled, configureCheckout } from './checkout-webhook'
 import * as ga4 from './ga4/oauth'
 import { readHistory as readGa4 } from './ga4/reader'
 import { connection as ga4Connection } from './ga4/storage'
 import { hostingUse } from './hosting'
-import { draftChange, refuseShipping, work as agentWork } from './agent/drafts'
+import { resendLink, type GrowthOpportunity } from './agent/brief-view'
+import { changeRedirect, draftChange, redirectHistory, refuseShipping, work as agentWork } from './agent/drafts'
 import { growthBrief, dismissOpportunity } from './agent/growth'
 import { measureChange } from './agent/results'
 import { pursueAnomaly } from './agent/pursuit'
@@ -40,14 +42,15 @@ import { reportSends, reportSubscriptions, subscribe, unsubscribe } from './emai
 import { eventsConnected, mailStops } from './mail-events'
 import { alertLog, createAlert, deleteAlert, siteAlerts, sitePeople } from './traffic-alerts'
 import { healthOf, setHealthTime } from './tracking-health'
-import { followAction, followHistory, followItems, followPeople, policyOf, savePolicy } from './follow-up'
+import { recordTrackingOutage, removeTrackingOutage, siteTrackingOutages } from './tracking-outages'
+import { followAction, followHistory, followItems, policyOf, savePolicy, trackingPeople } from './follow-up'
 import { addClosedDay, addWindow, closedDays, deleteClosedDay, deleteWindow, siteWindows } from './alert-baseline'
 import { createInsightsService } from './reports'
 import { prepare } from './commands'
 import { readMatomo } from './movein/matomo-reader'
 import { prepareImportedGoal } from './movein/aggregate-reports'
 import { preview, journal, MoveinError } from './movein/index'
-import { apply, auditLog, exportHistory, restoreHistory, undo } from './audit'
+import { apply, audit, auditLog, exportHistory, restoreHistory, undo } from './audit'
 import { renderApp, type ViewData } from './views/index'
 import { input } from './input'
 import { action } from './actions'
@@ -58,7 +61,8 @@ import { exportSite, importSite } from './transfer'
 import { inventory } from './inventory'
 import { storeUse } from './capacity'
 import { createRollup, rollup, rollupReport, rollups } from './rollups'
-import { overview } from './overview'
+import { matchingSites, overview } from './overview'
+import { customization } from './customization'
 import { currentVisitors, realtime } from './realtime'
 import { saveSegment, segments } from './segments'
 import { previewSelector } from './event-definitions'
@@ -74,6 +78,10 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
  const url=new URL(request.url),path=url.pathname;
  if(path!=='/app'&&!path.startsWith('/app/')&&!path.startsWith('/api/vane/'))return null;
  const env=runtimeBindings(original);
+ const siteInPath=path.match(/^\/app\/sites\/([\w-]+)$/)?.[1];
+ const briefId=url.searchParams.get('brief'),draftId=url.searchParams.get('resend');
+ const resendReview=siteInPath&&briefId&&draftId&&url.searchParams.get('section')==='settings'
+  ?{briefId,draftId,returnTo:resendLink(siteInPath,briefId,draftId)}:null;
  const range={from:url.searchParams.get('from'),to:url.searchParams.get('to'),journey:url.searchParams.get('journey'),journeyMode:url.searchParams.get('journeyMode'),period:url.searchParams.get('period'),compare:url.searchParams.get('compare'),compareFrom:url.searchParams.get('compareFrom'),compareTo:url.searchParams.get('compareTo'),weekdays:url.searchParams.get('weekdays'),interval:url.searchParams.get('interval'),metric:url.searchParams.get('metric'),group:url.searchParams.get('group'),goal:url.searchParams.get('goal'),host:url.searchParams.get('host'),hostOp:url.searchParams.get('hostOp'),filters:[...url.searchParams.getAll('filter'),...(url.searchParams.get('filterValue')?[`${url.searchParams.get('filterDimension')==='prop'?'prop.'+url.searchParams.get('filterKey'):url.searchParams.get('filterDimension')}:${url.searchParams.get('filterOp')}:${url.searchParams.get('filterValue')}`]:[])],segment:url.searchParams.get('segment'),searchQuery:url.searchParams.get('searchQuery'),searchProvider:url.searchParams.get('searchProvider'),imported:url.searchParams.get('imported')};
  let actor:Actor|undefined;
  const open=(id:string)=>!actor!.sites||actor!.sites.includes(id);
@@ -94,7 +102,7 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
   const agency=asked==='agency'?await agencyData(env,actor!):undefined;
   const all=(await sites(env)).filter(s=>open(s.id)),list=!selected&&!extra.rollup&&!extra.error&&['report','agency'].includes(url.searchParams.get('section')??'report')?await overview(env,all,clock(),{period:url.searchParams.get('period'),sort:url.searchParams.get('sort'),q:url.searchParams.get('q')}):undefined;
   const live=selected&&url.searchParams.get('section')==='realtime';
-  const settings=selected&&(extra.section??url.searchParams.get('section'))==='settings',metroTable=settings?await metroSetting(env,selected.id):undefined,hook=settings?(await rows<{created_at:number}>(env,'SELECT created_at FROM vane_annotation_hooks WHERE site_id=?',selected.id))[0]??null:undefined,github=settings?(await rows<{created_at:number}>(env,'SELECT created_at FROM vane_github_keys WHERE site_id=?',selected.id))[0]??null:undefined,warehouse=settings&&actor!.role==='owner'?await exportOf(env,selected.id):undefined,hooks=settings&&['owner','admin'].includes(actor!.role)?{webhooks:await webhooks(env,selected.id),webhookLog:await deliveryLog(env,selected.id)}:{},reports=settings?{reportSubscriptions:(await reportSubscriptions(env,selected.id)).filter(s=>['owner','admin'].includes(actor!.role)||s.operator_id===actor!.id),reportSends:['owner','admin'].includes(actor!.role)?await reportSends(env,selected.id):[],mailEvents:eventsConnected(env)}:{};if(reports.reportSubscriptions)(reports as any).mailStops=await mailStops(env,reports.reportSubscriptions.map(s=>s.email));if(settings&&(['owner','admin'].includes(actor!.role)||actor!.access==='analyst'))Object.assign(reports,{alerts:await siteAlerts(env,selected.id),alertLog:await alertLog(env,selected.id),health:await healthOf(env,selected.id),maintenance:await siteWindows(env,selected.id),closedDays:await closedDays(env,selected.id),followItems:await followItems(env,selected.id),followHistory:await followHistory(env,selected.id),followPolicy:await policyOf(env,selected.id),alertPeople:await sitePeople(env,selected.id)});
+  const settings=selected&&(extra.section??url.searchParams.get('section'))==='settings',metroTable=settings?await metroSetting(env,selected.id):undefined,hook=settings?(await rows<{created_at:number}>(env,'SELECT created_at FROM vane_annotation_hooks WHERE site_id=?',selected.id))[0]??null:undefined,github=settings?(await rows<{created_at:number}>(env,'SELECT created_at FROM vane_github_keys WHERE site_id=?',selected.id))[0]??null:undefined,warehouse=settings&&actor!.role==='owner'?await exportOf(env,selected.id):undefined,hooks=settings&&['owner','admin'].includes(actor!.role)?{webhooks:await webhooks(env,selected.id),webhookLog:await deliveryLog(env,selected.id)}:{},reports=settings?{reportSubscriptions:(await reportSubscriptions(env,selected.id)).filter(s=>['owner','admin'].includes(actor!.role)||s.operator_id===actor!.id),reportSends:['owner','admin'].includes(actor!.role)?await reportSends(env,selected.id):[],mailEvents:eventsConnected(env)}:{};if(reports.reportSubscriptions)(reports as any).mailStops=await mailStops(env,reports.reportSubscriptions.map(s=>s.email));if(settings&&(['owner','admin'].includes(actor!.role)||actor!.access==='analyst'))Object.assign(reports,{alerts:await siteAlerts(env,selected.id),alertLog:await alertLog(env,selected.id),health:await healthOf(env,selected.id),maintenance:await siteWindows(env,selected.id),closedDays:await closedDays(env,selected.id),followItems:await followItems(env,selected.id),followHistory:await followHistory(env,selected.id),followPolicy:await policyOf(env,selected.id),trackingPeople:await trackingPeople(env,selected.id),alertPeople:await sitePeople(env,selected.id)});
   const recovered=selected&&(extra.section??url.searchParams.get('section'))==='history'?await importedDefinitions(env,actor!,selected.id):undefined;
   const chatData=settings?{connections:(await chat.connections(env,selected.id)).map(({sealed_secret,created_by,...c})=>c),schedules:await chatDelivery.schedules(env,selected.id),log:await chatDelivery.deliveryLog(env,selected.id)}:undefined;
   const heat=selected&&asked==='heat'?await heatReport(env,actor!,{siteId:selected.id,path:url.searchParams.get('heatPath')??undefined,from:range.from??new Date(clock()-6*86400000).toISOString().slice(0,10),to:range.to??new Date(clock()+86400000).toISOString().slice(0,10),width:url.searchParams.has('heatWidth')?Number(url.searchParams.get('heatWidth')):undefined}):undefined;
@@ -103,15 +111,18 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
   const bingReport=selected&&!live?await bing.report(env,actor!,selected.id,report!.from,report!.to):undefined;
   const search=selected&&!live?await searchConsole.report(env,actor!,selected.id,report!.from,report!.to):undefined;
   const proxyConnections=settings&&actor!.role==='owner'?await listConnections(env,actor!,selected.id):undefined,proxyPlatform=url.searchParams.get('proxyPlatform')??'nextjs',setup=settings&&actor!.role==='owner'&&url.searchParams.get('proxyId')?await proxySetup(env,actor!,selected.id,url.searchParams.get('proxyId')!,proxyPlatform):undefined;
-  return renderApp({growth:settings&&actor!.role==='owner'?(await agentWork(env,actor!,selected.id)).filter(r=>r.kind==='brief'):undefined,ga4:selected&&actor!.role==='owner'?await ga4Connection(env,selected.id):undefined,hosting:asked==='history'&&actor!.role==='owner'?await hostingUse(env):undefined,movement:selected&&actor!.role==='owner'&&!settings&&!live?await movementHistory(env,actor!,selected.id):undefined,agentEvidence:settings&&actor!.role==='owner'?await evidenceSetting(env,actor!,selected.id):undefined,instrumentation:settings&&actor!.role==='owner'?await instrumentationHistory(env,actor!,selected.id):undefined,agency,heat,reportOrigin:selected?await reportOrigin(env,selected.id):undefined,reportFrame:selected&&(!asked||asked==='report')?await reportFrame(env,selected.id):undefined,proxyConnections,proxyPlatform,proxySetup:setup,metroTable,cutoverScans:settings?await scans(env,actor!,selected.id):undefined,actor:actor as ViewData['actor'],origin:env.AUTH_ORIGIN,store:await storeUse(env),sites:all,overview:list,rollups:(await rollups(env)).filter(r=>r.sites.every((s:any)=>open(s.id))),site:selected,hook,github,...hooks,...reports,warehouse:warehouse?{endpoint:warehouse.endpoint,bucket:warehouse.bucket,region:warehouse.region,prefix:warehouse.prefix,accessKeyId:warehouse.access_key_id,lastDay:warehouse.last_day,lastResult:warehouse.last_result,createdAt:warehouse.created_at}:warehouse,shares:settings?await shareLinks(env,selected.id):undefined,segments:selected&&!live?await segments(env,selected.id):undefined,live:live?await realtime(env,selected,clock()):undefined,liveVisitors:selected?await currentVisitors(env,selected,clock()):undefined,report,chat:chatData,bing:bingReport,bingKeywordPage:url.searchParams.get('bingKeywordPage'),searchConsole:search,googleKeywordPage:url.searchParams.get('googleKeywordPage'),proposals,imports,importDefinitions:recovered,audit,people,apiKeys:keys,...push,section:url.searchParams.get('section')??undefined,notice:url.searchParams.get('notice')??undefined,...extra,ask:askData});
+  const trackingOutages=settings&&actor!.role==='owner'?await siteTrackingOutages(env,selected.id):undefined;
+  const growth=settings&&actor!.role==='owner'?(await agentWork(env,actor!,selected.id,resendReview?.briefId)).filter(r=>r.kind==='brief'):undefined;
+  const resendMissing=resendReview&&growth&&!growth.some(b=>b.opportunities.some((o:GrowthOpportunity)=>o.draftId===resendReview.draftId&&o.resend));
+  return renderApp({checkoutEnabled:settings?await checkoutEnabled(env,selected.id):undefined,growth,ga4:selected&&actor!.role==='owner'?await ga4Connection(env,selected.id):undefined,hosting:asked==='history'&&actor!.role==='owner'?await hostingUse(env):undefined,movement:selected&&actor!.role==='owner'&&!settings&&!live?await movementHistory(env,actor!,selected.id):undefined,agentEvidence:settings&&actor!.role==='owner'?await evidenceSetting(env,actor!,selected.id):undefined,instrumentation:settings&&actor!.role==='owner'?await instrumentationHistory(env,actor!,selected.id):undefined,agency,heat,reportOrigin:selected?await reportOrigin(env,selected.id):undefined,reportFrame:selected&&(!asked||asked==='report')?await reportFrame(env,selected.id):undefined,proxyConnections,proxyPlatform,proxySetup:setup,metroTable,redirects:proxyConnections?await redirectHistory(env,actor!,selected!.id):undefined,brokenPath:url.searchParams.get('brokenPath')?.slice(0,120),cutoverScans:settings?await scans(env,actor!,selected.id):undefined,actor:actor as ViewData['actor'],origin:env.AUTH_ORIGIN,store:await storeUse(env),sites:all,overview:list,rollups:(await rollups(env)).filter(r=>r.sites.every((s:any)=>open(s.id))),site:selected,trackingOutages,hook,github,...hooks,...reports,warehouse:warehouse?{endpoint:warehouse.endpoint,bucket:warehouse.bucket,region:warehouse.region,prefix:warehouse.prefix,accessKeyId:warehouse.access_key_id,lastDay:warehouse.last_day,lastResult:warehouse.last_result,createdAt:warehouse.created_at}:warehouse,shares:settings?await shareLinks(env,selected.id):undefined,segments:selected&&!live?await segments(env,selected.id):undefined,live:live?await realtime(env,selected,clock()):undefined,liveVisitors:selected?await currentVisitors(env,selected,clock()):undefined,report,chat:chatData,bing:bingReport,bingKeywordPage:url.searchParams.get('bingKeywordPage'),searchConsole:search,googleKeywordPage:url.searchParams.get('googleKeywordPage'),proposals,imports,importDefinitions:recovered,audit,people,apiKeys:keys,...push,section:url.searchParams.get('section')??undefined,notice:resendMissing?'This newsletter resend draft is no longer available.':url.searchParams.get('notice')??undefined,...extra,ask:askData});
  }
  try {
   const session=await operatorAuth(env).getSession(request);
-  if(!session)return path.startsWith('/app')&&request.method==='GET'?redirect('/signin?returnTo=%2Fapp'):json({error:'authentication_required'},401);
+  if(!session)return path.startsWith('/app')&&request.method==='GET'?redirect('/signin?'+new URLSearchParams({returnTo:resendReview?.returnTo??'/app'})):json({error:'authentication_required'},401);
   actor=await teamActor(env,session.operator);role(actor,['owner','admin','member']);
   if(request.method==='POST')insist(request.headers.get('origin')===env.AUTH_ORIGIN&&request.headers.get('sec-fetch-site')!=='cross-site','origin','Same-origin approval is required.',403);
   // TEAM-001: every door that names a site, by query, path or form, answers only for a site the person may open.
-  const named=url.searchParams.get('siteId')??path.match(/^\/app\/sites\/([\w-]+)$/)?.[1];if(named)inScope(actor,named);
+  const named=url.searchParams.get('siteId')??siteInPath;if(named)inScope(actor,named);
   if(request.method==='POST'&&path==='/app/agency/logo'){await uploadLogo(env,actor,request);return redirect('/app?section=agency&notice=Logo+uploaded.')}
   if(request.method==='GET') {
    if(path==='/api/vane/agent/work')return json(await agentWork(env,actor,url.searchParams.get('siteId')??'',url.searchParams.get('id')??undefined));
@@ -142,11 +153,11 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
    if(path==='/api/vane/summary'&&url.searchParams.has('rollupId'))return json(withoutPlaces(await rollupReport(env,await scopedRollup(url.searchParams.get('rollupId')!),range,url.searchParams.get('split')==='site')));
    if(path==='/api/vane/summary')return json(withoutPlaces(await createInsightsService(env,await site(env,url.searchParams.get('siteId')??''),clock(),range).list()));
    // API-002: one report table as CSV, with the dashboard's range, comparison, filters and segment.
-   if(path==='/api/vane/csv'){const value=await site(env,url.searchParams.get('siteId')??''),report=await createInsightsService(env,value,clock(),range).list() as Record<string,any>,table=url.searchParams.get('table')??'';insist(csvTables(report).includes(table),'table','Choose one of the report’s tables.',404);return new Response(toCsv(report[table]),{headers:{...headers,'content-type':'text/csv; charset=utf-8','content-disposition':`attachment; filename="vane-${value.id}-${table}-${report.from}-${report.to}.csv"`}})}
+   if(path==='/api/vane/csv'){const value=await site(env,url.searchParams.get('siteId')??''),report=await createInsightsService(env,value,clock(),range).list() as Record<string,any>,table=url.searchParams.get('table')??'',tables=csvTables(report);insist(Object.hasOwn(tables,table),'table','Choose one of the report’s tables.',404);return new Response(toCsv(tables[table]!),{headers:{...headers,'content-type':'text/csv; charset=utf-8','content-disposition':`attachment; filename="vane-${value.id}-${table}-${report.from}-${report.to}.csv"`}})}
    // API-002: the whole site as a ZIP of CSVs in Plausible's export layout, for anyone who may open the site.
    if(path==='/api/vane/site-zip'){const value=await site(env,url.searchParams.get('siteId')??''),file=await siteZip(env,value,clock(),range.imported!=='off');return new Response(file.bytes,{headers:{...headers,'content-type':'application/zip','content-disposition':`attachment; filename="${file.name}"`}})}
    if(path==='/api/vane/realtime'){const live=await realtime(env,await site(env,url.searchParams.get('siteId')??''),clock());return json({...live,metros:live.metros.map(({place,...row})=>row)})}
-   if(path==='/api/vane/inventory'){const id=url.searchParams.get('siteId')??'',value=await site(env,id),connected=Boolean((await rows(env,'SELECT 1 FROM vane_search_connections WHERE site_id=?',id)).length);const bingConnected=Boolean((await rows(env,'SELECT 1 FROM vane_bing_connections WHERE site_id=?',id)).length);return json(inventory(value,connected,bingConnected,[...new Set((await chat.connections(env,id)).map(c=>c.provider))]));}
+   if(path==='/api/vane/inventory'){const id=url.searchParams.get('siteId')??'',value=await site(env,id),connected=Boolean((await rows(env,'SELECT 1 FROM vane_search_connections WHERE site_id=?',id)).length);const bingConnected=Boolean((await rows(env,'SELECT 1 FROM vane_bing_connections WHERE site_id=?',id)).length);return json(inventory(value,connected,bingConnected,[...new Set((await chat.connections(env,id)).map(c=>c.provider))],await checkoutEnabled(env,id)));}
    if(path==='/api/vane/audit'){everySite(actor);return json(await auditLog(env,actor));}
    if(path==='/api/vane/proposals') {role(actor,['owner','admin']);return json(visibleProposals(await rows(env,'SELECT * FROM vane_proposals ORDER BY created_at DESC')));}
    if(path==='/api/vane/import-journal')return json(await journal(env,actor,{siteId:url.searchParams.get('siteId')??'',jobId:url.searchParams.get('jobId')??''}));
@@ -159,8 +170,22 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
   if(request.method==='POST') {
    const p=await input(request);
    for(const id of [p.siteId,p.input?.siteId])if(id!==undefined&&id!=='')inScope(actor,String(id));
+   if(path==='/api/vane/sites'&&customization.siteCategory&&url.searchParams.get('format')==='csv') {
+    role(actor);
+    const records=matchingSites((await sites(env)).filter(s=>open(s.id)),p.q).map(({id,name,origin,config})=>({id,name,origin,category:config.siteCategory??''}));
+    await audit(env,actor.id,'site.directory.export','installation',`${records.length} ${records.length===1?'row':'rows'}`);
+    return new Response(toCsv(records,['id','name','origin','category']),{headers:{...headers,'content-type':'text/csv; charset=utf-8','content-disposition':'attachment; filename="vane-sites.csv"'}});
+   }
    if(path==='/api/vane/agent/draft')return json(await draftChange(env,actor,p),201);
-   if(path==='/api/vane/agent/ship')return json(await refuseShipping(env,actor,p));
+   if(path==='/api/vane/agent/ship'){
+    if(p.target!=='nextjs')return json(await refuseShipping(env,actor,p));
+    role(actor);
+    insist(Object.keys(p).every(k=>['siteId','id','target','approved'].includes(k)),'fields','Approve only the saved redirect draft.');
+    insist(p.approved===true,'redirect_approval','Explicitly approve the exact redirect draft.',409);
+    return json(await changeRedirect(env,actor,p,'approved'));
+   }
+   if(path==='/api/vane/agent/redirect/verify')return json(await changeRedirect(env,actor,p,'verified'));
+   if(path==='/api/vane/agent/redirect/revoke')return json(await changeRedirect(env,actor,p,'revoked'));
    if(path==='/api/vane/agent/brief')return json(await growthBrief(env,actor,p));
    if(path==='/api/vane/agent/dismiss')return json(await dismissOpportunity(env,actor,p));
    if(path==='/api/vane/agent/measure')return json(await measureChange(env,actor,p));
@@ -186,7 +211,7 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
    if(path==='/api/vane/instrumentation/prepare')return json(await prepareInstrumentationFix(env,actor,p),201);
    if(path==='/api/vane/instrumentation/verify')return json(await verifyInstrumentationFix(env,actor,p));
    if(path==='/api/vane/cutover-scan')return json(await scan(env,actor,{siteId:String(p.siteId),pageLimit:p.pageLimit}));
-   if(path==='/api/vane/install-check')return json(await verifyInstallation(env,actor,p.siteId));
+   if(path==='/api/vane/install-check')return json(await verifyInstallation(env,actor,p.siteId,p.path));
    if(path==='/api/vane/site-import')return json(await importSite(env,actor,p.archive),201);
    if(path==='/api/vane/restore')return json(await restoreHistory(env,actor,p.archive,p.journal));
    // MOBILE-001: the alerts page's script sends this browser's push subscription, or turns it off.
@@ -205,8 +230,17 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
     if(p.operation==='ga4.property'){await ga4.selectProperty(env,actor,{siteId:String(p.siteId),property:String(p.property)});return redirect(`/app/sites/${encodeURIComponent(p.siteId)}?section=history`)}
     if(p.operation==='ga4.disconnect'){await ga4.disconnect(env,actor,String(p.siteId));return redirect(`/app/sites/${encodeURIComponent(p.siteId)}?section=history`)}
     if(p.operation==='import.parallel')return view(p.siteId,{section:'history',parallelReport:await parallelRun(env,actor,p)});
-    if(p.operation==='import.ga4.preview'||p.operation==='import.preview'||p.operation==='import.matomo.preview'||p.operation==='import.matomo.csv.preview'||p.operation==='import.plausible.export.preview'||p.operation==='import.plausible.api.preview') {
-     const result=await preview(env,actor,{siteId:p.siteId,cutover:p.cutover,preferNew:p.preferNew,document:p.operation==='import.ga4.preview'?await readGa4(env,actor,p):p.operation==='import.plausible.export.preview'?await readPlausibleExport(p.plausibleZip,p.day,p.currency):p.operation==='import.plausible.api.preview'?await (p.history?readPlausibleHistory:readPlausible)(env,actor,p):p.operation==='import.matomo.preview'?await readMatomo(env,actor,p):p.operation==='import.matomo.csv.preview'?{format:'vane-matomo-reports/1',day:p.day,currency:p.currency,reports:{[String(p.report)]:p.document}}:p.document});
+    if(['import.preview','import.ga4.preview','import.matomo.preview','import.matomo.csv.preview','import.plausible.export.preview','import.plausible.api.preview','import.fathom.preview'].includes(p.operation)) {
+     let document=p.document;
+     switch(p.operation) {
+      case 'import.ga4.preview':document=await readGa4(env,actor,p);break;
+      case 'import.plausible.export.preview':document=await readPlausibleExport(p.plausibleZip,p.day,p.currency);break;
+      case 'import.plausible.api.preview':document=await (p.history?readPlausibleHistory:readPlausible)(env,actor,p);break;
+      case 'import.matomo.preview':document=await readMatomo(env,actor,p);break;
+      case 'import.matomo.csv.preview':document={format:'vane-matomo-reports/1',day:p.day,currency:p.currency,reports:{[String(p.report)]:p.document}};break;
+      case 'import.fathom.preview':document={format:'vane-fathom-csv/1',traffic:p.traffic,breakdown:p.breakdown,events:p.events,day:p.day,currency:p.currency,valueUnit:p.valueUnit};break;
+     }
+     const result=await preview(env,actor,{siteId:p.siteId,cutover:p.cutover,preferNew:p.preferNew,document});
      return view(p.siteId,{section:'history',importPreview:{fingerprint:result.fingerprint,count:result.normalized.length+result.aggregates.length,aggregates:result.aggregates,skipped:result.skipped,cutover:result.cutover,overlap:result.overlap,preferNew:result.preferNew,warnings:['Visitor identifiers, titles and raw URLs were discarded before custody. Historical consent and sampling are unknown.'],rows:result.normalized.map(e=>({date:e.day,path:e.path,visits:e.kind==='pageview'?1:0,source:e.source,campaign:e.campaign,goal:e.kind==='pageview'?'':e.kind}))},importCarry:JSON.stringify(result.carry)});
     }
     if(p.operation==='ask.configure'){await configureAsk(env,actor,{siteId:p.siteId,enabled:p.enabled});return redirect(`/app/sites/${encodeURIComponent(p.siteId)}?${new URLSearchParams({section:'ask',notice:'Question setting saved.'})}`)}
@@ -215,7 +249,15 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
     if(p.operation==='instrumentation.github.configure'){await configureGitHub(env,actor,p);return redirect(`/app/sites/${encodeURIComponent(p.siteId)}?section=settings&notice=GitHub+source+connection+updated.#instrumentation`)}
     if(p.operation==='instrumentation.github.publish'){const result=await publishGitHubDraft(env,actor,p);return redirect(`/app/sites/${encodeURIComponent(p.siteId)}?${new URLSearchParams({section:'settings',notice:result.state==='published'?'Draft PR confirmed. Review and deploy it through your own repository workflow.':'The provider outcome remains uncertain; inspect the source repository. No write was replayed.'})}#instrumentation`)}
     if(p.operation==='movement.explain'){const {operation,...input}=p;const result=await investigateMovement(env,actor,input);return redirect(`/app/sites/${encodeURIComponent(result.siteId)}?${new URLSearchParams({from:result.from,to:result.to,compare:'custom',compareFrom:result.comparedFrom,compareTo:result.comparedTo,imported:'off'})}#movement`)}
+    if(p.operation==='checkout.configure'){
+     const id=String(p.siteId??''),key=await configureCheckout(env,actor,id,p.enabled);
+     return view(id,{section:'settings',checkoutKey:key,notice:key?'Checkout webhook enabled. Copy the signing key now.':'Checkout webhook disabled.'});
+    }
     if(p.operation==='movement.evidence.configure'){const result=await configureEvidence(env,actor,p);return view(result.siteId,{section:'settings',agentEvidenceToken:result.token,notice:result.token?'Aggregate evidence enabled. Copy the credential now.':'Aggregate evidence credential revoked.'});}
+    if(p.operation==='instrumentation.measure'){
+     const result=await measureChange(env,actor,p);
+     return redirect(`/app/sites/${encodeURIComponent(result.siteId)}?section=settings#measurement-${encodeURIComponent(result.id)}`);
+    }
     if(p.operation==='instrumentation.run'||p.operation==='instrumentation.prepare'||p.operation==='instrumentation.verify'){const result:any=await (p.operation==='instrumentation.run'?investigateInstrumentation:p.operation==='instrumentation.prepare'?prepareInstrumentationFix:verifyInstrumentationFix)(env,actor,p);return redirect(`/app/sites/${encodeURIComponent(p.siteId)}?${new URLSearchParams({section:'settings',notice:result.state==='unverified'?result.missing.join(' '):result.state==='verified'?'Instrumentation fix verified.':p.operation==='instrumentation.run'?'Investigation complete; review the evidence and unknowns.':'Fix prepared for owner approval.'})}#instrumentation`)}
     if(p.operation==='install.scan'){await scan(env,actor,{siteId:p.siteId,pageLimit:p.pageLimit});return redirect(`/app/sites/${encodeURIComponent(p.siteId)}?section=settings`)}
     if(p.operation==='chat.slack.begin')return view(p.siteId,{section:'settings',chatAuthorize:await chat.begin(request,env,actor,p)});
@@ -251,6 +293,12 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
     if(p.operation==='alert.create'){const id=await createAlert(env,actor,p);return redirect(`/app/sites/${encodeURIComponent(id)}?${new URLSearchParams({section:'settings',notice:'Alert added.'})}`)}
     // ALERT-002: the owner sets the daily tracking-health check's local time.
     if(p.operation==='health.time'){const id=await setHealthTime(env,actor,p);return redirect(`/app/sites/${encodeURIComponent(id)}?${new URLSearchParams({section:'settings',notice:'Tracking-health check time saved.'})}`)}
+    if(p.operation==='tracking-outage.record'||p.operation==='tracking-outage.remove'){
+     const siteId=String(p.siteId??''),recording=p.operation==='tracking-outage.record';
+     if(recording)await recordTrackingOutage(env,actor,siteId,p.start,p.end);
+     else await removeTrackingOutage(env,actor,siteId,String(p.id??''));
+     return redirect(`/app/sites/${encodeURIComponent(siteId)}?${new URLSearchParams({section:'settings',notice:recording?'Tracking outage recorded.':'Tracking outage removed.'})}#tracking-outages`);
+    }
     // FOLLOW-001: follow-up items and the owner's reminder policy.
     if(['follow.ack','follow.assign','follow.comment','follow.resolve'].includes(String(p.operation))){const id=await followAction(env,actor,p);return redirect(`/app/sites/${encodeURIComponent(id)}?${new URLSearchParams({section:'settings',notice:'Follow-up item updated.'})}#follow-up`)}
     if(p.operation==='follow.policy'){const id=await savePolicy(env,actor,p);return redirect(`/app/sites/${encodeURIComponent(id)}?${new URLSearchParams({section:'settings',notice:'Follow-up policy saved.'})}#follow-up`)}
@@ -271,7 +319,24 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
     if(p.operation==='export.run'){const sent=await runExportNow(env,actor,String(p.siteId??''));return redirect(`/app/sites/${encodeURIComponent(String(p.siteId))}?${new URLSearchParams({section:'settings',notice:sent.length?`Exported ${sent.join(', ')}.`:'Nothing new to export, or the bucket refused it: see the last result.'})}`)}
     if(p.operation==='rollup.create')return redirect('/app/rollups/'+encodeURIComponent(await createRollup(env,actor,p))+'?'+new URLSearchParams({notice:'Roll-up created.'}));
     if(p.operation?.startsWith('proxy.')){const made=await proxyCommand(env,actor,p);return view(p.siteId,{section:'settings',notice:'Proxy connection updated. Server credentials are shown only once.',proxyCredential:made?.credential??undefined});}
+    if(p.operation==='redirect.draft'||p.operation==='redirect.approve'||p.operation==='redirect.verify'||p.operation==='redirect.revoke'){
+     const siteId=String(p.siteId??'');let id:string;
+     if(p.operation==='redirect.draft'){
+      ({id}=await draftChange(env,actor,{siteId,target:'nextjs',source:p.source,destination:p.destination,from:p.from,to:p.to,connectionId:p.connectionId}));
+     }else{
+      ({id}=await changeRedirect(env,actor,p,p.operation==='redirect.approve'?'approved':p.operation==='redirect.verify'?'verified':'revoked'));
+     }
+     return redirect(`/app/sites/${encodeURIComponent(siteId)}?section=settings#redirect-${encodeURIComponent(id)}`);
+    }
     const result=await action(env,actor,p),query=new URLSearchParams({notice:result.notice,...(result.section?{section:result.section}:{})});
+    if(p.operation==='annotation.launch.add'||p.operation==='annotation.launch.delete'){
+     const destination='/app/sites/'+encodeURIComponent(result.siteId!)
+     const referer=request.headers.get('referer')??''
+     const previous=URL.canParse(referer)?new URL(referer):null
+     const range=previous?.origin===url.origin&&previous.pathname===destination?previous.searchParams:query
+     range.set('notice',result.notice)
+     return redirect(`${destination}?${range}#notes`)
+    }
     if(result.continueImport){const reviewed=await preview(env,actor,{siteId:p.siteId,cutover:p.cutover,preferNew:p.preferNew,document:JSON.parse(p.document)});return view(p.siteId,{section:'history',notice:result.notice,importPreview:{fingerprint:reviewed.fingerprint,count:reviewed.aggregates.length+reviewed.normalized.length,aggregates:reviewed.aggregates,cutover:reviewed.cutover,overlap:reviewed.overlap},importCarry:JSON.stringify(reviewed.carry)});}
     // DASH-009: a new annotation secret is rendered once in this response, never put in a redirect URL.
     if(result.secret)return view(result.siteId,{section:result.section,notice:result.notice,secret:result.secret});

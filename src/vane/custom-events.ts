@@ -4,7 +4,7 @@ import { consentAccepted } from './consent'
 import { clock } from './clock'
 import { excludedTraffic } from './traffic'
 import { propertiesMatch, cleanProps, droppedStatement, eventName, propStatements } from './properties'
-import { cleanLines, lineStatements, minorDigits } from './ecommerce'
+import { checkoutOrderKey, cleanLines, lineStatements, minorDigits } from './ecommerce'
 import { cleanRevenue, MICROS } from './revenue'
 // CONV-002: a custom event, sent with vane('Signup', {props}) or by a vane-event-name=Signup class, names the page load it
 // happened on (its ID as the script sent it), so it belongs to that page load's visitor, day and visit; no IP address
@@ -21,14 +21,28 @@ export async function customEventResponse(request:Request,env:Env):Promise<Respo
   const text=await request.text();insist(text.length<=8192,'body','Event too large.',413);
   const payload=JSON.parse(text),value=await site(env,String(payload?.siteId));
   const origin=siteOrigin(value,request);cors={...cors,'access-control-allow-origin':origin};
-  insist(Object.keys(payload).every(key=>['id','siteId','page','name','props','items','currency','revenue','consent'].includes(key))&&/^[a-f0-9-]{36}$/.test(payload.id)&&/^[a-f0-9-]{36}$/.test(payload.page),'fields','Only the declared custom-event fields are accepted.');
+  insist(Object.keys(payload).every(key=>['id','siteId','page','name','props','items','currency','revenue','orderId','consent'].includes(key))&&/^[a-f0-9-]{36}$/.test(payload.id)&&/^[a-f0-9-]{36}$/.test(payload.page),'fields','Only the declared custom-event fields are accepted.');
   insist(consentAccepted(value.config,request,payload.consent),'consent','Consent is required for collection.',403);
   const excluded=excludedTraffic(request,value.config,null);insist(!excluded,'excluded',`This traffic is excluded from collection (${excluded}).`,403);
   const name=eventName(payload.name),props=cleanProps(payload.props),{lines,currency}=cleanLines(name,payload.items,payload.currency),revenue=cleanRevenue(payload.revenue)??(name==='Purchase'&&lines.length?{micros:lines.reduce((n,l)=>n+l.quantity*l.priceMinor,0)*MICROS/10**minorDigits(currency!),currency:currency!}:null),id=value.id+':'+payload.id,pageId=value.id+':'+payload.page;
+  insist(payload.orderId===undefined||name==='Purchase','order_id','Only Purchase events carry an order ID.');
+  const orderKey=payload.orderId===undefined?null:await checkoutOrderKey(value.id,payload.orderId);
   const page=await env.DB.prepare("SELECT * FROM vane_events WHERE id=? AND kind='pageview' AND site_id=?").bind(pageId,value.id).first<{day:string;visitor:string;path:string;source:string;campaign:string;hostname:string;consent:string;sample_rate:number;consented_visitor:string|null;consented_created_at:number|null;consented_expires_at:number|null}>();
   insist(page,'page_load','No page load of this site has this ID.',404);consentedPage(value.config,request,page,clock(),payload.consent);
-  if(await env.DB.prepare('SELECT 1 FROM vane_custom_events WHERE id=?').bind(id).first())return Response.json({accepted:true,duplicate:true},{headers:cors});
-  await env.DB.batch([statement(env,'INSERT OR IGNORE INTO vane_custom_events(id,site_id,day,page_id,name,at,revenue_micros,currency) VALUES(?,?,?,?,?,?,?,?)',id,value.id,page.day,pageId,name,clock(),revenue?.micros??null,revenue?.currency??null),...Object.entries(value.config.customGoals??{}).filter(([,g])=>!g.path&&propertiesMatch(g.props,props.kept)&&g.event===name&&(!g.revenue||revenue&&revenue.currency===g.currency)).map(([goal])=>statement(env,"INSERT OR IGNORE INTO vane_events(id,site_id,day,kind,path,source,campaign,consent,sample_rate,visitor,at,hostname,consented_visitor,consented_created_at,consented_expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",pageId+':'+payload.id+':goal:'+goal,value.id,page.day,goal,page.path,page.source,page.campaign,page.consent,page.sample_rate,page.visitor,clock(),page.hostname,page.consented_visitor,page.consented_created_at,page.consented_expires_at)),...propStatements(env,id,value.id,page.day,props),...lineStatements(env,id,value.id,page.day,lines,currency),...droppedStatement(env,value.id,page.day,props)]);
+  const existing=env.DB.prepare('SELECT 1 FROM vane_custom_events WHERE id=?').bind(id);
+  const duplicate=()=>Response.json({accepted:true,duplicate:true},{headers:cors});
+  if(await existing.first())return duplicate();
+  const event=statement(env,'INSERT INTO vane_custom_events(id,site_id,day,page_id,name,at,revenue_micros,currency,order_key) VALUES(?,?,?,?,?,?,?,?,?)',id,value.id,page.day,pageId,name,clock(),revenue?.micros??null,revenue?.currency??null,orderKey);
+  const goals=Object.entries(value.config.customGoals??{})
+    .filter(([,g])=>!g.path&&propertiesMatch(g.props,props.kept)&&g.event===name&&(!g.revenue||revenue&&revenue.currency===g.currency))
+    .map(([goal])=>statement(env,"INSERT OR IGNORE INTO vane_events(id,site_id,day,kind,path,source,campaign,consent,sample_rate,visitor,at,hostname,consented_visitor,consented_created_at,consented_expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",pageId+':'+payload.id+':goal:'+goal,value.id,page.day,goal,page.path,page.source,page.campaign,page.consent,page.sample_rate,page.visitor,clock(),page.hostname,page.consented_visitor,page.consented_created_at,page.consented_expires_at));
+  try {
+   // A concurrent replay must abort the entire batch, including properties, lines and counters.
+   await env.DB.batch([event,...goals,...propStatements(env,id,value.id,page.day,props),...lineStatements(env,id,value.id,page.day,lines,currency),...droppedStatement(env,value.id,page.day,props)]);
+  } catch(error) {
+   if(await existing.first())return duplicate();
+   throw error;
+  }
   return Response.json({accepted:true},{status:202,headers:cors});
  } catch(error) { const e=error instanceof VaneError?error:new VaneError('invalid_event','Event could not be accepted.'); return Response.json({error:e.code,message:e.message},{status:e.status,headers:cors}); }
 }

@@ -1,4 +1,6 @@
 export interface ViewData {
+  checkoutEnabled?:boolean
+  checkoutKey?:string
   hosting?: Awaited<ReturnType<typeof import('../hosting').hostingUse>>
   movement?:import('../movement').MovementInvestigation[]
   agentEvidence?:Awaited<ReturnType<typeof import('../movement/evidence').evidenceSetting>>
@@ -13,6 +15,8 @@ export interface ViewData {
   proxyCredential?:string
   proxySetup?:ReturnType<typeof import('../proxy/templates').generateProxySetup>
   proxyPlatform?:string
+  redirects?:Awaited<ReturnType<typeof import('../agent/drafts').redirectHistory>>
+  brokenPath?:string
 
   cutoverScans?:import('../cutover/scan').Scan[]
   actor: { id: string; role: string; displayName: string; access?: string; sites?: string[] | null }
@@ -47,10 +51,12 @@ export interface ViewData {
   followItems?: Awaited<ReturnType<typeof import('../follow-up').followItems>>
   followHistory?: Awaited<ReturnType<typeof import('../follow-up').followHistory>>
   followPolicy?: import('../follow-up').Policy
+  trackingPeople?: { id: string; name: string }[]
   closedDays?: { day: string; label: string }[]
   alertPeople?: { id: string; email: string; name: string }[]
   alertLog?: Awaited<ReturnType<typeof import('../traffic-alerts').alertLog>>
   health?: import('../tracking-health').Health
+  trackingOutages?: Awaited<ReturnType<typeof import('../tracking-outages').siteTrackingOutages>>
   mailStops?: { email: string; status: string; occurred_at: number }[]
   warehouse?: { endpoint: string; bucket: string; region: string; prefix: string; accessKeyId: string; lastDay: string; lastResult: string | null; createdAt: number } | null
   secret?: string

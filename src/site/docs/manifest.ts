@@ -1,6 +1,9 @@
 export const docsPages = [
   { slug: 'getting-started', title: 'Your first website', section: 'Start', source: 'docs/getting-started.md', summary: 'Run Vane, add your website, install the script and read your first report.' },
+  { slug: 'adapt-vane', title: 'Adapt Vane to your business', section: 'Start', source: 'docs/adapt-vane.md', summary: 'Set your installation identity, categorize websites and choose a starting retention window.' },
   { slug: 'collection', title: 'Collection and coverage', section: 'Use Vane', source: 'docs/collection.md', summary: 'What the script sends, consent, sampling and the limits behind the counts.' },
+  { slug: 'checkout-webhook', title: 'Confirm checkout orders', section: 'Use Vane', source: 'docs/checkout-webhook.md', summary: 'Sign purchase and refund deliveries from your checkout server and reconcile them with browser events.' },
+  { slug: 'google-tag-manager', title: 'Install with Google Tag Manager', section: 'Use Vane', source: 'docs/google-tag-manager.md', summary: 'Import the Vane tag and map Data Layer Variables to event properties.' },
   { slug: 'movement', title: 'Investigate why numbers moved', section: 'Use Vane', source: 'docs/movement.md', summary: 'Compare evidence, ranked hypotheses, denominators and unknowns without claiming causality.' },
   { slug: 'instrumentation', title: 'Investigate instrumentation', section: 'Use Vane', source: 'docs/instrumentation.md', summary: 'Inspect declared tracking, review structural fix drafts and verify deployed payloads after owner approval.' },
   { slug: 'ask', title: 'Ask a question in plain English', section: 'Use Vane', source: 'docs/ask.md', summary: 'Turn on questions, see what the model provider receives and read the exact query behind each answer.' },

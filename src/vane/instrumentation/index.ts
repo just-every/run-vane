@@ -1,6 +1,7 @@
 import { createInsightsService } from '../reports'
 import { readGitHubDiff, githubSetting, githubDrafts, githubObservationGuard, rememberGitHubHead, prepareGitHubDraft, prepareGitHubSource, type GitHubObservation } from './github'
 import { agentHistoryStamp, agentCommitGuard } from '../agent-fence'
+import { measurementHistory } from '../agent/results'
 import { allow, atomic, inScope, insist, rows, site, statement, uid, type Actor, type Env } from '../core'
 import { auditStatement } from '../audit'
 import { clock } from '../clock'
@@ -20,12 +21,13 @@ const owner=async(env:Env,actor:Actor,siteId:string)=>{allow(actor,'owner');inSc
 const path=(url:string)=>redactPath(new URL(url).pathname)
 const evidence=(siteId:string,scanId:string)=>`/app/sites/${encodeURIComponent(siteId)}?section=settings#scan-${encodeURIComponent(scanId)}`
 export async function instrumentationHistory(env:Env,actor:Actor,siteId:string) {
- await owner(env,actor,siteId)
- const [runs,fixes]=await Promise.all([
+ const value=await owner(env,actor,siteId)
+ const [runs,fixes,measurements]=await Promise.all([
   rows<{report_json:string}>(env,'SELECT report_json FROM vane_instrumentation_runs WHERE site_id=? ORDER BY at DESC,id LIMIT 10',siteId),
   rows<any>(env,'SELECT * FROM vane_instrumentation_fixes WHERE site_id=? ORDER BY created_at DESC,id LIMIT 10',siteId),
+  measurementHistory(env,value),
  ])
- return {github:await githubSetting(env,actor,siteId),githubDrafts:await githubDrafts(env,actor,siteId),runs:runs.map(r=>JSON.parse(r.report_json) as InstrumentationReport),fixes:fixes.map(({draft_json,...f})=>({...f,draft:JSON.parse(draft_json)}))}
+ return {measurements,github:await githubSetting(env,actor,siteId),githubDrafts:await githubDrafts(env,actor,siteId),runs:runs.map(r=>JSON.parse(r.report_json) as InstrumentationReport),fixes:fixes.map(({draft_json,...f})=>({...f,draft:JSON.parse(draft_json)}))}
 }
 export async function investigateInstrumentation(env:Env,actor:Actor,p:any):Promise<InstrumentationReport> {
  const value=await owner(env,actor,String(p.siteId??'')),from=localDate(p.from),to=localDate(p.to)

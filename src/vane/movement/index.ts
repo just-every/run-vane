@@ -9,12 +9,14 @@ import { report as searchReport } from '../search-console/report'
 import { usHolidays } from '../explain'
 import { localMidnight } from '../periods'
 import { sourceEvidence, type AggregateEvidence, type EvidenceMetric } from './evidence'
+import { launchEvidence, type UnsupportedLaunch } from './launch'
 import type { InstrumentationReport } from '../instrumentation'
 export interface Citation {label:string;href:string;unit:string;now:number|null;then:number|null;denominatorNow:number|null;denominatorThen:number|null;denominatorUnit:string}
 export interface Hypothesis {category:'tracking-coverage'|'channel-mix'|'page-behavior'|'external-events';title:string;score:number;confidence:'low'|'medium';evidence:Citation[];disprove:string;limitation:string}
 export interface MovementInvestigation {
  id:string;siteId:string;at:number;nativeOnly:true;from:string;to:string;comparedFrom:string;comparedTo:string;timeZone:string
- hypotheses:Hypothesis[];unknown:string[];annotations:{day:string;kind:string;text:string;url?:string}[]
+ hypotheses:Hypothesis[];unknown:string[];annotations:{day:string;kind:string;text:string;url?:string;id?:string}[]
+ launchChecks?:UnsupportedLaunch[]
  context:{day:string;label:string}[];statement:string
  sourceCoverage:{metric:EvidenceMetric;nowDays:number;thenDays:number;requiredDays:number;complete:boolean}[]
 }
@@ -37,9 +39,9 @@ async function comparableConsentHistory(env:Env,siteId:string,from:string,to:str
 }
 export async function movementHistory(env:Env,actor:Actor,siteId:string) {
  allow(actor,'owner');inScope(actor,siteId);await site(env,siteId)
- return (await rows<{report_json:string}>(env,'SELECT report_json FROM vane_movement_investigations WHERE site_id=? ORDER BY at DESC,id LIMIT 10',siteId)).map(r=>JSON.parse(r.report_json) as MovementInvestigation)
+ return (await rows<{report_json:string}>(env,'SELECT report_json FROM vane_movement_investigations WHERE site_id=? ORDER BY at DESC,rowid DESC LIMIT 10',siteId)).map(r=>JSON.parse(r.report_json) as MovementInvestigation)
 }
-export async function investigateMovement(env:Env,actor:Actor,p:any):Promise<MovementInvestigation> {
+export async function investigateMovement(env:Env,actor:Actor,p:any,attach?:(result:MovementInvestigation)=>D1PreparedStatement[]):Promise<MovementInvestigation> {
  allow(actor,'owner');const siteId=String(p.siteId??'');inScope(actor,siteId);const value=await site(env,siteId)
  insist(Object.keys(p).every(k=>['siteId','from','to','comparedFrom','comparedTo'].includes(k)),'fields','Choose a site and two date windows only.')
  const from=localDate(p.from),to=localDate(p.to),comparedFrom=localDate(p.comparedFrom),comparedTo=localDate(p.comparedTo),span=Date.parse(to)-Date.parse(from),beforeSpan=Date.parse(comparedTo)-Date.parse(comparedFrom)
@@ -55,6 +57,7 @@ export async function investigateMovement(env:Env,actor:Actor,p:any):Promise<Mov
  ])
  const base=`/app/sites/${encodeURIComponent(siteId)}?${new URLSearchParams({from,to,compare:'custom',compareFrom:comparedFrom,compareTo:comparedTo,imported:'off'})}`
  const sourceLink=`/api/vane/movement-evidence?${new URLSearchParams({siteId,from:comparedFrom,to})}`
+ const launches=await launchEvidence(env,siteId,report.annotations,from,to,comparedFrom,comparedTo,base)
  const cite=(label:string,unit:string,now:number|null,then:number|null,denominatorNow:number|null,denominatorThen:number|null,href=base,denominatorUnit='accepted page loads'):Citation=>({label,unit,now,then,denominatorNow,denominatorThen,href,denominatorUnit})
  const hypotheses:Hypothesis[]=[],unknown:string[]=['Imported history is excluded from native-arrival hypotheses because its collection and consent coverage are unknown; source-labelled history remains available in the ordinary reports.','Ranked hypotheses describe consistency with observations, never proven causality. Scores order evidence and are not probabilities.','Blocker share and browser script-execution errors are not measured; collection errors below are server refusals.','Ad-spend changes and numeric Mango-send effects are unavailable; dated campaign annotations are context only.','Seasonality is not established by two windows; holidays are US observed federal dates and may not describe this site’s audience.']
  const sourceCoverage=(['orders','checkout-errors','uptime-failures'] as EvidenceMetric[]).map(metric=>{const a=comparable(nowEvidence,metric,days),b=comparable(thenEvidence,metric,beforeDays);if(!a.complete||!b.complete)unknown.push(`${metric}: ${a.days}/${days.length} current and ${b.days}/${beforeDays.length} compared daily aggregates; missing dates are unknown, not zero.`);return {metric,nowDays:a.days,thenDays:b.days,requiredDays:days.length,complete:a.complete&&b.complete}})
@@ -106,13 +109,14 @@ export async function investigateMovement(env:Env,actor:Actor,p:any):Promise<Mov
  if(slow.length)hypotheses.push({category:'page-behavior',title:'Some measured pages have slow largest contentful paint',score:20,confidence:'low',evidence:slow.slice(0,2).map(p=>cite(`p75 LCP on ${p.label}`,'milliseconds',p.lcp!,null,p.measured,null,base+'#pages','measured page loads')),disprove:'Measure the same pages and devices before and after a controlled speed improvement; no conversion change with comparable coverage would weaken the hypothesis.',limitation:'This is a current nearest-rank p75 over measured loads. No matched prior speed comparison or causal effect has been established.'})
  else unknown.push('No slow measured-page LCP signal was found; absence of performance samples is not evidence that all pages were fast.')
  if(uptime.complete&&priorUptime.complete&&rate(uptime.n,uptime.d)!==null&&uptime.n>priorUptime.n)hypotheses.push({category:'external-events',title:'Reported availability failures overlap this window',score:50,confidence:'low',evidence:[cite('Sender-reported failed / completed availability checks','failed checks',uptime.n,priorUptime.n,uptime.d,priorUptime.d,sourceLink,'completed availability checks'),accepted],disprove:'Compare independently timed outage coverage and unaffected locations. Traffic changing outside the failed-check intervals would weaken this explanation.',limitation:'Daily aggregate overlap does not establish that the failed checks prevented these visits.'})
- const notes=report.annotations.map(a=>({day:a.day,kind:a.kind,text:a.text,...(a.url?{url:a.url}:{})})),external=notes.filter(a=>['incident','campaign','error-spike','maintenance'].includes(a.kind))
+ const notes=report.annotations.map(a=>({day:a.day,kind:a.kind,text:a.text,...(a.url?{url:a.url}:{}),...(a.kind==='launch'?{id:a.id}:{})})),external=notes.filter(a=>['incident','campaign','error-spike','maintenance'].includes(a.kind))
  if(external.length)hypotheses.push({category:'external-events',title:'Dated incidents or campaign activity overlap this window',score:10,confidence:'low',evidence:external.map(a=>cite(`${a.day}: ${a.text}`,'dated annotations',1,null,days.length,null,a.url??base+'#notes','window days')),disprove:'Compare precise incident/send timing with unaffected pages and sources. No temporal match or an unaffected comparison group would weaken the hypothesis.',limitation:'Annotations report dated events. They do not establish the size or cause of a traffic change.'})
  if(!report.previousPageviews)unknown.push('The compared period has no accepted page load; a percentage traffic change cannot be established.')
  if(report.annotations.some(a=>a.kind==='settings'||a.kind==='definition'))unknown.push('Settings or metric definitions changed in the window; inspect the dated annotations before treating denominators as comparable.')
  const holidays=Object.assign({},...Array.from(new Set(days.map(d=>Number(d.slice(0,4))))).map(usHolidays)),context=days.filter(d=>holidays[d]).map(day=>({day,label:holidays[day]+' (US observed federal holiday; context only)'}))
+ hypotheses.push(...launches.hypotheses)
  hypotheses.sort((a,b)=>b.score-a.score||a.title.localeCompare(b.title))
- const result:MovementInvestigation={id:uid(),siteId,at:clock(),nativeOnly:true,from,to,comparedFrom,comparedTo,timeZone:value.config.timeZone??'UTC',hypotheses,unknown:[...new Set(unknown)],annotations:notes,context,sourceCoverage,statement:'These are ranked, falsifiable hypotheses from the cited observations. Correlation is not proof of causality. Missing coverage is unknown and is never ranked as a cause.'}
- await atomic(env,actor,[agentCommitGuard(env,value,stamp),statement(env,'INSERT INTO vane_movement_investigations(id,site_id,actor_id,at,from_day,to_day,compared_from,compared_to,report_json) VALUES(?,?,?,?,?,?,?,?,?)',result.id,siteId,actor.id,result.at,from,to,comparedFrom,comparedTo,JSON.stringify(result)),auditStatement(env,actor.id,'agent.movement',siteId,result.id)])
+ const result:MovementInvestigation={id:uid(),siteId,at:clock(),nativeOnly:true,from,to,comparedFrom,comparedTo,timeZone:value.config.timeZone??'UTC',hypotheses,unknown:[...new Set(unknown)],annotations:notes,...(launches.checks.length?{launchChecks:launches.checks}:{}),context,sourceCoverage,statement:'These are ranked, falsifiable hypotheses from the cited observations. Correlation is not proof of causality. Missing coverage is unknown and is never ranked as a cause.'}
+ await atomic(env,actor,[agentCommitGuard(env,value,stamp),statement(env,'INSERT INTO vane_movement_investigations(id,site_id,actor_id,at,from_day,to_day,compared_from,compared_to,report_json) VALUES(?,?,?,?,?,?,?,?,?)',result.id,siteId,actor.id,result.at,from,to,comparedFrom,comparedTo,JSON.stringify(result)),auditStatement(env,actor.id,'agent.movement',siteId,result.id),...(attach?.(result)??[])])
  return result
 }

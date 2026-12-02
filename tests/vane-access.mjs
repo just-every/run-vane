@@ -72,9 +72,19 @@ test('Umami dry run retains no raw identifiers; exact reviewed import is idempot
  const undone=await a.post('/api/vane/import-undo',{siteId:id,jobId:first.applied.job.id},a.owner);assert.equal(undone.status,200,await undone.clone().text());assert.equal((await a.archive()).payload.tables.vane_import_events.length,0)
 })
 test('complete history restores atomically into an empty installation, rejects corruption and preserves import undo',async t=>{
- const a=await withApp(t),b=await withApp(t),id=await a.addSite({signalCounter:true});await a.collect(a.event(id));assert.equal((await a.post('/api/vane/signal/'+id,undefined,'',{origin:'https://fern.example'})).status,202);const imported=await movein(a,id),archive=await a.archive()
+ const a=await withApp(t),b=await withApp(t),id=await a.addSite({signalCounter:true,autoEvents:['404']})
+ await a.collect(a.event(id))
+ assert.equal((await a.post('/api/vane/signal/'+id,undefined,'',{origin:'https://fern.example'})).status,202)
+ assert.equal((await a.post('/api/vane/event',{id:crypto.randomUUID(),siteId:id,kind:'404',prop:'/missing',referrerHost:'sender.example',consent:'not-required'},'',{origin:'https://fern.example'})).status,202)
+ assert.equal((await a.form({operation:'tracking-outage.record',siteId:id,start:'2026-10-13T19:12',end:'2026-10-13T20:05'},a.owner)).status,303)
+ const imported=await movein(a,id),archive=await a.archive()
+ assert.equal(archive.payload.tables.vane_auto_events[0].referrer_host,'sender.example')
+ assert.equal(archive.payload.tables.vane_tracking_outages.length,1)
  const before=await b.dump(),corrupt=structuredClone(archive);corrupt.payload.tables.vane_events[0].path='/changed'
  assert.equal((await b.post('/api/vane/restore',{archive:corrupt},b.owner)).status,400)
+ const invalid=structuredClone(archive);invalid.payload.tables.vane_tracking_outages[0].end_at=9e15
+ invalid.sha256=createHash('sha256').update(JSON.stringify(invalid.payload)).digest('hex')
+ assert.equal((await b.post('/api/vane/restore',{archive:invalid},b.owner)).status,400)
  assert.deepEqual(await b.dump(),before,'a corrupt restore changes no row in any destination table')
  const result=await b.post('/api/vane/restore',{archive},b.owner);assert.equal(result.status,200,await result.clone().text())
  const restored=await b.archive(),expected=structuredClone(archive.payload.tables)
@@ -90,9 +100,16 @@ test('complete history restores atomically into an empty installation, rejects c
  assert.equal((await b.post('/api/vane/restore',{archive},b.owner)).status,409)
  const undone=await b.post('/api/vane/import-undo',{siteId:id,jobId:imported.applied.job.id},b.owner);assert.equal(undone.status,200,await undone.clone().text())
  assert.equal((await b.archive()).payload.tables.vane_import_events.length,0)
- const legacy=await withApp(t),earlier=structuredClone(archive);delete earlier.payload.tables.vane_signals;delete earlier.payload.tables.vane_audit;earlier.sha256=createHash('sha256').update(JSON.stringify(earlier.payload)).digest('hex')
+ const legacy=await withApp(t),earlier=structuredClone(archive)
+ delete earlier.payload.tables.vane_signals
+ delete earlier.payload.tables.vane_tracking_outages
+ delete earlier.payload.tables.vane_audit
+ delete earlier.payload.tables.vane_auto_events[0].referrer_host
+ earlier.sha256=createHash('sha256').update(JSON.stringify(earlier.payload)).digest('hex')
  assert.equal((await legacy.post('/api/vane/restore',{archive:earlier},legacy.owner)).status,200)
  assert.deepEqual((await legacy.archive()).payload.tables.vane_events,archive.payload.tables.vane_events)
+ assert.deepEqual((await legacy.archive()).payload.tables.vane_auto_events,[{...archive.payload.tables.vane_auto_events[0],referrer_host:null}])
+ assert.deepEqual((await legacy.archive()).payload.tables.vane_tracking_outages,[])
 })
 test('owner erasure removes live and imported custody and later journals fence old backups',async t=>{
  const a=await withApp(t),b=await withApp(t),id=await a.addSite();await a.collect(a.event(id));await movein(a,id);const old=await a.archive()
@@ -189,7 +206,9 @@ test('INSTALL-001 Verify installation names the exact cause of each failure and 
  a.fixtureSites['https://fern.example']=home(script(),{'content-security-policy':`default-src 'self'; script-src 'self' ${a.origin}`})
  assert.match(await verify(),/Content Security Policy does not allow connections to http:\/\/127\.0\.0\.1:8787/)
  a.fixtureSites['https://fern.example']=()=>new Response(null,{status:301,headers:{location:'https://www.fern.example/'}});a.fixtureSites['https://www.fern.example']=home(script())
+ const beforeRedirect=a.egress.length
  assert.match(await verify(),/moved to https:\/\/www\.fern\.example, but this site is registered for https:\/\/fern\.example/)
+ assert.deepEqual(a.egress.slice(beforeRedirect),['https://fern.example/'],'an unregistered redirect is never fetched')
  const consentSite=await a.addSite({origin:'https://consent.example',consent:'required'}),pathSite=await a.addSite({origin:'https://paths.example',paths:['/thanks'],goals:{}})
  a.fixtureSites['https://consent.example']=home(script(consentSite));a.fixtureSites['https://paths.example']=home(script(pathSite))
  assert.match(await verify(consentSite),/requires consent, but https:\/\/consent\.example\/ never sets window\.vaneConsent/)
@@ -199,6 +218,20 @@ test('INSTALL-001 Verify installation names the exact cause of each failure and 
  assert.equal((await a.collect(a.event(id))).status,202)
  assert.match(await pending,/^Installation verified: the script is on https:\/\/fern\.example\/ and its first event has arrived\.$/)
  assert.equal((await (await a.request('/api/vane/sites',owner)).json()).find(site=>site.id===id).awaitingFirstEvent,false)
+ const serveHome=a.fixtureSites['https://fern.example']
+ a.fixtureSites['https://fern.example']=request=>{
+  const path=new URL(request.url).pathname
+  if(path==='/')return serveHome()
+  const remaining=Number(path.slice('/redirect-'.length))
+  return new Response(null,{status:302,headers:{location:remaining===1?'/':'/redirect-'+(remaining-1)}})
+ }
+ const check=async path=>(await a.post('/api/vane/install-check',{siteId:id,path},a.owner)).json()
+ const beforeChain=a.egress.length
+ assert.equal((await check('/redirect-5')).state,'verified')
+ assert.deepEqual(a.egress.slice(beforeChain).map(url=>new URL(url).pathname),['/redirect-5','/redirect-4','/redirect-3','/redirect-2','/redirect-1','/'])
+ const beforeLimit=a.egress.length
+ assert.equal((await check('/redirect-6')).cause,'unreachable')
+ assert.deepEqual(a.egress.slice(beforeLimit).map(url=>new URL(url).pathname),['/redirect-6','/redirect-5','/redirect-4','/redirect-3','/redirect-2','/redirect-1'])
 })
 test('PRIVACY-002 GPC and DNT stop collection, an owner-enabled field-free counter shows their share, and settings and the methodology page state the stance',async t=>{
  const a=await withApp(t),owner={headers:{cookie:a.owner}},counted=await a.addSite({signalCounter:true}),quiet=await a.addSite({origin:'https://quiet.example'})

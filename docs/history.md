@@ -8,6 +8,52 @@ Open a site's **History**, choose an **Analytics document**, and select **Previe
 
 The **Import journal** records approval, checkpoints and committed records. **Undo import** removes that import's unchanged contributions. Repeat apply or undo while processing remains. Imported consent and sampling stay unknown.
 
+## Fathom Analytics
+
+In Fathom, open the site's **Custom Export**, choose **Pageviews**, and set
+date grouping to **Daily**. Leave dimensions empty for site totals, or select
+breakdowns such as Page, Referrer, UTM Campaign, Country or Device Type.
+To bring over historical conversions, export **Events** separately. Include
+**Event Name** for a per-event breakdown and select **Completions** and
+**Unique Completions** to bring both counts. Download each CSV
+as described in [Fathom’s export guide](https://usefathom.com/docs/features/exporting).
+
+In the matching Vane site's **History → Import a document**, upload the CSV,
+select **Preview import**, then **Apply import** after checking the dates and
+counts. The limit is 500 data rows and 2 MB per file. Use smaller date ranges
+for larger exports. Choose the same cut-over date when reimporting overlapping
+ranges. Select all the measures you want to keep in one export per breakdown.
+Exact duplicates count once. If groups collide during redaction, Vane reports
+the conflicting row. If a new file changes an imported group's measures or
+values, undo the earlier import before applying the replacement.
+
+Dates retain the export's local calendar day. Counts and breakdowns appear
+under **Imported Fathom reports** with unknown coverage. Fathom's site visitors
+and page uniques have different denominators in page reports, so Vane keeps
+both. Bounce rate and time on site use Fathom's definitions.
+[Fathom metric definitions](https://usefathom.com/docs/start/measurement)
+
+Vane keeps redacted page paths and referrer hostnames. It discards page origins, query strings,
+fragments, referrer URL details and legacy goal codes. An unsupported column
+stops the review so you can adjust the export.
+
+After applying a named event export, use **Recovered definitions** in
+**History** to prepare each event name that Vane supports as a live goal.
+An export carrying event values provides a revenue goal for review. Confirm
+its currency before preparing it. The owner approves the goal in **Approvals**.
+Counts remain in the historical source reports. The **Download Dashboard**
+ZIP contains period summaries. Use **Custom Export** for dated history.
+
+**History → Import Fathom CSV** also accepts traffic, a breakdown and named
+events in one review. For undated dashboard CSVs, export one day, unzip the
+download and enter the source date. Upload `Summary.csv` as traffic,
+`Events.csv` as events or one breakdown at a time. Vane divides `_value`
+and cents columns by 100. For a plain Value or Revenue column, select the
+units shown in the CSV. Enter the currency when monetary rows omit it.
+A pageviews-only breakdown can combine different referring URLs from the
+same hostname. If the rows contain counts or rates that cannot be added,
+Vane asks for a pageviews-only export.
+
 ## Whole event exports
 
 For a complete Umami `website_event` CSV, Simple Analytics data-point CSV or

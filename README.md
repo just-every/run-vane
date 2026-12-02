@@ -21,17 +21,31 @@ rer dev just-every/run-vane
 
 If the installer prints an `export PATH=…` line, run it before the second line.
 Already have Node 22 or later? `npx -y @runeditrun/rer dev just-every/run-vane`
-does both in one line. To start it again later, run `cd run-vane && rer dev`. `rer dev`
+does both in one line. If you already cloned this repository, or are working on
+a branch, run `rer dev` from that checkout. If `rer` is missing, run
+`npx -y @runeditrun/rer cli install` once and put `~/.local/bin` on `PATH`.
+See [local runtime downloads](RUN-LOCALLY.md#recover-runtime-downloads) if the runner
+cannot fetch pinned tools. `rer dev`
 installs pinned dependencies, selects Node 22.20.0, and prepares a local owner
 and D1 database. The first launch takes a few minutes and prints progress. Open
 `RER_OPEN` on this computer, confirm the owner on **Finish setup**, then open
 **Your sites**. The link is a credential: keep it private. No external email is
 sent. Repeating `rer dev` reuses the server. Stop with `rer dev --stop`.
 
+For setup cleanup failures, see [Linux container launch](RUN-LOCALLY.md#run-in-a-linux-container).
+
 For your own identity, run `npx -y @runeditrun/rer install just-every/run-vane`, then from the checkout `rer setup --owner-email you@example.com` and `rer dev`. Use `rer dev --login`
 for ordinary email-link sign-in through the private local outbox. Local personas
 `rer dev --as admin` and `rer dev --as member` use real administrator/read-only
 roles. Never use the review identity as your production owner.
+
+## Adapt Vane to a business
+
+Use [the adaptation guide](docs/adapt-vane.md) to change the installed name,
+accent and analytics copy, add a searchable website category, and pick the
+starting retention window. The
+[Northwind Freight example](examples/northwind-freight/README.md) supplies
+configurations and a walkthrough for a regional carrier.
 
 ## First website
 
@@ -49,7 +63,7 @@ roles. Never use the review identity as your production owner.
    Vane's origin in `script-src` and `connect-src`.
 4. Visit a page, then `/thanks?utm_campaign=launch`. **Report** shows
    page loads, the matching goal, sources and campaigns, and compares the current
-   seven UTC days against the preceding seven days.
+   seven days against the preceding seven days in the site's time zone.
 
 For a real local website, save an `index.html` containing the tag in a separate
 folder outside this checkout and serve it with
@@ -70,6 +84,13 @@ referring hostname; no referrer becomes `direct`. Consent exclusions, blockers
 and excluded pages are invisible, so
 Vane does not claim complete traffic coverage or inferred causes. Non-browser
 senders can spoof the public collector. There is no fixed daily page-load admission ceiling. Storage capacity is shown in History, with a warning from 80% and choices to shorten raw retention or schedule a warehouse export. The 10-million/month and 500/second target remains unproven; see [collection scale](docs/collection-scale.md).
+
+## Adapt Vane for your business
+
+Use the [customization guide](CUSTOMIZING.md) to change the installed brand and
+wording, add a category to your site directory, or set the reporting time zone
+for new sites. [Northwind Freight](examples/northwind-freight/README.md) is a
+runnable example for a regional haulier.
 
 ## Import, undo and portability
 
@@ -208,8 +229,8 @@ and [source attribution](SOURCES.md). MIT licensed.
 ## Run site and documentation
 
 `rer build --site` writes the static run site to `dist/site`: the Vane
-homepage approved on the design desk (17 Oct 2026), `/run`, `/docs`, six
-Markdown guides and a not-found page. The homepage, docs and `/run` share the
+homepage approved on the design desk (17 Oct 2026), `/run`, `/docs`, the
+guides in the docs manifest and a not-found page. The homepage, docs and `/run` share the
 installed app's tokens (`public/rer-theme.css`), Inter Tight and Inter type and
 the swallow mark; the painted hero, interlude and closing are local AVIF/WebP
 files in `public/site/art/`. All fonts and artwork are served locally.

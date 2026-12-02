@@ -1,5 +1,5 @@
 import { visibleImports } from './cutover'
-import { rows, site, type Actor, type Env } from '../core'
+import { allow, inScope, rows, site, type Actor, type Env } from '../core'
 import { prepare } from '../commands'
 import type { AggregateRecord, ImportedDefinition } from './aggregate-types'
 import { insist } from '../core'
@@ -12,7 +12,9 @@ export async function importedReports(env:Env,siteIds:string[],from:string,to:st
  return found.map(r=>({id:r.id,day:r.day,provider:r.provider,report:r.report,dimensions:JSON.parse(r.dimensions_json),metrics:JSON.parse(r.metrics_json),definitions:JSON.parse(r.definitions_json)}))
 }
 export async function prepareImportedGoal(env:Env,actor:Actor,p:any) {
- const value=await site(env,String(p.siteId)),r=(await rows<{definitions_json:string}>(env,'SELECT definitions_json FROM vane_import_reports WHERE site_id=? AND id=?',value.id,String(p.recordId)))[0]
+ const siteId=String(p.siteId)
+ allow(actor,'analyst');inScope(actor,siteId);
+ const value=await site(env,siteId),r=(await rows<{definitions_json:string}>(env,"SELECT definitions_json FROM vane_import_reports WHERE site_id=? AND id=? AND provider='matomo'",value.id,String(p.recordId)))[0]
  insist(r,'import_goal','This imported definition is no longer available.',404)
  const d=(JSON.parse(r.definitions_json) as ImportedDefinition[]).find(d=>d.name===p.name)
  insist(d&&!d.incomplete,'import_goal','Complete the source definition before preparing this goal.')

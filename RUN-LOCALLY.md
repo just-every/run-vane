@@ -43,6 +43,54 @@ with exit 3 and a message naming the field.
   `rer deploy --site --dry-run` prints the site Worker, custom domains and www
   redirect it would create, with no provider request.
 
+## Recover runtime downloads
+
+Use these commands from a Vane checkout when rer's runtime download fails but
+your npm registry works. Use the versions pinned in `package.json`
+(`packageManager` and `engines.node`).
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+npm install --prefix "$HOME/.rer/pnpm/manual-10.12.4" --no-save pnpm@10.12.4
+export PATH="$HOME/.rer/pnpm/manual-10.12.4/node_modules/.bin:$PATH"
+npm exec --yes --package=node@22.20.0 -- rer dev
+```
+
+Run the pnpm installation only if the pinned pnpm is missing. Repeat the PATH
+exports in a new shell. The last command places the exact Node on PATH for the
+whole rer invocation, including the setup process it starts. Substitute the
+original checkout command, such as `rer verify`, to use this Node for other work.
+
+## Run in a Linux container
+
+If first-run setup claims the owner and then reports
+`Your application is running locally failed (Error)`, check whether the
+container's PID 1 reaps exited children. The temporary setup Worker can leave an
+unreaped child in a container that uses a placeholder such as `tail` as PID 1.
+Use an init process when starting the container, for example Docker's `--init`,
+or run the launch under a subreaper in the current container. Use
+`--foreground` to keep the subreaper active through shutdown, including when
+launch output goes through a pipe.
+
+```sh
+tini -s -- npm exec --yes --package=node@22.20.0 -- rer dev --foreground
+```
+
+If Tini is unavailable, use the bundled Linux child-reaper helper with Python 3.
+
+```sh
+python3 scripts/with-child-reaper.py npm exec --yes --package=node@22.20.0 -- rer dev --foreground
+```
+
+Retrying this way resumes setup with the saved local owner and port. Run
+`rer dev --stop` from a second shell in the same checkout. In a container
+without an init, stopping a detached launch can close the listener but
+return a `SyntaxError` during cleanup. Use the foreground invocation above
+for subsequent launches. Use
+`rer dev --json` for machine-readable readiness and keep its sign-in fields
+private. Human-readable output contains the same credential in the friendly
+opening instruction as well as in `RER_OPEN`.
+
 ## Install for a real owner
 
 To install with a real owner mailbox, run the verbs yourself from the runnable

@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { createServer } from 'node:http'
 import { assert, readFile, createHash, createHmac, crc32, createRequire, installation, appsScript, fixture, unlinked, withApp, DESKTOP_CHROME, browse, movein } from './vane-helpers.mjs'
 
 test('DASH-003 seeded visits give top, entry and exit pages with visitors, pageviews, bounce rate, time on page and conversion rate, and grouping by /blog/* sums the posts',async t=>{
@@ -198,9 +199,69 @@ test('CONV-003 in a browser an outbound link, a PDF link, a marked 404 page and 
  assert.ok(stored.includes('(redacted)'))
  await context.close()
 })
+test('CONV-003 the Automatic events report breaks down each missing path by referring hostname',async t=>{
+ const a=await withApp(t),owner={headers:{cookie:a.owner}},id=await a.addSite({paths:[],origins:['https://blog.fern.example'],autoEvents:['404']})
+ const other=await a.addSite({name:'Oak Books',origin:'https://oak.example',autoEvents:['404']})
+ const first='https://links.example:8443/fixture-sender-one?ref-private=one',second='https://posts.example/fixture-sender-two?ref-private=two'
+ const primary='https://fern.example/missing-page',alternate='https://fern.example/missing-other'
+ const link=`<!doctype html><meta name="referrer" content="unsafe-url"><a href="${primary}">Broken link</a><a href="${alternate}">Other link</a>`
+ const missing=`<!doctype html><title>Not found</title><meta name="vane-404"><script src="${a.origin}/vane.js" data-site="${id}"></script>`
+ const {context}=await browse(t,a,{[first]:link,[second]:link}),tab=await context.newPage()
+ await context.route(/^https:\/\/fern\.example\/missing-(page|other)$/,route=>route.fulfill({status:404,contentType:'text/html',body:missing}))
+ const follow=async (source,label,hostname)=>{
+  await tab.goto(source)
+  const replies=['/api/vane/event','/api/vane/collect'].map(path=>tab.waitForResponse(response=>new URL(response.url()).pathname===path&&response.request().method()==='POST'))
+  await tab.getByRole('link',{name:label}).click()
+  const [event,pageview]=await Promise.all(replies)
+  assert.equal(await tab.evaluate(()=>document.referrer),source,'the browser had the full source URL')
+  assert.equal(event.status(),202);assert.equal(pageview.status(),202)
+  const sent=event.request().postDataJSON()
+  assert.deepEqual(Object.keys(sent).sort(),['consent','id','kind','prop','referrerHost','siteId'])
+  assert.equal(sent.referrerHost,hostname)
+  assert.equal(pageview.request().postDataJSON().referrer,undefined,'the marked pageview also omits the source URL')
+ }
+ await a.clock(Date.parse('2026-10-16T12:00:00Z'));await follow(first,'Broken link','links.example')
+ await a.clock(Date.parse('2026-10-16T18:00:00Z'));await follow(first,'Broken link','links.example')
+ await a.clock(Date.parse('2026-10-17T12:00:00Z'))
+ await follow(first,'Broken link','links.example');await follow(first,'Broken link','links.example')
+ await follow(second,'Broken link','posts.example');await follow(second,'Other link','posts.example')
+ const post=(siteId,origin,extra={})=>a.post('/api/vane/event',{id:crypto.randomUUID(),siteId,kind:'404',prop:'/missing-page',consent:'not-required',...extra},'',{origin})
+ assert.equal((await post(id,'https://fern.example')).status,202,'older tracker requests still count')
+ assert.equal((await post(id,'https://blog.fern.example',{referrerHost:'blog-sender.example'})).status,202)
+ assert.equal((await post(other,'https://oak.example',{referrerHost:'other-client.example'})).status,202)
+ for(const referrerHost of [first,'links.example:8443','links.example/fixture-sender-one','links.example\n'])assert.equal((await post(id,'https://fern.example',{referrerHost})).status,400)
+ const range='from=2026-10-17&to=2026-10-18&host=fern.example',summary=await (await a.request(`/api/vane/summary?siteId=${id}&${range}`,owner)).json()
+ assert.deepEqual(summary.automaticEvents.map(row=>[row.label,row.count,row.previous]),[['/missing-page',4,1],['/missing-other',1,0]],'the comparison excludes the hit after the matched hour yesterday')
+ await context.addCookies(a.owner.split('; ').map(pair=>{const i=pair.indexOf('=');return {name:pair.slice(0,i),value:pair.slice(i+1),url:a.origin}}))
+ assert.equal((await tab.goto(`${a.origin}/app/sites/${id}?section=report&${range}`)).status(),200)
+ const rows=tab.getByRole('table',{name:'404 hits by referring hostname'}).locator('tbody tr')
+ assert.deepEqual(await rows.evaluateAll(rows=>rows.map(row=>Array.from(row.cells,cell=>cell.textContent))),[
+  ['/missing-page','links.example','2','+1 (+100.0%)'],['/missing-page','No referrer recorded','1','+1 (new)'],
+  ['/missing-page','posts.example','1','+1 (new)'],['/missing-other','posts.example','1','+1 (new)'],
+ ])
+ const csvLink=await tab.locator('[data-csv="missingPathReferrers"]').getAttribute('href')
+ const csv=await a.request(csvLink,owner);assert.equal(csv.status,200)
+ assert.equal(await csv.text(),[
+  'path,hostname,count,previous','/missing-page,links.example,2,1','/missing-page,,1,0',
+  '/missing-page,posts.example,1,0','/missing-other,posts.example,1,0','',
+ ].join('\r\n'))
+ assert.equal((await a.form({operation:'team.invite',email:'oak-viewer@example.test',role:'viewer',scope:'chosen',[`site_${other}`]:'on'},a.owner)).status,303)
+ const viewer={headers:{cookie:await a.accept('oak-viewer@example.test')}}
+ assert.equal((await a.request(csvLink,viewer)).status,403)
+ const otherReport=await (await a.request(`/api/vane/summary?siteId=${other}&from=2026-10-17&to=2026-10-18`,viewer)).json()
+ assert.deepEqual(otherReport.missingPathReferrers,[{path:'/missing-page',hostname:'other-client.example',count:1,previous:0}])
+ const inventory=await (await a.request('/api/vane/inventory?siteId='+id,owner)).json()
+ assert.ok(inventory.fields.some(field=>field.table==='vane_auto_events'&&field.columns.includes('referrer_host')))
+ assert.match(inventory.policyText.join(' '),/pages that were not found \(the missing path and, when available, only the referring hostname\)/)
+ const dump=await a.dump(),stored=JSON.stringify([dump,await a.archive()])
+ assert.deepEqual([...new Set(dump.vane_auto_events.filter(row=>row.site_id===id).map(row=>row.referrer_host))].sort(),['blog-sender.example','links.example',null,'posts.example'])
+ for(const value of ['fixture-sender-one','fixture-sender-two','ref-private','links.example:8443'])assert.equal(stored.includes(value),false,value)
+ await context.close()
+})
 test('SITE-001 a site with apex and www origins counts both, changes time zone and currency through approval, transfers by site archive, and deletion leaves no history',async t=>{
- const a=await withApp(t),b=await withApp(t),id=await a.addSite({origins:['https://www.fern.example'],currency:'eur'}),get=(app,path)=>app.request(path,{headers:{cookie:app.owner}})
+ const a=await withApp(t),b=await withApp(t),id=await a.addSite({origins:['https://www.fern.example'],currency:'eur',autoEvents:['404']}),get=(app,path)=>app.request(path,{headers:{cookie:app.owner}})
  for(const origin of ['https://fern.example','https://www.fern.example'])assert.equal((await a.collect(a.event(id),origin)).status,202,origin)
+ assert.equal((await a.post('/api/vane/event',{id:crypto.randomUUID(),siteId:id,kind:'404',prop:'/missing',referrerHost:'sender.example',consent:'not-required'},'',{origin:'https://www.fern.example'})).status,202)
  assert.equal((await a.collect(a.event(id),'https://shop.fern.example')).status,403)
  await movein(a,id)
  const summary=async(app,siteId=id)=>(await get(app,'/api/vane/summary?siteId='+siteId)).json(),before=await summary(a);assert.equal(before.pageviews,2)
@@ -214,15 +275,28 @@ test('SITE-001 a site with apex and www origins counts both, changes time zone a
  assert.deepEqual([(await config(a)).currency,(await config(a)).timeZone],['USD','America/Chicago'])
  assert.match(await (await get(a,`/app/sites/${id}?section=settings`)).text(),/name="currency"[^>]*value="USD"/)
  // Transfer: the site archive carries settings, native and imported history into another installation.
+ assert.equal((await a.form({operation:'tracking-outage.record',siteId:id,start:'2026-10-13T19:12',end:'2026-10-13T20:05'},a.owner)).status,303)
  const admin=await a.invite('admin@example.test','admin'),member=await a.invite('member@example.test','member')
  for(const person of [admin,member])assert.equal((await a.request('/api/vane/export?siteId='+id,{headers:{cookie:person}})).status,403)
  const response=await get(a,'/api/vane/export?siteId='+id);assert.equal(response.status,200);const archive=await response.json()
  assert.equal((await b.post('/api/vane/site-import',{archive},(await b.invite('admin@example.test','admin')))).status,403)
  const corrupt=structuredClone(archive);corrupt.payload.tables.vane_events[0].path='/changed'
  assert.equal((await b.post('/api/vane/site-import',{archive:corrupt},b.owner)).status,400)
+ for(const change of [tables=>{tables.vane_tracking_outages[0].end_at=9e15},tables=>{tables.vane_tracking_outages[0].site_id='another-site'},tables=>{tables.vane_unknown=[{id:'new-field'}]}]){
+  const invalid=structuredClone(archive);change(invalid.payload.tables)
+  invalid.sha256=createHash('sha256').update(JSON.stringify(invalid.payload)).digest('hex')
+  assert.equal((await b.post('/api/vane/site-import',{archive:invalid},b.owner)).status,400)
+ }
  assert.equal((await b.post('/api/vane/site-import',{archive},b.owner)).status,201)
+ const reexported=await (await get(b,'/api/vane/export?siteId='+id)).json()
+ assert.equal(archive.payload.tables.vane_tracking_outages.length,1)
+ assert.deepEqual(reexported.payload.site,archive.payload.site)
+ const sortedRows=rows=>rows.map(row=>JSON.stringify(Object.entries(row).sort(([a],[b])=>a.localeCompare(b)))).sort()
+ for(const [name,rows] of Object.entries(archive.payload.tables))assert.deepEqual(sortedRows(reexported.payload.tables[name]),sortedRows(rows),name)
  const moved=await summary(b),after=await summary(a);assert.deepEqual([moved.pageviews,moved.imported,moved.goals],[after.pageviews,after.imported,after.goals])
  assert.ok(archive.payload.tables.vane_import_events.length>0);assert.deepEqual((await b.dump()).vane_import_events,archive.payload.tables.vane_import_events)
+ assert.equal(archive.payload.tables.vane_auto_events[0].referrer_host,'sender.example')
+ assert.deepEqual((await b.dump()).vane_auto_events,archive.payload.tables.vane_auto_events)
  assert.deepEqual(await config(b),await config(a))
  assert.equal((await b.collect(b.event(id),'https://www.fern.example')).status,202)
  assert.equal((await b.post('/api/vane/site-import',{archive},b.owner)).status,409)
@@ -237,6 +311,49 @@ test('SITE-001 a site with apex and www origins counts both, changes time zone a
  assert.ok(dump.vane_audit.some(row=>row.action==='site.delete'&&row.subject===id)&&dump.vane_audit.some(row=>row.action==='site.export')&&(await b.dump()).vane_audit.some(row=>row.action==='site.import'))
  assert.equal((await a.post('/api/vane/site-import',{archive},a.owner)).status,409)
 })
+test('an installation keeps an unconfigured category and retention on a transferred site until a reviewed edit', async t => {
+ const source = await withApp(t), destination = await withApp(t)
+ const owner = { headers: { cookie: destination.owner } }
+ const id = await source.addSite({ retention: '13m' })
+ const profile = JSON.parse(await readFile('src/vane/customization.json', 'utf8'))
+ const entry = await (await destination.request('/app', owner)).text()
+ if (!profile.siteCategory) assert.doesNotMatch(entry, /name="siteCategory"/)
+ if (!profile.newSiteRetention) assert.match(entry, /<option value="90" selected>90 days/)
+
+ const archive = await (await source.request(`/api/vane/export?siteId=${id}`, { headers: { cookie: source.owner } })).json()
+ // Model a transfer from a build with its own category options.
+ const site = archive.payload.site
+ site.config_json = JSON.stringify({ ...JSON.parse(site.config_json), siteCategory: 'Partner portal' })
+ archive.sha256 = createHash('sha256').update(JSON.stringify(archive.payload)).digest('hex')
+ assert.equal((await destination.post('/api/vane/site-import', { archive }, destination.owner)).status, 201)
+ const exported = await (await destination.request(`/api/vane/export?siteId=${id}`, owner)).json()
+ assert.deepEqual(exported.payload.site, site)
+ const search = await (await destination.request('/app?q=partner', owner)).text()
+ assert.match(search, / · Partner portal/)
+ const settings = await (await destination.request(`/app/sites/${id}?section=settings`, owner)).text()
+ assert.match(settings, /<option value="Partner portal" selected>Partner portal/)
+
+ const configure = changes => destination.post('/api/vane/commands', {
+  command: 'site.configure', input: { siteId: id, name: site.name, origin: site.origin, ...changes },
+ }, destination.owner)
+ const unchanged = await configure({})
+ assert.equal(unchanged.status, 201)
+ const unchangedConfig = (await unchanged.json()).payload.config
+ assert.equal(unchangedConfig.siteCategory, 'Partner portal')
+ assert.equal(unchangedConfig.retentionMonths, 13)
+ assert.equal((await configure({ siteCategory: 'Unconfigured label' })).status, 400)
+ const cleared = await configure({ siteCategory: '', retention: 'forever' })
+ assert.equal(cleared.status, 201)
+ const approval = await cleared.json()
+ const review = await (await destination.request('/app?section=approvals', owner)).text()
+ assert.match(review, /<dd>Partner portal → None<\/dd>/)
+ assert.match(review, /<dt>Retention<\/dt><dd>13 months → As long as this installation exists<\/dd>/)
+ assert.equal((await destination.form({ operation: 'proposal.approve', id: approval.id }, destination.owner)).status, 303)
+ const sites = await (await destination.request('/api/vane/sites', owner)).json()
+ assert.equal(sites[0].config.siteCategory, undefined)
+ assert.equal(sites[0].config.retainForever, true)
+})
+
 test('COLLECT-002 in a browser every page is collected with its hostname, paths are redacted and rewritten, UTM values, ref/source sources and the paid-click flag are kept, and titles and other queries never stored',async t=>{
  const a=await withApp(t),id=await a.addSite({paths:[],excludePaths:['/admin/**'],rewrites:['/orders/*=/orders/:id'],queryKeys:['plan'],origins:['https://www.fern.example']})
  const page=title=>`<!doctype html><title>${title}</title><script src="${a.origin}/vane.js" data-site="${id}"></script>`
@@ -422,6 +539,112 @@ test('DASH-002 events either side of the November daylight-saving change and mid
  const page=await context.newPage();await page.goto(a.origin+'/app',{waitUntil:'networkidle'})
  assert.equal(await page.getByRole('textbox',{name:'Time zone'}).inputValue(),'America/Chicago')
 })
+test('COVERAGE-001 an owner-recorded outage breaks the hourly goal chart between signup bursts while a tracked hour still shows zero',async t=>{
+ // A native HTTP bridge lets Chromium follow the form's ordinary redirects.
+ const server=createServer(async(req,res)=>{
+  try{
+   const chunks=[];for await(const chunk of req)chunks.push(chunk)
+   const response=await a.request(req.url,{method:req.method,headers:req.headers,...(req.method==='POST'?{body:Buffer.concat(chunks)}:{})})
+   res.writeHead(response.status,Object.fromEntries(response.headers))
+   res.end(Buffer.from(await response.arrayBuffer()))
+  }catch(error){res.destroy(error)}
+ })
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+ t.after(()=>new Promise(resolve=>{server.close(resolve);server.closeAllConnections()}))
+ const a=await installation({origin:`http://127.0.0.1:${server.address().port}`}),owner={headers:{cookie:a.owner}}
+ a.servesHttp=true
+ t.after(()=>a.close())
+ await a.clock(Date.parse('2026-10-12T12:00:00Z'))
+ const id=await a.addSite({timeZone:'America/Chicago'}),other=await a.addSite({origin:'https://oak.example',timeZone:'America/Chicago'})
+ const load=async(time,path)=>{
+  await a.clock(Date.parse(`2026-10-13T${time}:00Z`))
+  const response=await a.collect(a.event(id,{path}))
+  assert.equal(response.status,202,await response.clone().text())
+ }
+ for(const time of ['18:02','18:04','19:02','21:15','21:17','21:19'])await load(time,'/thanks')
+ await load('22:10','/')
+ await a.clock(Date.parse('2026-10-15T12:00:00Z'))
+ const {context}=await browse(t,a)
+ await context.addCookies(a.owner.split('; ').map(pair=>{const [name,...value]=pair.split('=');return {name,value:value.join('='),url:a.origin}}))
+ const page=await context.newPage()
+ await page.goto(a.origin+`/app/sites/${id}?section=settings`)
+ const outages=page.locator('#tracking-outages')
+ const submit=async name=>{
+  const [response]=await Promise.all([
+   page.waitForResponse(response=>new URL(response.url()).pathname==='/app/action'&&response.request().method()==='POST'),
+   outages.getByRole('button',{name}).click(),
+  ])
+  assert.equal(response.status(),303)
+ }
+ await outages.getByLabel('Outage starts (UTC)').fill('2026-10-13T19:12')
+ await outages.getByLabel('Outage ends (UTC)').fill('2026-10-13T20:05')
+ await submit('Record tracking outage')
+ await page.getByRole('status').filter({hasText:'Tracking outage recorded.'}).waitFor()
+ await outages.getByRole('table',{name:'Recorded tracking outages'}).waitFor()
+
+ const range='from=2026-10-13&to=2026-10-14&interval=hour&metric=conversions'
+ await page.goto(a.origin+`/app/sites/${id}?section=report&from=2026-10-13&to=2026-10-14&interval=hour`)
+ await page.getByRole('link',{name:'Chart goal conversions'}).click()
+ const chart=page.getByRole('img',{name:/Goal conversions by hour/})
+ const gaps=chart.locator('.vane-chart-outage')
+ assert.deepEqual(await gaps.evaluateAll(nodes=>nodes.map(node=>node.dataset.bucket)),['2026-10-13 14:00 CDT','2026-10-13 15:00 CDT'])
+ assert.ok(await gaps.first().isVisible())
+ assert.match(await page.getByRole('list',{name:'Tracking outages'}).innerText(),/Coverage gap.*2:12 PM CDT.*3:05 PM CDT/)
+ assert.equal(await chart.locator('polyline.vane-chart-line').count(),2,'the current line has separate runs on either side')
+ const point=hour=>chart.locator(`.vane-chart-point[data-bucket="2026-10-13 ${hour}:00 CDT"]`)
+ assert.equal(await point('13').getAttribute('data-value'),'2')
+ assert.equal(await point('14').count(),0,'a partially tracked hour can contain a signup and still be a gap')
+ assert.equal(await point('15').count(),0)
+ assert.equal(await point('16').getAttribute('data-value'),'3')
+ assert.equal(await point('17').getAttribute('data-value'),'0')
+
+ await page.getByText('Data table and notes',{exact:true}).click()
+ const table=page.getByRole('region',{name:'Chart data'})
+ const conversion=hour=>table.getByRole('rowheader',{name:`Oct 13, ${hour} PM CDT`,exact:true}).locator('..').locator('[data-metric="conversions"]')
+ for(const [hour,value] of [[1,'2'],[2,'Coverage gap'],[3,'Coverage gap'],[4,'3'],[5,'0']])assert.equal(await conversion(hour).innerText(),value)
+
+ const summary=async(siteId,query=range)=>(await a.request(`/api/vane/summary?siteId=${siteId}&${query}`,owner)).json()
+ const byHour=report=>report.series.slice(13,18).map(bucket=>bucket.conversions)
+ const report=await summary(id)
+ assert.deepEqual(byHour(report),[2,null,null,3,0])
+ assert.equal(report.goals,6,'a gap preserves the conversions that actually arrived')
+ const otherReport=await summary(other)
+ assert.deepEqual(byHour(otherReport),[0,0,0,0,0],'another site does not inherit the outage')
+ assert.equal(otherReport.trackingOutages,undefined)
+ const archive=await (await a.request(`/api/vane/export?siteId=${id}`,owner)).json()
+ assert.deepEqual(archive.payload.tables.vane_tracking_outages.map(outage=>[outage.site_id,outage.start_at,outage.end_at]),[
+  [id,Date.parse('2026-10-13T19:12Z'),Date.parse('2026-10-13T20:05Z')],
+ ])
+ const compared=await summary(id,'from=2026-10-14&to=2026-10-15&interval=hour')
+ assert.deepEqual(compared.previousSeries.slice(13,18).map(bucket=>bucket.conversions),[2,null,null,3,0])
+
+ await page.goto(a.origin+`/app/sites/${id}?section=report&${range.replace('interval=hour','interval=day')}`)
+ assert.match(await page.getByRole('list',{name:'Tracking outages'}).innerText(),/Coverage gap.*2:12 PM CDT.*3:05 PM CDT/)
+ assert.equal(await page.locator('.vane-chart-outage').count(),0)
+ assert.equal(await page.locator('.vane-chart-point').getAttribute('data-value'),'6','a daily chart keeps the recorded total alongside the outage note')
+
+ const outageId=archive.payload.tables.vane_tracking_outages[0].id
+ assert.equal((await a.form({operation:'tracking-outage.remove',siteId:other,id:outageId},a.owner)).status,400)
+ assert.deepEqual(byHour(await summary(id)),[2,null,null,3,0],'a removal under another site cannot change the original site')
+
+ await page.goto(a.origin+`/app/sites/${id}?section=settings`)
+ await submit(/Remove tracking outage/)
+ await page.getByRole('status').filter({hasText:'Tracking outage removed.'}).waitFor()
+ assert.deepEqual(byHour(await summary(id)),[2,1,0,3,0])
+})
+
+test('COVERAGE-001 the outage action requires a signed-in site owner and valid increasing UTC times',async t=>{
+ const a=await withApp(t),id=await a.addSite(),admin=await a.invite('admin@example.test','admin')
+ const form={operation:'tracking-outage.record',siteId:id,start:'2026-10-13T19:12',end:'2026-10-13T20:05'}
+ for(const [cookie,status] of [['',401],[admin,403]])assert.equal((await a.form(form,cookie)).status,status)
+ const foreign=await a.request('/app/action',{method:'POST',headers:{cookie:a.owner,origin:'https://foreign.example','content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams(form)})
+ assert.equal(foreign.status,403)
+ for(const input of [{start:form.end},{end:'2026-10-13T18:00'},{start:'2026-02-30T19:12'},{start:'2026-10-13T19:12Z'}]){
+  assert.equal((await a.form({...form,...input},a.owner)).status,400,JSON.stringify(input))
+ }
+ assert.deepEqual((await a.archive()).payload.tables.vane_tracking_outages,[])
+})
+
 test('DASH-008 a day still running is compared like with like: at 6:30 AM, 9:30 AM and 4 PM Central flat weeks read flat, and Today stops at the current hour without being judged',async t=>{
  const a=await withApp(t),owner={headers:{cookie:a.owner}}
  await a.clock(Date.parse('2026-10-04T12:00:00Z'));const id=await a.addSite({timeZone:'America/Chicago'})

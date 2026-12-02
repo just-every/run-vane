@@ -1,4 +1,5 @@
 import { runGrowthBriefs } from './vane/agent/growth'
+import { checkoutWebhook } from './vane/checkout-webhook'
 import { evidenceDoor } from './vane/movement/evidence'
 import { securityFence } from './vane/security/routes'
 import { rawOperatorAuth } from './auth.server'
@@ -9,6 +10,7 @@ import { sync as syncBing } from './vane/bing'
 import { withDemo } from './modules/demo/index.mjs'
 import { seedDemo } from './demo'
 import { collector } from './vane/collect'
+import { wordpressPluginResponse } from './vane/wordpress'
 import { perfResponse } from './vane/performance'
 import { methodologyResponse } from './vane/methodology'
 import { publicStatsResponse } from './vane/public'
@@ -26,6 +28,7 @@ import { sync as syncSearchConsole } from './vane/search-console'
 import { runAlerts } from './vane/traffic-alerts'
 import { runHealth } from './vane/tracking-health'
 import { runFollowUps } from './vane/follow-up'
+import { runTrackingPursuits } from './vane/agent/pursuit'
 import { clock, clockResponse } from './vane/clock'
 import { vaneResponse } from './vane/routes'
 import { apiDoor } from './vane/api-door'
@@ -42,7 +45,9 @@ import { lobbyResponse } from './base/lobby'
 import { setupStateResponse } from './base/setup-state'
 import { authResponse, runtimeBindings, type Bindings } from './auth.server'
 import { identity } from './identity'
+import { brandCssResponse, installedTheme } from './vane/installed-brand'
 
+const installedIdentity = { ...identity, theme: installedTheme.href }
 const api = new Hono<{ Bindings: Bindings }>()
 api.get('/health', (context) => context.json({ status: 'ok', ...deploymentHealth(context.env) }))
 
@@ -64,7 +69,7 @@ export default withDemo({
     if (proxied) request = proxied.request as typeof request
     const clocked = await clockResponse(request, runtimeBindings(env))
     if (clocked) return clocked
-    const asset = await staticAssetResponse(request, env)
+    const asset = brandCssResponse(request) ?? await staticAssetResponse(request, env)
     if (asset) return asset
     const custom = await customEventResponse(request, env)
     if (custom) return custom
@@ -77,6 +82,10 @@ export default withDemo({
     const collected = await collector(request, env)
     if (collected) return collected
     if (proxied) return new Response(null, {status:404})
+    const plugin = wordpressPluginResponse(request)
+    if (plugin) return plugin
+    const checkout = await checkoutWebhook(request, runtimeBindings(env))
+    if (checkout) return checkout
     const evidence = await evidenceDoor(request, runtimeBindings(env))
     if (evidence) return evidence
     const annotated = await annotationDoor(request, runtimeBindings(env))
@@ -107,7 +116,7 @@ export default withDemo({
     // Local dev serves the saved origin's data at its own port (RER_DEV_ORIGIN).
     const state = await setupStateResponse(request, runtimeBindings(env))
     if (state) return state
-    const lobby = await lobbyResponse(request, runtimeBindings(env), identity)
+    const lobby = await lobbyResponse(request, runtimeBindings(env), installedIdentity)
     if (lobby) return lobby
     return rejectedResponse(request, await dispatch(request, () => api.fetch(request, env, execution), async () => noTransform(await start.fetch(request))))
   },
@@ -122,14 +131,17 @@ export default withDemo({
     await runExports(runtimeBindings(env), clock())
     // API-003: queue ended minutes' goal conversions and send due webhook deliveries.
     await runWebhooks(runtimeBindings(env), clock())
+    // The owner's weekly report can include the draft prepared on this same tick.
+    const [growth]=await Promise.allSettled([runGrowthBriefs(runtimeBindings(env), clock())])
     // REPORT-001: due email reports and their retries.
     await runReports(runtimeBindings(env), clock())
     await runChatReports(runtimeBindings(env), clock())
     await runAlerts(runtimeBindings(env), clock())
     // ALERT-002: each site's daily tracking-health check at the owner's local time.
     await runHealth(runtimeBindings(env), clock())
+    await runTrackingPursuits(runtimeBindings(env), clock())
     await runFollowUps(runtimeBindings(env), clock())
-    await runGrowthBriefs(runtimeBindings(env), clock())
+    if(growth.status==='rejected')throw growth.reason
     } finally {
       const results=await sourceResult;const failed=results.find(r=>r.status==='rejected');if(failed?.status==='rejected')throw failed.reason;
     }

@@ -12,6 +12,8 @@ import { context, jobContext, loadSite, namespace, requireOwner } from './policy
 import { mapping, normalize } from './normalize.ts';
 import { heldByOthers } from './overlap.ts';
 import { cutoverInput, cutoverSource, liveOverlap } from './cutover.ts';
+import { fathomNamedEventReports } from './fathom';
+import { canonicalJson } from '../../modules/import-kit/src/provenance/identity.ts';
 export type { MoveinActor, MoveinEnvironment } from './types.ts';
 export { MoveinError } from './types.ts';
 export { importTables as archiveTables } from './tables.ts';
@@ -29,6 +31,28 @@ async function planned(env: MoveinEnvironment, actor: MoveinActor, input: Docume
     if (held.length && !preferNew) normalized = normalize(document, site, policy, held);
   }
   if(!cutover){const last=normalized.candidates.days.slice().sort().at(-1)!;cutover=new Date(Date.parse(last)+86400000).toISOString().slice(0,10);}
+  if ('aggregates' in normalized && normalized.candidates.provider === 'fathom') {
+    // Different selections of measures can describe the same source group.
+    // Flag changed rows in review before creating a job or applying a subset.
+    const wanted = Object.fromEntries(normalized.aggregates.map(row => [row.id, canonicalJson([row.report, row.dimensions, row.metrics])]));
+    const conflict = await env.DB.prepare(`SELECT 1 FROM json_each(?2) wanted
+      CROSS JOIN vane_import_reports i ON i.id=wanted.key AND i.site_id=?1
+      WHERE json_array(i.report, json(i.dimensions_json), json(i.metrics_json)) != wanted.value LIMIT 1`).bind(site.id, JSON.stringify(wanted)).first();
+    // The dedicated upload and dated document can express the same named event.
+    // A dated export can also split that event by currency, so keep its original
+    // group identities and compare the two formats separately.
+    const events = normalized.aggregates
+      .filter(row => fathomNamedEventReports.includes(row.report))
+      .map(row => [row.day, row.dimensions.event_name, row.report === 'Fathom.events']);
+    const mixedFormats = events.length && await env.DB.prepare(`SELECT 1 FROM json_each(?2) wanted
+      CROSS JOIN vane_import_reports i ON i.site_id=?1 AND i.day=json_extract(wanted.value,'$[0]')
+      WHERE i.provider='fathom' AND i.report IN (SELECT value FROM json_each(?3))
+        AND json_extract(i.dimensions_json,'$.event_name')=json_extract(wanted.value,'$[1]')
+        AND (i.report='Fathom.events') != json_extract(wanted.value,'$[2]') LIMIT 1`)
+      .bind(site.id, JSON.stringify(events), JSON.stringify(fathomNamedEventReports)).first();
+    if (conflict || mixedFormats) throw new MoveinError('FATHOM_CHANGED_GROUP_REQUIRES_UNDO', 409,
+      'A Fathom row for the same day and breakdown already has different measures or values. Undo the earlier import, then upload a CSV with all the measures you want to keep.');
+  }
   // A date cannot silently change the policy of records already held by a prior job.
   if(cutover){
     const ids=JSON.stringify(normalized.source.records.map(r=>r.sourceId));

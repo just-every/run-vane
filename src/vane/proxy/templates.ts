@@ -1,5 +1,6 @@
 import { adapterFile, validateSetup, type ProxySetupInput, type ProxySetup } from './templates/common'
 import { cloudflareFiles, netlifyFiles, nextFiles } from './templates/platforms'
+import { nextRedirectFile } from './templates/next-redirect'
 import { apacheFiles, nginxFile, nodeServerFile } from './templates/ingress'
 export type { ProxyPlatform, ProxySetupInput, ProxySetup, ProxySetupFile } from './templates/common'
 
@@ -15,7 +16,9 @@ export function generateProxySetup(input: ProxySetupInput): ProxySetup {
    break
   case 'nextjs':
    files=[...nextFiles(input),nginxFile(input,true)]
+   if(!input.publicOrigin)files.push(nextRedirectFile(input))
    instructions='Merge the Next config rewrite; install server-only. Run Next bound to 127.0.0.1:3000 behind the supplied Nginx location. The ingress must receive the actual browser connection and overwrite x-vane-ingress-ip. Block all public access to port 3000. Do not trust Next x-forwarded-for or attach this self-hosted handler directly to another provider. Use the Vercel setup when deploying on Vercel.'
+   if(!input.publicOrigin)instructions+=' For owner-approved redirects, install proxy.js in your Next.js 16 site (merge with an existing proxy). The site’s normal page traffic must reach this Next application. Configure the server secret before checking the redirect in Vane.'
    break
   case 'vercel':
    files=nextFiles(input,true)

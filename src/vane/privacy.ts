@@ -13,7 +13,7 @@ import { PUBLIC_REPORTS } from './public-reports'
 import { AUTO_EVENTS } from './auto-events'
 import { cleanRules } from './paths'
 import { cleanSourceRules } from './sources'
-import { retentionConfig } from './retention'
+import { retentionConfig, type RetentionChoice } from './retention'
 // Adapted from Spool origins.ts at 9f75f060a66446f4c9dcf9cafddd0906d7698748.
 // An origin limits browser ingestion; it does not authenticate a visitor.
 export function browserOrigin(value:unknown):string {
@@ -23,7 +23,7 @@ export function browserOrigin(value:unknown):string {
  return value;
 }
 const list=(value:unknown)=>Array.isArray(value)?value.map(String):String(value??'').split(/[\n,]/).map(x=>x.trim()).filter(Boolean)
-export function cleanConfig(input:any):Config {
+export function cleanConfig(input:any,defaultRetention?:RetentionChoice):Config {
  // COLLECT-002: every path is collected unless an optional include list leaves it out or an exclude list names it.
  const paths=[...new Set(list(input.paths))],excludePaths=[...new Set(list(input.excludePaths))],rewrites=cleanRules(input.rewrites),sourceRules=cleanSourceRules(input.sourceRules),queryKeys=[...new Set(list(input.queryKeys).map(key=>key.toLowerCase()))];
  // A goal is a page load of a path (signup=/thanks) or, from METRIC-006's scroll depth, reaching N% of it (deep-read=/journal@75).
@@ -46,12 +46,14 @@ export function cleanConfig(input:any):Config {
  }
  const propertyNames=[...new Set(list(input.propertyNames))],propertySources:Record<string,string>={};insist(propertyNames.length<=30&&propertyNames.every(n=>/^[a-z0-9_-]{1,40}$/.test(n)),'property_names','Choose up to 30 valid property names.');const sourceInput=typeof input.propertySources==='string'?JSON.parse(input.propertySources):input.propertySources??{};insist(sourceInput&&typeof sourceInput==='object'&&!Array.isArray(sourceInput),'property_sources','Use the recovered property source map.');for(const [name,source] of Object.entries(sourceInput)){insist(propertyNames.includes(name),'property_sources','A source must name a recovered property.');propertySources[name]=eventName(source)}
  const incumbentCompatibility=input.incumbentCompatibility===true||input.incumbentCompatibility==='on';
- const consent=input.consent??'required',sampleRate=Number(input.sampleRate??100),retention=retentionConfig(input);
+ const consent=input.consent??'required',sampleRate=Number(input.sampleRate??100),retention=retentionConfig(input,defaultRetention);
  insist(['required','not-required'].includes(consent),'consent','Choose an explicit consent mode.');
  // PRIVACY-003: regions that require consent and the consent manager the script reads.
  const consentRules=cleanConsent(input,consent),consentedRules=cleanConsented(input);
  insist([10,25,50,100].includes(sampleRate),'sample_rate','Choose 10, 25, 50 or 100 percent.');
  const signalCounter=input.signalCounter===true||input.signalCounter==='on',declinedCounter=input.declinedCounter===true||input.declinedCounter==='on',timeZone=String(input.timeZone||'UTC').trim();
+ const siteCategory=input.siteCategory;
+ insist(siteCategory===undefined||siteCategory===''||(typeof siteCategory==='string'&&siteCategory===siteCategory.trim()&&siteCategory.length<=60&&!/[<>@\p{Cc}]/u.test(siteCategory)), 'site_category', 'Enter a short site category without personal details.');
  const searchParam=String(input.searchParam??'').trim();
  insist(searchParam===''||/^[a-z][a-z0-9_-]{0,19}$/.test(searchParam),'search_param','Name the site-search query parameter, such as q, or leave it empty.');
  // SHARE-002: the reports a public stats page shows (none: no public page) and whether search engines may index it.
@@ -78,6 +80,6 @@ export function cleanConfig(input:any):Config {
  const eventDefinitions=cleanEventDefinitions(input.eventDefinitions);
  // COLLECT-003: the owner's excluded IP addresses or ranges and countries.
  const excludeIps=cleanExcludedIps(input.excludeIps),excludeCountries=cleanExcludedCountries(input.excludeCountries);
- return {...(propertyNames.length?{propertyNames,propertySources}:{}),...(incumbentCompatibility?{incumbentCompatibility}:{}),...(Object.keys(customGoals).length?{customGoals}:{}),...(eventDefinitions.length?{eventDefinitions}:{}),paths,...(excludePaths.length?{excludePaths}:{}),...(rewrites.length?{rewrites}:{}),...(queryKeys.length?{queryKeys}:{}),...(sourceRules.length?{sourceRules}:{}),...(declinedCounter?{declinedCounter}:{}),goals,scrollGoals,consent,...consentRules,...consentedRules,sampleRate,...retention,signalCounter,timeZone,currency,...(rates.length?{rates}:{}),...(origins.length?{origins}:{}),...(searchParam?{searchParam}:{}),...(publicReports.length?{publicReports,publicIndexing}:{}),...(autoEvents.length?{autoEvents}:{}),...(visitTimeout!==DEFAULT_VISIT_TIMEOUT?{visitTimeout}:{}),...(definitions.length?{definitions}:{}),...(excludeIps.length?{excludeIps}:{}),...(excludeCountries.length?{excludeCountries}:{}),...(funnels.length?{funnels}:{}),...(experiments.length?{experiments}:{})};
+ return {...(siteCategory?{siteCategory}:{}),...(propertyNames.length?{propertyNames,propertySources}:{}),...(incumbentCompatibility?{incumbentCompatibility}:{}),...(Object.keys(customGoals).length?{customGoals}:{}),...(eventDefinitions.length?{eventDefinitions}:{}),paths,...(excludePaths.length?{excludePaths}:{}),...(rewrites.length?{rewrites}:{}),...(queryKeys.length?{queryKeys}:{}),...(sourceRules.length?{sourceRules}:{}),...(declinedCounter?{declinedCounter}:{}),goals,scrollGoals,consent,...consentRules,...consentedRules,sampleRate,...retention,signalCounter,timeZone,currency,...(rates.length?{rates}:{}),...(origins.length?{origins}:{}),...(searchParam?{searchParam}:{}),...(publicReports.length?{publicReports,publicIndexing}:{}),...(autoEvents.length?{autoEvents}:{}),...(visitTimeout!==DEFAULT_VISIT_TIMEOUT?{visitTimeout}:{}),...(definitions.length?{definitions}:{}),...(excludeIps.length?{excludeIps}:{}),...(excludeCountries.length?{excludeCountries}:{}),...(funnels.length?{funnels}:{}),...(experiments.length?{experiments}:{})};
 }
-export function cleanSite(input:any) { const name=String(input.name??'').trim(); insist(name.length>0&&name.length<=80&&!/[<>@]/.test(name),'name','Enter a short site name, without personal details.'); const origin=browserOrigin(input.origin),config=cleanConfig(input.config??input); insist(!config.origins?.includes(origin),'origins','Extra origins must differ from the website origin.'); return {name,origin,config} }
+export function cleanSite(input:any,defaultRetention?:RetentionChoice) { const name=String(input.name??'').trim(); insist(name.length>0&&name.length<=80&&!/[<>@]/.test(name),'name','Enter a short site name, without personal details.'); const origin=browserOrigin(input.origin),config=cleanConfig(input.config??input,defaultRetention); insist(!config.origins?.includes(origin),'origins','Extra origins must differ from the website origin.'); return {name,origin,config} }

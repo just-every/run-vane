@@ -132,6 +132,82 @@ test('API-001 a site-scoped Stats API key answers visitors by channel with a fil
  assert.ok((await a.dump()).vane_audit.some(e=>e.detail.includes('via key:Agency')))
  assert.equal((await provision('/api/v1/sites',{name:'Bad',origin:'not an origin'})).status,400)
 })
+test('API-001 filtered Plausible source and campaign rows compare the same visits as the dashboard',async t=>{
+ const a=await withApp(t),id=await a.addSite({paths:[],goals:{signup:'/thanks'}})
+ const other=await a.addSite({name:'Oak Store',origin:'https://oak.example',paths:[]})
+ const current='2026-03-10',previous='2026-03-09',lastYear='2025-03-10'
+ const email={source:'newsletter.example',campaign:'spring'},search={referrer:'https://www.google.com/',campaign:'search'}
+ const visit=async(day,n,attribution,paths,siteId=id,origin='https://fern.example')=>{
+  for(const [i,path] of paths.entries()){
+   await a.clock(Date.parse(day+'T10:00:00Z')+n*600000+i*60000)
+   const response=await a.post('/api/vane/collect',a.event(siteId,{source:undefined,campaign:undefined,...(i?{}:attribution),path}),'',{
+    origin,'cf-connecting-ip':'203.0.113.'+n,'user-agent':DESKTOP_CHROME,
+   })
+   assert.equal(response.status,202)
+  }
+ }
+ await visit(lastYear,1,email,['/pricing'])
+ await visit(lastYear,2,search,['/'])
+ await visit(previous,1,email,['/','/pricing','/thanks'])
+ await visit(previous,2,{source:'old.example',campaign:'old'},['/pricing'])
+ await visit(previous,3,search,['/'])
+ await visit(previous,5,email,['/pricing'],other,'https://oak.example')
+ await visit(current,1,email,['/','/pricing'])
+ await visit(current,2,email,['/pricing'])
+ await visit(current,3,search,['/pricing'])
+ await visit(current,4,email,['/','/thanks']) // Does not reach /pricing.
+ await a.clock(Date.parse('2026-03-11T12:00:00Z'))
+
+ const keyPage=await a.form({operation:'apikey.create',kind:'stats',label:'Comparison',[`site_${id}`]:'on'},a.owner)
+ assert.equal(keyPage.status,200)
+ const key=(await keyPage.text()).match(/data-api-key>(vane_k_[0-9a-f]{64})</)[1]
+ const read=async response=>{assert.equal(response.status,200);return response.json()}
+ const dashboard=(from,to)=>a.request(`/api/vane/summary?siteId=${id}&from=${from}&to=${to}&filter=page:is:/pricing`,{headers:{cookie:a.owner}}).then(read)
+ const metrics=['visits','visitors','pageviews','visit_duration','bounce_rate','views_per_visit','conversion_rate']
+ const fields=['visits','visitors','pageviews','averageDuration','bounceRate','pagesPerVisit','conversionRate']
+ const figures=row=>fields.map(field=>row[field])
+ const empty=[0,0,0,null,null,null,null]
+ const query=(dimension,comparisons,filters=[['is','event:page',['/pricing']]],siteId=id)=>a.request('/api/v2/query',{
+  method:'POST',headers:{authorization:'Bearer '+key,'content-type':'application/json'},
+  body:JSON.stringify({site_id:siteId,metrics,date_range:[current,current],dimensions:[dimension],filters,include:{comparisons}}),
+ })
+ const plausible=(dimension,mode,filters)=>query(dimension,mode?{mode}:undefined,filters).then(read)
+ const now=await dashboard(current,'2026-03-11')
+ const comparisons=[
+  ['previous_period',await dashboard(previous,current),[1,1,3,120,0,3,100]],
+  ['year_over_year',await dashboard(lastYear,'2025-03-11'),[1,1,1,0,100,1,0]],
+ ]
+ for(const [dimension,table,shared,newLabel,oldLabel] of [
+  ['visit:source','sourceVisits','newsletter.example','Google','old.example'],
+  ['visit:utm_campaign','utmCampaigns','spring','search','old'],
+ ]){
+  const rows=[{dimensions:[shared],metrics:[2,2,3,30,50,1.5,0]},{dimensions:[newLabel],metrics:[1,1,1,0,100,1,0]}]
+  const compared=await plausible(dimension,'previous_period')
+  assert.ok(compared.results[0]?.comparison,`${dimension} includes a row comparison`)
+  assert.deepEqual(now[table].map(row=>({dimensions:[row.label],metrics:figures(row)})),rows)
+  assert.deepEqual((await plausible(dimension)).results,rows)
+  for(const [mode,then,expected] of comparisons){
+   const prior=new Map(then[table].map(row=>[row.label,figures(row)]))
+   assert.deepEqual(prior.get(shared),expected)
+   if(mode==='previous_period')assert.ok(prior.has(oldLabel))
+   const answer=mode==='previous_period'?compared:await plausible(dimension,mode)
+   assert.deepEqual(answer.results,rows.map(row=>({
+    ...row,comparison:{dimensions:row.dimensions,metrics:prior.get(row.dimensions[0])??empty},
+   })))
+  }
+  const allRows=(await plausible(dimension,'previous_period',[])).results
+  const unfiltered=allRows.find(row=>row.dimensions[0]===shared)
+  assert.deepEqual(unfiltered.metrics,[3,3,5,40,33.3,1.67,33.3])
+  assert.deepEqual(unfiltered.comparison,compared.results[0].comparison)
+  assert.deepEqual(allRows.find(row=>row.dimensions[0]===newLabel).comparison.metrics,[1,1,1,0,100,1,0])
+ }
+ assert.equal((await query('visit:source',{mode:'previous_period'},undefined,other)).status,403)
+ for(const comparisons of [false,null,{}, {mode:'unsupported'}]){
+  const response=await query('visit:source',comparisons)
+  assert.equal(response.status,400,`reject comparisons=${JSON.stringify(comparisons)}`)
+  assert.equal((await response.json()).error,'comparisons')
+ }
+})
 test('API-002 every table of a filtered, compared report downloads as CSV with the dashboard\'s figures, for a site the person may open',async t=>{
  const a=await withApp(t),owner={headers:{cookie:a.owner}},id=await a.addSite({paths:[],goals:{signup:'/thanks'}}),other=await a.addSite({name:'Oak Store',origin:'https://oak.example'})
  const start=Date.parse('2026-03-10T10:00:00Z')
@@ -239,6 +315,10 @@ test('a site-scoped administrator changes the team only through the team page an
  const invite=(email,role,site,cookie=a.owner)=>a.form({operation:'team.invite',email,role,scope:'chosen',['site_'+site]:'on'},cookie)
  for(const [email,role,site] of [['fern-admin@example.test','admin',A],['oak-viewer@example.test','viewer',B],['oak-pending@example.test','viewer',B],['oak-removed@example.test','viewer',B]])assert.equal((await invite(email,role,site)).status,303,email)
  const admin=await a.accept('fern-admin@example.test'),oak=await a.accept('oak-viewer@example.test');await a.accept('oak-removed@example.test')
+ const beforeCheck=a.egress.length
+ assert.equal((await a.post('/api/vane/install-check',{siteId:B,path:'/docs/'},admin)).status,403)
+ assert.equal((await a.form({operation:'install.verify',siteId:B,path:'/docs/'},admin)).status,403)
+ assert.equal(a.egress.length,beforeCheck,'a scoped administrator cannot verify another site')
  const people=await (await a.request('/auth/operators',{headers:{cookie:a.owner}})).json(),id=email=>people.find(p=>p.email===email).id
  assert.equal((await a.form({operation:'team.remove',operatorId:id('oak-removed@example.test')},a.owner)).status,303)
  const oakSessions=await a.request('/auth/sessions',{headers:{cookie:oak}});assert.equal(oakSessions.status,200,'a person lists their own sessions');const oakSession=(await oakSessions.json())[0].id

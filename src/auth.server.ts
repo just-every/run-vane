@@ -11,8 +11,7 @@ import { AuthError, createOperatorAuth, createAuthHandler, createSignInHandler, 
 import { operatorMail } from './mail.server.mjs'
 import branding from './branding.json'
 
-// The edition's declared theme (public/rer-theme.css), as Base frames link it.
-const theme = { href: '/rer-theme.css', productName: branding.name, accentColor: branding.primaryColor }
+import { installedTheme as theme } from './vane/installed-brand'
 
 export interface Bindings {
  /** SEARCH-001: optional installation-owned Google OAuth application credentials. */
