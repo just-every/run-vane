@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.4 — 2026-12-02
+
+Vane installs, verifies and deploys with rer 0.2.164, which never needs `/bin/ps`, so a coding agent's sandbox that refuses process listing no longer stops set-up. No migrations change; reinstall dependencies and redeploy the existing Worker.
+
 ## 0.1.3 — 2026-12-01
 
 Vane's local tests fail within a minute when their Worker cannot start, naming the setup step reached, the Worker's address, the runtime command, the computer's load and the runtime's last output, instead of hanging silently until a manager stops them. Setup applies each migration file as one batch and takes about half the time. A busy computer can give setup longer with `VANE_TEST_SETUP_TIMEOUT_MS`. No redeploy is needed.
