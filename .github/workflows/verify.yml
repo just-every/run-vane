@@ -123,7 +123,7 @@ jobs:
       - name: Set up the checkout's own owner and data
         run: |
           mkdir -p .cache
-          (umask 077; printf '{"OWNER_EMAIL":"owner@example.test"}' > .cache/setup-answers.json)
+          (umask 077; printf '{"OWNER_EMAIL":"owner@example.test","company":{"name":"Juniper Street Bakery","timeZone":"America/New_York","website":"juniperstreetbakery.example/menu"}}' > .cache/setup-answers.json)
           pnpm exec rer setup --answers .cache/setup-answers.json --non-interactive
       - name: DEMO-001 journey
         run: node --test tests/demo.journey.mjs

@@ -9,6 +9,9 @@ import { runChatReports } from './vane/chat/delivery'
 import { sync as syncBing } from './vane/bing'
 import { withDemo } from './modules/demo/index.mjs'
 import { seedDemo } from './demo'
+import { withFirstRun, type FirstRunContent } from '@runeditrun/rer/modules/first-run'
+import { applyFirstRun } from './vane/first-run'
+import firstRun from './first-run.json'
 import { collector } from './vane/collect'
 import { wordpressPluginResponse } from './vane/wordpress'
 import { perfResponse } from './vane/performance'
@@ -60,7 +63,8 @@ function noTransform(response: Response): Response {
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
 }
 
-export default withDemo({
+// The site an installing agent gave rer setup (src/first-run.json) is counted from the first start.
+export default withDemo(withFirstRun<Bindings, ExportedHandler<Bindings>>({
   async fetch(request, env, execution) {
     const agency = await agencyHostResponse(request, runtimeBindings(env))
     if (agency) return agency
@@ -146,4 +150,4 @@ export default withDemo({
       const results=await sourceResult;const failed=results.find(r=>r.status==='rejected');if(failed?.status==='rejected')throw failed.reason;
     }
   },
-} satisfies ExportedHandler<Bindings>, { seed: seedDemo })
+} satisfies ExportedHandler<Bindings>, { content: (firstRun as { content?: FirstRunContent }).content, apply: applyFirstRun }), { seed: seedDemo })

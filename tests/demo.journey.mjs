@@ -4,11 +4,11 @@ import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-// Runs only in CI (verify.yml, job demo), after `rer setup` gives the checkout its own owner and data:
+// Runs only in CI (verify.yml, job demo), after `rer setup` gives the checkout its own owner and data (with a company):
 // it starts and stops `rer demo`, which shared development machines must not do.
 const rer=(...args)=>{const r=spawnSync('pnpm',['exec','rer',...args],{encoding:'utf8',timeout:600000});assert.equal(r.status,0,r.stdout+r.stderr);return r.stdout}
 const files=dir=>existsSync(dir)?readdirSync(dir,{recursive:true}).filter(path=>statSync(join(dir,path)).isFile()).sort().map(path=>path+' '+createHash('sha256').update(readFileSync(join(dir,path))).digest('hex')):[]
-test('DEMO-001 rer demo opens a signed-in Vane with three example sites, two weeks of traffic, goals and a pending change to approve, and stopping it removes its data',{skip:process.env.GITHUB_ACTIONS!=='true'&&'runs only in CI'},async t=>{
+test('DEMO-001 rer setup\'s company website is the checkout\'s first counted site; rer demo opens a signed-in Vane with only its three example sites, two weeks of traffic, goals and a pending change to approve, and stopping it removes its data',{skip:process.env.GITHUB_ACTIONS!=='true'&&'runs only in CI'},async t=>{
  const own=files('.wrangler/state');assert.ok(own.length,'rer setup created the checkout\'s own data')
  const out=rer('demo','--detach'),line=name=>out.match(new RegExp(`^${name} (\\S+)$`,'m'))?.[1],ready=line('RER_READY'),open=line('RER_OPEN'),state=line('RER_DEMO_ENDS_ON_STOP')
  assert.ok(ready&&open&&state&&existsSync(state),out)
@@ -36,4 +36,7 @@ test('DEMO-001 rer demo opens a signed-in Vane with three example sites, two wee
  assert.equal(existsSync(state),false,'the demo data folder is deleted');assert.deepEqual(readdirSync('.rer/demo').filter(name=>name!=='.gitignore'),[],'only rer\'s own ignore file remains')
  assert.deepEqual(files('.wrangler/state'),own,'the checkout\'s own data is untouched')
  await assert.rejects(fetch(ready+'/health'),'the demo server is gone')
+ // Read last: the check opens the checkout's own database, which the comparison above must see untouched.
+ const counted=spawnSync('pnpm',['exec','wrangler','d1','execute','DB','--local','--json','--command','SELECT name,origin FROM vane_sites'],{encoding:'utf8',timeout:120000})
+ assert.deepEqual(JSON.parse(counted.stdout)[0].results,[{name:'Juniper Street Bakery',origin:'https://juniperstreetbakery.example'}],counted.stderr)
 })

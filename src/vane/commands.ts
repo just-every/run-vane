@@ -21,7 +21,7 @@ function analystChange(value:Site,input:any) {
 // Settings history and native measurements use the same product clock.
 const proposalTime=(command:string)=>command==='site.create'||command==='site.configure'?clock():Date.now();
 
-function proposedSite(input:any,current?:Site) {
+export function proposedSite(input:any,current?:Site) {
  const config=input.config??input;
  const timeZone=config.timeZone??(current?current.config.timeZone:customization.defaultSiteTimeZone);
  const proposed=cleanSite({...input,config:{...config,timeZone}},current?retentionChoice(current.config):customization.newSiteRetention);
