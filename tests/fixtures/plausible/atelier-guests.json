@@ -1,0 +1,69 @@
+{
+  "guests": [
+    {
+      "email": "client-01@example.com",
+      "role": "viewer",
+      "status": "accepted"
+    },
+    {
+      "email": "client-02@example.com",
+      "role": "viewer",
+      "status": "accepted"
+    },
+    {
+      "email": "client-03@example.com",
+      "role": "viewer",
+      "status": "accepted"
+    },
+    {
+      "email": "client-04@example.com",
+      "role": "viewer",
+      "status": "accepted"
+    },
+    {
+      "email": "client-05@example.com",
+      "role": "viewer",
+      "status": "accepted"
+    },
+    {
+      "email": "client-06@example.com",
+      "role": "viewer",
+      "status": "accepted"
+    },
+    {
+      "email": "client-07@example.com",
+      "role": "viewer",
+      "status": "accepted"
+    },
+    {
+      "email": "client-08@example.com",
+      "role": "viewer",
+      "status": "accepted"
+    },
+    {
+      "email": "on-hold@example.com",
+      "role": "viewer",
+      "status": "invited"
+    },
+    {
+      "email": "editor@example.com",
+      "role": "editor",
+      "status": "accepted"
+    },
+    {
+      "email": "client-01@example.com",
+      "role": "viewer",
+      "status": "accepted"
+    },
+    {
+      "email": "owner@example.com",
+      "role": "viewer",
+      "status": "accepted"
+    }
+  ],
+  "meta": {
+    "after": null,
+    "before": null,
+    "limit": 100
+  }
+}

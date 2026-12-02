@@ -24,6 +24,7 @@ import * as chat from './chat/connections'
 import * as chatDelivery from './chat/delivery'
 import { importedDefinitions, prepareImportedDefinition, prepareRebuiltFunnel } from './movein/import-definitions'
 import { readPlausibleExport } from './movein/plausible-export'
+import { movePlausibleGuests } from './movein/plausible-guests'
 import { readPlausibleHistory } from './movein/plausible-history'
 import { readPlausible } from './movein/plausible-reader'
 import * as bing from './bing'
@@ -172,7 +173,13 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
    if(path==='/api/vane/commands')return json(await prepare(env,actor,p.command,p.input??{},'command API'),201);
    if(path==='/api/vane/proxy-connections')return json(await proxyCommand(env,actor,p));
    if(path==='/api/vane/parallel-run')return json(await parallelRun(env,actor,p));
-   if(path==='/api/vane/import-preview')return json(await preview(env,actor,{siteId:p.siteId,cutover:p.cutover,preferNew:p.preferNew,document:p.ga4?await readGa4(env,actor,{...p.ga4,siteId:p.siteId}):p.plausible?await (p.plausible.history?readPlausibleHistory:readPlausible)(env,actor,{...p.plausible,siteId:p.siteId}):p.matomo?await readMatomo(env,actor,{siteId:p.siteId,...p.matomo}):p.document}));
+   if(path==='/api/vane/import-plausible-guests')return json(await movePlausibleGuests(env,actor,p));
+   if(path==='/api/vane/import-preview'){
+    role(actor);
+    if(p.plausibleZip!==undefined)insist(p.ga4===undefined&&p.plausible===undefined&&p.matomo===undefined&&p.document===undefined,'ambiguous_import','Choose only one import source.');
+    const document=p.plausibleZip!==undefined?await readPlausibleExport(p.plausibleZip,p.day,p.currency):p.ga4?await readGa4(env,actor,{...p.ga4,siteId:p.siteId}):p.plausible?await (p.plausible.history?readPlausibleHistory:readPlausible)(env,actor,{...p.plausible,siteId:p.siteId}):p.matomo?await readMatomo(env,actor,{siteId:p.siteId,...p.matomo}):p.document;
+    return json(await preview(env,actor,{siteId:p.siteId,cutover:p.cutover,preferNew:p.preferNew,document}));
+   }
    if(path==='/api/vane/import-apply'){
     if(p.jobId!==undefined){if(p.document!==undefined||p.cutover!==undefined||p.preferNew!==undefined)throw new MoveinError('AMBIGUOUS_IMPORT_RESUME');return json(await resume(env,actor,{siteId:p.siteId,jobId:p.jobId,fingerprint:p.fingerprint}));}
     return json(await apply(env,actor,{siteId:p.siteId,cutover:p.cutover,preferNew:p.preferNew,document:p.document,fingerprint:p.fingerprint}));
@@ -205,9 +212,10 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
     if(p.operation==='ga4.property'){await ga4.selectProperty(env,actor,{siteId:String(p.siteId),property:String(p.property)});return redirect(`/app/sites/${encodeURIComponent(p.siteId)}?section=history`)}
     if(p.operation==='ga4.disconnect'){await ga4.disconnect(env,actor,String(p.siteId));return redirect(`/app/sites/${encodeURIComponent(p.siteId)}?section=history`)}
     if(p.operation==='import.parallel')return view(p.siteId,{section:'history',parallelReport:await parallelRun(env,actor,p)});
+    if(p.operation==='import.plausible.export.preview')role(actor);
     if(p.operation==='import.ga4.preview'||p.operation==='import.preview'||p.operation==='import.matomo.preview'||p.operation==='import.matomo.csv.preview'||p.operation==='import.plausible.export.preview'||p.operation==='import.plausible.api.preview') {
      const result=await preview(env,actor,{siteId:p.siteId,cutover:p.cutover,preferNew:p.preferNew,document:p.operation==='import.ga4.preview'?await readGa4(env,actor,p):p.operation==='import.plausible.export.preview'?await readPlausibleExport(p.plausibleZip,p.day,p.currency):p.operation==='import.plausible.api.preview'?await (p.history?readPlausibleHistory:readPlausible)(env,actor,p):p.operation==='import.matomo.preview'?await readMatomo(env,actor,p):p.operation==='import.matomo.csv.preview'?{format:'vane-matomo-reports/1',day:p.day,currency:p.currency,reports:{[String(p.report)]:p.document}}:p.document});
-     return view(p.siteId,{section:'history',importPreview:{fingerprint:result.fingerprint,count:result.normalized.length+result.aggregates.length,aggregates:result.aggregates,skipped:result.skipped,cutover:result.cutover,overlap:result.overlap,preferNew:result.preferNew,warnings:['Visitor identifiers, titles and raw URLs were discarded before custody. Historical consent and sampling are unknown.'],rows:result.normalized.map(e=>({date:e.day,path:e.path,visits:e.kind==='pageview'?1:0,source:e.source,campaign:e.campaign,goal:e.kind==='pageview'?'':e.kind}))},importCarry:JSON.stringify(result.carry)});
+     return view(p.siteId,{section:'history',importPreview:{fingerprint:result.fingerprint,count:result.normalized.length+result.aggregates.length,aggregates:result.aggregates,reconciliation:result.reconciliation,skipped:result.skipped,cutover:result.cutover,overlap:result.overlap,preferNew:result.preferNew,warnings:['Visitor identifiers, titles and raw URLs were discarded before custody. Historical consent and sampling are unknown.'],rows:result.normalized.map(e=>({date:e.day,path:e.path,visits:e.kind==='pageview'?1:0,source:e.source,campaign:e.campaign,goal:e.kind==='pageview'?'':e.kind}))},importCarry:JSON.stringify(result.carry)});
     }
     if(p.operation==='ask.configure'){await configureAsk(env,actor,{siteId:p.siteId,enabled:p.enabled});return redirect(`/app/sites/${encodeURIComponent(p.siteId)}?${new URLSearchParams({section:'ask',notice:'Question setting saved.'})}`)}
     if(p.operation==='ask.question'||p.operation==='ask.run'){const result=await ask(env,{siteId:p.siteId,actor:actor.id,...(p.operation==='ask.run'?{query:JSON.parse(String(p.query??'null'))}:{question:p.question})});return view(p.siteId,{section:'ask',ask:{setting:undefined as never,result}})}
@@ -288,6 +296,6 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
   const message=known?error.message:'The operation could not complete. Check the document and refresh before trying again.';
   const status=known?error.status:400;
   if((path.startsWith('/app')||path===chat.CALLBACK)&&actor) {const response=await view(undefined,{error:message,section:undefined});return new Response(response.body,{status,headers:response.headers});}
-  return json({error:known?error.code:'invalid_operation',message},status);
+  return json({error:known?error.code:'invalid_operation',message,...(error instanceof MoveinError&&error.details!==undefined?{details:error.details}:{})},status);
  }
 }

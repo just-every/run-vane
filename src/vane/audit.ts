@@ -14,7 +14,7 @@ export async function auditLog(env:Env,actor:Actor) {
  return rows(env,'SELECT a.id,a.at,a.actor,COALESCE(o.display_name,a.actor) AS actorName,o.display_name AS actorKnown,a.action,a.subject,COALESCE(so.display_name,vs.name) AS subjectName,vp.command AS subjectCommand,a.detail FROM vane_audit a LEFT JOIN oa_operators o ON o.id=a.actor LEFT JOIN oa_operators so ON so.id=a.subject LEFT JOIN vane_sites vs ON vs.id=a.subject LEFT JOIN vane_proposals vp ON vp.id=a.subject ORDER BY a.at DESC,a.id LIMIT 500');
 }
 export async function apply(env:Env,actor:Actor,input:Parameters<typeof applyImport>[2]) {
- const result=await applyImport(env,actor,input);await audit(env,actor.id,'import.apply',input.siteId,`job ${result.job.id}, ${result.complete?'complete':'in progress'}`);return result;
+ const result=await applyImport(env,actor,input);if(!result.replayed)await audit(env,actor.id,'import.apply',input.siteId,`job ${result.job.id}, ${result.complete?'complete':'in progress'}`);return result;
 }
 export async function undo(env:Env,actor:Actor,input:Parameters<typeof undoImport>[2]) {
  const result=await undoImport(env,actor,input);await audit(env,actor.id,'import.undo',input.siteId,`job ${input.jobId}, ${result.complete?'complete':'in progress'}`);return result;

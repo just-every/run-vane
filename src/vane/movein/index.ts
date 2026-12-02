@@ -55,6 +55,7 @@ export async function preview(env: MoveinEnvironment, actor: MoveinActor, input:
   return { fingerprint: plan.fingerprint, normalized: normalized.events, discarded: normalized.discarded,
     aggregates:'aggregates' in normalized?normalized.aggregates:[],skipped:'skipped' in normalized?normalized.skipped:[],
     cutover, overlap, preferNew, carry:cutover||preferNew?{format:'vane-cutover-preview/1' as const,cutover:cutover??'',preferNew,document}:document,
+    ...('reconciliation' in normalized&&normalized.reconciliation?{reconciliation:normalized.reconciliation}:{}),
     counts: plan.counts, consent: null, sampleRate: null,
     originalRetention: 'discarded-before-custody' as const };
 }
@@ -73,9 +74,14 @@ export async function apply(env: MoveinEnvironment, actor: MoveinActor, input: D
   await env.DB.prepare(`INSERT INTO vane_import_approvals(job_id,site_id,owner_id,approved_at,fingerprint,discarded_json,policy_version,policy_json)
     SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM oa_operators WHERE id=? AND role='owner' AND status='active')
     AND EXISTS(SELECT 1 FROM vane_sites WHERE id=? AND version=? AND config_json=?)
-    ON CONFLICT(job_id) DO NOTHING`).bind(created.id,site.id,actor.id,new Date().toISOString(),plan.fingerprint,JSON.stringify('skipped' in normalized&&normalized.skipped.length?{heldDays:normalized.skipped}:normalized.discarded),site.version,site.config_json,actor.id,site.id,site.version,site.config_json).run();
+    ON CONFLICT(job_id) DO NOTHING`).bind(created.id,site.id,actor.id,new Date().toISOString(),plan.fingerprint,JSON.stringify({
+      ...normalized.discarded,
+      ...('skipped' in normalized&&normalized.skipped.length?{heldDays:normalized.skipped}:{}),
+      ...('reconciliation' in normalized&&normalized.reconciliation?{reconciliation:normalized.reconciliation}:{}),
+    }),site.version,site.config_json,actor.id,site.id,site.version,site.config_json).run();
   const approval = await env.DB.prepare('SELECT fingerprint,owner_id FROM vane_import_approvals WHERE job_id=? AND site_id=?').bind(created.id,site.id).first<{ fingerprint: string; owner_id: string }>();
   if (approval?.fingerprint !== input.fingerprint || approval.owner_id !== actor.id) throw new MoveinError('OWNER_APPROVAL_REQUIRED',403);
+  if(created.state==='completed')return {job:created,complete:true,fingerprint:plan.fingerprint,replayed:true};
   if(cutover)await env.DB.prepare('INSERT INTO vane_import_cutovers(site_id,job_id,day) VALUES(?,?,?) ON CONFLICT(site_id,job_id) DO NOTHING').bind(site.id,created.id,cutover).run();
   await env.DB.prepare('INSERT INTO vane_import_sources(site_id,job_id,provider) VALUES(?,?,?) ON CONFLICT(site_id,job_id) DO NOTHING').bind(site.id,created.id,normalized.candidates.provider).run();
   if(preferNew)await env.DB.prepare(`INSERT INTO vane_import_day_choices(site_id,day,job_id,provider,precedence) SELECT ?1,value,?2,?3,COALESCE((SELECT MAX(precedence) FROM vane_import_day_choices WHERE site_id=?1 AND day=value),0)+1 FROM json_each(?4) WHERE 1 ON CONFLICT(site_id,day,job_id) DO NOTHING`).bind(site.id,created.id,normalized.candidates.provider,JSON.stringify(normalized.candidates.days)).run();

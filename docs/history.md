@@ -198,3 +198,50 @@ removes local tokens first and asks Google to revoke the refresh token. Remote
 revocation failures are shown honestly. A refused refresh visibly stops further
 reads until the owner reconnects. Only fixed official Google endpoints receive
 credentials, property and dates; no collected Vane visitor records are sent.
+
+## Move a Plausible site into Vane
+
+Download the full ZIP from **Site Settings → Imports & exports → Prepare
+download**. In Vane, register the destination site with the source site's time
+zone, then open **History → Import full Plausible history**. Use the original
+ZIP. The dated CSVs keep local calendar dates, including across daylight-saving
+changes. Allow for the time Plausible takes to prepare the download.
+[Export options](https://plausible.io/docs/export-stats) and
+[CSV format](https://plausible.io/docs/csv-import).
+
+The preview reconciles all supplied files. Each accepted row stays in its own
+Plausible report with its original dimensions and measures. For example, the
+pages table keeps both scroll-depth and time-on-page totals and their separate
+denominators, the sources table keeps referrers and all five UTM fields, and the
+custom events table keeps historical counts for deleted goals where the export
+still contains them. Visits, daily unique visitors and pageviews are distinct
+metrics. Vane uses the counts as source aggregates and preserves the existing
+cut-over and live-data precedence rules.
+
+The receipt gives input, ready and omitted counts by filename and lists omitted
+data row numbers and reasons. Identical duplicate aggregates carry once. Rows
+with conflicting duplicates or unsafe dimensions, such as an attachment URL
+with a query string, are omitted and reported. A file download's safe URL is an
+analytics label. The export supplies no attachment bytes. Invalid ZIPs and
+unrecognized headers fail the entire preview. The upload accepts up to 10 MB
+compressed and expanded and up to 20,000 source rows per full-history review.
+An overlapping day held by a different import is reported separately.
+The journal preserves this reconciliation. A completed replay does not add
+another job, report row or approval.
+
+Use the [agent commands](commands.md#plausible-file-move-in) for multipart
+uploads and checkpointed apply. Import settings and history separately.
+Plausible's full download covers native aggregates. It excludes imported
+third-party history, live goal definitions, funnels, site settings, team
+rosters, and report subscriptions. Use the documented Sites API outputs for
+goals and custom properties where the source plan provides them. Recovered goal
+definitions follow Vane's existing approval flow. Plausible publishes a
+per-site guests response with accepted and pending states. The agent can
+carry accepted guest viewers with their exact site scope from that response.
+Team-wide roles, subscription confirmations and shared-link credentials have
+no representation in those inputs. [Sites API](https://plausible.io/docs/sites-api).
+
+For a customer handover, create a new whole-site link in **Shared links** and
+choose **Imported Plausible history**. Review its included source property and
+link labels before sharing. That selection is owner-only and off by default.
+The link supports the report’s `from` and `to` dates and a switch to leave imported data out.

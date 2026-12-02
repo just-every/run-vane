@@ -73,6 +73,10 @@ senders can spoof the public collector. There is no fixed daily page-load admiss
 
 ## Import, undo and portability
 
+For Plausible, upload the original **Site Settings** ZIP to carry its daily
+history, or move site guest viewers from a saved Sites API response. See
+[Move a Plausible site into Vane](docs/history.md#move-a-plausible-site-into-vane).
+
 The first move-in kit accepts **Umami v2 Events API** JSON pages. Read
 [the documented shape and limits](docs/umami-import.md). It also accepts a page of
 PostHog `$pageview` events as PostHog's events API returns them (`{"results": [...]}`,

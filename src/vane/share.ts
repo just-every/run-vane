@@ -5,7 +5,7 @@ import { digest, inScope, insist, role, rows, site, statement, uid, VaneError, t
 import { auditStatement } from './audit'
 import { clock } from './clock'
 import { createInsightsService } from './reports'
-import { PUBLIC_REPORTS } from './public-reports'
+import { PUBLIC_REPORTS, SHARED_PLAUSIBLE_HISTORY } from './public-reports'
 import { segment } from './segments'
 import { escape } from './views/html'
 import { publicStats } from './views/public'
@@ -39,9 +39,14 @@ export async function createShareLink(env:Env,actor:Actor,input:any):Promise<{si
  role(actor,['owner','admin']);
  const value=await site(env,String(input.siteId)),label=String(input.label??'').trim()||'Shared link';
  insist(label.length<=60&&!/[\u0000-\u001f\u007f<>]/.test(label),'share_label','Name the link in up to 60 characters of plain text.');
- const reports:string[]=Array.isArray(input.reports)?[...new Set<string>(input.reports.map(String))]:Object.keys(PUBLIC_REPORTS).filter(key=>input['share_'+key]==='on');
- insist(reports.length>0&&reports.every(key=>Object.hasOwn(PUBLIC_REPORTS,key)),'share_reports','Choose at least one report from the listed ones.');
+ const allowed=[...Object.keys(PUBLIC_REPORTS),SHARED_PLAUSIBLE_HISTORY];
+ const reports:string[]=Array.isArray(input.reports)?[...new Set<string>(input.reports.map(String))]:allowed.filter(key=>input['share_'+key]==='on');
+ insist(reports.length>0&&reports.every(key=>allowed.includes(key)),'share_reports','Choose at least one report from the listed ones.');
  const segmentId=input.segment?String(input.segment):null;if(segmentId)await segment(env,value.id,segmentId);
+ if(reports.includes(SHARED_PLAUSIBLE_HISTORY)){
+  role(actor);
+  insist(!segmentId,'share_reports','Imported Plausible history can be shared for the whole site only.');
+ }
  const password=String(input.password??'');insist(!password||password.length>=8&&password.length<=200,'share_password','A link password has 8 to 200 characters, or leave it empty.');
  const days=input.expiresDays===undefined||input.expiresDays===''?null:Number(input.expiresDays);
  insist(days===null||Number.isInteger(days)&&days>=1&&days<=365,'share_expiry','A link expires after 1 to 365 days, or leave it empty for no expiry.');

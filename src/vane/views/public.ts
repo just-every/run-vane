@@ -1,3 +1,7 @@
+import { importedReportsPanel } from './imported-reports'
+import { isPlausibleSiteReport } from '../movein/plausible-site-export'
+import { SHARED_PLAUSIBLE_HISTORY } from '../public-reports'
+import type { AggregateRecord } from '../movein/aggregate-types'
 import { proxyCoverage } from './proxy-coverage'
 import { importRangeLabels } from './import-ranges'
 import { breakdown, count, escape, panel } from './html'
@@ -8,6 +12,7 @@ import { conversionTable, dimensionTable, pageTable, percent, tile } from './tab
 // report, when the owner chose it; the other reports' rows carry no revenue column.
 const bare=(rows:any[]=[])=>rows.map(({revenue,revenuePerVisitor,currency,...row})=>row)
 const sections:Record<string,(report:any)=>string>={
+ [SHARED_PLAUSIBLE_HISTORY]:r=>importedReportsPanel((r.importedReports??[]).filter((row:AggregateRecord)=>isPlausibleSiteReport(row.report))),
  totals:r=>`<div class="vane-metrics">${tile('Unique visitors',count(r.visitors),'Distinct daily visitor hashes, summed over the days.','unique-visitors')}${tile('Visits',count(r.visits),`Runs of one visitor hash’s page loads with no gap over ${r.visitTimeout} minutes.`,'visits')}${tile('Pageviews',count(r.pageviews),'Accepted page loads.','pageviews')}${tile('Goal conversions',count(r.goals),`Conversion rate ${percent(r.conversionRate)} of unique visitors.`,'conversions')}</div>`,
  sources:r=>breakdown('Sources',r.sources),
  campaigns:r=>breakdown('Campaigns',r.campaigns),

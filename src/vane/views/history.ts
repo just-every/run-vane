@@ -3,6 +3,7 @@ import { parallelPanel } from './parallel'
 import { plausibleImportPanel, importedDefinitionsPanel } from './import-definitions'
 import { MATOMO_METHODS } from '../movein/matomo-reader'
 import { importedReportsPanel } from './imported-reports'
+import { countSiteExport, siteExportReason, type PlausibleSiteReceipt } from '../movein/plausible-site-export'
 import type { AggregateRecord } from '../movein/aggregate-types'
 import { cutoverField, count, escape, hidden, operation, panel } from './html'
 import type { ViewData } from './types'
@@ -11,6 +12,7 @@ import { storePanel } from './store'
 /** The route supplies these reviewed values with its sanitized importCarry. */
 export interface ImportPreview {
   aggregates?:AggregateRecord[]
+  reconciliation?:PlausibleSiteReceipt
   skipped?:{ day: string; provider: string }[]
   preferNew?: boolean
   cutover?: string | null
@@ -34,10 +36,12 @@ function preview(data: ViewData): string {
   const held = item.skipped?.length ? `<p data-overlap-skipped>These days are already held by another import and are skipped, so nothing counts twice:</p><ul data-overlap-days>${item.skipped.map(s => `<li>${escape(s.day)}: held by ${escape(sources[s.provider] ?? s.provider)}</li>`).join('')}</ul>` : ''
   const preference=item.preferNew?'<p>Owner choice: this import replaces earlier sources on its dates in reports. Earlier history and undo remain intact.</p>':'';
   const cutover=item.cutover?`<p data-import-cutover>Cut-over: ${escape(item.cutover)}. Only earlier imported dates appear in reports; any earlier date with live data uses live data alone. Source reports retain their own definitions and remain separate from native totals. Full imported history remains available for undo and installation archives.</p>${item.overlap?.length?`<p>Live data wins on: ${item.overlap.map(escape).join(', ')}.</p>`:''}`:''
+  const receipt = item.reconciliation
+  const reconciliation = receipt ? `<h3>Export reconciliation</h3><table><caption>Rows by Plausible file</caption><thead><tr><th scope="col">File</th><th scope="col">In export</th><th scope="col">Ready to carry</th><th scope="col">Omitted</th></tr></thead><tbody>${Object.entries(countSiteExport(receipt)).map(([file, c]) => `<tr><th scope="row">${escape(file)}</th><td>${count(c.in)}</td><td>${count(c.carried)}</td><td>${count(c.reportedNotCarried)}</td></tr>`).join('')}</tbody></table>${receipt.omitted.length ? `<details><summary>Why rows were omitted</summary><ul>${receipt.omitted.map(o => `<li>${escape(o.file)} · data row ${o.row} · ${escape(siteExportReason(o.reason))}</li>`).join('')}</ul></details>` : ''}` : ''
   const apply = data.actor.role === 'owner' && !errors.length && item.fingerprint && data.importCarry
-    ? `<form method="post" action="/app/action">${operation('import.apply', data.site.id)}${hidden('document', data.importCarry)}${hidden('fingerprint', item.fingerprint)}<p>Apply the reviewed document to this site. You can undo this import from its journal below.</p><button type="submit">Apply import</button></form>`
+    ? `<form method="post" action="/app/action"${receipt ? ' enctype="multipart/form-data"' : ''}>${operation('import.apply', data.site.id)}${hidden('document', data.importCarry)}${hidden('fingerprint', item.fingerprint)}<p>Apply the reviewed document to this site. You can undo this import from its journal below.</p><button type="submit">Apply import</button></form>`
     : '<p class="vane-help">Only the owner can apply a validated import.</p>'
-  return panel('Review import', details + held + cutover + preference + apply)+importedReportsPanel(item.aggregates??[])
+  return panel('Review import', details + reconciliation + held + cutover + preference + apply)+importedReportsPanel(item.aggregates??[])
 }
 
 function journals(data: ViewData): string {

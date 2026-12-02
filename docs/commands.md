@@ -27,3 +27,33 @@ GET `/api/vane/export` downloads analytics. POST `/api/vane/restore` accepts
 `{archive,journal?}` in an empty analytics store. The separate approval form is
 `/app/action`; agents must leave proposals for the person. All mutations enforce
 same-origin requests. There are no live provider calls in this protocol.
+
+## Plausible file move-in
+
+Use an active owner session and the exact installation `Origin` for each POST.
+Take a restore point before a load into an installation with existing records.
+
+1. POST multipart form data to `/api/vane/import-preview` with `siteId` and a
+   file part called `plausibleZip`. Send the original site settings ZIP.
+   If uploading a dashboard ZIP instead, also supply `day` (the export label
+   date) and `currency` (ISO code).
+2. Review `reconciliation.counts`, `reconciliation.omitted`, `skipped` and
+   `overlap`. Omission rows are numbered from 1 after the CSV header. Carry
+   contains the sanitized review. Send JSON `{siteId, document: carry,
+   fingerprint}` to `/api/vane/import-apply`.
+3. While `complete` is false, POST `{siteId, jobId: job.id, fingerprint}` to the
+   same apply route. Then read the import journal and check the report with
+   the export date range. A lost response may repeat the same reviewed apply.
+
+For site access, POST multipart `siteId`, `sourceSite` (the domain) and the
+file part `plausibleGuests` to `/api/vane/import-plausible-guests`. JSON clients
+can send the original Plausible response object as `document`. The response
+must be a complete page from `GET /api/v1/sites/guests`, with both cursors null
+and up to 500 records. The source domain must match the destination site's
+hostname. Review the returned counts and reasons, then resubmit the same
+request with its `fingerprint`. Preview creates no accounts. When applied,
+accepted viewers have active Vane accounts with access to that site, and can
+use the regular sign-in door. Import creates no sessions, invitations or
+messages. Existing accounts with a different status, role or scope stay as
+set by the destination. Pending invitations and accepted editors without
+equivalent permissions are reported by source row number without addresses.
