@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.5 — 2026-12-03
+
+A Vane set up by an agent opens counting: `rer setup`'s company website becomes the first site, approved by the installer as an approved site proposal would, so **Your sites** shows its script tag and counts its first page view. It applies once, only while the installation has no site, and never in a demo.
+
+This release also carries Fathom CSV history and dashboard imports; WordPress and WooCommerce checkout tracking with refunds and checkout reports; Google Tag Manager and static-host installs; 404 referrer reports with owner-reviewed Next.js redirects; tracking-outage detection, disclosure and recovery; tracking-fix measurement across matched weekdays; launch evidence; newsletter resend drafts in weekly growth briefs; Stats API v2 comparisons; and adaptation settings with the Northwind Freight example. It pins rer 0.2.179. Eight migrations are added (0122–0129: checkout orders, 404 referrers, launch annotations, tracking outages and their day, redirect rules and authority, tracking pursuit); a 0.1.4 backup restores. Apply the migrations and redeploy the existing Worker.
+
 ## 0.1.4 — 2026-12-02
 
 Vane installs, verifies and deploys with rer 0.2.164, which never needs `/bin/ps`, so a coding agent's sandbox that refuses process listing no longer stops set-up. No migrations change; reinstall dependencies and redeploy the existing Worker.
