@@ -52,8 +52,8 @@ must be a complete page from `GET /api/v1/sites/guests`, with both cursors null
 and up to 500 records. The source domain must match the destination site's
 hostname. Review the returned counts and reasons, then resubmit the same
 request with its `fingerprint`. Preview creates no accounts. When applied,
-accepted viewers have active Vane accounts with access to that site, and can
-use the regular sign-in door. Import creates no sessions, invitations or
+accepted viewers have active Vane accounts with read-only report access to that
+site, and can use the regular sign-in door. Import creates no sessions, invitations or
 messages. Existing accounts with a different status, role or scope stay as
 set by the destination. Pending invitations and accepted editors without
 equivalent permissions are reported by source row number without addresses.

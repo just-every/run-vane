@@ -144,7 +144,7 @@ test('Plausible guests arrive active with the exact site scope and no invitation
   const a = await installation()
   t.after(() => a.close())
   const siteId = await a.addSite({name:'Atelier Écho',origin})
-  await a.addSite({origin:'https://other.example.com'})
+  const otherSite = await a.addSite({origin:'https://other.example.com'})
   const admin = await a.invite('outside@example.com','admin')
   const fixture = structuredClone(guests)
   // The local test harness bootstraps the owner with a .test address.
@@ -178,7 +178,7 @@ test('Plausible guests arrive active with the exact site scope and no invitation
     const person = after.oa_operators.find(p => p.id===operatorId)
     assert.deepEqual([person.email,person.role,person.status],[fixture.guests[row-1].email,'member','active'])
     const grant = after.vane_grants.find(g => g.operator_id===operatorId)
-    assert.deepEqual([grant.role,JSON.parse(grant.site_ids)],['viewer',[siteId]])
+    assert.deepEqual([grant.role,JSON.parse(grant.site_ids),grant.report_only],['viewer',[siteId],1])
     assert.ok(region.includes(person.email))
   }
   assert.deepEqual(after.oa_tokens,before.oa_tokens)
@@ -186,4 +186,17 @@ test('Plausible guests arrive active with the exact site scope and no invitation
   assert.equal(a.sentMail.length,sent)
   assert.equal(a.egress.length,egress)
   assert.equal(after.vane_audit.filter(r => r.action==='team.plausible.import').length,8)
+  // A guest initiates normal sign-in to the harness's intercepted mailbox after migration.
+  const email = fixture.guests[0].email
+  await checked(await a.post('/auth/magic-link',{email}),202)
+  const guest = await a.accept(email)
+  const dashboard = await (await checked(await a.request('/app/sites/'+siteId,{headers:{cookie:guest}}))).text()
+  assert.match(dashboard,/Atelier Écho/)
+  assert.doesNotMatch(dashboard,/Add note|Browser alerts/)
+  await checked(await a.request('/api/vane/summary?siteId='+siteId,{headers:{cookie:guest}}))
+  await checked(await a.request('/api/vane/summary?siteId='+otherSite,{headers:{cookie:guest}}),403)
+  await checked(await a.request('/app/sites/'+siteId+'?section=settings',{headers:{cookie:guest}}),403)
+  await checked(await a.form({operation:'annotation.add',siteId,text:'Unexpected write',day:'2026-11-01'},guest),403)
+  await checked(await a.form({operation:'report.subscribe',siteId,email},guest),403)
+  assert.deepEqual((await a.dump()).vane_annotations,after.vane_annotations)
 })

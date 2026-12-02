@@ -15,12 +15,12 @@ export interface ViewData {
   proxyPlatform?:string
 
   cutoverScans?:import('../cutover/scan').Scan[]
-  actor: { id: string; role: string; displayName: string; access?: string; sites?: string[] | null }
+  actor: { id: string; role: string; displayName: string; access?: string; sites?: string[] | null; reportOnly?: boolean }
   apiKeys?: (import('../api-keys').ApiKey & { creator: string; today: number | null })[]
   apiToken?: string
   pushKey?: string
   pushSubscriptions?: import('../push').PushSubscription[]
-  people?: { id: string; email: string; name: string; status: string; access: string; sites: string[] | null }[]
+  people?: { id: string; email: string; name: string; status: string; access: string; sites: string[] | null; reportOnly?: boolean }[]
   origin: string
   sites: any[]
   site?: any

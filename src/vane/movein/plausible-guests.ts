@@ -54,7 +54,7 @@ async function guestPlan(env: Env, siteId: string, guests: Guest[]) {
       if (!person) create.push(guest)
       else if (person.status === 'active' && person.role === 'member') {
         const access = await teamActor(env, person)
-        if (access.access === 'viewer' && access.sites?.length === 1 && access.sites[0] === siteId)
+        if (access.reportOnly && access.sites?.length === 1 && access.sites[0] === siteId)
           carried.push({row:guest.row,operatorId:person.id})
         else omitted.push({row:guest.row,reason:'existing_account_has_different_scope_or_role'})
       } else omitted.push({row:guest.row,reason:'existing_account_has_different_status_or_role'})
@@ -85,8 +85,8 @@ export async function movePlausibleGuests(env: Env, actor: Actor, input: Record<
         statement(env, `INSERT INTO oa_operators(id,email,display_name,role,status,created_at)
           SELECT value->>'id', value->>'email', value->>'name', 'member','active',? FROM json_each(?) WHERE 1
           ON CONFLICT(email) DO NOTHING`, now, candidates),
-        statement(env, `INSERT INTO vane_grants(operator_id,role,site_ids,granted_by,granted_at)
-          SELECT o.id,'viewer',?,?,? FROM json_each(?) proposed JOIN oa_operators o ON o.id=proposed.value->>'id'`,
+        statement(env, `INSERT INTO vane_grants(operator_id,role,site_ids,granted_by,granted_at,report_only)
+          SELECT o.id,'viewer',?,?,?,1 FROM json_each(?) proposed JOIN oa_operators o ON o.id=proposed.value->>'id'`,
           JSON.stringify([siteId]), actor.id, now, candidates),
         statement(env, `INSERT INTO vane_audit(id,at,actor,action,subject,detail)
           SELECT proposed.value->>'audit',?,?,'team.plausible.import',o.id,? FROM json_each(?) proposed

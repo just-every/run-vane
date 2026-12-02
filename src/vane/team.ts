@@ -6,12 +6,13 @@ import { clientScope } from './agency/access'
 // account role (owner, admin or member), deactivation and the owner-only role change; Vane keeps, per operator, the
 // Vane role a member holds (analyst or viewer) and the sites an admin or member may open (NULL: every site).
 // An owner always holds every site. A member with no grant (invited before TEAM-001) is a viewer of every site (ct 11:47Z).
-export interface Grant { operator_id:string; role:Access; site_ids:string|null }
+export interface Grant { operator_id:string; role:Access; site_ids:string|null; report_only:number }
 export async function teamActor(env:Env,operator:{id:string;role:string;displayName?:string}):Promise<Actor> {
  if(operator.role==='owner')return {...operator,access:'owner',sites:null};
+ const grant=(await rows<Grant>(env,'SELECT * FROM vane_grants WHERE operator_id=?',operator.id))[0];
+ if(grant?.report_only===1)return {...operator,access:'viewer',sites:grant.site_ids ? JSON.parse(grant.site_ids) as string[] : null,reportOnly:true};
  const clientSites=await clientScope(env,operator.id);
  if(clientSites!==null)return {...operator,access:'viewer',sites:clientSites};
- const grant=(await rows<Grant>(env,'SELECT * FROM vane_grants WHERE operator_id=?',operator.id))[0];
  // A removed SCIM person's empty grant must never fall through to the legacy
  // all-sites default when an owner later reactivates the native account.
  const provisioned=!grant&&(await rows(env,'SELECT 1 FROM vane_scim_users WHERE operator_id=?',operator.id)).length>0;
@@ -32,7 +33,7 @@ function grantable(actor:Actor,role:string) {
  insist(Object.hasOwn(ROLES,role),'role','Choose admin, analyst or viewer.');
  insist(actor.access==='owner'||actor.access==='admin'&&role!=='admin','forbidden','Only the owner invites or changes an admin.',403);
 }
-const grantSql=(env:Env,actor:Actor,operatorId:string,role:string,ids:string[]|null)=>statement(env,'INSERT INTO vane_grants(operator_id,role,site_ids,granted_by,granted_at) VALUES(?,?,?,?,?) ON CONFLICT(operator_id) DO UPDATE SET role=excluded.role,site_ids=excluded.site_ids,granted_by=excluded.granted_by,granted_at=excluded.granted_at',operatorId,role,ids?JSON.stringify(ids):null,actor.id,Date.now());
+const grantSql=(env:Env,actor:Actor,operatorId:string,role:string,ids:string[]|null)=>statement(env,`INSERT INTO vane_grants(operator_id,role,site_ids,granted_by,granted_at) VALUES(?,?,?,?,?) ON CONFLICT(operator_id) DO UPDATE SET role=excluded.role,site_ids=excluded.site_ids,granted_by=excluded.granted_by,granted_at=excluded.granted_at,report_only=CASE WHEN excluded.role='viewer' THEN vane_grants.report_only ELSE 0 END`,operatorId,role,ids?JSON.stringify(ids):null,actor.id,Date.now());
 const scopeText=(ids:string[]|null)=>ids?`sites ${ids.join(', ')}`:'every site';
 // Base sends the invitation email and records the person; the grant is written only once Base has accepted it.
 export async function invite(env:Env,actor:Actor,request:Request,input:any) {
@@ -63,7 +64,7 @@ export async function regrant(env:Env,actor:Actor,input:any) {
 export async function remove(env:Env,actor:Actor,request:Request,operatorId:string) {
  const found=await person(env,actor,operatorId);
  if(found.status==='invited')await operatorAuth(env).cancelInvitation(request,found.id);else await operatorAuth(env).setOperatorStatus(request,found.id,'inactive');
- await env.DB.batch([statement(env,'DELETE FROM vane_grants WHERE operator_id=?',found.id),statement(env,'DELETE FROM vane_push_subscriptions WHERE operator_id=?',found.id),auditStatement(env,actor.id,'team.remove',found.id,'access ended')]);
+ await env.DB.batch([statement(env,'DELETE FROM vane_grants WHERE operator_id=? AND report_only=0',found.id),statement(env,"UPDATE vane_grants SET site_ids='[]' WHERE operator_id=? AND report_only=1",found.id),statement(env,'DELETE FROM vane_push_subscriptions WHERE operator_id=?',found.id),auditStatement(env,actor.id,'team.remove',found.id,'access ended')]);
 }
 // Ownership moves only on the current owner's confirmation: the owner types the new owner's email address, and Base's
 // owner-role change asks for a fresh sign-in proof. The new owner holds every site; the former owner becomes an admin.
@@ -80,6 +81,6 @@ export async function transferOwnership(env:Env,actor:Actor,request:Request,inpu
 export async function team(env:Env,actor:Actor) {
  insist(actor.access==='owner'||actor.access==='admin','forbidden','This page requires owner or admin.',403);
  const people=await rows<{id:string,email:string,display_name:string,role:string,status:string,grant_role:string|null,site_ids:string|null}>(env,"SELECT o.id,o.email,o.display_name,o.role,o.status,g.role AS grant_role,g.site_ids FROM oa_operators o LEFT JOIN vane_grants g ON g.operator_id=o.id WHERE o.status!='inactive' ORDER BY o.created_at,o.id");
- return (await Promise.all(people.map(async p=>{const actor=await teamActor(env,p);return {id:p.id,email:p.email,name:p.display_name,status:p.status,access:actor.access!,sites:actor.sites??null}})))
+ return (await Promise.all(people.map(async p=>{const actor=await teamActor(env,p);return {id:p.id,email:p.email,name:p.display_name,status:p.status,access:actor.access!,sites:actor.sites??null,...(actor.reportOnly?{reportOnly:true}:{})}})))
   .filter(p=>!actor.sites||p.access!=='owner'&&p.sites&&p.sites.every(id=>actor.sites!.includes(id)));
 }

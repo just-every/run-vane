@@ -70,6 +70,7 @@ const ACCOUNT_REFUSALS:Record<string,string>={forbidden:'Your role cannot make t
 const headers={'cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'same-origin'};
 const json=(value:unknown,status=200)=>Response.json(value,{status,headers});
 const redirect=(path:string)=>new Response(null,{status:303,headers:{...headers,location:path}});
+const guestReportRoutes=new Set(['/api/vane/summary','/api/vane/csv','/api/vane/site-zip','/api/vane/realtime','/api/vane/bing/report','/api/vane/search-console/report']);
 const withoutPlaces=({metroPlaces,...report}:any)=>report;
 export async function vaneResponse(request:Request,original:Bindings):Promise<Response|null> {
  const url=new URL(request.url),path=url.pathname;
@@ -111,6 +112,11 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
   if(!session)return path.startsWith('/app')&&request.method==='GET'?redirect('/signin?returnTo=%2Fapp'):json({error:'authentication_required'},401);
   actor=await teamActor(env,session.operator);role(actor,['owner','admin','member']);
   if(request.method==='POST')insist(request.headers.get('origin')===env.AUTH_ORIGIN&&request.headers.get('sec-fetch-site')!=='cross-site','origin','Same-origin approval is required.',403);
+  if(actor.reportOnly){
+   const section=url.searchParams.get('section');
+   insist(request.method==='GET'&&(path.startsWith('/app')?section===null||section==='report'||section==='realtime':guestReportRoutes.has(path)),
+     'guest_reports_only','This guest account has access to site reports.',403);
+  }
   // TEAM-001: every door that names a site, by query, path or form, answers only for a site the person may open.
   const named=url.searchParams.get('siteId')??path.match(/^\/app\/sites\/([\w-]+)$/)?.[1];if(named)inScope(actor,named);
   if(request.method==='POST'&&path==='/app/agency/logo'){await uploadLogo(env,actor,request);return redirect('/app?section=agency&notice=Logo+uploaded.')}

@@ -235,7 +235,7 @@
       "executable": false
     },
     "docs/commands.md": {
-      "sha256": "8161cb7e6b4da04784e00e3b2a62bbd48774cf79912a7ab7786f68f7063732bf",
+      "sha256": "c800c3a1739701192754a62dcc7927a73f17f4dacf8a7578965c9657bdaf208d",
       "executable": false
     },
     "docs/first-party-proxy.md": {
@@ -247,7 +247,7 @@
       "executable": false
     },
     "docs/history.md": {
-      "sha256": "4b3dbfffe24eb428f10b96c63d8b2402531c41c56e3ee56bc52bf0d1229c776b",
+      "sha256": "bb3fefb25e2dc240cd3939932fdf8a79998132172a49527bd860aecb643d4171",
       "executable": false
     },
     "docs/hosting-cost.md": {
@@ -283,7 +283,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "9a7d7509d9304742bf71ab55b30616e040e0da658ec3046e9971ee088c8a0806",
+      "sha256": "46a97af482e95d12b9ecc391b30212c7bcfc919c46ee0fe815ca3bd7e4a74fb5",
       "executable": false
     },
     "migrations/core/0001_owner.sql": {
@@ -712,6 +712,10 @@
     },
     "migrations/core/0121_business_retired.sql": {
       "sha256": "1bfc79bfe6432e03a4eba9843ab10fae6a501e7ac5b9fd98caf42054c9f36c0c",
+      "executable": false
+    },
+    "migrations/core/0122_vane_report_only_guests.sql": {
+      "sha256": "b2e0f2d5b7435a1f18e9ace4624bc8d85ea3ea9133d9c318e3b6f2eae5d503f3",
       "executable": false
     },
     "ONBOARDING.md": {
@@ -3891,7 +3895,7 @@
       "executable": false
     },
     "src/vane/core.ts": {
-      "sha256": "3793d80c8f906f5568b996559a4d4f10ef45d253e5d7113b3c489a059e0d91db",
+      "sha256": "71f29a104c343392eeb7c0f46288d821b122d20595a3101ea3a4f9028e5a3e47",
       "executable": false
     },
     "src/vane/csv.ts": {
@@ -4171,7 +4175,7 @@
       "executable": false
     },
     "src/vane/movein/plausible-guests.ts": {
-      "sha256": "ea9c1694c9fe95fb81569b5c2792c4920bb80ee876fcf245217cf35f497ebf41",
+      "sha256": "e2569a9e1dd3fe2a24cd7dda01285d223f0ec4c70574b3d6b683fc500bcb72b5",
       "executable": false
     },
     "src/vane/movein/plausible-history.ts": {
@@ -4391,7 +4395,7 @@
       "executable": false
     },
     "src/vane/routes.ts": {
-      "sha256": "229d13350e6afdc64202f032e27af797960734b18aa9da1f45b35ae1f5a1a22b",
+      "sha256": "f6b4c7310516ce209231c64a91e74c7d28eb9732a3936826da6f2d12c380c7ae",
       "executable": false
     },
     "src/vane/sealed.ts": {
@@ -4503,7 +4507,7 @@
       "executable": false
     },
     "src/vane/team.ts": {
-      "sha256": "d8e354a1210874f35e4b7428f7dee768f76e8f3a9181eb0bd02bf40d8bdeaffa",
+      "sha256": "0c471f9303b3b069f070b95e8500ef5abf839d1c8971c53daf0164464d49046c",
       "executable": false
     },
     "src/vane/tracker-compat-options.ts": {
@@ -4695,7 +4699,7 @@
       "executable": false
     },
     "src/vane/views/report.ts": {
-      "sha256": "b20a2ef685f3eca3a7f8cc7253a2e7a14cccef747bc81e7a1cd649b9babef408",
+      "sha256": "b907aaddd11b453aed395376c01756d73b74f4d15a0b46b987d7e6b21f898a60",
       "executable": false
     },
     "src/vane/views/revenue.ts": {
@@ -4731,7 +4735,7 @@
       "executable": false
     },
     "src/vane/views/shell.ts": {
-      "sha256": "30a03a247c375e593a664fceeb10c3ea27282415af45d4b99682de1ce7f9faa7",
+      "sha256": "e6e0c54451798aada0648704f5d403935607a3cd9b4b9a2767e78104abb5ae5f",
       "executable": false
     },
     "src/vane/views/store.ts": {
@@ -4743,11 +4747,11 @@
       "executable": false
     },
     "src/vane/views/team.ts": {
-      "sha256": "7e440d694976cdc4b3e472f0ea2f8f534c03466e69cef523786af5b82dc3f4dc",
+      "sha256": "1b223a50f2d081097eb16cfa7d256aa4488bb4f0eb0e2952ffc4b7e5016f9b24",
       "executable": false
     },
     "src/vane/views/types.ts": {
-      "sha256": "db10e3a5bbdbf97726d1a56b6d7668deca917986059b92fd00584dcca8e69a0b",
+      "sha256": "87848acd5a0bed0998164a857cf2efe612ee8007892a24aa8e975a52fca321f0",
       "executable": false
     },
     "src/vane/views/webhook-settings.ts": {
@@ -5011,7 +5015,7 @@
       "executable": false
     },
     "tests/plausible-site-movein.test.mjs": {
-      "sha256": "5d87b6abfcf1797f75ff16fbff59da5e037dd3e712e074b946f0aabeab5ac461",
+      "sha256": "01b1dfb3c15c8c2e8201870879f0c460af31bee24a360f6a639c7ef84b8790b0",
       "executable": false
     },
     "tests/proxy-adapters.test.mjs": {

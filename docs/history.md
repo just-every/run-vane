@@ -237,7 +237,7 @@ rosters, and report subscriptions. Use the documented Sites API outputs for
 goals and custom properties where the source plan provides them. Recovered goal
 definitions follow Vane's existing approval flow. Plausible publishes a
 per-site guests response with accepted and pending states. The agent can
-carry accepted guest viewers with their exact site scope from that response.
+carry accepted guest viewers with read-only report access to that site.
 Team-wide roles, subscription confirmations and shared-link credentials have
 no representation in those inputs. [Sites API](https://plausible.io/docs/sites-api).
 
