@@ -11,6 +11,7 @@ import { escape } from './views/html'
 const content = (declaration as { content?: FirstRunContent }).content
 const website = typeof content?.website === 'string' ? new URL(content.website) : undefined
 const action = 'site.first-run'
+const ownerClaimPaths = new Set(['/auth/bootstrap', '/auth/owner-claim', '/.well-known/rer-link/callback'])
 const fresh = `NOT EXISTS (SELECT 1 FROM oa_first_run)
   AND NOT EXISTS (SELECT 1 FROM vane_sites)
   AND NOT EXISTS (SELECT 1 FROM vane_proposals)
@@ -35,6 +36,8 @@ async function applyFirstRun(env: Env, company: FirstRunContent) {
   await env.DB.batch([
     statement(env, `INSERT INTO vane_sites(id,name,origin,config_json,created_at)
       SELECT ?,?,?,?,? WHERE ${fresh}`, id, site.name, site.origin, JSON.stringify(site.config), now, action),
+    statement(env, `INSERT INTO vane_first_run_lobby(site_id,website)
+      SELECT id,? FROM vane_sites WHERE id=?`, website.origin + website.pathname, id),
     statement(env, `INSERT INTO vane_audit(id,at,actor,action,subject,detail)
       SELECT ?,?,'installer',?,id,'Registered from setup answers with analytics consent required'
       FROM vane_sites WHERE id=?`, uid(), now, action, id),
@@ -47,27 +50,37 @@ type Worker = Required<Pick<ExportedHandler<Env>, 'fetch' | 'scheduled'>>
 
 export function withCompanyFirstRun(worker: Worker): Worker {
   if (!website) return worker
-  const seeded = withFirstRun<Env, Worker>(worker, { content, apply: applyFirstRun })
+  // Use the shared hook at both sides of an owner claim without dispatching the request twice.
+  const install = withFirstRun<Env, { fetch(event: undefined, env: Env): Promise<void> }>(
+    { async fetch() {} }, { content, apply: applyFirstRun },
+  )
   let claimed = false
-  // The installer's first health check precedes the owner claim. Defer the shared
-  // hook until the claim exists so its completion record can refer to a real owner.
-  const ready = async (env: Env) => env.RER_DEMO !== '1' && (claimed ||= await baseOwnerClaim(env.DB))
+  async function prepare(env: Env) {
+    if (env.RER_DEMO !== '1' && (claimed ||= await baseOwnerClaim(env.DB))) await install.fetch(undefined, env)
+  }
   return {
     async fetch(request, env, execution) {
-      return (await ready(env) ? seeded : worker).fetch(request, env, execution)
+      await prepare(env)
+      const response = await worker.fetch(request, env, execution)
+      // Setup stops its temporary Worker as soon as the bootstrap response returns.
+      if (!claimed && request.method === 'POST' && (response.ok || response.status === 303)
+        && ownerClaimPaths.has(new URL(request.url).pathname)) await prepare(env)
+      return response
     },
     async scheduled(controller, env, execution) {
-      return (await ready(env) ? seeded : worker).scheduled(controller, env, execution)
+      await prepare(env)
+      return worker.scheduled(controller, env, execution)
     },
   }
 }
 
 export async function companyLobbyResponse(request: Request, env: Env): Promise<Response | null> {
-  if (!website || env.RER_DEMO === '1' || new URL(request.url).pathname !== '/'
+  if (env.RER_DEMO === '1' || new URL(request.url).pathname !== '/'
     || !['GET', 'HEAD'].includes(request.method) || !admitted(request, env.AUTH_ORIGIN)) return null
-  // Publish only the website declared in setup while its origin matches the first site.
-  if (!await statement(env, `SELECT 1 FROM vane_audit a JOIN vane_sites s ON s.id=a.subject
-    WHERE a.action=? AND s.origin=?`, action, website.origin).first()) return null
+  const published = await env.DB.prepare(`SELECT l.website, s.origin
+    FROM vane_first_run_lobby l JOIN vane_sites s ON s.id=l.site_id`).first<{ website: string; origin: string }>()
+  // A change to the site's registered origin withdraws the original public link.
+  if (!published || new URL(published.website).origin !== published.origin) return null
 
   const name = escape(identity.deployment)
   const frame = await themeFrame({ href: identity.theme, accentColor: identity.accentColor, productName: 'Vane' })
@@ -76,7 +89,7 @@ export async function companyLobbyResponse(request: Request, env: Env): Promise<
     ${fontHead}${frame.head}</head><body><main>${frame.brand}
     <h1>${name}</h1>
     <p>Website analytics and visitor privacy</p>
-    <p><a href="${escape(website.href)}">Visit the company website</a></p>
+    <p><a href="${escape(published.website)}">Visit the company website</a></p>
     <p><a href="/methodology">How Vane measures visits</a></p>
     <p><a href="/signin?returnTo=%2Fapp">Staff sign in</a></p>
     </main></body></html>`

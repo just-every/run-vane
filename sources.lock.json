@@ -283,7 +283,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "9a7d7509d9304742bf71ab55b30616e040e0da658ec3046e9971ee088c8a0806",
+      "sha256": "3f6f89d47aca7f63c2ce8816bad4818e217aa1255e7cd1214a3ef8d5305b55ad",
       "executable": false
     },
     "migrations/core/0001_owner.sql": {
@@ -712,6 +712,10 @@
     },
     "migrations/core/0121_business_retired.sql": {
       "sha256": "1bfc79bfe6432e03a4eba9843ab10fae6a501e7ac5b9fd98caf42054c9f36c0c",
+      "executable": false
+    },
+    "migrations/core/0122_vane_first_run_lobby.sql": {
+      "sha256": "814edf3d4363205016fbfc2b6991b303a62ef088e8cfa500ec4a08d38b01ad1e",
       "executable": false
     },
     "ONBOARDING.md": {
@@ -1259,7 +1263,7 @@
       "executable": false
     },
     "scripts/installer/portability-policy.mjs": {
-      "sha256": "94fc2e5328783c25926c9b86487de916ba9cb2cee2b4404190724d6b9ae72529",
+      "sha256": "7c4f4f5947731d27da1bd0bc6a2e8b34aedf01ed14a6c064cbdc5f44b05fd653",
       "executable": false
     },
     "scripts/installer/portability.mjs": {
@@ -3971,7 +3975,7 @@
       "executable": false
     },
     "src/vane/first-run.ts": {
-      "sha256": "53ec998e29c395d855d1fa8b0d3d66eaa4d4ed917bca44ee59a8a63331f75a8a",
+      "sha256": "26cbb31a42f3de2358bf605a6faad27d39c5f097f3f4f13915a5d7ff255295da",
       "executable": false
     },
     "src/vane/follow-up.ts": {
@@ -4842,6 +4846,10 @@
       "sha256": "b87fee5ff65a8701f4a97ed405812df8a036ab2263ad3a31c8e726cbb397d96e",
       "executable": false
     },
+    "tests/first-run.test.mjs": {
+      "sha256": "dc3d84a138312670866ab69f685a8ce7d20ee901d08fbed3fc99485e10e539e8",
+      "executable": false
+    },
     "tests/fixtures/matomo-reports.json": {
       "sha256": "e70c39ef51619000725df0adcc041aa76e15bcd7238e9ea966a443df577cef86",
       "executable": false
@@ -4907,7 +4915,7 @@
       "executable": false
     },
     "tests/harness.mjs": {
-      "sha256": "830b37e7b32c3e7114ee61c991ed3a8470d1fb239291210ebfe6ab295da79772",
+      "sha256": "ae6ee4e032e5941a44476c4452e1afec7e861e13c706d0dfc2a05949c0187756",
       "executable": false
     },
     "tests/heat.test.mjs": {

@@ -648,6 +648,12 @@
       "name": "0121_business_retired.sql",
       "sha256": "1bfc79bfe6432e03a4eba9843ab10fae6a501e7ac5b9fd98caf42054c9f36c0c",
       "sql": "-- Value-free tombstones of people erased from the installation: domain-separated SHA-256 digests of the roster\n-- address and the Business member id, with the invite number they had. Never a name, address or id.\nCREATE TABLE bs_retired (\n  digest TEXT PRIMARY KEY,\n  invite INTEGER NOT NULL CHECK(invite >= 0),\n  erasure_id TEXT NOT NULL\n);\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0122_vane_first_run_lobby.sql",
+      "sha256": "814edf3d4363205016fbfc2b6991b303a62ef088e8cfa500ec4a08d38b01ad1e",
+      "sql": "-- Publication on this installation's Lobby is separate from portable site history.\nCREATE TABLE vane_first_run_lobby (\n  site_id TEXT PRIMARY KEY NOT NULL REFERENCES vane_sites(id) ON DELETE CASCADE,\n  website TEXT NOT NULL\n);\n"
     }
   ],
   "compatibilityDate": "2026-09-08",
