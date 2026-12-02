@@ -164,9 +164,12 @@ test('LOBBY-001 a fresh installation keeps its themed Lobby, first-run setup, em
  for(const figure of ['Juniper','4,812','21,640','9,312.00'])for(const html of [lobby,app])assert.equal(html.includes(figure),false,figure)
  const {context}=await browse(t,a);await context.addCookies(owner.split('; ').map(pair=>{const [name,...value]=pair.split('=');return {name,value:value.join('='),url:a.origin}}))
  const page=await context.newPage()
- for(const [path,title] of [['/','Vane'],['/app','Sites']]){
+ const {name:brand}=JSON.parse(await readFile(new URL('../src/branding.json',import.meta.url),'utf8'))
+ for(const path of ['/','/app']){
   assert.equal((await page.goto(a.origin+path,{waitUntil:'networkidle'})).status(),200,path)
-  assert.ok((await page.title()).includes(title),path)
+  const title=await page.title()
+  if(path==='/')assert.equal(title,`${brand} · ${brand}`,path)
+  else assert.ok(title.includes('Sites'),path)
   assert.notEqual(await page.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue('--rer-page').trim()),'',`${path} carries the shared theme tokens`)
   assert.equal(await page.evaluate(()=>/Juniper|4,812|21,640|9,312\.00/.test(document.body.innerText)),false,path)
  }

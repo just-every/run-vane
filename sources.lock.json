@@ -5051,7 +5051,7 @@
       "executable": false
     },
     "tests/vane-access.mjs": {
-      "sha256": "954d72e12404e7db0bfa1159e7c03213411fa741ccd6b889cc2435be0ff195bd",
+      "sha256": "ca525301891ba88a85078fa015349bfe32b02165bec842786588842fbc99a9b3",
       "executable": false
     },
     "tests/vane-alerts.mjs": {
