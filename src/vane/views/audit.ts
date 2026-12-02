@@ -6,6 +6,7 @@ import type { ViewData } from './types'
 const ACTIONS: Record<string, string> = {
   'sign-in': 'Signed in', 'agent.prepare': 'Agent prepared a change', 'proposal.prepare': 'Prepared a change', 'proposal.approve': 'Approved a change', 'proposal.reject': 'Rejected a change',
   'settings.change': 'Changed settings', 'site.create': 'Added a site', 'site.delete': 'Deleted a site', 'site.export': 'Downloaded a site archive', 'site.import': 'Imported a site archive',
+  'site.first-run': 'Registered the first site',
   'history.erase': 'Erased site history', 'history.export': 'Exported all history', 'history.restore': 'Restored history', 'history.retention': 'Ran retention',
   'import.apply': 'Imported history', 'import.undo': 'Undid an import', 'annotation.add': 'Added a note', 'annotation.delete': 'Deleted a note',
   'annotation-hook.create': 'Created the annotation secret', 'annotation-hook.revoke': 'Revoked the annotation secret', 'annotation-github.create': 'Created the GitHub key', 'annotation-github.revoke': 'Revoked the GitHub key',

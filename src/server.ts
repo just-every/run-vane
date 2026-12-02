@@ -28,6 +28,7 @@ import { runHealth } from './vane/tracking-health'
 import { runFollowUps } from './vane/follow-up'
 import { clock, clockResponse } from './vane/clock'
 import { vaneResponse } from './vane/routes'
+import { companyLobbyResponse, withCompanyFirstRun } from './vane/first-run'
 import { apiDoor } from './vane/api-door'
 import { agentResponse } from './vane/agent-door/index'
 import { annotationDoor } from './vane/annotation-door'
@@ -55,7 +56,7 @@ function noTransform(response: Response): Response {
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
 }
 
-export default withDemo({
+export default withDemo(withCompanyFirstRun({
   async fetch(request, env, execution) {
     const agency = await agencyHostResponse(request, runtimeBindings(env))
     if (agency) return agency
@@ -107,6 +108,8 @@ export default withDemo({
     // Local dev serves the saved origin's data at its own port (RER_DEV_ORIGIN).
     const state = await setupStateResponse(request, runtimeBindings(env))
     if (state) return state
+    const companyLobby = await companyLobbyResponse(request, runtimeBindings(env))
+    if (companyLobby) return companyLobby
     const lobby = await lobbyResponse(request, runtimeBindings(env), identity)
     if (lobby) return lobby
     return rejectedResponse(request, await dispatch(request, () => api.fetch(request, env, execution), async () => noTransform(await start.fetch(request))))
@@ -134,4 +137,4 @@ export default withDemo({
       const results=await sourceResult;const failed=results.find(r=>r.status==='rejected');if(failed?.status==='rejected')throw failed.reason;
     }
   },
-} satisfies ExportedHandler<Bindings>, { seed: seedDemo })
+} satisfies ExportedHandler<Bindings>), { seed: seedDemo })

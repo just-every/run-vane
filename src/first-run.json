@@ -1,0 +1,7 @@
+{
+  "opens": "the company Lobby at / and the first site in /app for a new installation with a company website",
+  "takes": {
+    "website": { "label": "first analytics site and public website link" },
+    "goals": { "label": "explicit pageview goals" }
+  }
+}

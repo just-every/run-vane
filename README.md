@@ -35,6 +35,20 @@ roles. Never use the review identity as your production owner.
 
 ## First website
 
+When you give `rer setup --answers FILE` a `company` object with a public
+`website`, Vane registers that website's origin as the first site of a new
+installation. The site uses the company's name, time zone and currency, and
+requires analytics consent. You can supply explicit pageview goals on
+`company.goals` as a map such as `{"signup":"/thanks"}`.
+
+The Lobby links to the company website, Vane's analytics methodology and staff
+sign-in. Staff with site access can open its report. The site awaits its first
+event until you add the snippet in **Settings → Install the script** and send
+an eligible page load. Setup records the registration in **Audit history**.
+Later site and goal changes go through the normal approval flow.
+
+### Register a site manually
+
 1. In **Add a site**, enter a name and exact origin, such as
    `https://fern.example`. Leave the include paths empty to collect every page, and enter
    `signup=/thanks` as a goal. Choose consent mode. Emails, UUIDs, long numbers

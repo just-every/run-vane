@@ -727,7 +727,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "ea9766af9f4aca7c3c6f8bc31f945efd569cdef70cb412fb9beab3ec660cbbaf",
+      "sha256": "579e248f5d953079e425c6a42fae692ed0f36d48348653d20c965edebb37858a",
       "executable": false
     },
     "packaging.json": {
@@ -735,7 +735,7 @@
       "executable": false
     },
     "pnpm-lock.yaml": {
-      "sha256": "39fe2da82e50b5768d949550926d73c2ccfda4d2139735ef3e58282031a0dc40",
+      "sha256": "3bf81fdb378cee20ec02e23f6bab53241aad41afbf902584aa142de57a2289d3",
       "executable": false
     },
     "public/apple-touch-icon.png": {
@@ -1047,7 +1047,7 @@
       "executable": false
     },
     "README.md": {
-      "sha256": "cb4aa7039a9b3da721a16a49214a453c183068d7e4342762937e2f4a67a472eb",
+      "sha256": "cb16010a0a2462e114528b6a0e61c5e3ea40405651be1a3724c9af8bd1cf2340",
       "executable": false
     },
     "RELEASE.json": {
@@ -1259,7 +1259,7 @@
       "executable": false
     },
     "scripts/installer/portability-policy.mjs": {
-      "sha256": "f043e1e62e454140a01f96b1ff5355475db2ce2abeb4c4762e4fc002478407e5",
+      "sha256": "94fc2e5328783c25926c9b86487de916ba9cb2cee2b4404190724d6b9ae72529",
       "executable": false
     },
     "scripts/installer/portability.mjs": {
@@ -1424,6 +1424,10 @@
     },
     "src/family/analytics/README.md": {
       "sha256": "84abac66e4a87409fe44223296a73279af8284cc6921e072ad751f1b8927e4c8",
+      "executable": false
+    },
+    "src/first-run.json": {
+      "sha256": "2617b23bd2d5f260aceb0bfb47a222226cb22c5517044e53cc2270edf0f3c5f1",
       "executable": false
     },
     "src/foundation/runtime/icon-head.ts": {
@@ -3451,7 +3455,7 @@
       "executable": false
     },
     "src/server.ts": {
-      "sha256": "84830b4a7d83bedf67c2c241200236b47ff4a39cfe8f71a2b37f140627716557",
+      "sha256": "a9b1b00fc0f1e2edb3e5c381f23c55e77b8016550547ab417dc17f991d37d0e1",
       "executable": false
     },
     "src/site/docs/manifest.ts": {
@@ -3964,6 +3968,10 @@
     },
     "src/vane/explain.ts": {
       "sha256": "91bf4066bdfb199fa72879dc41d4dfb105dd12d5d86663a6e8bea3201ff18c95",
+      "executable": false
+    },
+    "src/vane/first-run.ts": {
+      "sha256": "53ec998e29c395d855d1fa8b0d3d66eaa4d4ed917bca44ee59a8a63331f75a8a",
       "executable": false
     },
     "src/vane/follow-up.ts": {
@@ -4551,7 +4559,7 @@
       "executable": false
     },
     "src/vane/views/audit.ts": {
-      "sha256": "08a745a95dd213ce9fcd25afe5a92c95737025a1db80c958eb45396332d52026",
+      "sha256": "cf825fc6de147c4b57d05ca0c0705f052768a1cdf7e584bfab0571bb98eef313",
       "executable": false
     },
     "src/vane/views/chart.ts": {
@@ -4711,7 +4719,7 @@
       "executable": false
     },
     "src/vane/views/settings.ts": {
-      "sha256": "2996ebeaf3422c49b460d2ba86783fe122cd6d669c12f3c291b516e0c2fdbe6b",
+      "sha256": "91f28722adc41787a878cf43660ff2569bb7e92c39892b49e75ef34cb4441870",
       "executable": false
     },
     "src/vane/views/share-settings.ts": {
