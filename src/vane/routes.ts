@@ -78,6 +78,7 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
  const env=runtimeBindings(original);
  const range={from:url.searchParams.get('from'),to:url.searchParams.get('to'),journey:url.searchParams.get('journey'),journeyMode:url.searchParams.get('journeyMode'),period:url.searchParams.get('period'),compare:url.searchParams.get('compare'),compareFrom:url.searchParams.get('compareFrom'),compareTo:url.searchParams.get('compareTo'),weekdays:url.searchParams.get('weekdays'),interval:url.searchParams.get('interval'),metric:url.searchParams.get('metric'),group:url.searchParams.get('group'),goal:url.searchParams.get('goal'),host:url.searchParams.get('host'),hostOp:url.searchParams.get('hostOp'),filters:[...url.searchParams.getAll('filter'),...(url.searchParams.get('filterValue')?[`${url.searchParams.get('filterDimension')==='prop'?'prop.'+url.searchParams.get('filterKey'):url.searchParams.get('filterDimension')}:${url.searchParams.get('filterOp')}:${url.searchParams.get('filterValue')}`]:[])],segment:url.searchParams.get('segment'),searchQuery:url.searchParams.get('searchQuery'),searchProvider:url.searchParams.get('searchProvider'),imported:url.searchParams.get('imported')};
  let actor:Actor|undefined;
+ let reviewSiteId:string|undefined;
  const open=(id:string)=>!actor!.sites||actor!.sites.includes(id);
  const visibleProposals=(list:any[])=>list.filter(p=>open(JSON.parse(p.payload_json).siteId));
  const scopedRollup=async(id:string)=>{const r=await rollup(env,id);for(const s of r.sites)inScope(actor!,s.id);return r};
@@ -92,7 +93,17 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
   const people=!selected&&asked==='team'?await team(env,actor!):undefined;
   const keys=!selected&&asked==='api'?await apiKeys(env,actor!):undefined;
   const push=!selected&&asked==='alerts'?{pushKey:await vapidKey(env),pushSubscriptions:await pushSubscriptions(env,actor!)}:{};
-  const imports=selected&&actor!.role==='owner'?await rows(env,'SELECT j.id,j.state,(SELECT COUNT(*) FROM ik_provenance p WHERE p.job_id=j.id) AS count FROM ik_jobs j JOIN vane_import_approvals a ON a.job_id=j.id WHERE a.site_id=? ORDER BY a.approved_at DESC',selected.id):[];
+  const imports=selected&&actor!.role==='owner'?await rows(env,`WITH pages AS (
+   SELECT p.stream_id AS id,j.state,(SELECT COUNT(*) FROM ik_provenance v WHERE v.job_id=p.job_id) AS count
+   FROM vane_import_approvals a JOIN ik_d1_stream_pages p ON p.stream_id=a.job_id JOIN ik_jobs j ON j.id=p.job_id
+   WHERE a.site_id=?1
+  ), streams AS (
+   SELECT id,SUM(count) AS count,MIN(state='completed') AS completed,MIN(state IN ('undone','rolled_back')) AS undone FROM pages GROUP BY id
+  ) SELECT j.id,CASE WHEN s.id IS NULL THEN j.state WHEN p.undone THEN 'undone' WHEN s.state='undoing' THEN 'undoing'
+    WHEN p.completed THEN 'completed' ELSE 'applying' END AS state,
+    COALESCE(p.count,(SELECT COUNT(*) FROM ik_provenance v WHERE v.job_id=j.id)) AS count
+   FROM vane_import_approvals a JOIN ik_jobs j ON j.id=a.job_id LEFT JOIN ik_d1_streams s ON s.id=j.id
+   LEFT JOIN streams p ON p.id=s.id WHERE a.site_id=?1 ORDER BY a.approved_at DESC`,selected.id):[];
   const agency=asked==='agency'?await agencyData(env,actor!):undefined;
   const all=(await sites(env)).filter(s=>open(s.id)),list=!selected&&!extra.rollup&&!extra.error&&['report','agency'].includes(url.searchParams.get('section')??'report')?await overview(env,all,clock(),{period:url.searchParams.get('period'),sort:url.searchParams.get('sort'),q:url.searchParams.get('q')}):undefined;
   const live=selected&&url.searchParams.get('section')==='realtime';
@@ -220,6 +231,7 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
     if(p.operation==='import.parallel')return view(p.siteId,{section:'history',parallelReport:await parallelRun(env,actor,p)});
     if(p.operation==='import.plausible.export.preview')role(actor);
     if(p.operation==='import.ga4.preview'||p.operation==='import.preview'||p.operation==='import.matomo.preview'||p.operation==='import.matomo.csv.preview'||p.operation==='import.plausible.export.preview'||p.operation==='import.plausible.api.preview') {
+     reviewSiteId=p.siteId;
      const result=await preview(env,actor,{siteId:p.siteId,cutover:p.cutover,preferNew:p.preferNew,document:p.operation==='import.ga4.preview'?await readGa4(env,actor,p):p.operation==='import.plausible.export.preview'?await readPlausibleExport(p.plausibleZip,p.day,p.currency):p.operation==='import.plausible.api.preview'?await (p.history?readPlausibleHistory:readPlausible)(env,actor,p):p.operation==='import.matomo.preview'?await readMatomo(env,actor,p):p.operation==='import.matomo.csv.preview'?{format:'vane-matomo-reports/1',day:p.day,currency:p.currency,reports:{[String(p.report)]:p.document}}:p.document});
      return view(p.siteId,{section:'history',importPreview:{fingerprint:result.fingerprint,count:result.normalized.length+result.aggregates.length,aggregates:result.aggregates,reconciliation:result.reconciliation,skipped:result.skipped,cutover:result.cutover,overlap:result.overlap,preferNew:result.preferNew,warnings:['Visitor identifiers, titles and raw URLs were discarded before custody. Historical consent and sampling are unknown.'],rows:result.normalized.map(e=>({date:e.day,path:e.path,visits:e.kind==='pageview'?1:0,source:e.source,campaign:e.campaign,goal:e.kind==='pageview'?'':e.kind}))},importCarry:JSON.stringify(result.carry)});
     }
@@ -286,7 +298,7 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
     if(p.operation==='rollup.create')return redirect('/app/rollups/'+encodeURIComponent(await createRollup(env,actor,p))+'?'+new URLSearchParams({notice:'Roll-up created.'}));
     if(p.operation?.startsWith('proxy.')){const made=await proxyCommand(env,actor,p);return view(p.siteId,{section:'settings',notice:'Proxy connection updated. Server credentials are shown only once.',proxyCredential:made?.credential??undefined});}
     const result=await action(env,actor,p),query=new URLSearchParams({notice:result.notice,...(result.section?{section:result.section}:{})});
-    if(result.continueImport){const reviewed=await preview(env,actor,{siteId:p.siteId,cutover:p.cutover,preferNew:p.preferNew,document:JSON.parse(p.document)});return view(p.siteId,{section:'history',notice:result.notice,importPreview:{fingerprint:reviewed.fingerprint,count:reviewed.aggregates.length+reviewed.normalized.length,aggregates:reviewed.aggregates,cutover:reviewed.cutover,overlap:reviewed.overlap},importCarry:JSON.stringify(reviewed.carry)});}
+    if(result.continueImport){const reviewed=await preview(env,actor,{siteId:p.siteId,cutover:p.cutover,preferNew:p.preferNew,document:JSON.parse(p.document)});return view(p.siteId,{section:'history',notice:result.notice,importPreview:{fingerprint:reviewed.fingerprint,count:reviewed.aggregates.length+reviewed.normalized.length,aggregates:reviewed.aggregates,reconciliation:reviewed.reconciliation,skipped:reviewed.skipped,preferNew:reviewed.preferNew,cutover:reviewed.cutover,overlap:reviewed.overlap},importCarry:JSON.stringify(reviewed.carry)});}
     // DASH-009: a new annotation secret is rendered once in this response, never put in a redirect URL.
     if(result.secret)return view(result.siteId,{section:result.section,notice:result.notice,secret:result.secret});
     // SHARE-001: a new shared link's URL is rendered once in this response, never put in a redirect URL.
@@ -301,6 +313,12 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
   const known=error instanceof VaneError||error instanceof MoveinError;
   const message=known?error.message:'The operation could not complete. Check the document and refresh before trying again.';
   const status=known?error.status:400;
+  if(reviewSiteId && actor?.role==='owner' && error instanceof MoveinError && error.details) {
+   const response=await view(reviewSiteId,{section:'history',error:'No rows are ready to import.',importPreview:{
+    fingerprint:'',count:0,reconciliation:error.details,skipped:error.details.skipped,
+   }});
+   return new Response(response.body,{status,headers:response.headers});
+  }
   if((path.startsWith('/app')||path===chat.CALLBACK)&&actor) {const response=await view(undefined,{error:message,section:undefined});return new Response(response.body,{status,headers:response.headers});}
   return json({error:known?error.code:'invalid_operation',message,...(error instanceof MoveinError&&error.details!==undefined?{details:error.details}:{})},status);
  }

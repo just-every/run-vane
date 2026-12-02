@@ -17,8 +17,8 @@ async function inflate(bytes:Uint8Array,expected:number) {
 }
 /** A bounded Plausible ZIP decoder. No filesystem extraction, visitor logs or credentials. */
 export async function readPlausibleExport(input:unknown,day:unknown,currency:unknown) {
- insist(input instanceof Uint8Array&&input.byteLength>=22&&input.byteLength<=10_000_000,'plausible_zip','Choose a Plausible ZIP of at most 10 MB.');
- const bytes=input,view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength),u16=(at:number)=>view.getUint16(at,true),u32=(at:number)=>view.getUint32(at,true),fits=(at:number,n:number)=>Number.isSafeInteger(at)&&at>=0&&n>=0&&at+n<=bytes.length;
+ insist(input instanceof File&&input.size>=22&&input.size<=10_000_000,'plausible_zip','Choose a Plausible ZIP of at most 10 MB.');
+ const bytes=new Uint8Array(await input.arrayBuffer()),view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength),u16=(at:number)=>view.getUint16(at,true),u32=(at:number)=>view.getUint32(at,true),fits=(at:number,n:number)=>Number.isSafeInteger(at)&&at>=0&&n>=0&&at+n<=bytes.length;
  let end=-1;for(let at=bytes.length-22;at>=Math.max(0,bytes.length-65557);at--)if(u32(at)===0x06054b50&&at+22+u16(at+20)===bytes.length){end=at;break}
  insist(end>=0&&u16(end+4)===0&&u16(end+6)===0&&u16(end+8)===u16(end+10),'plausible_zip','Use a single-volume Plausible ZIP.');
  const count=u16(end+10),central=u32(end+16),size=u32(end+12);insist(count>0&&count<=32&&central+size===end,'plausible_zip','Use a standard ZIP containing Plausible CSVs.');
@@ -47,5 +47,5 @@ export async function readPlausibleExport(input:unknown,day:unknown,currency:unk
  insist(at===end&&(full||entries.every(e=>NAMES.has(e.name))&&seen.has('conversions.csv')),'plausible_zip','Use a single export. Dashboard ZIPs must contain conversions.csv.');
  const files:Record<string,string>={};
  for(const e of entries){const packed=bytes.subarray(e.start,e.start+e.packed),data=e.method===0?packed:await inflate(packed,e.length);insist(data.length===e.length&&crc32(data)===e.crc,'plausible_zip','The CSV checksum does not match. Download the export again.');files[e.name]=decode(data)}
- return full?{format:'vane-plausible-site-export/1',files}:{format:'vane-plausible-dashboard/1',day:localDate(day),currency:plausibleCurrency(currency),files}
+ return full?{format:'vane-plausible-site-export/1',archiveName:input.name,files}:{format:'vane-plausible-dashboard/1',day:localDate(day),currency:plausibleCurrency(currency),files}
 }

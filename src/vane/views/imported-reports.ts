@@ -1,9 +1,11 @@
 import { count, escape, hidden, operation, panel } from './html'
 import type { AggregateRecord } from '../movein/aggregate-types'
 
-export function importedReportsPanel(records:AggregateRecord[],siteId?:string,prepare=false) {
+export type DisplayReport = Omit<AggregateRecord,'metrics'> & {metrics:Record<string,number|bigint>}
+
+export function importedReportsPanel(records:DisplayReport[],siteId?:string,prepare=false) {
  if(!records.length)return ''
- const groups=new Map<string,AggregateRecord[]>()
+ const groups=new Map<string,DisplayReport[]>()
  for(const r of records){const group=groups.get(r.report)??[];group.push(r);groups.set(r.report,group)}
  const tables=[...groups].map(([report,rows])=>{
   const dimensions=[...new Set(rows.flatMap(r=>Object.keys(r.dimensions)))],metrics=[...new Set(rows.flatMap(r=>Object.keys(r.metrics)))]

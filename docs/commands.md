@@ -34,7 +34,7 @@ Use an active owner session and the exact installation `Origin` for each POST.
 Take a restore point before a load into an installation with existing records.
 
 1. POST multipart form data to `/api/vane/import-preview` with `siteId` and a
-   file part called `plausibleZip`. Send the original site settings ZIP.
+   file part called `plausibleZip`. Keep Plausible’s original ZIP filename so Vane can match its domain to the destination.
    If uploading a dashboard ZIP instead, also supply `day` (the export label
    date) and `currency` (ISO code).
 2. Review `reconciliation.counts`, `reconciliation.omitted`, `skipped` and
@@ -51,7 +51,7 @@ can send the original Plausible response object as `document`. The response
 must be a complete page from `GET /api/v1/sites/guests`, with both cursors null
 and up to 500 records. The source domain must match the destination site's
 hostname. Review the returned counts and reasons, then resubmit the same
-request with its `fingerprint`. Preview creates no accounts. When applied,
+request with its `fingerprint`. Preview creates no accounts. A replay after an imported account changes its email reports the changed account and preserves its current address. When applied,
 accepted viewers have active Vane accounts with read-only report access to that
 site, and can use the regular sign-in door. Import creates no sessions, invitations or
 messages. Existing accounts with a different status, role or scope stay as

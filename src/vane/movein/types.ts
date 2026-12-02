@@ -15,5 +15,5 @@ export interface DiscardedCounts {
 export class MoveinError extends Error {
   code: string;
   status: number;
-  constructor(code: string, status = 400, public details?: unknown) { super(code); this.code = code; this.status = status; this.name = 'MoveinError'; }
+  constructor(code: string, status = 400, public details?:import('./plausible-site-export').PlausibleSiteReceipt & {skipped?:import('./overlap').HeldDay[]}) { super(code); this.code = code; this.status = status; this.name = 'MoveinError'; }
 }

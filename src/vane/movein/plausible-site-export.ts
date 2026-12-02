@@ -1,6 +1,7 @@
+import { domainToUnicode } from 'node:url'
 import { localDate } from '../annotations'
 import { insist, VaneError } from '../core'
-import { pathAllowed, storedPath } from '../paths'
+import { pathAllowed, redactPath, storedPath } from '../paths'
 import { canonicalJson } from '../../modules/import-kit/src/provenance/identity'
 import type { AggregateRecord } from './aggregate-types'
 import { csvRows } from './csv'
@@ -64,6 +65,11 @@ function safeDimensions(values: Record<string, unknown>, spec: Spec, policy: Sit
     if (value && ['page', 'entry_page', 'exit_page', 'path'].includes(key)) {
       insist(/^\/(?!\/)[^\s]*$/.test(value) && storedPath(policy, value) === value && pathAllowed(policy, value),
         'plausible_site_path', reasons.plausible_site_path)
+    }
+    if (value && (key === 'link_url' || key === 'referrer' || value.startsWith('/') || /^https?:\/\//i.test(value))) {
+      // Referrers can omit the scheme. Redact the path without treating a hostname as an identifier.
+      const label = value.replace(/^(?:https?:\/\/)?[^/]+/i, '')
+      insist(redactPath(label) === label, 'plausible_site_path', reasons.plausible_site_path)
     }
     clean[key] = value
   }
@@ -145,7 +151,11 @@ export function siteExportHeld(receipt: PlausibleSiteReceipt, removed: Aggregate
   return {...receipt, files:receipt.files.map(f => ({...f, held:f.held+(counts.get(prefix+siteExportName(f.file)!.table) ?? 0)}))}
 }
 
-export function parsePlausibleSiteExport(files: unknown, policy: SitePolicy) {
+export function parsePlausibleSiteExport(files: unknown, policy: SitePolicy, origin: string, archiveName: unknown) {
+  const host = new URL(origin).hostname
+  const source = typeof archiveName === 'string' && /^(.+)_\d{8}\.zip$/i.exec(archiveName)?.[1]?.toLowerCase()
+  insist([host, domainToUnicode(host)].some(name => name.replaceAll('.', '_') === source),
+    'plausible_zip_site', 'Choose the original Plausible ZIP for the selected site. Its filename includes the source domain.')
   insist(isObject(files), 'plausible_site_export', 'Upload the Plausible site settings ZIP.')
   const receipt: PlausibleSiteReceipt = {files:[], omitted:[]}
   const records: AggregateRecord[] = []
@@ -172,7 +182,7 @@ export function parsePlausibleSiteExport(files: unknown, policy: SitePolicy) {
     total += source.length
     insist(total <= SITE_EXPORT_MAX_ROWS, 'plausible_site_rows', 'A full-history review accepts up to 20,000 source rows. Nothing was imported.', 413)
     receipt.files.push({file, rows:source.length, held:0})
-    const positions = new Map<string, {record:AggregateRecord; row:number; metrics:string; conflicts:boolean}>()
+    const positions = new Map<string, {record:AggregateRecord; rows:number[]; metrics:string; conflicts:boolean}>()
     source.forEach((cells, index) => {
       const row = index+1
       let parsed: AggregateRecord
@@ -194,15 +204,18 @@ export function parsePlausibleSiteExport(files: unknown, policy: SitePolicy) {
       }
       const key = canonicalJson([parsed.day, parsed.dimensions]), metrics = canonicalJson(parsed.metrics)
       const prior = positions.get(key)
-      if (!prior) positions.set(key, {record:parsed,row,metrics,conflicts:false})
-      else if (prior.metrics === metrics && !prior.conflicts) receipt.omitted.push({file,row,reason:'duplicate'})
+      if (!prior) positions.set(key, {record:parsed,rows:[row],metrics,conflicts:false})
       else {
-        if (!prior.conflicts) receipt.omitted.push({file,row:prior.row,reason:'conflicting_duplicate'})
-        prior.conflicts = true
-        receipt.omitted.push({file,row,reason:'conflicting_duplicate'})
+        prior.rows.push(row)
+        if (prior.metrics !== metrics) prior.conflicts = true
       }
     })
-    for (const entry of positions.values()) if (!entry.conflicts) records.push(entry.record)
+    for (const entry of positions.values()) {
+      if (!entry.conflicts) records.push(entry.record)
+      const rejected = entry.conflicts ? entry.rows : entry.rows.slice(1)
+      for (const row of rejected) receipt.omitted.push({file,row,reason:entry.conflicts?'conflicting_duplicate':'duplicate'})
+    }
   }
+  receipt.omitted.sort((a,b) => a.file.localeCompare(b.file) || a.row-b.row)
   return { records, receipt }
 }

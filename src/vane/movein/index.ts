@@ -1,3 +1,4 @@
+import { planD1ImportStream, createD1ImportStream, readD1ImportStream, resumeD1ImportStream, undoD1ImportStream } from '../../modules/import-kit/src/d1/streams';
 import { planD1Import, createD1ImportJob, readD1ImportJob } from '../../modules/import-kit/src/d1/jobs.ts';
 import { applyD1ImportBatches } from '../../modules/import-kit/src/d1/apply.ts';
 import { undoD1Import } from '../../modules/import-kit/src/d1/reverse.ts';
@@ -26,6 +27,9 @@ async function planned(env: MoveinEnvironment, actor: MoveinActor, input: Docume
   // IMPORT-007: days another source's import already holds are skipped, never counted twice.
   if ('candidates' in normalized) {
     const held = await heldByOthers(env,site.id,normalized.candidates.provider,normalized.candidates.days);
+    if ('reviewedHeld' in normalized && normalized.reviewedHeld &&
+      JSON.stringify(normalized.reviewedHeld) !== JSON.stringify(preferNew ? [] : held))
+      throw new MoveinError('HELD_DAYS_CHANGED_REVIEW_ORIGINAL_EXPORT',409);
     if (held.length && !preferNew) normalized = normalize(document, site, policy, held);
   }
   if(!cutover){const last=normalized.candidates.days.slice().sort().at(-1)!;cutover=new Date(Date.parse(last)+86400000).toISOString().slice(0,10);}
@@ -40,15 +44,21 @@ async function planned(env: MoveinEnvironment, actor: MoveinActor, input: Docume
       LEFT JOIN vane_import_cutovers c ON c.site_id=i.site_id AND c.job_id=i.import_job WHERE c.day IS NOT ?3 LIMIT 1`).bind(site.id,ids,cutover).first();
     if(conflict)throw new MoveinError('CUTOVER_CHANGE_REQUIRES_UNDO',409);
   }
-  const plan = await planD1Import(cutoverSource(normalized.source,cutover,preferNew),mapping,context(env,actor,site));
-  if (plan.counts.rejected || plan.counts.unmapped) throw new MoveinError('UNMAPPED_EVENTS');
-  return { site, normalized, plan, cutover, preferNew };
+  const source = cutoverSource(normalized.source,cutover,preferNew), ctx = context(env,actor,site);
+  let plan = 'reconciliation' in normalized && normalized.reconciliation && source.records.length > 500
+    ? await planD1ImportStream(source,mapping,ctx) : await planD1Import(source,mapping,ctx);
+  // An existing eager job keeps its original approval, checkpoints and undo history.
+  if ('header' in plan && await env.DB.prepare('SELECT 1 FROM ik_jobs WHERE destination=? AND principal_id=? AND operation_key=?')
+    .bind(site.id,actor.id,plan.fingerprint).first()) plan = await planD1Import(source,mapping,ctx);
+  const counts = 'header' in plan ? plan.header.counts : plan.counts;
+  if (counts.rejected || counts.unmapped) throw new MoveinError('UNMAPPED_EVENTS');
+  return { site, normalized, plan, counts, cutover, preferNew };
 }
 
 /** Private owner operation. HTTP integration must also enforce native session + CSRF. */
 export async function preview(env: MoveinEnvironment, actor: MoveinActor, input: DocumentInput) {
   requireOwner(actor);
-  const { normalized, plan, cutover, preferNew } = await planned(env,actor,input);
+  const { normalized, plan, counts, cutover, preferNew } = await planned(env,actor,input);
   const document=normalized.carry;
   const days='aggregates' in normalized?normalized.aggregates.map(r=>r.day):normalized.events.map(r=>r.day);
   const overlap=cutover?await liveOverlap(env,input.siteId,days):[];
@@ -56,7 +66,7 @@ export async function preview(env: MoveinEnvironment, actor: MoveinActor, input:
     aggregates:'aggregates' in normalized?normalized.aggregates:[],skipped:'skipped' in normalized?normalized.skipped:[],
     cutover, overlap, preferNew, carry:cutover||preferNew?{format:'vane-cutover-preview/1' as const,cutover:cutover??'',preferNew,document}:document,
     ...('reconciliation' in normalized&&normalized.reconciliation?{reconciliation:normalized.reconciliation}:{}),
-    counts: plan.counts, consent: null, sampleRate: null,
+    counts, consent: null, sampleRate: null,
     originalRetention: 'discarded-before-custody' as const };
 }
 
@@ -69,7 +79,8 @@ export async function apply(env: MoveinEnvironment, actor: MoveinActor, input: D
   // measured statement budget, reserving room for the surrounding session,
   // policy, approval and audit queries outside the kit.
   const base = reserveReturn(requestContext(context(env,actor,site)),32);
-  const created = await createD1ImportJob(plan,{ ...base,reviewedFingerprint: input.fingerprint });
+  const reviewed = {...base,reviewedFingerprint:input.fingerprint};
+  const created = 'header' in plan ? await createD1ImportStream(plan,reviewed) : await createD1ImportJob(plan,reviewed);
   // Approval must exist before native publication. The first owner's decision is immutable.
   await env.DB.prepare(`INSERT INTO vane_import_approvals(job_id,site_id,owner_id,approved_at,fingerprint,discarded_json,policy_version,policy_json)
     SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM oa_operators WHERE id=? AND role='owner' AND status='active')
@@ -89,7 +100,8 @@ export async function apply(env: MoveinEnvironment, actor: MoveinActor, input: D
   // rather than ending every request after only 20 entries. Planning and undo
   // keep their existing bounds; the kit retains all authority and custody fences.
   const publication = context(env,actor,site,created.id);
-  const current = await applyD1ImportBatches(created.id,{ ...base,
+  const publish = 'header' in plan ? resumeD1ImportStream : applyD1ImportBatches;
+  const current = await publish(created.id,{ ...base,
     storage:{...publication.storage,database:base.storage.database},
     batchSize:100,reviewedFingerprint: input.fingerprint });
   return { job: current, complete: current.state === 'completed', fingerprint: plan.fingerprint };
@@ -98,10 +110,15 @@ export async function apply(env: MoveinEnvironment, actor: MoveinActor, input: D
 export async function journal(env: MoveinEnvironment, actor: MoveinActor, input: JobInput) {
   requireOwner(actor);
   const { site } = await loadSite(env,actor,input.siteId);
-  const job = await readD1ImportJob(input.jobId,await jobContext(env,actor,site,input.jobId));
+  const ctx = await jobContext(env,actor,site,input.jobId);
+  const job = await (ctx.stream ? readD1ImportStream : readD1ImportJob)(input.jobId,ctx);
   const approval = await env.DB.prepare('SELECT owner_id AS ownerId,approved_at AS approvedAt,fingerprint,discarded_json FROM vane_import_approvals WHERE site_id=? AND job_id=?').bind(site.id,job.id).first<{ ownerId: string; approvedAt: string; fingerprint: string; discarded_json: string }>();
-  const batches = await env.DB.prepare('SELECT action,position,end_position AS endPosition,fence FROM ik_batches WHERE job_id=? ORDER BY fence').bind(job.id).all();
-  const provenance = await env.DB.prepare('SELECT target_id AS eventId,reversed FROM ik_provenance WHERE job_id=? ORDER BY ordinal,effect_ordinal').bind(job.id).all();
+  const batches = await env.DB.prepare(ctx.stream ? `SELECT p.ordinal AS page,b.action,b.position,b.end_position AS endPosition,b.fence
+    FROM ik_d1_stream_pages p JOIN ik_batches b ON b.job_id=p.job_id WHERE p.stream_id=? ORDER BY p.ordinal,b.fence`
+    : 'SELECT action,position,end_position AS endPosition,fence FROM ik_batches WHERE job_id=? ORDER BY fence').bind(job.id).all();
+  const provenance = await env.DB.prepare(ctx.stream ? `SELECT r.target_id AS eventId,r.reversed
+    FROM ik_d1_stream_pages p JOIN ik_provenance r ON r.job_id=p.job_id WHERE p.stream_id=? ORDER BY p.ordinal,r.ordinal,r.effect_ordinal`
+    : 'SELECT target_id AS eventId,reversed FROM ik_provenance WHERE job_id=? ORDER BY ordinal,effect_ordinal').bind(job.id).all();
   return { job, approval: approval ? { ownerId:approval.ownerId,approvedAt:approval.approvedAt,fingerprint:approval.fingerprint } : null,
     cutover:(await env.DB.prepare('SELECT day FROM vane_import_cutovers WHERE site_id=? AND job_id=?').bind(site.id,job.id).first<{day:string}>())?.day??null,
     discarded: approval ? JSON.parse(approval.discarded_json) : null, skipped: approval ? (JSON.parse(approval.discarded_json).heldDays ?? []) : [], batches:batches.results, provenance:provenance.results };
@@ -110,7 +127,8 @@ export async function journal(env: MoveinEnvironment, actor: MoveinActor, input:
 export async function undo(env: MoveinEnvironment, actor: MoveinActor, input: JobInput) {
   requireOwner(actor);
   const { site } = await loadSite(env,actor,input.siteId);
-  const job = await undoD1Import(input.jobId,await jobContext(env,actor,site,input.jobId));
+  const ctx = await jobContext(env,actor,site,input.jobId);
+  const job = await (ctx.stream ? undoD1ImportStream : undoD1Import)(input.jobId,ctx);
   return { job, complete:job.state === 'undone' };
 }
 

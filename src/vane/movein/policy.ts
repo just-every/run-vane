@@ -35,10 +35,13 @@ export function context(env: MoveinEnvironment, actor: MoveinActor, site: Import
 
 /** The current owner controls restored custody; the job keeps its original
  * principal for integrity/attribution. The SQL authority remains today's owner. */
-export async function jobContext(env:MoveinEnvironment,actor:MoveinActor,site:ImportSite,jobId:string):Promise<D1ImportContext> {
+export async function jobContext(env:MoveinEnvironment,actor:MoveinActor,site:ImportSite,jobId:string) {
   requireOwner(actor);
-  const job=await env.DB.prepare('SELECT principal_id FROM ik_jobs WHERE id=? AND destination=?').bind(jobId,site.id).first<{principal_id:string}>();
+  const job=await env.DB.prepare(`SELECT j.principal_id,p.stream_id FROM ik_jobs j
+    LEFT JOIN ik_d1_stream_pages p ON p.job_id=j.id
+    WHERE j.id=? AND j.destination=? AND (p.stream_id IS NULL OR p.stream_id=j.id)`)
+    .bind(jobId,site.id).first<{principal_id:string;stream_id:string|null}>();
   if(!job)throw new MoveinError('IMPORT_JOB_NOT_FOUND',404);
   const current=context(env,actor,site,jobId);
-  return {...current,authorization:{...current.authorization,principalId:job.principal_id}};
+  return {...current,stream:job.stream_id!==null,authorization:{...current.authorization,principalId:job.principal_id}};
 }

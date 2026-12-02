@@ -1,4 +1,5 @@
-import { importedReportsPanel } from './imported-reports'
+import { FOLD_BELOW } from '../locations'
+import { importedReportsPanel, type DisplayReport } from './imported-reports'
 import { isPlausibleSiteReport } from '../movein/plausible-site-export'
 import { SHARED_PLAUSIBLE_HISTORY } from '../public-reports'
 import type { AggregateRecord } from '../movein/aggregate-types'
@@ -11,8 +12,37 @@ import { conversionTable, dimensionTable, pageTable, percent, tile } from './tab
 // SHARE-002: only the reports the owner chose, for a signed-out reader. Revenue (CONV-006) appears only in the revenue
 // report, when the owner chose it; the other reports' rows carry no revenue column.
 const bare=(rows:any[]=[])=>rows.map(({revenue,revenuePerVisitor,currency,...row})=>row)
+// Imported city IDs identify places just as native city names do. Determine eligibility
+// for the selected range, then fold small cities within each source day and region.
+function publicPlausibleReports(records: AggregateRecord[]): DisplayReport[] {
+ const visible: DisplayReport[] = []
+ const cities = records.filter(r => r.provider === 'plausible' && r.report === 'Plausible.imported_locations')
+ const totals = new Map<string,number>()
+ const cityKey = (r: AggregateRecord) => JSON.stringify([r.dimensions.country,r.dimensions.region,r.dimensions.city])
+ for (const row of cities) {
+  const key = cityKey(row)
+  totals.set(key, Math.min(FOLD_BELOW, (totals.get(key) ?? 0) + row.metrics.visitors!))
+ }
+ const folded = new Map<string,DisplayReport & { metrics: Record<string,bigint> }>()
+ for (const row of records) {
+  if (row.provider !== 'plausible' || !isPlausibleSiteReport(row.report)) continue
+  if (row.report !== 'Plausible.imported_locations' || totals.get(cityKey(row))! >= FOLD_BELOW) {
+   visible.push(row)
+   continue
+  }
+  const key = JSON.stringify([row.day,row.dimensions.country,row.dimensions.region])
+  let group = folded.get(key)
+  if (!group) {
+   group = {...row,dimensions:{...row.dimensions,city:'Other cities'},metrics:{}}
+   folded.set(key,group)
+   visible.push(group)
+  }
+  for (const [name,value] of Object.entries(row.metrics)) group.metrics[name] = (group.metrics[name] ?? 0n) + BigInt(value)
+ }
+ return visible
+}
 const sections:Record<string,(report:any)=>string>={
- [SHARED_PLAUSIBLE_HISTORY]:r=>importedReportsPanel((r.importedReports??[]).filter((row:AggregateRecord)=>isPlausibleSiteReport(row.report))),
+ [SHARED_PLAUSIBLE_HISTORY]:r=>importedReportsPanel(publicPlausibleReports(r.importedReports??[])),
  totals:r=>`<div class="vane-metrics">${tile('Unique visitors',count(r.visitors),'Distinct daily visitor hashes, summed over the days.','unique-visitors')}${tile('Visits',count(r.visits),`Runs of one visitor hash’s page loads with no gap over ${r.visitTimeout} minutes.`,'visits')}${tile('Pageviews',count(r.pageviews),'Accepted page loads.','pageviews')}${tile('Goal conversions',count(r.goals),`Conversion rate ${percent(r.conversionRate)} of unique visitors.`,'conversions')}</div>`,
  sources:r=>breakdown('Sources',r.sources),
  campaigns:r=>breakdown('Campaigns',r.campaigns),

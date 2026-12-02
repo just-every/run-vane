@@ -16,9 +16,9 @@ export async function heldByOthers(env:MoveinEnvironment,siteId:string,provider:
  ) ORDER BY day,provider`).bind(siteId,provider,dates).all<HeldDay>()
  return found.results
 }
-export function carriedSkips(input:any):string[] {
+export function carriedSkips(input:any,max=500):string[] {
  if(input?.skipped===undefined)return []
- if(!Array.isArray(input.skipped)||input.skipped.length>500)throw new MoveinError('INVALID_AGGREGATE')
+ if(!Array.isArray(input.skipped)||input.skipped.length>max)throw new MoveinError('INVALID_AGGREGATE')
  return input.skipped.map((s:any)=>{
   if(!s||typeof s.day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(s.day)||!providers.includes(s.provider))throw new MoveinError('INVALID_AGGREGATE')
   return s.day

@@ -204,7 +204,7 @@ credentials, property and dates; no collected Vane visitor records are sent.
 Download the full ZIP from **Site Settings → Imports & exports → Prepare
 download**. In Vane, register the destination site with the source site's time
 zone, then open **History → Import full Plausible history**. Use the original
-ZIP. The dated CSVs keep local calendar dates, including across daylight-saving
+ZIP with its original domain and date in the filename. The dated CSVs keep local calendar dates, including across daylight-saving
 changes. Allow for the time Plausible takes to prepare the download.
 [Export options](https://plausible.io/docs/export-stats) and
 [CSV format](https://plausible.io/docs/csv-import).
@@ -225,7 +225,7 @@ with a query string, are omitted and reported. A file download's safe URL is an
 analytics label. The export supplies no attachment bytes. Invalid ZIPs and
 unrecognized headers fail the entire preview. The upload accepts up to 10 MB
 compressed and expanded and up to 20,000 source rows per full-history review.
-An overlapping day held by a different import is reported separately.
+An overlapping day held by a different provider is reported separately. If the held days change before apply, preview the original ZIP again so released rows can be included.
 The journal preserves this reconciliation. A completed replay does not add
 another job, report row or approval.
 
@@ -244,4 +244,5 @@ no representation in those inputs. [Sites API](https://plausible.io/docs/sites-a
 For a customer handover, create a new whole-site link in **Shared links** and
 choose **Imported Plausible history**. Review its included source property and
 link labels before sharing. That selection is owner-only and off by default.
+On the link, cities below five source visitors over the selected range are folded by region in each day’s rows. Signed-in reports preserve the source city IDs.
 The link supports the report’s `from` and `to` dates and a switch to leave imported data out.

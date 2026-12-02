@@ -66,7 +66,7 @@ test('site settings ZIP reconciles all eleven source CSVs, resumes on the existi
   assert.equal(preview.cutover,'2026-11-14')
   assert.equal((await summary(a,siteId)).importedReports.length,0)
   const htmlPreview = await (await checked(await upload(a,siteId,{path:'/app/action'}))).text()
-  assert.ok(htmlPreview.includes('Export reconciliation') && htmlPreview.includes('Why rows were omitted'))
+  assert.ok(htmlPreview.includes('<th scope="row">'+file('pages')+'</th><td>109</td><td>108</td><td>1</td>'))
 
   for (const [table, count] of Object.entries(expected)) {
     const carried = count-(omissions[table]??0)
@@ -138,6 +138,15 @@ test('site settings ZIP reconciles all eleven source CSVs, resumes on the existi
   const journal = await (await checked(await a.request(`/api/vane/import-journal?siteId=${siteId}&jobId=${first.job.id}`,{headers:{cookie:a.owner}}))).json()
   assert.deepEqual(journal.discarded.reconciliation,preview.reconciliation)
   assert.equal(journal.provenance.length,828)
+  assert.equal(journal.job.checkpoint,828)
+  const undo=()=>a.post('/api/vane/import-undo',{siteId,jobId:first.job.id},a.owner)
+  let reversed=await (await checked(await undo())).json()
+  for(let i=0;!reversed.complete && i<100;i++) reversed=await (await checked(await undo())).json()
+  assert.ok(reversed.complete,'undo finishes across every page')
+  assert.equal((await summary(a,siteId)).importedReports.length,0)
+  const undone=await (await checked(await a.request(`/api/vane/import-journal?siteId=${siteId}&jobId=${first.job.id}`,{headers:{cookie:a.owner}}))).json()
+  assert.equal(undone.job.state,'undone')
+  assert.equal(undone.provenance.filter(row=>row.reversed).length,828)
 })
 
 test('Plausible guests arrive active with the exact site scope and no invitation, including on concurrent retry', async t => {
@@ -199,4 +208,217 @@ test('Plausible guests arrive active with the exact site scope and no invitation
   await checked(await a.form({operation:'annotation.add',siteId,text:'Unexpected write',day:'2026-11-01'},guest),403)
   await checked(await a.form({operation:'report.subscribe',siteId,email},guest),403)
   assert.deepEqual((await a.dump()).vane_annotations,after.vane_annotations)
+})
+
+test('the owner selecting the wrong site for an original archive gets no import plan', async t => {
+  const a = await installation()
+  t.after(() => a.close())
+  const siteId = await a.addSite({origin:'https://another.example.com',paths:[]})
+  const response = await upload(a,siteId)
+  assert.equal(response.status,400)
+  assert.equal((await response.json()).error,'plausible_zip_site')
+  assert.equal(await a.inspectDb.prepare('SELECT COUNT(*) AS n FROM ik_jobs').first('n'),0)
+})
+
+const docWith = (table, lines) => ({
+  format:'vane-plausible-site-export/1',archiveName:'atelier_example_com_20261114.zip',
+  files:{[file(table)]:lines.join('\n')+'\n'},
+})
+const previewDoc = async (a, siteId, document) => (await checked(await a.post('/api/vane/import-preview',{siteId,document},a.owner))).json()
+
+test('CSV reconciliation counts empty data records and identifies every member of a conflicting group', async t => {
+  const a = await installation()
+  t.after(() => a.close())
+  const siteId = await a.addSite({origin})
+  const p = await previewDoc(a,siteId,docWith('visitors',[
+    'date,visitors,visits,visit_duration,bounces,pageviews',
+    '2026-10-09,5,5,50,0,10',
+    ',,,,,',
+    '2026-10-10,1,1,0,1,1',
+    '2026-10-10,1,1,0,1,1',
+    '2026-10-10,2,2,0,2,2',
+  ]))
+  assert.deepEqual(p.reconciliation.counts[file('visitors')],{in:5,carried:1,reportedNotCarried:4})
+  assert.deepEqual(p.reconciliation.omitted.map(o=>[o.row,o.reason]).sort(([a],[b])=>a-b),[
+    [2,'plausible_site_date'],[3,'conflicting_duplicate'],[4,'conflicting_duplicate'],[5,'conflicting_duplicate'],
+  ])
+})
+
+test('imported URL labels follow Vane path redaction before custody', async t => {
+  const a = await installation()
+  t.after(() => a.close())
+  const siteId = await a.addSite({origin,paths:[]})
+  const p = await previewDoc(a,siteId,docWith('custom_events',[
+    'date,name,link_url,path,visitors,events',
+    '2026-10-09,File Download,https://atelier.example.com/catalogue.pdf,,1,1',
+    '2026-10-09,File Download,https://atelier.example.com/receipts/123456,,1,1',
+  ]))
+  assert.deepEqual(p.reconciliation.counts[file('custom_events')],{in:2,carried:1,reportedNotCarried:1})
+  assert.equal(JSON.stringify(p).includes('/receipts/123456'),false)
+})
+
+test('shared imported locations fold small cities by region and retain their daily metrics', async t => {
+  const a = await installation()
+  t.after(() => a.close())
+  const siteId = await a.addSite({origin})
+  const p = await previewDoc(a,siteId,docWith('locations',[
+    'date,country,region,city,visitors,visits,visit_duration,bounces,pageviews',
+    '2026-10-09,DE,DE-BY,100001,1,2,15,0,3',
+    '2026-10-09,DE,DE-BY,100002,2,3,20,1,7',
+    '2026-10-09,DE,DE-BY,100003,3,3,30,1,5',
+    '2026-10-10,DE,DE-BY,100003,2,2,10,1,2',
+  ]))
+  const result = await (await checked(await a.post('/api/vane/import-apply',{siteId,document:p.carry,fingerprint:p.fingerprint},a.owner))).json()
+  assert.ok(result.complete)
+  const records=(await summary(a,siteId)).importedReports
+  assert.equal(records.length,4)
+  assert.ok(records.some(r=>r.dimensions.city==='100001'))
+  const made = await (await checked(await a.form({operation:'share.create',siteId,label:'Customer',share_plausible_history:'on'},a.owner))).text()
+  const path = made.match(/data-share-url>[^<]*(\/share\/vane_s_[0-9a-f]{64})</)?.[1]
+  assert.ok(path)
+  const html = await (await checked(await a.request(path+'?'+range))).text()
+  assert.equal(html.includes('100001') || html.includes('100002'), false)
+  assertRows(html,[{report:'Plausible.imported_locations',day:'2026-10-09',dimensions:{country:'DE',region:'DE-BY',city:'Other cities'},metrics:{visitors:3,visits:5,visit_duration:35,bounces:1,pageviews:10}}])
+  assert.ok(html.includes('100003'))
+})
+
+test('the browser continuation keeps the reviewed receipt and its multipart apply form', async t => {
+  const a = await installation()
+  t.after(() => a.close())
+  const siteId = await a.addSite({origin,paths:[]})
+  const p = await (await checked(await upload(a,siteId))).json()
+  const continued = await checked(await a.form({operation:'import.apply',siteId,document:JSON.stringify(p.carry),fingerprint:p.fingerprint},a.owner))
+  const html = await continued.text()
+  const applyForm = html.match(/<form[^>]*>[^<]*<input[^>]*value="import\.apply"[^>]*>/)?.[0]
+  assert.ok(applyForm?.includes('multipart/form-data'))
+  assert.ok(html.includes(file('pages')+' · data row 109'))
+})
+
+test('replaying a guest roster after a native email change preserves the moved account', async t => {
+  const a = await installation()
+  t.after(() => a.close())
+  const siteId = await a.addSite({origin})
+  const source = {guests:[guests.guests[0]],meta:guests.meta}
+  const post = (extra={}) => a.post('/api/vane/import-plausible-guests',{siteId,sourceSite:'atelier.example.com',document:source,...extra},a.owner)
+  const preview = await (await checked(await post())).json()
+  const applied = await (await checked(await post({fingerprint:preview.fingerprint}))).json()
+  await a.inspectDb.prepare('UPDATE oa_operators SET email=? WHERE id=?').bind('changed@example.com',applied.carried[0].operatorId).run()
+  const replay=await post({fingerprint:preview.fingerprint})
+  assert.equal(replay.status,409)
+  const next=await (await checked(await post())).json()
+  assert.deepEqual(next.counts,{in:1,ready:0,carried:0,reportedNotCarried:1})
+  assert.equal(await a.inspectDb.prepare('SELECT COUNT(*) AS n FROM oa_operators WHERE email=?').bind(source.guests[0].email).first('n'),0)
+})
+
+test('a reviewed full-history carry belongs to its original destination when previewed again', async t => {
+  const a=await installation()
+  t.after(()=>a.close())
+  const siteId=await a.addSite({origin}),other=await a.addSite({origin:'https://other.example.com'})
+  const p=await previewDoc(a,siteId,docWith('visitors',['date,visitors,visits,visit_duration,bounces,pageviews','2026-10-09,1,1,0,1,1']))
+  const response=await a.post('/api/vane/import-preview',{siteId:other,document:p.carry},a.owner)
+  assert.equal(response.status,400)
+})
+
+test('a full-history receipt can apply with more than 500 held days and requires a fresh ZIP review when the holder changes', async t => {
+  const a=await installation()
+  t.after(()=>a.close())
+  const siteId=await a.addSite({origin,retainForever:true})
+  const days=Array.from({length:502},(_,i)=>new Date(Date.UTC(2024,0,1+i)).toISOString().slice(0,10))
+  const held=days.slice(0,-1)
+  // Transferred aggregate history is enough to hold a day, even without a local import job.
+  await a.inspectDb.prepare(`INSERT INTO vane_import_reports
+    SELECT value,?,'transferred',value,'ga4','GA4.totals','{}','{"sessions":1}','[]' FROM json_each(?)`)
+    .bind(siteId,JSON.stringify(held)).run()
+  const name='imported_visitors_20240101_'+days.at(-1).replaceAll('-','')+'.csv'
+  const doc={format:'vane-plausible-site-export/1',archiveName:'atelier_example_com_20261114.zip',files:{
+    [name]:['date,visitors,visits,visit_duration,bounces,pageviews',...days.map(d=>d+',1,1,0,1,1')].join('\n'),
+  }}
+  const p=await previewDoc(a,siteId,doc)
+  assert.equal(p.skipped.length,501)
+  assert.deepEqual(p.reconciliation.counts[name],{in:502,carried:1,reportedNotCarried:501})
+  await t.test('apply accepts the reviewed 501 held dates',async()=>{
+    const response=await a.post('/api/vane/import-apply',{siteId,document:p.carry,fingerprint:p.fingerprint},a.owner)
+    const applied=await (await checked(response)).json()
+    assert.equal(applied.complete,true)
+    const journal=await (await checked(await a.request('/api/vane/import-journal?siteId='+siteId+'&jobId='+applied.job.id,{headers:{cookie:a.owner}}))).json()
+    assert.deepEqual(journal.skipped,p.skipped)
+  })
+  await t.test('a released date requires re-reading the original source',async()=>{
+    const shortName='imported_visitors_20240101_20261113.csv'
+    // One held day and a new day keep this review independent of the first job.
+    const short={...doc,files:{[shortName]:['date,visitors,visits,visit_duration,bounces,pageviews',days[0]+',1,1,0,1,1','2026-10-09,1,1,0,1,1'].join('\n')}}
+    const reviewed=await previewDoc(a,siteId,short)
+    await a.inspectDb.prepare('DELETE FROM vane_import_reports WHERE site_id=? AND provider=? AND day=?').bind(siteId,'ga4',days[0]).run()
+    const stale=await a.post('/api/vane/import-apply',{siteId,document:reviewed.carry,fingerprint:reviewed.fingerprint},a.owner)
+    assert.equal(stale.status,409)
+    assert.deepEqual((await previewDoc(a,siteId,short)).reconciliation.counts[shortName],{in:2,carried:2,reportedNotCarried:0})
+  })
+})
+
+test('a browser review with no eligible rows shows the complete reconciliation and offers no apply', async t => {
+  const a=await installation()
+  t.after(()=>a.close())
+  const siteId=await a.addSite({origin})
+  const doc=docWith('visitors',['date,visitors,visits,visit_duration,bounces,pageviews','2026-10-09,unknown,1,0,1,1'])
+  const result=await a.form({operation:'import.preview',siteId,document:JSON.stringify(doc)},a.owner)
+  assert.equal(result.status,400)
+  const html=await result.text()
+  const row='<th scope="row">'+file('visitors')+'</th><td>1</td><td>0</td><td>1</td>'
+  assert.ok(html.includes(row))
+  assert.ok(html.includes(file('visitors')+' · data row 1'))
+  assert.equal(html.includes('value="import.apply"'),false)
+  assert.equal(await a.inspectDb.prepare('SELECT COUNT(*) AS n FROM ik_jobs').first('n'),0)
+})
+
+test('an approved roster binds an already active viewer to the same native account on replay', async t => {
+  const a=await installation()
+  t.after(()=>a.close())
+  const siteId=await a.addSite({origin})
+  const endpoint='/api/vane/import-plausible-guests'
+  const member=guests.guests[0], other=guests.guests[1]
+  const post=(people,input={})=>a.post(endpoint,{siteId,sourceSite:'atelier.example.com',document:{guests:people,meta:guests.meta},...input},a.owner)
+  const seed=await (await checked(await post([member]))).json()
+  const created=await (await checked(await post([member],{fingerprint:seed.fingerprint}))).json()
+  const people=[member,other]
+  const review=await (await checked(await post(people))).json()
+  const apply=await (await checked(await post(people,{fingerprint:review.fingerprint}))).json()
+  assert.deepEqual(apply.counts,{in:2,carried:2,ready:0,reportedNotCarried:0})
+  assert.equal(apply.fingerprint,review.fingerprint)
+  await a.inspectDb.prepare('UPDATE oa_operators SET email=? WHERE id=?').bind('moved@example.com',created.carried[0].operatorId).run()
+  const next=await (await checked(await post(people))).json()
+  assert.deepEqual(next.omitted,[{row:1,reason:'previously_imported_account_changed'}])
+  assert.equal(next.counts.ready,0)
+})
+
+test('a guest access change during apply rolls back the whole approved roster', async t => {
+  const a=await installation()
+  t.after(()=>a.close())
+  const siteId=await a.addSite({origin})
+  const [member,other]=guests.guests
+  const post=(people,input={})=>a.post('/api/vane/import-plausible-guests',{siteId,sourceSite:'atelier.example.com',document:{guests:people,meta:guests.meta},...input},a.owner)
+  const seed=await (await checked(await post([member]))).json()
+  await checked(await post([member],{fingerprint:seed.fingerprint}))
+  const review=await (await checked(await post([member,other]))).json()
+  // Change a reviewed account between the native insert and the import's completion check.
+  await a.inspectDb.prepare(`CREATE TRIGGER move_reviewed_viewer AFTER INSERT ON oa_operators
+    BEGIN UPDATE oa_operators SET email='elsewhere@example.com' WHERE email='${member.email}'; END`).run()
+  const result=await post([member,other],{fingerprint:review.fingerprint})
+  assert.equal(result.status,409)
+  assert.equal(await a.inspectDb.prepare('SELECT COUNT(*) AS n FROM oa_operators WHERE email=?').bind(other.email).first('n'),0)
+  assert.equal(await a.inspectDb.prepare('SELECT COUNT(*) AS n FROM oa_operators WHERE email=?').bind(member.email).first('n'),1)
+})
+
+test('a site-relative property URL obeys segment redaction', async t=>{
+ const a=await installation()
+ t.after(()=>a.close())
+ const siteId=await a.addSite({origin,paths:[]})
+ const file='imported_custom_props_20261009_20261009.csv'
+ const document={format:'vane-plausible-site-export/1',archiveName:'atelier_example_com_20261114.zip',files:{[file]:[
+  'date,property,value,visitors,events','2026-10-09,previous_path,/about,1,1','2026-10-09,previous_path,/receipts/123456,1,1',
+ ].join('\n')}}
+ const resp=await a.post('/api/vane/import-preview',{siteId,document},a.owner)
+ assert.equal(resp.status,200)
+ const p=await resp.json()
+ assert.deepEqual(p.reconciliation.counts[file],{in:2,carried:1,reportedNotCarried:1})
+ assert.deepEqual(p.reconciliation.omitted,[{file,row:2,reason:'plausible_site_path'}])
 })
