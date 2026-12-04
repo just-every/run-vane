@@ -2,7 +2,8 @@
 
 ## 0.1.6 — 2026-12-04
 
-- Set up Vane with rer 0.2.190 and company answers. Give Vane a website to open **Your sites** with that first site ready for tracking. A website is optional.
+- Set up Vane with rer 0.2.191 and company answers. Give Vane a website to open **Your sites** with that first site ready for tracking. A website is optional.
+- Verify configured owner mail with `rer smoke`. Explicit mail-off installations report a skip.
 - Connect a company agent to read the sponsor's sites and query their statistics under the refreshed Base agent door.
 - Follow the inherited agent instructions to adapt Vane, verify an owner-approved deployment and take later updates over company changes. This release adds no migrations.
 

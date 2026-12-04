@@ -4,8 +4,8 @@ Started from the committed Base foundation at
 `fc0e1041efa55771142bbb57c4ab4743147e264d`, converted to package mode with RER
 0.2.17. `composition.lock.json` records foundation provenance and the original source
 descriptor checksum. `base-copies.json` pins the maintained copies by path.
-Vane pins rer 0.2.190 and takes its agent door from the corresponding Base
-commit, `125433419f539aba1f49128403c7529ee4e62c25`.
+Vane pins rer 0.2.191 and takes its agent door from the corresponding Base
+commit, `9adaa7ddd1b59e660a05511798ed5ade659ce205`.
 
 Adapted MIT sibling source:
 

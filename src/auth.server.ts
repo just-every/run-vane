@@ -1,3 +1,4 @@
+import { createOwnerMailProofHandler } from '@runeditrun/rer/modules/operator-auth'
 import { pendingSecurity } from './vane/security/policy'
 import { securityResponse } from './vane/security/routes'
 import { samlResponse } from './vane/security/saml'
@@ -28,6 +29,7 @@ export interface Bindings {
  ASSETS?: Fetcher
  RER_DEPLOY_SOURCE?: string
  RER_DEPLOY_FINGERPRINT?: string
+ RER_DEPLOY_VERSION?: string
  RER_VERSION?: { id: string }
  IDENTITY_PROVIDER?: string
  AUTH_ORIGIN: string
@@ -84,8 +86,14 @@ export function operatorAuth(env: Bindings) {
  return {...auth, async getSession(request:Request) { const session=await auth.getSession(request);return session&&!await pendingSecurity(env,session)?session:null }}
 }
 
+const ownerMailProof = createOwnerMailProofHandler((env: Bindings) => ({
+ db: env.DB, config: authConfig(env), mailSender: operatorMail(env), mailProofDeployment: env,
+}))
+
 async function handleAuthResponse(request: Request, original: Bindings): Promise<Response | null> {
  const env = runtimeBindings(original), url = new URL(request.url)
+ const proof = await ownerMailProof(request, env)
+ if (proof) return proof
  const raw=rawOperatorAuth(env)
  const security=await securityResponse(request,env,raw)
  if(security)return security
