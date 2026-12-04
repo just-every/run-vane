@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.7 — 2026-12-04
+
+- Pin rer 0.2.193 and refresh the Base agent-door conformance checks for policy and tool discovery.
+- Setup still registers the optional first analytics site from company answers. This release adds no migrations.
+
 ## 0.1.6 — 2026-12-04
 
 - Set up Vane with rer 0.2.191 and company answers. Give Vane a website to open **Your sites** with that first site ready for tracking. A website is optional.

@@ -1,7 +1,7 @@
 {
-  "version": "0.1.6",
-  "previousVersion": "0.1.5",
-  "publicReleaseNotes": "Vane pins rer 0.2.191 and supports owner-mail verification through rer smoke. Setup answers can name the company and register its first analytics site. The refreshed agent door offers scoped site and stats reads, and the inherited instructions cover adapting, deploying and updating the seed. No new migrations.",
+  "version": "0.1.7",
+  "previousVersion": "0.1.6",
+  "publicReleaseNotes": "Vane pins rer 0.2.193 and refreshes the Base agent-door conformance checks for policy and tool discovery. Setup still registers the optional first analytics site from company answers. This release adds no migrations.",
   "migrations": [],
   "breaking": false,
   "agentUpdateInstructions": "Follow AGENTS.md to take the release over your edition. Install the exact pinned dependencies, verify your own configuration and site access, and redeploy the existing Worker. Preserve applied migrations, owner settings and site history. A company website is optional on setup and redeploy."
