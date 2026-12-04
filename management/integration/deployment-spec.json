@@ -696,6 +696,12 @@
       "name": "0129_vane_tracking_outage_day.sql",
       "sha256": "63e7cba28138eac292b9f5cd5b78dece0973ec52def75abf4192396f2d317ce1",
       "sql": "-- A new sent alert gets its own item even if an earlier outage still needs review.\nDROP INDEX vane_follow_active_outage;\nCREATE UNIQUE INDEX vane_follow_outage_day ON vane_follow_items(site_id,alert_id,json_extract(outage_json,'$.day'))\n WHERE outage_json IS NOT NULL;\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0130_owner_mail_authority.sql",
+      "sha256": "c3be647e36835f06e0e7c458b30e009c805fe849f877a68bdb6d826b22e9bae5",
+      "sql": "-- A verified mailbox belongs to this installation's original active owner.\n-- Existing installations record proof on the next verified sign-in.\nCREATE TABLE oa_owner_mailboxes (\n operator_id TEXT PRIMARY KEY REFERENCES oa_operators(id) ON DELETE CASCADE,\n operator_version INTEGER NOT NULL,\n email TEXT NOT NULL\n);\nCREATE TRIGGER oa_owner_mailbox_address_changed AFTER UPDATE OF email ON oa_operators\n WHEN NEW.email<>OLD.email\n BEGIN DELETE FROM oa_owner_mailboxes WHERE operator_id=NEW.id; END;\nCREATE VIEW oa_mail_proof_owner AS\n SELECT o.id,o.version,o.email FROM oa_bootstrap b JOIN oa_operators o ON o.id=b.claim_id\n WHERE o.role='owner' AND o.status='active';\n-- Installation-local proof of the current owner mailbox. Never backfill\n-- this table from a consumed claim or grant ledger. Apply after owner-mailboxes.\nCREATE TABLE IF NOT EXISTS oa_local_mail_authority (\n operator_id TEXT PRIMARY KEY REFERENCES oa_owner_mailboxes(operator_id) ON DELETE CASCADE,\n operator_version INTEGER NOT NULL\n);\n"
     }
   ],
   "compatibilityDate": "2026-09-08",

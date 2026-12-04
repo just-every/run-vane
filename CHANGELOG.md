@@ -2,8 +2,9 @@
 
 ## 0.1.7 — 2026-12-04
 
-- Pin rer 0.2.193 and refresh the Base agent-door conformance checks for policy and tool discovery.
-- Setup still registers the optional first analytics site from company answers. This release adds no migrations.
+- Pin rer 0.2.194 and refresh the Base agent-door conformance checks for policy and tool discovery.
+- Apply `0130_owner_mail_authority.sql` to record installation-local mailbox proof. Confirm a fresh owner sign-in email before verifying an enabled managed sender with `rer smoke`. Mail-off installations still skip the send.
+- Setup still registers the optional first analytics site from company answers.
 
 ## 0.1.6 — 2026-12-04
 

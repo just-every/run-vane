@@ -167,11 +167,11 @@
       "executable": false
     },
     "base-copies.json": {
-      "sha256": "4a8e35f1cf8a357518b93435a5542273f526a2e3fa5344364d77a7b1c12914cf",
+      "sha256": "bc24b065af96f3c53a1ddd6251024b39cb238f30b9bb50779ca60197fd3cf404",
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "f804917639f8c387c3e07a7275e70800fc6029fea693821447fb5a402e67306e",
+      "sha256": "5fb0a4659039ab044bc7f4e7c019a8c93029f8ffb659927afe4bca28475d704c",
       "executable": false
     },
     "CLAUDE.md": {
@@ -359,7 +359,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "98cbc1a3bee329a435a267cee7632351b326f64167e31924849a61ae1e818cb7",
+      "sha256": "c5fca2cc6528a6a72fcd66087d923e892626fc8f2a4629c2b969e17282c7f04e",
       "executable": false
     },
     "migrations/core/0001_owner.sql": {
@@ -822,6 +822,10 @@
       "sha256": "63e7cba28138eac292b9f5cd5b78dece0973ec52def75abf4192396f2d317ce1",
       "executable": false
     },
+    "migrations/core/0130_owner_mail_authority.sql": {
+      "sha256": "c3be647e36835f06e0e7c458b30e009c805fe849f877a68bdb6d826b22e9bae5",
+      "executable": false
+    },
     "ONBOARDING.md": {
       "sha256": "48b97f30ccaa2cdd1fadbcf72a91d916738b0269a7d62026293d7f6f760b9235",
       "executable": false
@@ -835,7 +839,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "f6744e95a919a975e15af31b3dd9f392102bcfef34693b071128f71482e66524",
+      "sha256": "314cf03b42f8f9f0b7eb7155840b65ed9ccbf84518ebd4801a2076acec6fa7b3",
       "executable": false
     },
     "packaging.json": {
@@ -843,7 +847,7 @@
       "executable": false
     },
     "pnpm-lock.yaml": {
-      "sha256": "447eb80377025bac731a60f033370df9ab543b322f062c8345ba42f445c0ed6a",
+      "sha256": "c8b40b62bb3200a3ababc16133b7f6ecf60fbeedfa6a0375b4597be85fa58156",
       "executable": false
     },
     "public/apple-touch-icon.png": {
@@ -1159,7 +1163,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "c5cb5769b8bf64e1511baf4b6f8bafb6ecc3cec32532ce17105c0e7776511d95",
+      "sha256": "35056eee8bed597a0841bd9c2c7de619564f36dbd54b76087a2aad5290626661",
       "executable": false
     },
     "rer-project.json": {
@@ -1411,7 +1415,7 @@
       "executable": false
     },
     "SOURCES.md": {
-      "sha256": "3674dcf84a59d9202a2e9e70822f0a5bc8a8ba57bf4451385f2d14948f2786e4",
+      "sha256": "42e43294aecc1b3eff69d1431023c4713b071b981b7696ef65959fedea461a7d",
       "executable": false
     },
     "src/auth.server.ts": {
@@ -3255,7 +3259,7 @@
       "executable": false
     },
     "src/modules/operator-auth/accounts/store.mjs": {
-      "sha256": "3492051e3675c69bbccf2bed483ee7d4a068d78bbc114abc33edcd5b94eb2b4f",
+      "sha256": "cded0110b2a712a68a2ae0c892e4fdb1c4a04480c8592d663a3baa0fc44f4e85",
       "executable": false
     },
     "src/modules/operator-auth/branding.mjs": {
@@ -3495,7 +3499,7 @@
       "executable": false
     },
     "src/modules/operator-auth/service.mjs": {
-      "sha256": "1d535e605731b0edddcf0cdcc8fd84559a2069b95d98bff821676a1dea5f28a7",
+      "sha256": "884e6ebdb407a28fe4b2c0400a7af11295531a362c60f89d2b1b0943348859cd",
       "executable": false
     },
     "src/modules/operator-auth/signin/index.d.mts": {
@@ -5015,7 +5019,7 @@
       "executable": false
     },
     "tests/email-link.mjs": {
-      "sha256": "20e37680b5208f2cf27e06ba0ed64f9831287d3a41c0fe89a8cf16b2e6c2e18a",
+      "sha256": "8b9bebd97bec2539998388cff38fe5c619007d492b035f45fe636396b40ab7dd",
       "executable": false
     },
     "tests/extension-chrome.mjs": {
@@ -5204,6 +5208,10 @@
     },
     "tests/movement.test.mjs": {
       "sha256": "abadcbc534517a4a023e2d6fc2ee63b1ae657b4edd8818b68515662abfe6df9d",
+      "executable": false
+    },
+    "tests/owner-mail-proof.mjs": {
+      "sha256": "001d06d5576371d17402dd29e2bac15762599d7f0266bf526f7c01541c38094c",
       "executable": false
     },
     "tests/plausible-definitions.test.mjs": {

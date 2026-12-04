@@ -3,6 +3,7 @@ const queued=await queuedEntrypoint(import.meta.url,'verify:email-link');if(queu
 // The emitted app uses its real email-link flow; only the paid mail edge is fake.
 import assert from 'node:assert/strict'
 import { installation } from './harness.mjs'
+import { ownerMailProof } from './owner-mail-proof.mjs'
 const app=await installation()
 try {
  assert.equal((await app.post('/auth/magic-link',{email:'owner@example.test'})).status,202)
@@ -19,3 +20,4 @@ try {
  assert.equal((await session.json()).operator.email,'owner@example.test')
  console.log('Emitted Worker email link: request, provider edge, confirmation, session passed; no outbox UI')
 } finally {await app.close()}
+await ownerMailProof()

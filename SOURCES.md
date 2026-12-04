@@ -4,8 +4,11 @@ Started from the committed Base foundation at
 `fc0e1041efa55771142bbb57c4ab4743147e264d`, converted to package mode with RER
 0.2.17. `composition.lock.json` records foundation provenance and the original source
 descriptor checksum. `base-copies.json` pins the maintained copies by path.
-Vane pins rer 0.2.193 and takes its agent door from the corresponding Base
-commit, `8cef83dd4762c378e2e302baf5978967bfd53b93`.
+Vane pins rer 0.2.194 and takes its agent door from the corresponding Base
+commit, `9cbf01f478aadf620417cdf6fc36c63aedf58543`. Migration
+`0130_owner_mail_authority.sql` combines that revision’s owner mailbox and local
+mail authority schemas. Vane’s copied auth service and store record that
+proof in the existing transaction that consumes the owner’s sign-in link.
 
 Adapted MIT sibling source:
 

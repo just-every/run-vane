@@ -3,6 +3,24 @@ import { providerPinFence, recordProviderPin } from './provider-pin.mjs';
 // operator authority are repeated inside the same database transaction.
 // RETURNING keys witness each write; D1 meta.changes also counts trigger writes.
 export const operatorColumns = 'id, email, display_name AS displayName, role, status, version, created_at AS createdAt';
+
+function ownerMailboxWrites(sessionId, now, email) {
+  if (!email) return [];
+  // The live bootstrap owner must still match the native session and the
+  // magic link just consumed in this transaction.
+  const owner = `SELECT o.id,o.version,o.email FROM oa_sessions s
+    JOIN oa_mail_proof_owner o ON o.id=s.operator_id AND o.version=s.operator_version
+    JOIN oa_tokens t ON t.id=s.source_token_id AND t.operator_id=o.id AND t.operator_version=o.version
+    WHERE s.id=? AND s.kind='native' AND t.kind='magic' AND t.consumed_at=? AND o.email=?`;
+  const args = [sessionId, now, email];
+  return [[`INSERT INTO oa_owner_mailboxes(operator_id,operator_version,email)
+    ${owner}
+    ON CONFLICT(operator_id) DO UPDATE SET operator_version=excluded.operator_version,email=excluded.email`, args],
+  [`INSERT INTO oa_local_mail_authority(operator_id,operator_version)
+    SELECT id,version FROM (${owner}) WHERE true
+    ON CONFLICT(operator_id) DO UPDATE SET operator_version=excluded.operator_version`, args]];
+}
+
 export class AuthStore {
   constructor(db) { this.db = db; }
   statement(sql, args = []) { return this.db.prepare(sql).bind(...args); }
@@ -88,7 +106,7 @@ export class AuthStore {
       WHERE t.token_hash=? AND t.consumed_at IS NULL AND t.revoked_at IS NULL AND t.expires_at>? AND t.operator_version=o.version
       AND (o.status='active' OR (o.status='invited' AND t.kind='invite'))`, [hash, now]);
   }
-  async consume(hash, now, session, allowedEmails, issuer, kind = null) {
+  async consume(hash, now, session, allowedEmails, issuer, kind = null, verifiedOwnerEmail) {
     const allow = allowedEmails === undefined ? { sql: '1', args: [] } : { sql: `o.email IN (${allowedEmails.map(() => '?').join(',') || 'NULL'})`, args: allowedEmails };
     // JS evaluated the configured policy on this issuer snapshot. Bind that
     // approval to the invitation and repeat its authority check in the session
@@ -115,6 +133,7 @@ export class AuthStore {
         AND t.operator_id=o.id AND o.status='invited' AND t.operator_version=o.version AND s.operator_version=o.version+1)`, [session.id]],
       [`UPDATE oa_operators SET status='active' WHERE status='invited' AND id=(SELECT operator_id FROM oa_sessions WHERE id=?)`, [session.id]],
       [`UPDATE oa_tokens SET consumed_at=? WHERE id=(SELECT source_token_id FROM oa_sessions WHERE id=?)`, [now, session.id]],
+      ...ownerMailboxWrites(session.id, now, verifiedOwnerEmail),
     ]);
     const admitted = await this.session(session.hash, now);
     if (!admitted) return null;
