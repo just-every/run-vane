@@ -1,17 +1,8 @@
 {
-  "version": "0.1.5",
-  "previousVersion": "0.1.4",
-  "publicReleaseNotes": "A Vane set up by an agent opens counting: rer setup's company website becomes the first site, approved by the installer, so Your sites shows its script tag and counts its first page view. It also carries the cloud wave's work: Fathom CSV history and dashboard imports, WordPress and WooCommerce checkout tracking with refunds, checkout reports, Google Tag Manager and static-host installs, 404 referrer reports with owner-reviewed Next.js redirects, tracking-outage detection and recovery, tracking-fix measurement, launch evidence, newsletter resend drafts in weekly briefs, Stats API v2 comparisons, and adaptation settings with the Northwind Freight example. Pins rer 0.2.179. Adds migrations 0122_vane_checkout_orders.sql, 0123_vane_404_referrers.sql, 0124_vane_launch_annotations.sql, 0125_vane_tracking_outages.sql, 0126_vane_redirect_rules.sql, 0127_vane_redirect_authority.sql, 0128_vane_tracking_pursuit.sql, 0129_vane_tracking_outage_day.sql; backups from 0.1.4 restore.",
-  "migrations": [
-    "migrations/core/0122_vane_checkout_orders.sql",
-    "migrations/core/0123_vane_404_referrers.sql",
-    "migrations/core/0124_vane_launch_annotations.sql",
-    "migrations/core/0125_vane_tracking_outages.sql",
-    "migrations/core/0126_vane_redirect_rules.sql",
-    "migrations/core/0127_vane_redirect_authority.sql",
-    "migrations/core/0128_vane_tracking_pursuit.sql",
-    "migrations/core/0129_vane_tracking_outage_day.sql"
-  ],
+  "version": "0.1.6",
+  "previousVersion": "0.1.5",
+  "publicReleaseNotes": "Vane pins rer 0.2.190. Setup answers can name the company and register its first analytics site. The refreshed agent door offers scoped site and stats reads, and the inherited instructions cover adapting, deploying and updating the seed. No new migrations.",
+  "migrations": [],
   "breaking": false,
-  "agentUpdateInstructions": "Install dependencies with the pinned toolchain (rer 0.2.179), apply the eight new migrations and redeploy the existing Worker. Preserve the project identity, mail configuration and applied migrations. An existing installation keeps its sites; first content applies only where there is none."
+  "agentUpdateInstructions": "Follow AGENTS.md to take the release over your edition. Install the exact pinned dependencies, verify your own configuration and site access, and redeploy the existing Worker. Preserve applied migrations, owner settings and site history. A company website is optional on setup and redeploy."
 }

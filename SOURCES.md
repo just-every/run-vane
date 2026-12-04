@@ -2,11 +2,10 @@
 
 Started from the committed Base foundation at
 `fc0e1041efa55771142bbb57c4ab4743147e264d`, converted to package mode with RER
-0.2.17. `composition.lock.json` records foundation copies; domain additions are
-edition-owned. The package pin is now RER 0.2.30, and every Base copy recorded
-in `base-copies.json` (modules, `src/base`, edition-authoring scripts and
-`run-demo.yml`) is refreshed from rer-v0.2.30
-(`d434ea67989fe10b6ddff01daba8bb350975e54a`).
+0.2.17. `composition.lock.json` records foundation provenance and the original source
+descriptor checksum. `base-copies.json` pins the maintained copies by path.
+Vane pins rer 0.2.190 and takes its agent door from the corresponding Base
+commit, `125433419f539aba1f49128403c7529ee4e62c25`.
 
 Adapted MIT sibling source:
 
