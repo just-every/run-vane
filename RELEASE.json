@@ -1,10 +1,8 @@
 {
-  "version": "0.1.7",
-  "previousVersion": "0.1.6",
-  "publicReleaseNotes": "Vane pins rer 0.2.194. The owner confirms a normal sign-in email before rer smoke can verify managed mail. Migration 0130_owner_mail_authority.sql records that proof on this installation. Setup still registers the optional first analytics site from company answers.",
-  "migrations": [
-    "migrations/core/0130_owner_mail_authority.sql"
-  ],
+  "version": "0.1.8",
+  "previousVersion": "0.1.7",
+  "publicReleaseNotes": "Restore an installation archive into an installation set up for a company: the untouched first site Vane made from the company's website is replaced by the archive's sites, which keep their IDs. This release adds no migrations.",
+  "migrations": [],
   "breaking": false,
-  "agentUpdateInstructions": "Follow AGENTS.md to take the release over your edition. Install the exact pinned dependencies, apply 0130_owner_mail_authority.sql, verify your own configuration and site access, and redeploy the existing Worker. For installations with mail enabled, confirm a new owner sign-in message before running rer smoke. Preserve applied migrations, owner settings and site history. A company website is optional on setup and redeploy."
+  "agentUpdateInstructions": "Follow AGENTS.md to take the release over your edition. Install the exact pinned dependencies, verify your own configuration and site access, and redeploy the existing Worker. Preserve applied migrations, owner settings and site history. A company website is optional on setup and redeploy."
 }

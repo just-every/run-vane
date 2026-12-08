@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.8 — 2026-12-08
+
+- Restore an installation archive into an installation set up for a company: the untouched first site Vane made from the company's website is replaced by the archive's sites, which keep their IDs, so a tag already on a website keeps counting after the move. Before this, that first site made every restore refuse with `not_empty`, and deleting it made restore refuse again because of its deletion record. This release adds no migrations.
+
 ## 0.1.7 — 2026-12-04
 
 - Pin rer 0.2.194 and refresh the Base agent-door conformance checks for policy and tool discovery.

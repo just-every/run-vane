@@ -25,12 +25,27 @@ async function checked(value:any):Promise<Archive> {
  insist(await digest(JSON.stringify(value.payload))===value.sha256,'integrity','Archive integrity check failed.');
  return value;
 }
+// The first site Vane makes for a company from its website (first-run.ts) is the installer's draft, not the owner's data:
+// while it is the only site and nothing but the installer has touched it (an owner's sign-in is not touching it), a restore replaces it instead of refusing,
+// so an installation set up for a company can take an archive from another installation.
+async function installerDraft(env:Env,names:string[]):Promise<{siteId:string;proposalId:string}|null> {
+ const sites=await rows(env,'SELECT id FROM vane_sites'),proposals=await rows(env,'SELECT id,command,state,prepared_by,approved_by,payload_json FROM vane_proposals');
+ if(sites.length!==1||proposals.length!==1)return null;
+ const siteId=String(sites[0]!.id),[draft]=proposals;
+ if(draft!.command!=='site.create'||draft!.state!=='approved'||draft!.prepared_by!=='installer'||draft!.approved_by!=='installer'||JSON.parse(String(draft!.payload_json)).siteId!==siteId)return null;
+ if(Number((await rows(env,"SELECT COUNT(*) AS n FROM vane_audit WHERE actor<>'installer' AND action<>'sign-in'"))[0]!.n)!==0)return null;
+ for(const name of names.filter(n=>!['vane_sites','vane_proposals','vane_audit'].includes(n))) {
+  if(!(await rows(env,`PRAGMA table_info("${name}")`)).some(c=>c.name==='site_id'))continue;
+  if(Number((await rows(env,`SELECT COUNT(*) AS n FROM "${name}" WHERE site_id=?`,siteId))[0]!.n)!==0)return null;
+ }
+ return {siteId,proposalId:String(draft!.id)};
+}
 export async function restoreHistory(env:Env,actor:Actor,input:any,journal?:any) {
  role(actor);const archive=await checked(input),later=journal?await checked(journal):null,names=await tableNames(env);
  // An archive from an earlier release lacks tables added since (privacy-signal counts, audit); they restore empty.
  insist(Object.keys(archive.payload.tables).every(name=>names.includes(name))&&['vane_sites','vane_events','vane_deletions'].every(name=>Object.hasOwn(archive.payload.tables,name)),'schema','Archive schema does not match this Vane release.');
  const data:Record<string,Record<string,any>[]>=Object.fromEntries(names.map(name=>[name,archive.payload.tables[name]??[]]));
- const existing=(await rows(env,'SELECT COUNT(*) AS n FROM vane_sites'))[0];insist(Number(existing.n)===0,'not_empty','Restore into an empty analytics installation. Owner sign-in is preserved.',409);
+ const draft=await installerDraft(env,names),existing=(await rows(env,'SELECT COUNT(*) AS n FROM vane_sites'))[0];insist(draft!==null||Number(existing.n)===0,'not_empty','Restore into an empty analytics installation, or one whose only site is the untouched first site Vane made from the company website. Owner sign-in is preserved.',409);
  const fences=[...(later?.payload.tables.vane_deletions??[]),...await rows(env,'SELECT * FROM vane_deletions')];
  const contained=new Set((data.vane_deletions??[]).map(r=>r.id));
  insist(fences.every(f=>contained.has(f.id)),'erased_history','This archive predates a deletion in the later journal. Restore a newer export.',409);
@@ -54,7 +69,7 @@ export async function restoreHistory(env:Env,actor:Actor,input:any,journal?:any)
  // remain active: raw keys are newly assigned and derived visit facts rebuild
  // from those genuine rows rather than trusting another installation's keys.
  const triggers=(await rows(env,"SELECT name,tbl_name,sql FROM sqlite_master WHERE type='trigger'")).filter(t=>names.includes(t.tbl_name)&&t.tbl_name!=='vane_events');
- const inserts:D1PreparedStatement[]=[statement(env,'INSERT INTO vane_guard(value) SELECT CASE WHEN (SELECT COUNT(*) FROM vane_sites)=0 THEN 1 ELSE 0 END')];
+ const inserts:D1PreparedStatement[]=[...(draft?[statement(env,"DELETE FROM vane_audit WHERE actor='installer'"),statement(env,'DELETE FROM vane_proposals WHERE id=?',draft.proposalId),statement(env,'DELETE FROM vane_sites WHERE id=?',draft.siteId)]:[]),statement(env,'INSERT INTO vane_guard(value) SELECT CASE WHEN (SELECT COUNT(*) FROM vane_sites)=0 THEN 1 ELSE 0 END')];
  // Recreate the bounded statements in dependency order. Import-kit schemas have
  // their own forward references; defer those checks until the atomic batch ends.
  inserts.push(statement(env,'PRAGMA defer_foreign_keys = ON'));

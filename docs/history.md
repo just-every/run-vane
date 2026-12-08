@@ -178,7 +178,7 @@ Keep archives private. Checksums detect corruption; accept only your own archive
 
 ## Restore an archive
 
-Sign into an empty analytics installation. In **Data history → Restore an installation archive**, select the **Installation archive**. Supply a later export under **Later journal (optional)** when one exists, then select **Restore archive**.
+Sign into an empty analytics installation. An installation that Run Edit Run set up for a company counts as empty while its only site is the first one Vane made from the company's website and nobody has changed it: the restore replaces that site with the archive's sites, keeping each site's ID, so the script tag already on a website keeps working. Once anyone adds a site, approves a change or records a page load, or any site has been deleted, restore refuses. In **Data history → Restore an installation archive**, select the **Installation archive**. Supply a later export under **Later journal (optional)** when one exists, then select **Restore archive**.
 
 An old archive is refused when the supplied later journal records a later deletion. A fresh installation cannot know about a journal you omit. Browser transfer is limited to 10 MB or 50,000 rows.
 
