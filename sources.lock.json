@@ -159,7 +159,7 @@
       "executable": false
     },
     "agent-surface.json": {
-      "sha256": "5bd706619f8a8f983d82b9773ccf71ae5e851bed9d04ab8f278fa164c0ffe01c",
+      "sha256": "0cc4c9b501682fe69dc417193f042d9e415786ba83d94975efde815b6d6e44fa",
       "executable": false
     },
     "AGENTS.md": {
@@ -167,7 +167,7 @@
       "executable": false
     },
     "base-copies.json": {
-      "sha256": "04c14abfc66e6b06da2af3dd3ebd8ca0f40cd4124f16735bd6928eea90f540cc",
+      "sha256": "14931c766b39bc9faa91b5cb193e86c4d8108dc8fd70575846bbcee0ea145550",
       "executable": false
     },
     "CHANGELOG.md": {
@@ -1903,7 +1903,7 @@
       "executable": false
     },
     "src/modules/agent-door/wire.ts": {
-      "sha256": "7d4f8ce033e7260985e138c462d964a1f308d6cc4f39033b96663a06b89762ec",
+      "sha256": "7e2e94c56a872715362e692993db71900a053a27f63de413b761faa9206a2c00",
       "executable": false
     },
     "src/modules/ai/client.mjs": {
@@ -3703,7 +3703,7 @@
       "executable": false
     },
     "src/vane/agent-door/tools.ts": {
-      "sha256": "2e37d25e653c04abe812605c0644493a1b7cefdf93dbd3af7ef4a2566fd25efb",
+      "sha256": "7444d65e8b646cae19b5bdc6ad46803f73b992287e4688b0de1948765b51765f",
       "executable": false
     },
     "src/vane/agent-fence.ts": {
