@@ -13,6 +13,8 @@ export const notTools = [
   { clauses: ['AGENT-007'], reason: 'screen' as const },
   { clauses: ['API-002'], reason: 'connector' as const },
 ]
+/** What a company's agent reads first: what Vane is for, the work it does here, where that work waits, and the guide. */
+export const instructions = 'website visitor analytics for the company\'s own sites. Use it to read how the week went: vane.sites.list, then vane.stats.query for visitors, sources and pages against the previous week, and vane.growth.brief for Vane\'s own opportunities with their figures. Tell the owner the one thing worth doing. This door changes nothing on a site and sends nothing; the brief and its change drafts wait for the owner in Vane under Settings. Guide: https://github.com/just-every/run-vane/blob/main/docs/agents.md.'
 const doorPaths = /^\/(?:mcp(?:\/|$)|agents(?:\/|$)|api\/rer\/|\.well-known\/oauth-protected-resource|rer-business)/
 
 function trust(env: Bindings): Trust | null {
@@ -30,6 +32,7 @@ export async function agentResponse(request: Request, original: Bindings): Promi
     trust: ring ? { v: 1, issuer: ring.issuer, audience: ring.appOrigin, subject: ring.installationId, email: env.OWNER_EMAIL, keys: ring.publicKeys } : null })
   const business = await settings.handle(request)
   if (business) return business
-  return createAgentDoor({ seed: 'vane', name: 'Vane', specialist: 'analytics analyst', db: env.DB, origin: env.AUTH_ORIGIN, trust: ring,
+  return createAgentDoor({ seed: 'vane', name: 'Vane', specialist: 'analytics analyst', instructions,
+    db: env.DB, origin: env.AUTH_ORIGIN, trust: ring,
     capabilities, people: vanePeople(env), tools: vaneTools(env), resources: [], notTools }).handle(request)
 }

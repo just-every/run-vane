@@ -4,6 +4,8 @@ import { inScope, sites, VaneError } from '../core'
 import { BREAKDOWNS, METRICS, statsV1 } from '../stats-api'
 import { PERIODS } from '../periods'
 import { doorActor } from './people'
+import { growthBrief } from '../agent/growth'
+import { agentSite } from '../agent/drafts'
 
 const date = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' }
 const object = (properties: Record<string, unknown>, required: string[] = []): JsonSchemaObject => ({ type: 'object', properties, required, additionalProperties: false } as JsonSchemaObject)
@@ -56,5 +58,12 @@ export function vaneTools(env: Bindings): ToolDefinition[] {
       clauses: ['API-001', 'API-004'],
       classify: async (args, ctx) => { await query(env, ctx, args); return [{ class: 'standard', facts: { measure: 1 } }] },
       run: async (args, ctx) => ({ result: await query(env, ctx, args) }) },
+    // AGENT-006 through the door: the owner's own weekly brief, produced as the owner's Settings and the weekly job produce it.
+    { ...common, readOnly: false, name: 'vane.growth.brief', title: 'Read the weekly growth brief',
+      description: 'The growth brief the owner reads in Settings for one site: up to five supported opportunities (entry and exit pages, campaigns, slow pages, funnels, search), each with its figures and report link, or the shortfall of evidence. It covers the seven ended local days before `to` (default: today). The first call for a week saves that brief with a local change draft per opportunity for the owner to review; later calls return the saved one. Nothing is sent and nothing on the site changes. The sponsor must be the owner.',
+      inputSchema: object({ site_id: { type: 'string', minLength: 1, maxLength: 100 }, to: date }, ['site_id']),
+      clauses: ['AGENT-006', 'API-004'],
+      classify: async (args, ctx) => { await native(async () => agentSite(env, await doorActor(env, ctx.person), String(args.site_id))); return [{ class: 'standard', facts: { measure: 1 } }] },
+      run: async (args, ctx) => ({ result: await native(async () => growthBrief(env, await doorActor(env, ctx.person), { siteId: args.site_id, ...(typeof args.to === 'string' ? { to: args.to } : {}) })) }) },
   ]
 }

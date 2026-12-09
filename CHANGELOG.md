@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.13 — 2026-12-09
+
+- A company's agent learns what Vane is for from its door: `initialize` now says Vane is website visitor analytics, the weekly read an agent does (sites, then stats against the previous week, then the growth brief), that the door changes nothing on a site, and where the guide is. It said only "tools for the analytics analyst specialist".
+- `vane.growth.brief`: the weekly growth brief (`AGENT-006`) through the agent door, the same one the owner reads in Settings: up to five supported opportunities with figures and report links, or the evidence shortfall. It was reachable only from the owner's browser session.
+- A call the door refuses as `invalid_arguments` names the field and whether it is missing or invalid. This release adds no migrations.
+
 ## 0.1.12 — 2026-12-09
 
 - The owner signs in without mail and without a fleet-minted link: **Sign-in security › Owner key** makes an owner key (shown once; keep it in a password manager) and **Sign in with your owner key** on the sign-in page takes it. A new key ends the old one, and it works only while its holder is the active owner. It is Base's owner key (rer 0.2.217, `src/owner-key.mjs`) and completes through the same one-time grant `rer signin` writes; the authenticator second step still applies, and while the owner requires single sign-on the key signs no one in, so outage recovery stays a deployment-issued `rer signin` link.

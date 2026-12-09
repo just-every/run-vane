@@ -48,8 +48,9 @@ of every call and revoking an agent.
 | --- | --- | --- | --- |
 | `vane.sites.list` | The sites the sponsor may open: id, name, origin, time zone and whether the first event has arrived | standard | TEAM-001, API-004 |
 | `vane.stats.query` | Totals and an optional breakdown for one site and range, exactly as the dashboard and the Stats API answer | standard | API-001, API-004 |
+| `vane.growth.brief` | The weekly growth brief for one site, as Settings shows it: up to five supported opportunities with figures and report links, or the evidence shortfall. The first call for a week saves it with its local change drafts; the sponsor must be the owner | standard | AGENT-006, API-004 |
 
-Both tools only read. A deactivated sponsor is refused. When the installation
+The first two only read; the brief saves only the derived brief and local drafts the owner reviews, and nothing is sent. A deactivated sponsor is refused. When the installation
 requires single sign-on, no agent is admitted (an agent has no identity-provider
 sign-in); when it requires a second step, the sponsor must have enrolled one.
 Page paths, referrers and event names come back as untrusted data. Plain-English

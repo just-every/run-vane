@@ -33,6 +33,18 @@
         "API-001",
         "API-004"
       ]
+    },
+    {
+      "name": "vane.growth.brief",
+      "scope": "vane:read",
+      "readOnly": false,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "AGENT-006",
+        "API-004"
+      ]
     }
   ],
   "notTools": [

@@ -1,8 +1,8 @@
 {
-  "version": "0.1.12",
-  "previousVersion": "0.1.11",
-  "publicReleaseNotes": "The owner can sign in without email and without anyone sending a link: under Sign-in security, Owner key makes a key to keep in a password manager, and Sign in with your owner key on the sign-in page takes it. A new key replaces the old one; an authenticator second step still applies, and while single sign-on is required the key signs no one in. Sessions now last 30 days instead of 7. This release adds no migrations.",
+  "version": "0.1.13",
+  "previousVersion": "0.1.12",
+  "publicReleaseNotes": "A company's agent can now read Vane's weekly growth brief through its door: up to five opportunities with their figures and report links, the same brief the owner reads in Settings. The door's first answer now says what Vane is for and where its guide is, and a refused call names the field to fix. This release adds no migrations.",
   "migrations": [],
   "breaking": false,
-  "agentUpdateInstructions": "Follow AGENTS.md to take the release over your edition. Install the exact pinned dependencies, verify your own configuration and site access, and redeploy the existing Worker. Preserve applied migrations, owner settings and site history. A company website is optional on setup and redeploy."
+  "agentUpdateInstructions": "Follow AGENTS.md to take the release over your edition. Install the exact pinned dependencies, verify your own configuration and site access, and redeploy the existing Worker. There are no migrations; to put back, redeploy v0.1.12. New door tool: vane.growth.brief (scope vane:read, class standard, owner sponsors only; saves the week's derived brief and local drafts, sends nothing)."
 }

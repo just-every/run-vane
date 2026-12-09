@@ -1,7 +1,7 @@
 {
   "id": "vane",
   "name": "Vane",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "maturity": "first-release-candidate",
   "category": "analytics",
   "spine": {
