@@ -87,4 +87,13 @@ test('owner outage recovery requires a deployment-issued owner link, preserves t
  const dump=await a.dump();assert.equal(dump.vane_audit.filter(item=>item.action==='security.break-glass').length,1)
  await a.inspectDb.prepare("UPDATE oa_step_up_challenges SET created_at=? WHERE session_id=(SELECT id FROM oa_sessions WHERE operator_id=? ORDER BY created_at DESC LIMIT 1) AND action='owner:signin-link'").bind(now-900001,person.id).run()
  assert.equal((await a.request('/auth/security/break-glass',{headers:{cookie:recoveryCookie}})).status,403)
+ // The owner's own way back with no deployment credentials: an owner key made in this browser from Sign-in security
+ // and pasted into a fresh browser's sign-in page. It opens an owner session; the authenticator step still holds it.
+ await page.goto(a.origin+'/auth/security');await page.getByRole('link',{name:'Owner key'}).click()
+ await page.getByRole('button',{name:'Make an owner key'}).click();const key=await page.locator('#made-key').inputValue()
+ const keyed=await(await browse(t,a)).context.newPage()
+ await keyed.goto(a.origin+'/signin');await keyed.getByRole('link',{name:'Sign in with your owner key'}).click()
+ await keyed.getByLabel('Owner key').fill(key);await keyed.getByRole('button',{name:'Sign in'}).click()
+ await keyed.waitForURL(url=>url.pathname==='/auth/security/challenge')
+ assert.equal((await a.post('/auth/owner-key/signin',{key:'0000-0000-0000-0000-0000-0000-0000-0000'})).status,400)
 })

@@ -1,5 +1,6 @@
 import { createOwnerMailProofHandler } from '@runeditrun/rer/modules/operator-auth'
-import { pendingSecurity } from './vane/security/policy'
+import { pendingSecurity, securityPolicy } from './vane/security/policy'
+import { createOwnerKeyHandler, OWNER_KEY_PATH, OWNER_KEY_SIGNIN_PATH } from './owner-key.mjs'
 import { securityResponse } from './vane/security/routes'
 import { samlResponse } from './vane/security/saml'
 import { scimResponse } from './vane/security/scim'
@@ -75,7 +76,7 @@ export const runtimeBindings = (env: Bindings): Bindings => env.RER_DEV_ORIGIN &
 // site-scoped team page (vane/team.ts), and reads or ends only their own sessions.
 const OWNER_DOORS = new Set(['/auth/invite', '/auth/invite/cancel', '/auth/operators', '/auth/operator/status', '/auth/operator/role'])
 const rolePolicy = (input: PolicyInput) => defaultRolePolicy(input) && (input.actor.role === 'owner' || !input.action.startsWith('sessions:') || input.target?.id === input.actor.id)
-export const authConfig = (env: Bindings): AuthConfig => ({ dependencies: true, origin: env.AUTH_ORIGIN, local: env.AUTH_LOCAL === 'true', OWNER_EMAIL: env.OWNER_EMAIL, SESSION_SECRET: env.SESSION_SECRET, SETUP_TOKEN: env.SETUP_TOKEN, MAIL_FROM: env.MAIL_FROM, providers: env.VANE_OIDC_PROVIDERS ? JSON.parse(env.VANE_OIDC_PROVIDERS) : [], OIDC_TRANSACTION_SECRET: env.OIDC_TRANSACTION_SECRET, branding: { productName: branding.name, accentColor: branding.primaryColor, signInPath: '/signin', theme: theme.href } })
+export const authConfig = (env: Bindings): AuthConfig => ({ dependencies: true, origin: env.AUTH_ORIGIN, local: env.AUTH_LOCAL === 'true', OWNER_EMAIL: env.OWNER_EMAIL, SESSION_SECRET: env.SESSION_SECRET, SETUP_TOKEN: env.SETUP_TOKEN, MAIL_FROM: env.MAIL_FROM, providers: env.VANE_OIDC_PROVIDERS ? JSON.parse(env.VANE_OIDC_PROVIDERS) : [], OIDC_TRANSACTION_SECRET: env.OIDC_TRANSACTION_SECRET, sessionSeconds: 30 * 86400, branding: { productName: branding.name, accentColor: branding.primaryColor, signInPath: '/signin', theme: theme.href } })
 export function rawOperatorAuth(env: Bindings) {
  return createOperatorAuth({ db: env.DB, config: authConfig(env), mailSender: env.MAIL_PROVIDER === 'none' ? undefined : operatorMail(env), rolePolicy, hooks:{async afterConfirm({operator,session}){const pending=await pendingSecurity(env,{...session,operatorId:operator.id,operator});if(pending==='sso')throw new AuthError('sso_required',403);return pending?{returnTo:`/auth/security/${pending}`}:{}}}, clientIp: request => request.headers.get('CF-Connecting-IP') ?? '' })
 }
@@ -89,6 +90,27 @@ export function operatorAuth(env: Bindings) {
 const ownerMailProof = createOwnerMailProofHandler((env: Bindings) => ({
  db: env.DB, config: authConfig(env), mailSender: operatorMail(env), mailProofDeployment: env,
 }))
+
+// The owner key (Base): the signed-in owner makes it at /auth/owner-key and signs in with it at /auth/owner-key/signin,
+// with mail off and no rer signin link, through the same owner grant /auth/owner-signin consumes. While the owner requires
+// single sign-on it signs no one in: outage recovery (break-glass) stays a deployment-issued rer signin link.
+const OWNER_KEY_LINK = `<p class="secondary-link"><a href="${OWNER_KEY_SIGNIN_PATH}">Sign in with your owner key</a></p>`
+async function ownerKeyResponse(request: Request, env: Bindings, raw: ReturnType<typeof rawOperatorAuth>): Promise<Response | null> {
+ const path = new URL(request.url).pathname
+ if (path !== OWNER_KEY_PATH && path !== OWNER_KEY_SIGNIN_PATH) return null
+ if (path === OWNER_KEY_SIGNIN_PATH && request.method === 'POST' && (await securityPolicy(env)).sso) return Response.json({ error: 'sso_required' }, { status: 403, headers: securityHeaders() })
+ const handler = createOwnerKeyHandler({ db: env.DB, config: { origin: env.AUTH_ORIGIN, local: env.AUTH_LOCAL === 'true', branding: { ...raw.presentation } },
+  async owner(request) { const session = await operatorAuth(env).getSession(request); return session?.operator.role === 'owner' && session.operator.status === 'active' ? session.operator.id : null },
+  async signIn(request, token) {
+   const done = await raw.confirmOwnerSignIn!(request, { token })
+   return new Response(null, { status: 303, headers: { ...securityHeaders(), 'set-cookie': done.cookie, location: done.returnTo } })
+  } })
+ try { return await handler(request) }
+ catch (error) {
+  if (error instanceof AuthError) return Response.json({ error: error.code }, { status: error.status, headers: securityHeaders() })
+  throw error
+ }
+}
 
 async function handleAuthResponse(request: Request, original: Bindings): Promise<Response | null> {
  const env = runtimeBindings(original), url = new URL(request.url)
@@ -108,6 +130,8 @@ async function handleAuthResponse(request: Request, original: Bindings): Promise
   const linked = await createDependencies({ db: env.DB, origin: env.AUTH_ORIGIN, name: branding.name, provider: env.IDENTITY_PROVIDER, local: env.AUTH_LOCAL === 'true', auth: operatorAuth(env), claimOwner: token => createIdpOwnerClaimHandler({db:env.DB,authConfig:authConfig(env),clientIp:()=>request.headers.get('CF-Connecting-IP')??''})(new Request(env.AUTH_ORIGIN+'/auth/owner-claim',{method:'POST',headers:{Host:new URL(env.AUTH_ORIGIN).host,Origin:env.AUTH_ORIGIN,'Content-Type':'application/json'},body:JSON.stringify({token})})) }).handle(request)
   if (linked) return linked
  }
+ const keyed = await ownerKeyResponse(request, env, raw)
+ if (keyed) return fontDocumentResponse(keyed)
  if (url.pathname === '/auth/owner-claim') return createIdpOwnerClaimHandler({db:env.DB,authConfig:authConfig(env),clientIp:req=>req.headers.get('CF-Connecting-IP')??''})(request)
  if (url.pathname.startsWith('/__dev/')) return devNotFound()
  // The shared server-rendered sign-in page: plain forms that work before any script.
@@ -119,7 +143,13 @@ async function handleAuthResponse(request: Request, original: Bindings): Promise
    if(env.VANE_SAML_CONFIG&&request.method==='GET') {
     const cfg=JSON.parse(env.VANE_SAML_CONFIG),headers=new Headers(page.headers)
     headers.set('content-security-policy',(headers.get('content-security-policy')??'').replace("form-action 'self'",`form-action 'self' ${new URL(cfg.entryPoint).origin}`))
-    return fontDocumentResponse(new Response((await page.text()).replace('</main>','<h2>Organization sign-in</h2><div class="stack"><form method="post" action="/auth/saml/start"><button class="secondary" type="submit">Continue with SAML</button></form></div></main>'),{status:page.status,headers}))
+    return fontDocumentResponse(new Response((await page.text()).replace('</main>','<h2>Organization sign-in</h2><div class="stack"><form method="post" action="/auth/saml/start"><button class="secondary" type="submit">Continue with SAML</button></form></div>'+OWNER_KEY_LINK+'</main>'),{status:page.status,headers}))
+   }
+   // The owner key: the owner's way in without mail or anyone else.
+   if (request.method === 'GET' && page.headers.get('content-type')?.startsWith('text/html')) {
+    const html = (await page.text()).replace('</main>', OWNER_KEY_LINK + '</main>')
+    const headers = new Headers(page.headers); headers.delete('content-length')
+    return fontDocumentResponse(new Response(html, { status: page.status, headers }))
    }
    return fontDocumentResponse(page)
   }

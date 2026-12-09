@@ -1,7 +1,7 @@
 {
-  "version": "0.1.11",
-  "previousVersion": "0.1.10",
-  "publicReleaseNotes": "The approval card for a new site or a settings change says Counted paths: Every page when no include paths are set, instead of None, which read as if nothing would be counted. This release adds no migrations.",
+  "version": "0.1.12",
+  "previousVersion": "0.1.11",
+  "publicReleaseNotes": "The owner can sign in without email and without anyone sending a link: under Sign-in security, Owner key makes a key to keep in a password manager, and Sign in with your owner key on the sign-in page takes it. A new key replaces the old one; an authenticator second step still applies, and while single sign-on is required the key signs no one in. Sessions now last 30 days instead of 7. This release adds no migrations.",
   "migrations": [],
   "breaking": false,
   "agentUpdateInstructions": "Follow AGENTS.md to take the release over your edition. Install the exact pinned dependencies, verify your own configuration and site access, and redeploy the existing Worker. Preserve applied migrations, owner settings and site history. A company website is optional on setup and redeploy."

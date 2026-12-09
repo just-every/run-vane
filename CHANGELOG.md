@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.12 — 2026-12-09
+
+- The owner signs in without mail and without a fleet-minted link: **Sign-in security › Owner key** makes an owner key (shown once; keep it in a password manager) and **Sign in with your owner key** on the sign-in page takes it. A new key ends the old one, and it works only while its holder is the active owner. It is Base's owner key (rer 0.2.217, `src/owner-key.mjs`) and completes through the same one-time grant `rer signin` writes; the authenticator second step still applies, and while the owner requires single sign-on the key signs no one in, so outage recovery stays a deployment-issued `rer signin` link.
+- Sessions last 30 days (Base's default was 7), so daily use is not a sign-in every week. This release adds no migrations.
+
 ## 0.1.11 — 2026-12-09
 
 - The approval card for a new site or a settings change reads **Counted paths: Every page** when no include paths are set; it said None, which read as if nothing would be counted. This release adds no migrations.
