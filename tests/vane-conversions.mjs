@@ -383,3 +383,17 @@ test('CONV-016 a goal written /thanks converts on /thanks/ as a statically hoste
  assert.equal((await (await a.request(`/api/vane/summary?siteId=${id}`,owner)).json()).goals,1,'one visit to /contact/ converts the goal')
  assert.ok(!(await (await a.request(`/app/sites/${id}?section=report`,owner)).text()).includes('data-install-hint'),'the script hint goes once a visit arrives')
 })
+test('SITE-002 a marketer adds a site by typing its domain: the name defaults, www counts too, and approving opens the report with the script',async t=>{
+ const a=await withApp(t),owner={headers:{cookie:a.owner}}
+ const prepared=await a.form({operation:'site.prepare',name:'',origin:'Justevery.example/',goals:'contact=/contact',consent:'not-required'},a.owner)
+ assert.equal(prepared.status,303,await prepared.text())
+ const proposal=(await (await a.request('/api/vane/proposals',owner)).json()).find(p=>p.state==='pending'&&p.command==='site.create')
+ const payload=JSON.parse(proposal.payload_json)
+ assert.deepEqual([payload.name,payload.origin,payload.config.origins],['justevery.example','https://justevery.example',['https://www.justevery.example']])
+ assert.ok((await (await a.request('/app',owner)).text()).includes('Review proposed changes (1)'),'only the pending change is counted')
+ const approved=await a.form({operation:'proposal.approve',id:proposal.id},a.owner)
+ const location=approved.headers.get('location')
+ assert.ok(location.includes(`/app/sites/${payload.siteId}`)&&!location.includes('section=approvals'),location)
+ assert.ok((await (await a.request(location,owner)).text()).includes('data-install-hint'),'the new site opens on its report with the script to install')
+ assert.ok(!(await (await a.request('/app',owner)).text()).includes('Review proposed changes'),'decided changes are not counted as waiting')
+})

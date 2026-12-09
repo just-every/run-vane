@@ -1,7 +1,7 @@
 {
-  "version": "0.1.9",
-  "previousVersion": "0.1.8",
-  "publicReleaseNotes": "A goal written /contact now counts a visit to /contact/, the way static sites serve pages. A site that has not counted a visit yet shows the script to install on its report, and the add-site form says what Consent required does. This release adds no migrations.",
+  "version": "0.1.10",
+  "previousVersion": "0.1.9",
+  "publicReleaseNotes": "Adding a site asks only for the website, which can be typed as a domain such as example.com (its www address counts too), optional goals and the consent choice; the name defaults to the domain and the other settings sit under More settings with their defaults. Approving a new site opens its report with the script to install, and the sites page counts only changes still waiting for approval. This release adds no migrations.",
   "migrations": [],
   "breaking": false,
   "agentUpdateInstructions": "Follow AGENTS.md to take the release over your edition. Install the exact pinned dependencies, verify your own configuration and site access, and redeploy the existing Worker. Preserve applied migrations, owner settings and site history. A company website is optional on setup and redeploy."

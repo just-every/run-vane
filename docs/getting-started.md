@@ -18,23 +18,22 @@ Vane starts empty. It never loads sample analytics into your installation.
 
 ## Add your website
 
-In **Add a site**, give the site a name and its exact origin. For a website named Fern:
+In **Add a site**, type the website's domain. For a website named Fern:
 
 | Setting | Value |
 | --- | --- |
-| Site name | Fern |
-| Website origin | `https://fern.example` |
-| Include paths | leave empty to collect every page |
-| Goals | `signup=/thanks` |
-| Rewrite rules | `/orders/*=/orders/:id` (optional) |
+| Site name | Fern (leave empty to use the domain) |
+| Website | `fern.example` (its www address counts too) |
+| Goals | `signup=/thanks` (optional) |
+| Consent | Consent not required, unless the site has a consent banner |
 
-Emails, UUIDs, long numbers and tokens in paths are replaced before storage, and query strings are dropped except UTM fields, `ref`, `source` and the parameters you keep. Choose the site's consent mode, sample rate and retention window.
+Everything else (currency, include and exclude paths, rewrite rules, funnels, split tests, privacy options, the public page) sits under **More settings** with defaults that suit most sites. Emails, UUIDs, long numbers and tokens in paths are replaced before storage, and query strings are dropped except UTM fields, `ref`, `source` and the parameters you keep.
 
 Select **Prepare site**. The owner reviews the proposal in **Approvals** and selects **Approve change**. Administrators can prepare changes; the owner decides. Members can read reports.
 
 ## Install the script
 
-Open your site, then **Settings**. Copy the tag under **Install the script** into every page of your website.
+Approving the site opens its report, which shows the tag to put into every page of your website until the first visit arrives. The tag also stays under **Settings** → **Install the script**.
 
 If your site uses Google Tag Manager, follow [Install with Google Tag Manager](google-tag-manager.md) to install Vane and map custom events.
 

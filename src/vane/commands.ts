@@ -99,5 +99,5 @@ export async function decide(env:Env,actor:Actor,id:string,approve:boolean) {
  if(approve&&p.command==='site.create')operations.push(auditStatement(env,actor.id,'site.create',payload.siteId,payload.origin));
  if(approve&&p.command==='site.configure')operations.push(auditStatement(env,actor.id,'settings.change',payload.siteId,`version ${payload.version} to ${payload.version+1}`));
  await atomic(env,actor,operations);
- return {id,state:approve?'approved':'rejected',siteId:payload.siteId};
+ return {id,state:approve?'approved':'rejected',siteId:payload.siteId,command:String(p.command)};
 }

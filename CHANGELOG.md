@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.10 — 2026-12-09
+
+- **Add a site** asks only for what a site needs: the website, typed as a domain such as `example.com` or a full address (a trailing slash or path is dropped), optional goals and the consent choice. The site name defaults to the domain, and a new site counts its www (or bare) address too unless you list extra origins. Currency, paths, rewrites, funnels, split tests, no-code events, privacy options, the public page and automatic events sit under **More settings** with their defaults; an existing site's Settings shows them open as before.
+- Approving a new site opens its report, which shows the script to install until the first visit.
+- The sites page link "Review proposed changes" counts only changes still waiting for approval, not every past decision. A site's transport line ("First-party proxy: …") shows only once a page load has come through a first-party proxy. This release adds no migrations.
+
 ## 0.1.9 — 2026-12-09
 
 - A goal written `/contact` now converts on a visit to `/contact/`, the way static websites serve their pages; before this a goal never matched a path served with a trailing slash and the report showed zero conversions. A trailing slash never separates a goal, include or exclude path or rewrite rule from the page it names (the root stays `/`).

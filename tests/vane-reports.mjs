@@ -536,7 +536,7 @@ test('DASH-002 events either side of the November daylight-saving change and mid
  }
  // A new site's time zone starts as the zone the owner's browser reports.
  const {context}=await browse(t,a,{},{timezoneId:'America/Chicago'});await context.addCookies(a.owner.split('; ').map(pair=>{const [name,...value]=pair.split('=');return {name,value:value.join('='),url:a.origin}}))
- const page=await context.newPage();await page.goto(a.origin+'/app',{waitUntil:'networkidle'})
+ const page=await context.newPage();await page.goto(a.origin+'/app',{waitUntil:'networkidle'});await page.locator('details.vane-advanced > summary').click()
  assert.equal(await page.getByRole('textbox',{name:'Time zone'}).inputValue(),'America/Chicago')
 })
 test('COVERAGE-001 an owner-recorded outage breaks the hourly goal chart between signup bursts while a tracked hour still shows zero',async t=>{
