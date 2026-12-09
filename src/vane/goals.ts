@@ -6,8 +6,10 @@ export function goalSource(pattern:string):string {
  const escaped=(part:string)=>part.replace(/[.+?^${}()|[\]\\]/g,'\\$&');
  return '^'+pattern.split('**').map(part=>part.split('*').map(escaped).join('[^/]*')).join('.*')+'$';
 }
+// A site that serves /contact/ and a goal written /contact are the same page: a trailing slash never separates them (the root stays /).
+const unslashed=(p:string)=>p.length>1&&p.endsWith('/')?p.slice(0,-1):p;
 export function goalMatches(pattern:string,path:string):boolean {
- if(!pattern.includes('*'))return pattern===path;
+ if(!pattern.includes('*'))return pattern===path||unslashed(pattern)===unslashed(path);
  return new RegExp(goalSource(pattern)).test(path);
 }
 // DASH-013: a goal may be scoped to one hostname by prefixing it, as in blog.example.com/thanks; it then

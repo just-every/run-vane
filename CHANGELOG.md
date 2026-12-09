@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.9 — 2026-12-09
+
+- A goal written `/contact` now converts on a visit to `/contact/`, the way static websites serve their pages; before this a goal never matched a path served with a trailing slash and the report showed zero conversions. A trailing slash never separates a goal, include or exclude path or rewrite rule from the page it names (the root stays `/`).
+- A site that has not counted a visit yet shows the script to install, and where to verify it, on its report, not only deep in Settings.
+- The add-site form says that Consent required counts nothing until the page sets `window.vaneConsent = true`. This release adds no migrations.
+
 ## 0.1.8 — 2026-12-08
 
 - Restore an installation archive into an installation set up for a company: the untouched first site Vane made from the company's website is replaced by the archive's sites, which keep their IDs, so a tag already on a website keeps counting after the move. Before this, that first site made every restore refuse with `not_empty`, and deleting it made restore refuse again because of its deletion record. This release adds no migrations.

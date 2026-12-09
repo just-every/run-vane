@@ -375,3 +375,11 @@ test('DASH-007 restricted matches refuse unsupported patterns visibly at every f
  }
 
 })
+test('CONV-016 a goal written /thanks converts on /thanks/ as a statically hosted site serves it, and a site with no visit yet shows its script on the report',async t=>{
+ const a=await withApp(t),owner={headers:{cookie:a.owner}},id=await a.addSite({paths:[],goals:{contact:'/contact'}})
+ const before=await (await a.request(`/app/sites/${id}?section=report`,owner)).text()
+ assert.ok(before.includes('data-install-hint')&&before.includes('/vane.js')&&before.includes(id),'the report of a site awaiting its first visit shows the script')
+ for(const path of ['/contact/','/about/'])assert.equal((await a.post('/api/vane/collect',a.event(id,{path,source:undefined,campaign:undefined}),'',{origin:'https://fern.example','cf-connecting-ip':'203.0.113.9','user-agent':'Synthetic Browser 5'})).status,202)
+ assert.equal((await (await a.request(`/api/vane/summary?siteId=${id}`,owner)).json()).goals,1,'one visit to /contact/ converts the goal')
+ assert.ok(!(await (await a.request(`/app/sites/${id}?section=report`,owner)).text()).includes('data-install-hint'),'the script hint goes once a visit arrives')
+})

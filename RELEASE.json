@@ -1,7 +1,7 @@
 {
-  "version": "0.1.8",
-  "previousVersion": "0.1.7",
-  "publicReleaseNotes": "Restore an installation archive into an installation set up for a company: the untouched first site Vane made from the company's website is replaced by the archive's sites, which keep their IDs. This release adds no migrations.",
+  "version": "0.1.9",
+  "previousVersion": "0.1.8",
+  "publicReleaseNotes": "A goal written /contact now counts a visit to /contact/, the way static sites serve pages. A site that has not counted a visit yet shows the script to install on its report, and the add-site form says what Consent required does. This release adds no migrations.",
   "migrations": [],
   "breaking": false,
   "agentUpdateInstructions": "Follow AGENTS.md to take the release over your edition. Install the exact pinned dependencies, verify your own configuration and site access, and redeploy the existing Worker. Preserve applied migrations, owner settings and site history. A company website is optional on setup and redeploy."
