@@ -109,6 +109,24 @@
           }
         }
       ]
+    },
+    {
+      "id": "brief",
+      "tool": "vane.growth.brief",
+      "args": {
+        "site_id": {
+          "$fixture": "site",
+          "pointer": "/id"
+        }
+      },
+      "expect": [
+        {
+          "class": "standard",
+          "facts": {
+            "measure": 1
+          }
+        }
+      ]
     }
   ],
   "witness": {

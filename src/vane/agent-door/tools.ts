@@ -63,6 +63,10 @@ export function vaneTools(env: Bindings): ToolDefinition[] {
       description: 'The growth brief the owner reads in Settings for one site: up to five supported opportunities (entry and exit pages, campaigns, slow pages, funnels, search), each with its figures and report link, or the shortfall of evidence. It covers the seven ended local days before `to` (default: today). The first call for a week saves that brief with a local change draft per opportunity for the owner to review; later calls return the saved one. Nothing is sent and nothing on the site changes. The sponsor must be the owner.',
       inputSchema: object({ site_id: { type: 'string', minLength: 1, maxLength: 100 }, to: date }, ['site_id']),
       clauses: ['AGENT-006', 'API-004'],
+      summary: async (args, ctx) => {
+        const value = await native(async () => agentSite(env, await doorActor(env, ctx.person), String(args.site_id)))
+        return { target: { id: value.id, name: value.name }, items: ['Save this week\'s growth brief and a local change draft per opportunity', `Week ending ${typeof args.to === 'string' ? args.to : 'today'}`] }
+      },
       classify: async (args, ctx) => { await native(async () => agentSite(env, await doorActor(env, ctx.person), String(args.site_id))); return [{ class: 'standard', facts: { measure: 1 } }] },
       run: async (args, ctx) => ({ result: await native(async () => growthBrief(env, await doorActor(env, ctx.person), { siteId: args.site_id, ...(typeof args.to === 'string' ? { to: args.to } : {}) })) }) },
   ]
