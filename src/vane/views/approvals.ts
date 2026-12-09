@@ -22,6 +22,8 @@ const LABELS: Record<string, string> = {
 }
 const label = (key: string) => LABELS[key] ?? key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase()).replace(/ ([A-Z])/g, (_, c: string) => ` ${c.toLowerCase()}`)
 function plain(key: string, value: unknown): string {
+  // An empty include list collects every page, which "None" would misread.
+  if (key === 'paths' && (!Array.isArray(value) || !value.length)) return 'Every page'
   if (value === null || value === undefined || value === '') return 'None'
   if (typeof value === 'boolean') return value ? 'On' : 'Off'
   if(key==='customGoals'&&typeof value==='object')return Object.entries(value as Record<string,any>).map(([name,g])=>`${name}: ${g.path?`page path equals ${g.path}`:`custom event equals ${g.event}`}${g.depth?`; scroll at least ${g.depth}%`:''}${g.props?`; properties ${JSON.stringify(g.props)}`:''}${g.source?`; source ${g.source}`:''}${g.revenue?`; revenue required in ${g.currency}`:''}`).join('; ')||'None'

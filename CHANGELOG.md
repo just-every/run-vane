@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.11 — 2026-12-09
+
+- The approval card for a new site or a settings change reads **Counted paths: Every page** when no include paths are set; it said None, which read as if nothing would be counted. This release adds no migrations.
+
 ## 0.1.10 — 2026-12-09
 
 - **Add a site** asks only for what a site needs: the website, typed as a domain such as `example.com` or a full address (a trailing slash or path is dropped), optional goals and the consent choice. The site name defaults to the domain, and a new site counts its www (or bare) address too unless you list extra origins. Currency, paths, rewrites, funnels, split tests, no-code events, privacy options, the public page and automatic events sit under **More settings** with their defaults; an existing site's Settings shows them open as before.

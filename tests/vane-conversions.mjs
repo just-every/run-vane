@@ -391,6 +391,7 @@ test('SITE-002 a marketer adds a site by typing its domain: the name defaults, w
  const payload=JSON.parse(proposal.payload_json)
  assert.deepEqual([payload.name,payload.origin,payload.config.origins],['justevery.example','https://justevery.example',['https://www.justevery.example']])
  assert.ok((await (await a.request('/app',owner)).text()).includes('Review proposed changes (1)'),'only the pending change is counted')
+ assert.match(await (await a.request('/app?section=approvals',owner)).text(),/Counted paths<\/dt><dd>Every page</,'an empty include list reads as every page')
  const approved=await a.form({operation:'proposal.approve',id:proposal.id},a.owner)
  const location=approved.headers.get('location')
  assert.ok(location.includes(`/app/sites/${payload.siteId}`)&&!location.includes('section=approvals'),location)
