@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.15 — 2026-12-10
+
+- A company owner opening Vane from their Business lands on the company website’s report when it is the only site and was supplied during setup. Before the first visit, the report leads with the tracking script and how to verify it. This release adds no migrations.
+
 ## 0.1.14 — 2026-12-10
 
 - `POST /api/rer/owner-claim-status` answers Run Edit Run's signed owner check (Base's door, rer 0.2.223). It was a 404 or a catch-all refusal, so `app.verify_owner` refused every install with `self_host_owner_unverified`.

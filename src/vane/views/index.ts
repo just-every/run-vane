@@ -10,7 +10,7 @@ import { approvalsPage } from './approvals'
 import { auditPage } from './audit'
 import { canPrepare, escape } from './html'
 import { globalHistoryPage, historyPage } from './history'
-import { reportPage } from './report'
+import { reportPage, showsInstallHint } from './report'
 import { settingsPage, sitesPage } from './settings'
 import { appFooter, appRail } from './shell'
 import { scriptCopy } from './script-copy'
@@ -38,7 +38,7 @@ export async function renderApp(data: ViewData): Promise<Response> {
   const live = Boolean(site && section === 'realtime')
   // MOBILE-001: only the browser alerts page runs a script that registers the service worker and sends its subscription.
   const alerts = !site && !data.rollup && section === 'alerts'
-  const copyNonce = (site && section === 'settings') || zoneFill || live || alerts || heat ? crypto.randomUUID() : ''
+  const copyNonce = (site && (section === 'settings' || (section === 'report' && showsInstallHint(data)))) || zoneFill || live || alerts || heat ? crypto.randomUUID() : ''
   // Every page but the Overview opens with its own heading; a site's pages name the site above it.
   const heading = (title: string, lead = '') => `<div class="vane-heading"><div>${site ? `<p class="vane-eyebrow">${escape(site.name)} · ${escape(site.origin)}</p>` : ''}<h1>${escape(title)}</h1>${lead ? `<p>${escape(lead)}</p>` : ''}</div></div>`
   const content = data.rollup

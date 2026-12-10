@@ -13,7 +13,7 @@ import { searchConnections } from './search-connections'
 import { PUBLIC_REPORTS } from '../public-reports'
 import { canAnalyze, canPrepare, changeText, count, escape, field, hidden, operation, panel, siteLink, textarea } from './html'
 import type { ViewData } from './types'
-import { copyableScript } from './script-copy'
+import { copyableScript, trackingSnippet } from './script-copy'
 import { staticInstallGuides, staticInstallLinks } from './static-install-guides'
 import { metroNamesPanel } from './metro-names'
 import { stance } from '../privacy-signals'
@@ -129,7 +129,7 @@ function checkoutSettings(data: ViewData): string {
 
 export function settingsPage(data: ViewData): string {
   const site = data.site
-  const snippet = `<script defer src="${data.origin.replace(/\/$/, '')}/vane.js" data-site="${site.id}"${site.config?.signalCounter ? ' data-count-signals' : ''}></script>`
+  const snippet = trackingSnippet(data.origin, site)
   const consent = site.config?.consent !== 'not-required'
     ? `<p id="install-consent">This site requires consent${site.config?.consentRegions?.length ? ` in ${escape(site.config.consentRegions.join(', '))}` : ''}. The script reads <code>window.vaneConsent</code> (true or false) first, then Google Consent Mode’s analytics_storage${site.config?.consentAdapter ? `, then ${escape(CONSENT_ADAPTERS[site.config.consentAdapter as keyof typeof CONSENT_ADAPTERS])}` : ''}, as the page loads. Loads without consent are excluded.</p>`
     : '<p id="install-consent">This site is configured to collect eligible page loads without a consent flag.</p>'

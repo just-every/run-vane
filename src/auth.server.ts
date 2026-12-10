@@ -8,7 +8,8 @@ import { rejectedResponse } from './base/rejected-response'
 import { createDependencies } from './modules/dependencies/index.mjs'
 import { createIdpOwnerClaimHandler, createOwnerClaimHandler } from './modules/owner-claim/index.mjs'
 import { firstRunResponse } from './base/setup'
-import { completeSuppliedFirstRun } from './vane/first-run'
+import { completeSuppliedFirstRun, suppliedSiteForOpen } from './vane/first-run'
+import { siteLink } from './vane/views/html'
 import { fontDocumentResponse } from './base/font-response'
 import { AuthError, createOperatorAuth, createAuthHandler, createSignInHandler, defaultRolePolicy, devGate, devNotFound, securityHeaders, type AuthConfig, type PolicyInput } from './modules/operator-auth/index.mjs'
 import { operatorMail } from './mail.server.mjs'
@@ -159,7 +160,14 @@ async function handleAuthResponse(request: Request, original: Bindings): Promise
   const role = (await raw.getSession(request))?.operator.role
   if (role && role !== 'owner') return Response.json({ error: 'forbidden' }, { status: 403, headers: securityHeaders() })
  }
- if (url.pathname.startsWith('/auth/')) return fontDocumentResponse(await createAuthHandler(raw)(request))
+ if (url.pathname.startsWith('/auth/')) {
+  const response = await createAuthHandler(raw)(request)
+  if (url.pathname === '/auth/owner-signin' && response?.status === 303 && response.headers.get('location') === '/app') {
+   const siteId = await suppliedSiteForOpen(env.DB)
+   if (siteId) response.headers.set('location', siteLink(siteId))
+  }
+  return fontDocumentResponse(response)
+ }
  if (url.pathname === '/setup' || url.pathname === '/app' || url.pathname.startsWith('/app/')) {
   await completeSuppliedFirstRun(env.DB)
   const setup = await firstRunResponse(request, env, operatorAuth(env), { theme })

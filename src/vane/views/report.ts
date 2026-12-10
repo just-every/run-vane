@@ -25,6 +25,7 @@ import { filterCell, type FilterLink } from './tables'
 import { locationTables } from './locations'
 import { checkoutTables, type CheckoutComparison } from '../ecommerce'
 import type { Annotation } from '../definitions'
+import { copyableScript, trackingSnippet } from './script-copy'
 
 
 // DASH-009: the range's annotations, with a form to add a note and, for its author or the owner, to delete one.
@@ -100,12 +101,33 @@ function checkoutPanel(report: CheckoutComparison | null): string {
   return panel('Confirmed orders and refunds', `${counts}${amounts}${attributed}<p class="vane-help">Browser-reported orders include confirmed matches and unconfirmed purchases. Net revenue covers confirmed and server-only orders, after refunds, in each checkout currency. Server-only orders have no browser source and appear in the whole-site report. Comparisons use whole order days.</p>`)
 }
 
+function hasActivity(report: NonNullable<ViewData['report']>): boolean {
+  return Boolean(Number(report.pageviews) || Number(report.goals) || report.importedReports?.length || report.checkoutOrders?.totals.serverOnly)
+}
+
+export function showsInstallHint(data: ViewData): boolean {
+  return Boolean(data.report && !hasActivity(data.report) && data.site && !data.rollup
+    && data.sites.find(site => site.id === data.site.id)?.awaitingFirstEvent)
+}
+
+function installHint(data: ViewData): string {
+  const site = data.site
+  const consent = site.config?.consent !== 'not-required'
+    ? ` <a href="${siteLink(site.id, 'settings')}#install-consent">Connect your site’s analytics consent</a> so Vane can count visits.` : ''
+  return `<section class="vane-notice" data-install-hint aria-labelledby="first-pageview">
+    <h2 id="first-pageview">Waiting for your first pageview</h2>
+    <p>Add this script to the <code>&lt;head&gt;</code> of every page on <strong>${escape([site.origin, ...(site.config?.origins ?? [])].join(', '))}</strong>.${consent}</p>
+    ${copyableScript(trackingSnippet(data.origin, site))}
+    <p>If your site uses a Content Security Policy, allow ${escape(data.origin)} in <code>script-src</code> and <code>connect-src</code>.</p>
+    <p>Already installed it? <a href="${siteLink(site.id, 'settings')}#verify-installation">Verify installation</a>.</p>
+  </section>`
+}
+
 export function reportPage(data: ViewData, heading: { title: string; eyebrow?: string } = { title: 'Overview' }): string {
   const report = data.report
   const head = (subtitle: string) => `<div class="vane-overview-head">${heading.eyebrow ? `<p class="vane-eyebrow">${escape(heading.eyebrow)}</p>` : ''}<h1>${escape(heading.title)}</h1>${subtitle}</div>`
   if (!report) return `${rangeBar(data, report)}${head('')}${panel('Report', '<p class="vane-empty">No report is available yet. Install the script and collect eligible page loads to see activity here.</p>')}${limits(data)}`
   const pageviews = Number(report.pageviews) || 0
-  const goals = Number(report.goals) || 0
   // S1: US dates, the last day named (never the exclusive end), the zone by name; with today in the range, both periods to the same time.
   const running = report.running ? `<p class="vane-help vane-so-far" role="note">Today is still running: ${report.checkoutOrders ? 'traffic totals and changes count' : 'every total and change counts'} to ${escape(timeOfDay(report.running.at, report.timeZone))}, and the compared period to the same time on ${escape(shortDay(report.running.thenDay))}.</p>` : ''
   const period = `<p class="vane-subtitle">${escape(({ ...PERIODS, custom: 'Custom range' } as Record<string, string>)[report.period] ?? '')} · ${escape(usRange(report.from, report.to))} · ${escape(zoneName(report.timeZone))} · compared with ${escape(usRange(report.previousFrom, report.previousTo, report.previousFrom.slice(0, 4) !== report.from.slice(0, 4)))}${report.weekdays ? ', matching weekdays' : ''}</p>${running}`
@@ -113,11 +135,10 @@ export function reportPage(data: ViewData, heading: { title: string; eyebrow?: s
   const rolled = data.rollup ? `<p class="vane-notice" role="note" data-rollup-note>Visitors and visits are summed per site: one person who visits two of these sites counts once per site, because each site’s visitor hash includes its site ID. Pageviews, goal conversions and revenue are exact sums; bounce rate, visit duration and conversion rate are recomputed from the summed visits. <a href="/methodology#roll-ups">How roll-ups combine</a>${report.rollup?.split ? '. Tables are split by site: each row is one site’s own.' : ''}</p>` : ''
   const partial = '<p class="vane-help vane-partial" role="note">Every total below is partial: it counts what Vane observed, and how much traffic blockers, declined consent and sampling hid is not measured. See <a href="#coverage">Coverage and collection limits</a>.</p>'
   const importedSource=importedReportsPanel(report.importedReports??[]);
-  const quiet = !pageviews && !goals && !(report.importedReports?.length) && !report.checkoutOrders?.totals.serverOnly ? '<p class="vane-notice" role="status">No recorded activity for this period. Counts will appear when eligible page loads arrive or supported history is imported.</p>' : ''
-  // A site with nothing yet needs the tag: show it here, not only deep in Settings.
-  const install = quiet && data.site && !data.rollup && data.sites?.find((s: any) => s.id === data.site.id)?.awaitingFirstEvent ? `<div class="vane-notice" role="note" data-install-hint><p>Not counting yet? Add this script to every page of <strong>${escape([data.site.origin, ...(data.site.config?.origins ?? [])].join(', '))}</strong>, in its <code>&lt;head&gt;</code>:</p><pre class="vane-code"><code>${escape(`<script defer src="${data.origin.replace(/\/$/, '')}/vane.js" data-site="${data.site.id}"${data.site.config?.signalCounter ? ' data-count-signals' : ''}></script>`)}</code></pre><p>Then open the page once and check <a href="${siteLink(data.site.id, 'settings')}">Settings</a> → <strong>Verify installation</strong>. If the website sets a Content Security Policy, it must allow ${escape(data.origin)} in <code>script-src</code> and <code>connect-src</code>.</p></div>` : ''
+  const install = showsInstallHint(data)
+  const quiet = !install && !hasActivity(report) ? '<p class="vane-notice" role="status">No recorded activity for this period. Counts will appear when eligible page loads arrive or supported history is imported.</p>' : ''
   const explanation = `<p>${escape(usRange(report.from, report.to))} (${escape(zoneName(report.timeZone))}): ${count(pageviews)} accepted page ${pageviews === 1 ? 'load' : 'loads'}; ${escape(usRange(report.previousFrom, report.previousTo))}: ${count(report.previousPageviews)}${report.running ? `, both to ${escape(timeOfDay(report.running.at, report.timeZone))} on their last day` : ''}. ${escape(String(report.explanation ?? '').replace(/^.*?(?=Difference:)/, ''))}</p>`
-  const overview = `${rangeBar(data, report)}${filterPanel(data, report)}<div class="vane-overview"><div class="vane-overview-main">${head(period)}${rolled}${quiet}${install}${metricCards(report, summed)}${partial}${chartPanel(report, moreMetrics(report))}${shortTables(report, name => `#${name}`)}</div>${movedPanel(data, report)}</div>`
+  const overview = `${install ? head('') + installHint(data) : ''}${rangeBar(data, report)}${filterPanel(data, report)}<div class="vane-overview"><div class="vane-overview-main">${install ? '' : head(period)}${rolled}${quiet}${metricCards(report, summed)}${partial}${chartPanel(report, moreMetrics(report))}${shortTables(report, name => `#${name}`)}</div>${movedPanel(data, report)}</div>`
   const pages = `${breakdown('Pages', report.pages, filterBy(report, 'page'))}${hostTable(report.hostnames, report.host, filterBy(report, 'hostname'))}${panel('Pages, entries and exits', `<p class="vane-help">Each table counts its page loads: all of them, the first of each visit, or the last. Bounce rate, visit duration and conversion rate (visits with a goal) are over the visits those page loads belong to. Time on a page runs to the next page load of the visit, or on the last page to its last engagement ping; scroll depth comes from the page loads that sent a ping.${definition('time-on-page', 'Time on page')}${definition('scroll-depth', 'Scroll depth')}</p>`)}${pageTable('Top pages', report.topPages, report.group ? undefined : path => journeyLink(report, path, 'page'), report.group ? undefined : filterBy(report, 'page'))}${pageTable('Entry pages', report.entryPages, report.group ? undefined : path => journeyLink(report, path, 'entry'), report.group ? undefined : filterBy(report, 'entry'))}${journeyPanel(report)}${pageTable('Exit pages', report.exitPages, undefined, report.group ? undefined : filterBy(report, 'page'))}${perfPanel(report)}`
   const sources = `<div class="vane-breakdowns">${breakdown('Sources', report.sources, filterBy(report, 'source'))}${breakdown('Campaigns', report.campaigns, filterBy(report, 'utm_campaign'))}</div>${panel('Channels, sources and campaigns', '<p class="vane-help">Each visit counts under its first page load: its channel (published on the methodology page), source, referring page and UTM fields. Bounce rate, visit duration and conversion rate (visits with a goal) are over those visits.</p>')}${referrerPanel(report.sourceReferrers, data.site?.config?.sourceRules, filterBy(report, 'source'))}<div class="vane-breakdowns">${[['Channels', 'Channel', report.channels], ['Sources by visit', 'Source', report.sourceVisits], ['Referring pages', 'Referring page', report.referrers], ['UTM sources', 'utm_source', report.utmSources], ['UTM mediums', 'utm_medium', report.utmMediums], ['UTM campaigns', 'utm_campaign', report.utmCampaigns], ['UTM terms', 'utm_term', report.utmTerms], ['UTM contents', 'utm_content', report.utmContents]].map(([title, column, rows], i) => visitTable(title as string, column as string, rows as any[], filterBy(report, ['channel', 'source', 'referrer', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content'][i]!))).join('')}</div>${panel('Countries, regions and cities', '<p class="vane-help">Each visit counts under the location of its first page load, from Cloudflare’s location of the request; no IP address is stored.</p>')}${locationTables(report, dimension => filterBy(report, dimension), data.site?.id)}`
   const devices = `<div class="vane-breakdowns">${[['Devices', report.devices], ['Browsers', report.browsers], ['Browser versions', report.browserVersions], ['Operating systems', report.systems], ['Operating system versions', report.systemVersions], ['Screen sizes', report.screens]].map(([title, rows]) => dimensionTable(title, rows, filterBy(report, ({ Devices: 'device', Browsers: 'browser', 'Browser versions': 'browser_version', 'Operating systems': 'os', 'Operating system versions': 'os_version', 'Screen sizes': 'screen' } as Record<string, string>)[title]!))).join('')}</div>`

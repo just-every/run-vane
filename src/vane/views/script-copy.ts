@@ -1,5 +1,9 @@
 import { escape } from './html'
 
+export function trackingSnippet(origin: string, site: { id: string; config?: { signalCounter?: boolean } }): string {
+  return `<script defer src="${origin.replace(/\/$/, '')}/vane.js" data-site="${site.id}"${site.config?.signalCounter ? ' data-count-signals' : ''}></script>`
+}
+
 /** Only this static script receives the document nonce; snippets remain escaped text. */
 export const scriptCopy = `document.querySelectorAll('[data-copy-script]').forEach(button => {
   button.addEventListener('click', async () => {

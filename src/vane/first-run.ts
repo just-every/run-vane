@@ -51,3 +51,12 @@ export async function completeSuppliedFirstRun(db: D1Database): Promise<void> {
       AND NOT EXISTS(SELECT 1 FROM rer_portability_jobs WHERE kind='import' AND phase='complete')
     ORDER BY created_at,id LIMIT 1 ON CONFLICT(singleton) DO NOTHING`).bind(Date.now()).run()
 }
+
+/** The company report is the landing page for an owner opening their one supplied website. */
+export async function suppliedSiteForOpen(db: D1Database): Promise<string | null> {
+  return db.prepare(`SELECT s.id FROM vane_sites s
+    WHERE EXISTS(SELECT 1 FROM vane_audit a WHERE a.actor='installer' AND a.action='site.create' AND a.subject=s.id)
+      AND NOT EXISTS(SELECT 1 FROM vane_sites other WHERE other.id<>s.id)
+      AND NOT EXISTS(SELECT 1 FROM vane_restore)
+      AND NOT EXISTS(SELECT 1 FROM rer_portability_jobs WHERE kind='import' AND phase='complete')`).first<string>('id')
+}

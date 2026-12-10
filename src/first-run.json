@@ -1,5 +1,5 @@
 {
-  "opens": "Your sites, counting the company's website from its first page view",
+  "opens": "The company website’s report, with traffic as soon as the first pageview arrives",
   "takes": {
     "website": { "label": "website to count", "optional": true }
   }

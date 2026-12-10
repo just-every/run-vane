@@ -49,7 +49,7 @@ configurations and a walkthrough for a regional carrier.
 
 ## Set it up for a business
 
-An agent gives `rer setup --answers FILE --non-interactive` a `company` with its `website` (and name and timeZone); Vane's first start adds that website's origin as the first site, approved by the installer, so **Your sites** shows its script tag and counts its first page view.
+An agent gives `rer setup --answers FILE --non-interactive` a `company` with its `website` (and name and timeZone); Vane's first start adds that website's origin as the first site, approved by the installer, so **Open** from the Business takes the owner to its report. The report shows the tracking script until the first pageview arrives.
 It does this only while the installation has no site, never in a demo, and writes nothing without a website.
 
 ## First website
