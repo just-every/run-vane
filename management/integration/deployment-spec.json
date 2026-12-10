@@ -702,6 +702,12 @@
       "name": "0130_owner_mail_authority.sql",
       "sha256": "c3be647e36835f06e0e7c458b30e009c805fe849f877a68bdb6d826b22e9bae5",
       "sql": "-- A verified mailbox belongs to this installation's original active owner.\n-- Existing installations record proof on the next verified sign-in.\nCREATE TABLE oa_owner_mailboxes (\n operator_id TEXT PRIMARY KEY REFERENCES oa_operators(id) ON DELETE CASCADE,\n operator_version INTEGER NOT NULL,\n email TEXT NOT NULL\n);\nCREATE TRIGGER oa_owner_mailbox_address_changed AFTER UPDATE OF email ON oa_operators\n WHEN NEW.email<>OLD.email\n BEGIN DELETE FROM oa_owner_mailboxes WHERE operator_id=NEW.id; END;\nCREATE VIEW oa_mail_proof_owner AS\n SELECT o.id,o.version,o.email FROM oa_bootstrap b JOIN oa_operators o ON o.id=b.claim_id\n WHERE o.role='owner' AND o.status='active';\n-- Installation-local proof of the current owner mailbox. Never backfill\n-- this table from a consumed claim or grant ledger. Apply after owner-mailboxes.\nCREATE TABLE IF NOT EXISTS oa_local_mail_authority (\n operator_id TEXT PRIMARY KEY REFERENCES oa_owner_mailboxes(operator_id) ON DELETE CASCADE,\n operator_version INTEGER NOT NULL\n);\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0131_agent_installer_grants.sql",
+      "sha256": "9fe617e3df02d7d9ac895376e509b206449c9ce0661529f2825b38c086c0a8a6",
+      "sql": "-- Installer-issued agent grants: the installing agent's own scoped, revocable grant, minted under install\n-- authority (a key ring only the deployer can set). Installation authority: never archived, exported or restored.\nCREATE TABLE IF NOT EXISTS agent_door_installer_grants (\n  id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, request_jti TEXT NOT NULL UNIQUE, kid TEXT NOT NULL,\n  agent TEXT NOT NULL, agent_name TEXT NOT NULL, job TEXT NOT NULL, scopes TEXT NOT NULL, sponsor TEXT NOT NULL,\n  issued_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, revoked_at INTEGER, revoked_by TEXT, revoked_person TEXT\n);\nCREATE INDEX IF NOT EXISTS agent_door_installer_grants_agent ON agent_door_installer_grants(agent,job);\n"
     }
   ],
   "compatibilityDate": "2026-09-08",

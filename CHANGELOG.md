@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.14 — 2026-12-10
+
+- `POST /api/rer/owner-claim-status` answers Run Edit Run's signed owner check (Base's door, rer 0.2.223). It was a 404 or a catch-all refusal, so `app.verify_owner` refused every install with `self_host_owner_unverified`.
+- The claimed owner opens Your sites when the company's setup answers named its website: that site is the first run. An installation 0.1.13 left at Finish setup completes it when the owner next arrives. Without a website answer, and on a restored or imported installation, `/setup` asks as before.
+- Takes rer 0.2.223 and Base's matching agent door. Migration `0131_agent_installer_grants.sql` adds the door's installer-grant table, which stays empty and out of exports; put-back is v0.1.13 on the same D1.
+
 ## 0.1.13 — 2026-12-09
 
 - A company's agent learns what Vane is for from its door: `initialize` now says Vane is website visitor analytics, the weekly read an agent does (sites, then stats against the previous week, then the growth brief), that the door changes nothing on a site, and where the guide is. It said only "tools for the analytics analyst specialist".

@@ -1,8 +1,10 @@
 {
-  "version": "0.1.13",
-  "previousVersion": "0.1.12",
-  "publicReleaseNotes": "A company's agent can now read Vane's weekly growth brief through its door: up to five opportunities with their figures and report links, the same brief the owner reads in Settings. The door's first answer now says what Vane is for and where its guide is, and a refused call names the field to fix. This release adds no migrations.",
-  "migrations": [],
+  "version": "0.1.14",
+  "previousVersion": "0.1.13",
+  "publicReleaseNotes": "A company can now connect its own agent to Vane. Run Edit Run's owner check was missing, so connecting was refused with self_host_owner_unverified, even after the owner had signed in. When the company's setup answers named its website, the owner now opens Your sites straight away instead of a Finish setup page. One migration, 0131_agent_installer_grants.sql, adds an empty table.",
+  "migrations": [
+    "0131_agent_installer_grants.sql"
+  ],
   "breaking": false,
-  "agentUpdateInstructions": "Follow AGENTS.md to take the release over your edition. Install the exact pinned dependencies, verify your own configuration and site access, and redeploy the existing Worker. There are no migrations; to put back, redeploy v0.1.12. New door tool: vane.growth.brief (scope vane:read, class standard, owner sponsors only; saves the week's derived brief and local drafts, sends nothing)."
+  "agentUpdateInstructions": "Move the checkout to v0.1.14, run pnpm install --frozen-lockfile and redeploy with rer deploy for the same environment and private settings. It applies one migration, 0131_agent_installer_grants.sql (one new empty table); put-back is v0.1.13 on the same D1. Then connect the company's agent as usual: app.verify_owner needs the owner claimed with the OWNER_EMAIL and Business trust already in settings, and no new sign-in. An installation whose answers named the website but whose owner still met Finish setup completes first run when the owner next opens /app; nothing is asked of them."
 }
