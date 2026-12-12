@@ -14,7 +14,7 @@ export const notTools = [
   { clauses: ['API-002'], reason: 'connector' as const },
 ]
 /** What a company's agent reads first: what Vane is for, the work it does here, where that work waits, and the guide. */
-export const instructions = 'website visitor analytics for the company\'s own sites. Use it to read how the week went: vane.sites.list, then vane.stats.query for visitors, sources and pages against the previous week, and vane.growth.brief for Vane\'s own opportunities with their figures. Tell the owner the one thing worth doing. This door changes nothing on a site and sends nothing; the brief and its change drafts wait for the owner in Vane under Settings. Guide: https://github.com/just-every/run-vane/blob/main/docs/agents.md.'
+export const instructions = `website visitor analytics for the company's own sites. Start with vane.sites.list. If awaitingFirstEvent is true, ask the owner to use Settings → Verify installation. Zero recorded visits alone cannot tell you whether the tag is present. Use vane.stats.query to compare visitors, sources and pages for seven ended local days with the previous week. Use the same exclusive to date for vane.growth.brief. Recommend one action supported by the visible opportunities and their figures, or report the evidence gap. Nothing is sent or changed on the site. The owner reviews the brief and local drafts in Settings. Guide: https://github.com/just-every/run-vane/blob/main/docs/agents.md.`
 const doorPaths = /^\/(?:mcp(?:\/|$)|agents(?:\/|$)|api\/rer\/|\.well-known\/oauth-protected-resource|rer-business)/
 
 function trust(env: Bindings): Trust | null {

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.16 — 2026-12-12
+
+- Reopening a weekly growth brief now returns the site ID and only the recommendations still visible to the owner. Dismissed draft links used to remain in a second, unfiltered copy of the saved brief. History and local drafts are preserved.
+- The manager guide explains how to check a silent site with the owner and compare the same seven completed days as the brief. No migrations or new permissions are required.
+
 ## 0.1.15 — 2026-12-10
 
 - A company owner opening Vane from their Business lands on the company website’s report when it is the only site and was supplied during setup. Before the first visit, the report leads with the tracking script and how to verify it. This release adds no migrations.

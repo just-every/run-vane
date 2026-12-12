@@ -171,7 +171,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "80e89ac58aadd154a292086878277ef2432e6d79ddcf247d93b7e7e5886a227b",
+      "sha256": "58cf59d0356d06dfa8dcbc67d9a8b523dece8fd62c8ecdc7187fb45733b57d4b",
       "executable": false
     },
     "CLAUDE.md": {
@@ -243,7 +243,7 @@
       "executable": false
     },
     "docs/agents.md": {
-      "sha256": "e53042d124e91e13917875ddbb4d8e035314a21c8ad6a58324a9d9b7b718a925",
+      "sha256": "bbf707f5e0dbb3f8fd7443be8fe80cdca77a6644f0474afc21b5fb6902a0cf5f",
       "executable": false
     },
     "docs/approvals.md": {
@@ -843,7 +843,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "24c70f4f3d8eac2333f9d2ffa532e7ef0da49f8a928ef0a24107f036427943ff",
+      "sha256": "d0b91949cf5f82fa5cbd2792bb5937acc947f73368ba8290daae90bda4cda399",
       "executable": false
     },
     "packaging.json": {
@@ -1167,7 +1167,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "726313d198d84901658354733f26e8f828d28b2dc781b40862872f75672e6f24",
+      "sha256": "600feb8da34b0b451d71347c85716ac0c3218db4423acb9c48b20c15b28febb3",
       "executable": false
     },
     "rer-project.json": {
@@ -1415,7 +1415,7 @@
       "executable": false
     },
     "seed.json": {
-      "sha256": "bca520c22b0228591d28ad5a048edc0e87e6c0bbbdc6c3888c04823a7b5f7c9b",
+      "sha256": "15f2e1f2d767b163f3b8f6a4dc6e66c8a4f68f2ea25accd2e58aac5f1b1e6f45",
       "executable": false
     },
     "SOURCES.md": {
@@ -3727,7 +3727,7 @@
       "executable": false
     },
     "src/vane/agent-door/index.ts": {
-      "sha256": "744767d42128c201cc14ab66fa9712be96edfc45f05c1c8acba1da4523f20943",
+      "sha256": "317fc69fe6e2f00f03bda24dfbc59f47d78c6f2e1071da0701fe67bb3ac06434",
       "executable": false
     },
     "src/vane/agent-door/people.ts": {
@@ -3755,7 +3755,7 @@
       "executable": false
     },
     "src/vane/agent/growth.ts": {
-      "sha256": "b2ce17ec7915c636044735d8486a40ccfe69a06b76f21944f89c1aedd94aa031",
+      "sha256": "fb43919641625f84db9431118bd60ec200eb036853a21e0956172e28991a2eba",
       "executable": false
     },
     "src/vane/agent/pursuit.ts": {
@@ -5023,7 +5023,7 @@
       "executable": false
     },
     "tests/agent-work.test.mjs": {
-      "sha256": "b5605d9174d8eb93e3adfbef3781d4dbaea9d0c3cdd1b46230db39d7bf845ab5",
+      "sha256": "4af938aa247b6d3fa96b6473460ff99d2d5b2c82e1af7dc4460de2557442a1a0",
       "executable": false
     },
     "tests/apps-script.mjs": {

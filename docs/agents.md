@@ -58,6 +58,25 @@ questions (`AGENT-007`) stay on the dashboard and the key-authenticated
 `/api/v1/mcp`, because the door's audit would keep the question text that Vane
 promises not to store.
 
+### Choose a growth action
+
+1. Call `vane.sites.list` and match the site's origin. If `awaitingFirstEvent` is
+   true, ask the owner or administrator to run **Settings → Verify installation**
+   on the page in question. `script_missing` means the check found no Vane tag
+   there. `blocker_suspected` means the tag was found but no matching pageview
+   arrived during the check. Neither result establishes how many people visited.
+   Leave changes to the tag, CSP and consent settings to the owner.
+2. Use `vane.stats.query` with `site_id`, `compare: "previous"` and explicit
+   `from` and `to` dates seven days apart in the site's time zone. Use today
+   as the exclusive end for seven completed days. The `7d` preset includes today.
+   Check `entry_page` and `exit_page` separately to see where visits start and end.
+3. With owner sponsorship, call `vane.growth.brief` with that site and the same
+   `to`. Use a fresh call for a new decision so owner dismissals take effect.
+   Review the linked evidence for one visible opportunity. For example, if many
+   visits start and end on a class page, propose testing a clearer booking link
+   and measuring completed bookings. If the list is empty, report the evidence
+   gap. The owner reviews any draft before acting.
+
 When the installation is set up through Run Edit Run's Business, the Business
 signs its policy and team with the installation's owner-claim key ring; team
 members bind to existing Vane people and the Business can stop or pause every

@@ -1,8 +1,8 @@
 {
-  "version": "0.1.15",
-  "previousVersion": "0.1.14",
-  "publicReleaseNotes": "Open from your Business goes straight to the report when Vane was set up with your one company website. Before visits arrive, the report puts the tracking script and installation guidance first. Once pageviews arrive, it shows your traffic.",
+  "version": "0.1.16",
+  "previousVersion": "0.1.15",
+  "publicReleaseNotes": "When a manager reopens a weekly growth brief, Vane keeps the site ID and leaves dismissed recommendations and their draft links out of the reply. The original records stay in the owner's history.",
   "migrations": [],
   "breaking": false,
-  "agentUpdateInstructions": "Move the checkout to v0.1.15, run pnpm install --frozen-lockfile and redeploy with rer deploy for the same environment and private settings. To put back, redeploy v0.1.14 to the same environment."
+  "agentUpdateInstructions": "Move the checkout to v0.1.16, run pnpm install --frozen-lockfile and redeploy with rer deploy for the same environment and private settings. To put back, redeploy v0.1.15 to the same environment."
 }

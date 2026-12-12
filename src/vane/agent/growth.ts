@@ -21,8 +21,9 @@ export async function growthBrief(env:Env,actor:Actor,p:any){
  const dismissed=new Set((await rows<{type:string}>(env,'SELECT type FROM vane_agent_dismissals WHERE site_id=?',value.id)).map(r=>r.type))
  const week="site_id=? AND kind='brief' AND from_day=? AND to_day=?"
  const savedBrief=async()=>{
-  const saved=(await rows<any>(env,`SELECT * FROM vane_agent_work WHERE ${week} ORDER BY at,id LIMIT 1`,value.id,from,to))[0]
-  return saved?visibleBrief({...saved,...JSON.parse(saved.payload_json)},dismissed):undefined
+  const saved=(await rows<{id:string;payload_json:string}>(env,`SELECT id,payload_json FROM vane_agent_work WHERE ${week} ORDER BY at,id LIMIT 1`,value.id,from,to))[0]
+  // The stored payload preserves dismissed drafts for history. Return only the visible brief.
+  return saved?visibleBrief({...JSON.parse(saved.payload_json),id:saved.id,siteId:value.id},dismissed):undefined
  }
  const prior=await savedBrief()
  if(prior)return prior
