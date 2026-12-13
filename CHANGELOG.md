@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.17 — 2026-12-13
+
+- When you switch sites in Overview, Vane keeps your custom dates or preset range. Each site uses its own time zone. Filters from the previous site stay behind. Previously, switching sites reset the report to the last seven days and could change visitor totals.
+
 ## 0.1.16 — 2026-12-12
 
 - Reopening a weekly growth brief now returns the site ID and only the recommendations still visible to the owner. Dismissed draft links used to remain in a second, unfiltered copy of the saved brief. History and local drafts are preserved.

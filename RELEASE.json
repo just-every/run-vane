@@ -1,8 +1,8 @@
 {
-  "version": "0.1.16",
-  "previousVersion": "0.1.15",
-  "publicReleaseNotes": "When a manager reopens a weekly growth brief, Vane keeps the site ID and leaves dismissed recommendations and their draft links out of the reply. The original records stay in the owner's history.",
+  "version": "0.1.17",
+  "previousVersion": "0.1.16",
+  "publicReleaseNotes": "When you switch sites in Overview, Vane keeps your custom dates or preset range. Each site uses its own time zone. Filters from the previous site stay behind.",
   "migrations": [],
   "breaking": false,
-  "agentUpdateInstructions": "Move the checkout to v0.1.16, run pnpm install --frozen-lockfile and redeploy with rer deploy for the same environment and private settings. To put back, redeploy v0.1.15 to the same environment."
+  "agentUpdateInstructions": "Move the checkout to v0.1.17, run pnpm install --frozen-lockfile and redeploy with rer deploy for the same environment and private settings. To put back, redeploy v0.1.16 to the same environment."
 }

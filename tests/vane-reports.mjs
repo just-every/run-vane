@@ -505,6 +505,32 @@ test('COVERAGE-001 declined consent, excluded paths, privacy signals, sampling, 
  const after=await (await a.request('/api/vane/summary?siteId='+id,owner)).json();assert.deepEqual([after.deletedHistory.map(d=>d.reason),after.exclusions],[['owner-erasure'],[]])
  assert.ok((await (await a.request(`/app/sites/${id}?section=report`,owner)).text()).includes('Deleted history</dt><dd>Events before'))
 })
+test('site picker preserves the reporting range between sites', async t => {
+ const app = await withApp(t)
+ const A = await app.addSite({timeZone:'America/Los_Angeles'})
+ const B = await app.addSite({name:'Oak Store',origin:'https://oak.example',timeZone:'UTC'})
+ const options = {headers:{cookie:app.owner}}
+ const open = async url => {
+  const response = await app.request(url.pathname+url.search,options)
+  assert.equal(response.status,200)
+  return response.text()
+ }
+ const pick = (html, site) => {
+  const href = html.match(new RegExp('href="(/app/sites/'+site+'\\?[^"]+)"[^>]*><strong'))?.[1]
+  assert.ok(href,'the site appears in the picker')
+  return new URL(href.replaceAll('&amp;','&'),app.origin)
+ }
+ const original = new URL('/app/sites/'+A+'?from=2026-11-14&to=2026-11-15&filter=source:is:fern-news',app.origin)
+ const toB = pick(await open(original),B)
+ const backToA = pick(await open(toB),A)
+ const dates = url => [url.searchParams.get('from'),url.searchParams.get('to')]
+ assert.deepEqual(dates(toB),dates(original))
+ assert.deepEqual(dates(backToA),dates(original))
+ assert.equal(toB.searchParams.has('filter'),false)
+ const preset = new URL('/app/sites/'+A+'?period=30d',app.origin)
+ assert.equal(pick(await open(preset),B).searchParams.get('period'),'30d')
+})
+
 test('DASH-002 events either side of the November daylight-saving change and midnight in America/Chicago fall in local days and hours, every preset range returns its totals, and the data table matches the chart',async t=>{
  const a=await withApp(t),owner={headers:{cookie:a.owner}}
  await a.clock(Date.parse('2025-05-01T17:00:00Z'));const id=await a.addSite({timeZone:'America/Chicago'})

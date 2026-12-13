@@ -171,7 +171,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "58cf59d0356d06dfa8dcbc67d9a8b523dece8fd62c8ecdc7187fb45733b57d4b",
+      "sha256": "f6bf84b5199f8fc99dc4d03e3409624cb75938259176ba380edf627f0b4579fa",
       "executable": false
     },
     "CLAUDE.md": {
@@ -843,7 +843,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "d0b91949cf5f82fa5cbd2792bb5937acc947f73368ba8290daae90bda4cda399",
+      "sha256": "6b66e6dc4aa7a6588f6ee043d4c59bb3d62ceeefa02b7dc86bb79be10b3bb3f4",
       "executable": false
     },
     "packaging.json": {
@@ -1167,7 +1167,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "600feb8da34b0b451d71347c85716ac0c3218db4423acb9c48b20c15b28febb3",
+      "sha256": "13d0e38b2542775b7acc26fbb1f9ab4b48017e77ad527625d3419db9cab1ed70",
       "executable": false
     },
     "rer-project.json": {
@@ -1415,7 +1415,7 @@
       "executable": false
     },
     "seed.json": {
-      "sha256": "15f2e1f2d767b163f3b8f6a4dc6e66c8a4f68f2ea25accd2e58aac5f1b1e6f45",
+      "sha256": "bc6e65866818c0c912c7f077bff073d20544b8158821a1ed86d1f6cf158a7a65",
       "executable": false
     },
     "SOURCES.md": {
@@ -4943,7 +4943,7 @@
       "executable": false
     },
     "src/vane/views/shell.ts": {
-      "sha256": "78d201a567f00b3a78e6b81d8e96296ac4f07945b5659ae222f5fc05a0bfcfb9",
+      "sha256": "f3db6cb7b387ecbc2ef27ad989a57c8927387245fabfdb4fe9db6970c457fc59",
       "executable": false
     },
     "src/vane/views/static-install-guides.ts": {
@@ -5367,7 +5367,7 @@
       "executable": false
     },
     "tests/vane-reports.mjs": {
-      "sha256": "30d0d0c252dae5fe733d8d22dc0c2d41984d865a325ee1e7c6bb104cfc2ce594",
+      "sha256": "04080ccba02ac1c418e3cc6f8f9c156595989f92c2bf20b2d1079f57bc608fd5",
       "executable": false
     },
     "tests/vane-team-and-exports.mjs": {
