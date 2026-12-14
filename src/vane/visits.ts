@@ -32,6 +32,7 @@ const middle=(r:string,c:string)=>`${r} IN ((${c}+1)/2,(${c}+2)/2)`
 const seconds=(ms:unknown)=>ms===null||ms===undefined?null:Math.round(Number(ms)/1000)
 const rate=(part:number,whole:number)=>whole?Math.round(part/whole*1000)/10:null
 export interface PageRow { path:string; visitors:number; pageviews:number; visits:number; bounceRate:number|null; conversions:number; conversionRate:number|null; revenue:number; medianDuration:number|null; averageDuration:number|null; medianTimeOnPage:number|null; averageTimeOnPage:number|null; averageScrollDepth:number|null; reached75Share:number|null }
+export interface TopPageRow extends PageRow { scrollSamples:number }
 export interface PageGroup { pattern:string; label:string }
 // A group is an exact path or a prefix ending in *, optionally renamed: /blog/* or /blog/*=/articles.
 export function pageGroups(value:string|null|undefined):PageGroup[] {
@@ -48,7 +49,7 @@ x AS (SELECT ${label} AS label,q.day,q.visitor,q.identity,q.visit,q.on_page,q.sc
 xr AS (SELECT *,ROW_NUMBER() OVER (PARTITION BY label ORDER BY on_page) AS r,COUNT(*) OVER (PARTITION BY label) AS c FROM x),
 vd AS (SELECT DISTINCT label,day,visitor,identity,visit,bounce,visit_converted,visit_revenue,duration FROM x),
 vdr AS (SELECT *,ROW_NUMBER() OVER (PARTITION BY label ORDER BY duration) AS r,COUNT(*) OVER (PARTITION BY label) AS c FROM vd)
-SELECT a.*,b.visits,b.bounces,b.conversions,b.revenue,b.duration_average,b.duration_median FROM (SELECT label,COUNT(DISTINCT identity) AS visitors,COUNT(*) AS pageviews,AVG(on_page) AS time_average,AVG(CASE WHEN ${middle('r','c')} THEN on_page END) AS time_median,AVG(scroll) AS scroll,AVG(CASE WHEN scroll IS NULL THEN NULL WHEN scroll>=75 THEN 100.0 ELSE 0 END) AS deep FROM xr GROUP BY label) a
+SELECT a.*,b.visits,b.bounces,b.conversions,b.revenue,b.duration_average,b.duration_median FROM (SELECT label,COUNT(DISTINCT identity) AS visitors,COUNT(*) AS pageviews,AVG(on_page) AS time_average,AVG(CASE WHEN ${middle('r','c')} THEN on_page END) AS time_median,COUNT(scroll) AS scroll_samples,AVG(scroll) AS scroll,AVG(CASE WHEN scroll IS NULL THEN NULL WHEN scroll>=75 THEN 100.0 ELSE 0 END) AS deep FROM xr GROUP BY label) a
 JOIN (SELECT label,COUNT(*) AS visits,SUM(bounce) AS bounces,SUM(visit_converted) AS conversions,COALESCE(SUM(CASE WHEN ?4 IS NULL OR visit_converted=1 THEN visit_revenue END),0) AS revenue,AVG(duration) AS duration_average,AVG(CASE WHEN ${middle('r','c')} THEN duration END) AS duration_median FROM vdr GROUP BY label) b USING(label) ORDER BY a.pageviews DESC,a.label`).bind(...args,...groupValues(groups))
 }
 const row=(r:any):PageRow=>({path:r.label,visitors:Number(r.visitors),pageviews:Number(r.pageviews),visits:Number(r.visits),bounceRate:rate(Number(r.bounces),Number(r.visits)),conversions:Number(r.conversions),conversionRate:rate(Number(r.conversions),Number(r.visits)),revenue:Number(r.revenue)/1e6,medianDuration:seconds(r.duration_median),averageDuration:seconds(r.duration_average),medianTimeOnPage:seconds(r.time_median),averageTimeOnPage:seconds(r.time_average),averageScrollDepth:r.scroll===null?null:Math.round(Number(r.scroll)),reached75Share:r.deep===null?null:Math.round(Number(r.deep)*10)/10})
@@ -61,7 +62,7 @@ export async function visitMetrics(env:Env,siteId:string,from:string,to:string,g
   table(env,args,[],'q.hostname IS NOT NULL',events,'q.hostname',revenue),
  ])
  const total=all.results[0],visits=Number(total.visits),pageviews=Number(total.pageviews),bounces=Number(total.bounces??0)
- return {visits,timedPageviews:pageviews,pagesPerVisit:visits?Math.round(pageviews/visits*100)/100:null,bounces,bounceRate:rate(bounces,visits),medianDuration:seconds(total.median),averageDuration:seconds(total.average),topPages:top.results.map(row),entryPages:entry.results.map(row),exitPages:exit.results.map(row),hostnames:hostnames.results.map(row)}
+ return {visits,timedPageviews:pageviews,pagesPerVisit:visits?Math.round(pageviews/visits*100)/100:null,bounces,bounceRate:rate(bounces,visits),medianDuration:seconds(total.median),averageDuration:seconds(total.average),topPages:top.results.map((r):TopPageRow=>({...row(r),scrollSamples:Number(r.scroll_samples)})),entryPages:entry.results.map(row),exitPages:exit.results.map(row),hostnames:hostnames.results.map(row)}
 }
 
 export interface VisitRow { label:string; visitors:number; visits:number; bounceRate:number|null; medianDuration:number|null; averageDuration:number|null; conversions:number; conversionRate:number|null; revenue:number }

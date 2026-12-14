@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.20 — 2026-12-14
+
+- Signed-in Top pages shows measured views out of pageviews beside both scroll percentages. Each measured view contributes its deepest reported value, including zero. With no measurements, both percentages stay blank (—).
+- The signed-in summary and Top pages CSV add `scrollSamples` to each Top pages row. Collection and public reports are unchanged.
+
 ## 0.1.19 — 2026-12-14
 
 - The signed-in Consented visitors panel compares new, returning and unique visitors and shows the consented share for both periods. The summary adds `previousConsented` alongside `consented`.

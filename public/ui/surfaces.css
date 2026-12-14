@@ -69,6 +69,15 @@
 .vane-table-scroll tbody th[scope=row], .vane-table-scroll thead th:first-child { white-space: nowrap; }
 /* Inside a scrolling region a cell never breaks inside a word (Chrome counts break-word in a table's minimum width). */
 .vane-app .vane-table-scroll th, .vane-app .vane-table-scroll td { overflow-wrap: normal; }
+/* Keep each article beside its scroll measurements as the table moves sideways. */
+.vane-app .vane-table-scroll [data-scroll-samples] th:first-child {
+  position: sticky; left: 0; background: var(--surface);
+  min-width: clamp(4.75rem, 20vw, 7rem); max-width: min(30vw, 20rem);
+  white-space: normal; overflow-wrap: anywhere;
+}
+@media (max-width: 479px) {
+  .vane-app [data-scroll-samples] :is(th, td).vane-number { padding-inline: 6px; }
+}
 .vane-app th { font-weight: 400; color: var(--ink); }
 .vane-app thead th { padding-top: 0; border-bottom-color: var(--line); color: var(--body); font-size: 12.5px; font-weight: 500; }
 .vane-app th:first-child, .vane-app td:first-child { padding-left: 0; }

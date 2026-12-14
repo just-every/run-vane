@@ -1,4 +1,4 @@
-import type { PageRow } from './visits'
+import type { TopPageRow } from './visits'
 
 // DASH-008 compares the first count column. Only the requested Stats table
 // needs the other figures from the matching row. Keep composite keys intact.
@@ -13,12 +13,12 @@ export function withPrevious<T extends Record<string,any>>(now:T[],then:T[],keys
 
 // A page can disappear entirely. Keep the original ranking first, followed
 // by the missing paths in comparison order. No observations means no rate.
-export function comparedPages(now:PageRow[],then:PageRow[]) {
+export function comparedPages(now:TopPageRow[],then:TopPageRow[]) {
  const active=new Set(now.map(row=>row.path))
- const quiet=then.filter(row=>!active.has(row.path)).map(({path}):PageRow=>({
+ const quiet=then.filter(row=>!active.has(row.path)).map(({path}):TopPageRow=>({
   path,visitors:0,pageviews:0,visits:0,conversions:0,revenue:0,
   bounceRate:null,conversionRate:null,medianDuration:null,averageDuration:null,
-  medianTimeOnPage:null,averageTimeOnPage:null,averageScrollDepth:null,reached75Share:null,
+  medianTimeOnPage:null,averageTimeOnPage:null,scrollSamples:0,averageScrollDepth:null,reached75Share:null,
  }))
  return now.concat(quiet)
 }

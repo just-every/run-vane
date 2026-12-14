@@ -156,6 +156,8 @@ test('API-001 compares the requested page metric and keeps quiet pages without i
  const mixed=await stats('visitors,pageviews,bounce_rate')
  assert.deepEqual(mixed.breakdown.map(r=>[r.value,r.visitors,r.previous]),summary.topPages.map(r=>[r.path,r.visitors,r.previous]))
  assert.deepEqual(mixed.breakdown.map(r=>[r.value,r.previous,r.previousMetrics.pageviews]),[['/guide',1,2],['/new',0,0],['/retired',1,1]])
+ assert.equal(summary.topPages.find(row=>row.path==='/retired').scrollSamples,0)
+ assert.ok(mixed.breakdown.every(row=>!Object.hasOwn(row,'scrollSamples')))
  const quiet=mixed.breakdown[2]
  assert.deepEqual([quiet.pageviews,quiet.visits,quiet.bounceRate,quiet.averageScrollDepth,quiet.conversionRate],[0,0,null,null,null])
  assert.equal(mixed.breakdown[1].previousMetrics.bounce_rate,null)

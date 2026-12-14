@@ -27,7 +27,7 @@ function breakdown(report:any,table:string,metrics:string[],hosts:boolean) {
    return {...detail,path:label,pageviews:count,compared:{...detail?.compared,pageviews:previous}}
   })
  }
- return rows.map(({label,path,key,compared,...row})=>{
+ return rows.map(({label,path,key,compared,scrollSamples,...row})=>{
   const previousMetrics=Object.fromEntries(metrics.map(metric=>{
    const field=METRICS[metric]!
    const count=field==='visitors'||field==='visits'||field==='pageviews'

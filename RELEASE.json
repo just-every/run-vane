@@ -1,8 +1,8 @@
 {
-  "version": "0.1.19",
-  "previousVersion": "0.1.18",
-  "publicReleaseNotes": "Compare new and returning consented visitors in one signed-in report. Each row shows both counts and the change. The Unique visitors card explains how linked and cookie-free visits count across days.",
+  "version": "0.1.20",
+  "previousVersion": "0.1.19",
+  "publicReleaseNotes": "Top pages now shows how many views contributed to average scroll depth and the share reaching 75%. Each measured view counts once, even when it reports several depths.",
   "migrations": [],
   "breaking": false,
-  "agentUpdateInstructions": "Move the checkout to v0.1.19, run pnpm install --frozen-lockfile and redeploy with rer deploy for the same environment and private settings. To put back, redeploy v0.1.18 to the same environment."
+  "agentUpdateInstructions": "Move the checkout to v0.1.20, run pnpm install --frozen-lockfile and redeploy with rer deploy for the same environment and private settings. To put back, redeploy v0.1.19 to the same environment."
 }

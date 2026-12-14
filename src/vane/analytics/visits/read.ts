@@ -1,5 +1,5 @@
 import type { Env } from '../../core'
-import { ENTRY_DIMENSIONS, entryVisitRow, type EntryVisitRow, type PageGroup, type PageRow } from '../../visits'
+import { ENTRY_DIMENSIONS, entryVisitRow, type EntryVisitRow, type PageGroup, type PageRow, type TopPageRow } from '../../visits'
 import { refreshVisitFacts } from './maintenance'
 import { contextIdentity, dimension, rangePredicate, reportFrom, visitScope, weightedMedian } from './sql'
 
@@ -38,6 +38,7 @@ function allPagesTable(env: Env, args: (string | null)[], groups: PageGroup[], h
  vdr AS (SELECT *,ROW_NUMBER() OVER (PARTITION BY label ORDER BY duration) AS r,COUNT(*) OVER (PARTITION BY label) AS c FROM vd)
  SELECT a.*,m.time_median,b.visits,b.bounces,b.conversions,b.revenue,b.duration_average,b.duration_median FROM
  (SELECT label,COUNT(DISTINCT identity) AS visitors,SUM(n) AS pageviews,SUM(on_page*n)*1.0/SUM(n) AS time_average,
+ COALESCE(SUM(CASE WHEN scroll IS NOT NULL THEN n END),0) AS scroll_samples,
  SUM(scroll*n)*1.0/SUM(CASE WHEN scroll IS NOT NULL THEN n END) AS scroll,
  SUM(CASE WHEN scroll>=75 THEN 100.0*n WHEN scroll IS NOT NULL THEN 0 END)/SUM(CASE WHEN scroll IS NOT NULL THEN n END) AS deep FROM x GROUP BY label) a
  JOIN (SELECT label,${weightedMedian('on_page', 'r', 'n', 'c')} AS time_median FROM tr GROUP BY label) m USING(label)
@@ -87,7 +88,7 @@ export async function readVisitMetrics(env: Env, scope: string, from: string, to
   pageTable(env, args, groups, 'all', hosts, revenue), pageTable(env, args, groups, 'first', hosts, revenue), pageTable(env, args, groups, 'last', hosts, revenue), pageTable(env, args, [], 'all', false, revenue, true),
  ])
  const total = all.results[0], visits = Number(total.visits), pageviews = Number(total.pageviews), bounces = Number(total.bounces)
- return { visits, timedPageviews: pageviews, pagesPerVisit: visits ? Math.round(pageviews / visits * 100) / 100 : null, bounces, bounceRate: rate(bounces, visits), medianDuration: seconds(total.median), averageDuration: seconds(total.average), topPages: top.results.map(pageRow), entryPages: entry.results.map(pageRow), exitPages: exit.results.map(pageRow), hostnames: hostnames.results.map(pageRow) }
+ return { visits, timedPageviews: pageviews, pagesPerVisit: visits ? Math.round(pageviews / visits * 100) / 100 : null, bounces, bounceRate: rate(bounces, visits), medianDuration: seconds(total.median), averageDuration: seconds(total.average), topPages: top.results.map((r): TopPageRow => ({ ...pageRow(r), scrollSamples: Number(r.scroll_samples) })), entryPages: entry.results.map(pageRow), exitPages: exit.results.map(pageRow), hostnames: hostnames.results.map(pageRow) }
 }
 
 export async function readEntryMetrics(env: Env, scope: string, from: string, to: string, goal: string | null, sourceName: string, revenue = 'NULL'): Promise<Record<keyof typeof ENTRY_DIMENSIONS, EntryVisitRow[]> & { sourceReferrers: { source: string; referrer: string; visits: number }[] }> {
