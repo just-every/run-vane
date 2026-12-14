@@ -1,8 +1,8 @@
 {
-  "version": "0.1.18",
-  "previousVersion": "0.1.17",
-  "publicReleaseNotes": "The Stats API now compares pageviews with pageviews. The page breakdown and detailed Top pages table include pages that had activity only in the compared period. For several metrics, use previousMetrics for each value. The previous field still compares visitors on those requests.",
+  "version": "0.1.19",
+  "previousVersion": "0.1.18",
+  "publicReleaseNotes": "Compare new and returning consented visitors in one signed-in report. Each row shows both counts and the change. The Unique visitors card explains how linked and cookie-free visits count across days.",
   "migrations": [],
   "breaking": false,
-  "agentUpdateInstructions": "Move the checkout to v0.1.18, run pnpm install --frozen-lockfile and redeploy with rer deploy for the same environment and private settings. To put back, redeploy v0.1.17 to the same environment."
+  "agentUpdateInstructions": "Move the checkout to v0.1.19, run pnpm install --frozen-lockfile and redeploy with rer deploy for the same environment and private settings. To put back, redeploy v0.1.18 to the same environment."
 }

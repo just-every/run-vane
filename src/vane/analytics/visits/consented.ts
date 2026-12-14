@@ -43,10 +43,9 @@ function touch(last: boolean) {
 
 // Only the unrestricted native whole-day source can use maintained visits.
 // Filtered/partial event sets continue through consentedReport's raw sequence.
-export async function readConsentedReport(env: Env, scope: string, from: string, to: string, goal: string | null) {
+export async function nativeConsentedTotals(env: Env, scope: string, from: string, to: string) {
  await refreshVisitFacts(env, scope, from, to)
- return env.DB.batch<any>([
-  env.DB.prepare(`WITH ${contexts}, firsts AS (
+ return env.DB.prepare(`WITH ${contexts}, firsts AS (
    SELECT site,consented_visitor,MIN(day) AS first_day,
    MIN((SELECT g.at_offset FROM vane_raw_groups g
     WHERE g.context=c.context AND g.at_offset IS NOT NULL
@@ -63,7 +62,11 @@ export async function readConsentedReport(env: Env, scope: string, from: string,
    (SELECT COALESCE(SUM(consented),0) FROM vane_analytics_cells WHERE site_id IN (SELECT value FROM json_each(?1)) AND day>=?2 AND day<?3 AND kind='pageview') AS consentedPageviews,
    (SELECT COUNT(DISTINCT identity) FROM seen) AS visitors,
    (SELECT COUNT(DISTINCT identity) FROM seen WHERE first_day>=?2) AS newVisitors,
-   (SELECT COUNT(*) FROM returners) AS returningVisitors`).bind(scope, from, to),
+   (SELECT COUNT(*) FROM returners) AS returningVisitors`).bind(scope, from, to)
+}
+
+export function nativeConsentedDetails(env: Env, scope: string, from: string, to: string, goal: string | null) {
+ return [
   env.DB.prepare(`WITH ${contexts}, firsts AS (
    SELECT site,consented_visitor,MIN(day) AS first_day FROM contexts GROUP BY site,consented_visitor
   ), members AS (
@@ -89,5 +92,5 @@ export async function readConsentedReport(env: Env, scope: string, from: string,
    UNION ALL SELECT 'Last non-direct touch',COALESCE(last_source,'direct'),identity FROM touches
   ) SELECT model,source,COUNT(*) AS conversions,COUNT(DISTINCT identity) AS visitors
    FROM models GROUP BY model,source ORDER BY model,conversions DESC,source`).bind(scope, from, to, goal),
- ])
+ ]
 }

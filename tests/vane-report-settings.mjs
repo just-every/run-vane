@@ -28,6 +28,8 @@ test('COLLECT-004 public analytical reports keep retries exact, retain engagemen
  assert.equal((await a.post('/api/vane/engage',{siteId:id,id:engaged.id,scroll:80},'',{origin:'https://fern.example'})).status,202)
  const running=await (await a.request(`/api/vane/summary?siteId=${id}&period=today&interval=day`,owner)).json()
  assert.deepEqual([running.pageviews,running.previousPageviews,running.previousVisitors,running.previousGoals,running.previousSeries[0].pageviews],[2,1,1,0,1],'today includes admitted rows; its comparison stops at the matching prior-day instant')
+ assert.deepEqual([running.consented.newVisitors,running.consented.returningVisitors,running.previousConsented.newVisitors,running.previousConsented.returningVisitors],[0,1,1,0],'only linked visitors enter the comparison, using first observation in retained history')
+ assert.equal(running.previousConsented.consentedPageviews,1,'the second linked page load was after the cutoff')
  await a.clock(Date.parse('2026-03-04T12:00:00Z'))
  const report=await summary()
  assert.deepEqual([report.pageviews,report.goals,report.visitors,report.visits,report.bounces,report.converters,report.transport.direct],[4,1,2,3,1,1,4])

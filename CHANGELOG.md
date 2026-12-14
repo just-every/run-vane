@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.19 — 2026-12-14
+
+- The signed-in Consented visitors panel compares new, returning and unique visitors and shows the consented share for both periods. The summary adds `previousConsented` alongside `consented`.
+- The Unique visitors card explains why linked visitors count once per site across the range and cookie-free visitors count separately each day. Counting and collection are unchanged.
+
 ## 0.1.18 — 2026-12-14
 
 - For a single metric, each Stats API v1 breakdown row now reports that metric in `previous`. A page with four earlier pageviews from two visitors now shows four when you request pageviews. For multiple metrics, `previous` still compares visitors. Use `previousMetrics` for the individual values. Unavailable measurements are null.
