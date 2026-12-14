@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.18 — 2026-12-14
+
+- For a single metric, each Stats API v1 breakdown row now reports that metric in `previous`. A page with four earlier pageviews from two visitors now shows four when you request pageviews. For multiple metrics, `previous` still compares visitors. Use `previousMetrics` for the individual values. Unavailable measurements are null.
+- The page breakdown and detailed Top pages table include pages seen only in the compared period. A zero counts recorded activity only. The Top pages change column still compares visitors.
+
 ## 0.1.17 — 2026-12-13
 
 - When you switch sites in Overview, Vane keeps your custom dates or preset range. Each site uses its own time zone. Filters from the previous site stay behind. Previously, switching sites reset the report to the last seven days and could change visitor totals.

@@ -132,6 +132,36 @@ test('API-001 a site-scoped Stats API key answers visitors by channel with a fil
  assert.ok((await a.dump()).vane_audit.some(e=>e.detail.includes('via key:Agency')))
  assert.equal((await provision('/api/v1/sites',{name:'Bad',origin:'not an origin'})).status,400)
 })
+test('API-001 compares the requested page metric and keeps quiet pages without inventing measurements',async t=>{
+ const a=await withApp(t),id=await a.addSite({paths:[],timeZone:'UTC'})
+ for(const [day,paths] of [[9,['/guide','/guide','/retired']],[10,['/guide','/new']]]){
+  for(const [minute,path] of paths.entries()){
+   await a.clock(Date.UTC(2026,2,day,12,minute))
+   assert.equal((await a.collect(a.event(id,{path}))).status,202)
+  }
+ }
+ await a.clock(Date.UTC(2026,2,11,12))
+ const created=await a.form({operation:'apikey.create',kind:'stats',label:'Page reports',[`site_${id}`]:'on'},a.owner)
+ const key=(await created.text()).match(/data-api-key>(vane_k_[0-9a-f]{64})</)[1]
+ const range='from=2026-03-10&to=2026-03-11&compare=previous'
+ const stats=async(metrics,dimension='page')=>{
+  const response=await a.request(`/api/v1/stats?site_id=${id}&${range}&metrics=${metrics}&dimension=${dimension}`,{headers:{authorization:'Bearer '+key}})
+  assert.equal(response.status,200)
+  return response.json()
+ }
+ const summary=await (await a.request(`/api/vane/summary?siteId=${id}&${range}`,{headers:{cookie:a.owner}})).json()
+ const views=await stats('pageviews')
+ assert.deepEqual(views.breakdown.map(r=>[r.value,r.pageviews,r.previous]),summary.pages.map(r=>[r.label,r.count,r.previous]))
+ assert.deepEqual([views.results.pageviews,views.previous.pageviews],[2,3])
+ const mixed=await stats('visitors,pageviews,bounce_rate')
+ assert.deepEqual(mixed.breakdown.map(r=>[r.value,r.visitors,r.previous]),summary.topPages.map(r=>[r.path,r.visitors,r.previous]))
+ assert.deepEqual(mixed.breakdown.map(r=>[r.value,r.previous,r.previousMetrics.pageviews]),[['/guide',1,2],['/new',0,0],['/retired',1,1]])
+ const quiet=mixed.breakdown[2]
+ assert.deepEqual([quiet.pageviews,quiet.visits,quiet.bounceRate,quiet.averageScrollDepth,quiet.conversionRate],[0,0,null,null,null])
+ assert.equal(mixed.breakdown[1].previousMetrics.bounce_rate,null)
+ assert.equal((await stats('pageviews','channel')).breakdown[0].previous,3)
+ assert.equal((await stats('pageviews','country')).breakdown[0].previous,null)
+})
 test('API-001 filtered Plausible source and campaign rows compare the same visits as the dashboard',async t=>{
  const a=await withApp(t),id=await a.addSite({paths:[],goals:{signup:'/thanks'}})
  const other=await a.addSite({name:'Oak Store',origin:'https://oak.example',paths:[]})

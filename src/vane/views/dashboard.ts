@@ -80,7 +80,7 @@ export function shortTables(report: any, group: (name: string) => string): strin
   const falling = (report.explain?.movers ?? []).filter((m: any) => m.dimension === 'Page' && m.now < m.then).sort((a: any, b: any) => (a.now - a.then) - (b.now - b.then))[0]
   const fell = new Map<string, string>(falling ? [[falling.label, `Pageviews down ${Math.round(((falling.then - falling.now) / falling.then) * 100)}% against the compared period`]] : [])
   const rate = (row: any) => percent(row.conversionRate)
-  const pages: Short[] = (report.topPages ?? []).slice(0, 5).map((r: any) => ({ label: r.path, visitors: Number(r.visitors), second: rate(r), flag: fell.get(r.path) }))
+  const pages: Short[] = (report.topPages ?? []).slice(0, 5).filter((r: any) => r.pageviews).map((r: any) => ({ label: r.path, visitors: Number(r.visitors), second: rate(r), flag: fell.get(r.path) }))
   const sources: Short[] = (report.sourceVisits ?? []).slice(0, 5).map((r: any) => ({ label: r.label, visitors: Number(r.visitors), second: rate(r) }))
   const channels: Short[] = (report.channels ?? []).slice(0, 5).map((r: any) => ({ label: r.label, visitors: Number(r.visitors), second: rate(r) }))
   const browserTotal = (report.browsers ?? []).reduce((n: number, r: any) => n + Number(r.visitors), 0)
