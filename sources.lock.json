@@ -5327,7 +5327,7 @@
       "executable": false
     },
     "tests/static-install.test.mjs": {
-      "sha256": "02b685fb84032bec149c267b0c675076f06ac1e824b3f661ebb6a79a1b68e94f",
+      "sha256": "75dba63104a395830a7c8f98156434b3add95006d0bd41bdaec21fd424b26b6d",
       "executable": false
     },
     "tests/tracking-health.test.mjs": {

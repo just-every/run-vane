@@ -6,10 +6,19 @@ import { chromium, expect } from '@playwright/test'
 import { assert, DESKTOP_CHROME, fixture, installation, movein } from './vane-helpers.mjs'
 
 async function listen(t, handler, hostname = '127.0.0.1') {
-  const server = createServer(handler)
+  const requests = []
+  const server = createServer((request, response) => {
+    requests.push(handler(request, response))
+  })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
-  t.after(() => new Promise(resolve => server.close(resolve)))
+  t.after(async () => {
+    const closed = new Promise(resolve => server.close(resolve))
+    // Chromium can leave unused sockets open, and cancelled requests can outlive their sockets.
+    server.closeAllConnections()
+    await closed
+    await Promise.all(requests)
+  })
   return `http://${hostname}:${server.address().port}`
 }
 
