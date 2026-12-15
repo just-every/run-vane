@@ -4,7 +4,7 @@ Vane records accepted page loads for the paths you approve. A goal is a load of 
 
 ## What is collected
 
-The script sends the page path, the referring hostname, the UTM fields, the `ref` or `source` parameter, the query parameters the site keeps, a fresh event ID and consent state. Analytics stores no IP address, user agent, visitor ID, page title, full URL or arbitrary properties. The script uses no cookies or browser storage. Owner sign-in data is separate.
+The script sends the page path, the referring hostname, the UTM fields, the `ref` or `source` parameter, the query parameters the site keeps, a fresh event ID and consent state. Analytics stores no IP address, user agent, visitor ID, page title, full URL or arbitrary properties. By default, the script uses no cookies or browser storage. Owner sign-in data is separate.
 
 Every page of the site is collected unless you list paths to include (then only those) or to exclude. Before storage, path segments holding an email address, a UUID, six or more digits in a row or a long token become `:email`, `:uuid`, `:number` or `:token`, and your rewrite rules (such as `/orders/*=/orders/:id`) group the rest. The page's hostname is stored beside its path and must be one of the site's origins.
 
@@ -57,9 +57,19 @@ Choose **Consent required** or **Consent not required** in collection settings. 
 
 Unique visitors are counted without cookies. For each page load the Worker hashes a random daily salt with the site ID, the visitor's IP address and user agent; it stores only the hash, never the IP address or user agent. Each site's salt rotates at midnight in the site's time zone (set in **Settings**) and is deleted after 24 hours, so a visitor cannot be followed across days or sites. A range of several days shows the sum of its daily unique visitors. Reports use the site's local dates.
 
-To stop counting your own visits, open any page of your site with `#vane-ignore=on` in each browser you use. The script stores a single `vane_ignore` flag in that browser, holding no identifier, and counts nothing there; `#vane-ignore=off` removes it. It is one of exactly two declared exceptions to "no browser storage": the other, a consented identifier, needs a consented mode this release does not have, so it is never written.
+To stop counting your own visits, open any page of your site with `#vane-ignore=on` in each browser you use. The script stores a single `vane_ignore` flag in that browser, holding no identifier, and counts nothing there; `#vane-ignore=off` removes it. The other storage exception is the random first-party identifier used when the site enables consented visitors and the visitor explicitly grants analytics consent.
 
 Do Not Track and Global Privacy Control stop collection. To see how much traffic sends either signal, turn on **Count privacy signals** in a site's settings and, after approval, copy the updated snippet: it adds `data-count-signals`, and each signalling page load then sends one count that carries no path, source, campaign or identifier. The report shows the count and its share beside the other coverage limits. Settings and the installation's public `/methodology` page state Vane's stance under the CCPA/CPRA and the other US state privacy laws. Blockers, consent exclusions and unlisted pages are invisible to the report. Vane does not measure complete traffic coverage.
+
+## Script readiness and consent changes
+
+Listen for `vane:ready` on `window` before loading the script. Vane fires it once when configuration succeeds and the tracking API is ready, before it runs queued calls or sends the automatic pageview. The browser’s script `load` event can fire while configuration is still pending. Failed configuration, privacy blocking and sampling out a page produce no ready event. Readiness confirms initialization only. A new pageview is accepted when the collector returns HTTP 202.
+
+With `data-manual`, call `vane('pageview')` for the current page or `vane('pageview', {url: '/pricing'})` for a route you choose. Calls made before the script loads can wait in `vane.q`. In automatic mode Vane sends the initial view itself.
+
+Call `vane('consent', false)` to withdraw consent, or dispatch a `vane:consent` event on `window` with boolean `detail`. Withdrawal clears the consented identifier and cancels pending views and events, including the initial automatic view if it is still waiting. It cannot recall requests already sent. Sites that do not require consent can still record new anonymous views.
+
+After a new grant with `vane('consent', true)`, send a fresh manual pageview or navigate normally in automatic mode. A grant never replays discarded calls or links them to the new visit.
 
 ## Sampling
 

@@ -267,7 +267,7 @@
       "executable": false
     },
     "docs/collection.md": {
-      "sha256": "a510c0bb936f4cc62c2d34582be88237bac72451a073f700e8c392067ad4fb85",
+      "sha256": "7c94ea4c6a255e0ed6b19a8e663e886e4d9a8b350840a9d82ead2bf30cc1d8be",
       "executable": false
     },
     "docs/commands.md": {
@@ -4723,11 +4723,11 @@
       "executable": false
     },
     "src/vane/tracker-consented.ts": {
-      "sha256": "23797a5074c70cc3f957cd1ff450b562e0d69f85e93ebb9077682a0f3527a84f",
+      "sha256": "ea01f4b79860b089851c259b87200c8cbb2d7e1f967bc755cd794db05c5896aa",
       "executable": false
     },
     "src/vane/tracker.ts": {
-      "sha256": "d7ab7dc0d309c0fb757afe655f35c328c17a35c57f0d838a8d416f909c5ec956",
+      "sha256": "05964d43b5a094ce8deb3f4ac1e5845ddcc7d5d168731078775ba23c14c3e3fb",
       "executable": false
     },
     "src/vane/tracking-health.ts": {
@@ -5351,7 +5351,7 @@
       "executable": false
     },
     "tests/vane-conversions.mjs": {
-      "sha256": "ad2599a545275e1d4b0ee88844ce158a6cceec878cc0ae420b9727f9e88f9f47",
+      "sha256": "2ab28703a91adbf48fe814fd82316c47ecdc92838df0425007d50fef9fc3553f",
       "executable": false
     },
     "tests/vane-helpers.mjs": {

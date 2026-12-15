@@ -136,6 +136,38 @@ test('INSTALL-007 a TanStack React Router app and a hash-routed one each record 
  const rows=(await a.dump()).vane_events.filter(e=>e.kind==='pageview'&&e.path.startsWith('/manual'));assert.deepEqual(rows.map(e=>[e.path,e.utm_source]).sort(),[['/manual',null],['/manual/step-2','newsletter']])
  const settings=await (await a.request(`/app/sites/${id}?section=settings`,{headers:{cookie:a.owner}})).text();assert.ok(settings.includes('data-spa-help')&&settings.includes('data-hash')&&settings.includes('data-manual'))
 })
+test('Tracker startup reports readiness before queued views and never links withdrawn calls to a new grant',async t=>{
+ const app=await withApp(t),id=await app.addSite({paths:[],consentedVisitors:true})
+ const url='https://fern.example/pricing'
+ const {context}=await browse(t,app,{[url]:`<!doctype html><title>Plans</title>
+  <script>window.vaneConsent=true;window.signals=[];
+   addEventListener('vane:ready',()=>signals.push(performance.now()))</script>
+  <script defer src="${app.origin}/vane.js" data-site="${id}" data-manual></script>`})
+ const page=await context.newPage(),release=Promise.withResolvers(),sent=[]
+ await page.route('**/api/vane/config/*',async route=>{await release.promise;await route.fallback()})
+ page.on('request',request=>{
+  if(request.method()==='POST')sent.push(request.postDataJSON())
+ })
+ const accepted=page.waitForResponse(r=>r.url().endsWith('/custom')&&r.request().postDataJSON().name==='Choose')
+ try{
+  await page.goto(url)
+  await page.evaluate(()=>{
+   vane('pageview',{url:'/previous'});vane('Previous')
+   vane('consent',false)
+   vane('pageview',{url:'/between'});vane('Between')
+   vane('consent',true)
+   vane('pageview');vane('Choose')
+  })
+  assert.deepEqual(await page.evaluate(()=>signals),[])
+ }finally{release.resolve()}
+ assert.equal((await accepted).status(),202)
+ assert.deepEqual(sent.map(p=>p.path||p.name),['/pricing','Choose'])
+ assert.ok(sent[0].consented)
+ assert.equal(sent[1].page,sent[0].id)
+ const {signals,first}=await page.evaluate(()=>({signals,first:performance.getEntriesByType('resource').find(e=>e.name.endsWith('/collect')).startTime}))
+ assert.equal(signals.length,1)
+ assert.ok(signals[0]<=first)
+})
 test('CONV-002 Signup with plan=pro and plan=free through vane() and CSS classes breaks down by plan, an email property is refused, manual and attribute pageview properties break down by author, and a funnel step and a filter on plan=pro count only the pro signups',async t=>{
  const a=await withApp(t),owner={headers:{cookie:a.owner}},id=await a.addSite({paths:[],funnels:'pro=/ > event:Signup[plan=pro]',publicReports:['totals','sources','campaigns','pages','goals','devices']})
  const script=(attrs='')=>`<script src="${a.origin}/vane.js" data-site="${id}"${attrs}></script>`
