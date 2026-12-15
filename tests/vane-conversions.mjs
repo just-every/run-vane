@@ -155,6 +155,7 @@ test('Tracker startup reports readiness before queued views and never links with
    vane('pageview',{url:'/previous'});vane('Previous')
    vane('consent',false)
    vane('pageview',{url:'/between'});vane('Between')
+   window.vaneConsent=true // banner updates its public flag before notifying the tracker
    vane('consent',true)
    vane('pageview');vane('Choose')
   })
@@ -167,6 +168,36 @@ test('Tracker startup reports readiness before queued views and never links with
  const {signals,first}=await page.evaluate(()=>({signals,first:performance.getEntriesByType('resource').find(e=>e.name.endsWith('/collect')).startTime}))
  assert.equal(signals.length,1)
  assert.ok(signals[0]<=first)
+})
+test('Tracker startup keeps a returning purchase on reaffirmation and anonymous routes on ordinary tag activity',async t=>{
+ const app=await withApp(t),id=await app.addSite({paths:[],consentedVisitors:true,consentAdapter:'cookiebot'})
+ const pages={},{context}=await browse(t,app,pages)
+ const visit=async(path,calls,endpoint)=>{
+  const page=await context.newPage(),url='https://fern.example'+path
+  pages[url]=`<!doctype html><script>
+   window.Cookiebot={hasResponse:true,consent:{statistics:true}}
+   window.vane=function(){(vane.q=vane.q||[]).push(arguments)}
+   ${calls}
+  </script><script defer src="${app.origin}/vane.js" data-site="${id}" data-manual></script>`
+  const accepted=page.waitForResponse(r=>r.url().endsWith(endpoint)&&r.request().method()==='POST')
+  await page.goto(url)
+  assert.equal((await accepted).status(),202)
+ }
+ await visit('/shop',"vane('pageview')",'/collect')
+ await visit('/receipt',`vane('pageview');vane('Purchase',{items:[{sku:'MUG',name:'Fern mug',quantity:1,price:25}],currency:'USD'});vane('consent',true)`,'/custom')
+ await visit('/offers',`
+  window.dataLayer=[['consent','default',{analytics_storage:'denied'}]]
+  addEventListener('vane:ready',()=>dataLayer.push({event:'cart_open'}))
+  vane('pageview');vane('pageview',{url:'/cart'});vane('Checkout')
+ `,'/custom')
+ const db=await app.dump(),views=db.vane_events.filter(e=>e.kind==='pageview')
+ const byPath=path=>views.find(e=>e.path===path)
+ assert.deepEqual(views.map(e=>e.path).sort(),['/cart','/offers','/receipt','/shop'])
+ assert.ok(byPath('/shop').consented_visitor)
+ assert.equal(byPath('/receipt').consented_visitor,byPath('/shop').consented_visitor)
+ for(const path of ['/offers','/cart'])assert.equal(byPath(path).consented_visitor,null)
+ assert.equal(db.vane_custom_events.find(e=>e.name==='Purchase').page_id,byPath('/receipt').id)
+ assert.equal(db.vane_custom_events.find(e=>e.name==='Checkout').page_id,byPath('/cart').id)
 })
 test('CONV-002 Signup with plan=pro and plan=free through vane() and CSS classes breaks down by plan, an email property is refused, manual and attribute pageview properties break down by author, and a funnel step and a filter on plan=pro count only the pro signups',async t=>{
  const a=await withApp(t),owner={headers:{cookie:a.owner}},id=await a.addSite({paths:[],funnels:'pro=/ > event:Signup[plan=pro]',publicReports:['totals','sources','campaigns','pages','goals','devices']})
