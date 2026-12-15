@@ -169,6 +169,45 @@ test('Tracker startup reports readiness before queued views and never links with
  assert.equal(signals.length,1)
  assert.ok(signals[0]<=first)
 })
+test('Tracker startup orders ready navigation and a returning receipt across consent changes',async t=>{
+ const app=await withApp(t),id=await app.addSite({paths:[],consentedVisitors:true})
+ const pages={},{context}=await browse(t,app,pages)
+ const visit=async(path,manual,setup,pending)=>{
+  const page=await context.newPage(),url='https://fern.example'+path,release=Promise.withResolvers()
+  pages[url]=`<!doctype html><script>${setup}</script>
+   <script defer src="${app.origin}/vane.js" data-site="${id}" ${manual?'data-manual':''}></script>`
+  await page.route('**/api/vane/config/*',async route=>{await release.promise;await route.fallback()})
+  const accepted=page.waitForResponse(r=>r.url().endsWith('/custom')&&r.request().method()==='POST'&&r.request().postDataJSON().name!=='Between')
+  try{
+   await page.goto(url)
+   await page.evaluate(pending)
+  }finally{release.resolve()}
+  assert.equal((await accepted).status(),202)
+ }
+ await visit('/start',false,`
+  window.vaneConsent=true
+  addEventListener('vane:ready',()=>{
+   dispatchEvent(new CustomEvent('vane:consent',{detail:true}))
+   history.pushState({},'', '/fresh')
+   vane('Choose')
+  })`,()=>{
+  vane('consent',false)
+  vane('pageview',{url:'/between'});vane('Between')
+  window.vaneConsent=true
+ })
+ await visit('/receipt',true,'window.dataLayer=[]',()=>{
+  vane('pageview',{url:'/unknown'});vane('Between')
+  dataLayer.push(['consent','default',{analytics_storage:'granted'}])
+  vane('pageview');vane('Purchase',{items:[{sku:'MUG',name:'Fern mug',quantity:2,price:25}],currency:'USD'})
+  vane('consent',true)
+ })
+ const db=await app.dump(),views=db.vane_events.filter(e=>e.kind==='pageview')
+ assert.deepEqual(views.map(e=>e.path).sort(),['/fresh','/receipt'])
+ const fresh=views.find(e=>e.path==='/fresh'),receipt=views.find(e=>e.path==='/receipt')
+ assert.ok(fresh.consented_visitor)
+ assert.equal(receipt.consented_visitor,fresh.consented_visitor)
+ assert.deepEqual(db.vane_custom_events.map(e=>[e.name,e.page_id]).sort(),[['Choose',fresh.id],['Purchase',receipt.id]])
+})
 test('Tracker startup keeps a returning purchase on reaffirmation and anonymous routes on ordinary tag activity',async t=>{
  const app=await withApp(t),id=await app.addSite({paths:[],consentedVisitors:true,consentAdapter:'cookiebot'})
  const pages={},{context}=await browse(t,app,pages)
