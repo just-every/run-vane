@@ -4727,7 +4727,7 @@
       "executable": false
     },
     "src/vane/tracker.ts": {
-      "sha256": "83c6c77dbb5d0389ac36e78adce830c52cf26145014f1cc98b0a38b68a258b28",
+      "sha256": "af2ee756ca102ac0574850631b63f7c38a584d5289dc440adc954c91ec058742",
       "executable": false
     },
     "src/vane/tracking-health.ts": {
