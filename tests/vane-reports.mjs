@@ -479,6 +479,11 @@ test('DASH-013 www and blog hostnames keep their pages apart, the Hostnames repo
  assert.deepEqual(shape(await summary('&hostOp=contains&host=blog')),[3,3,1,3,1,'blog.fern.example'])
  assert.deepEqual(shape(await summary('&hostOp=matches&host=*.fern.example')),[6,6,1,6,2,'blog.fern.example www.fern.example'])
  assert.equal((await a.request(`/api/vane/summary?siteId=${id}&hostOp=is&host=bl'og`,owner)).status,400)
+ // The accepted-load breakdown must distinguish the same paths as the timed page rows.
+ const dashboard=unlinked(await (await a.request(`/app/sites/${id}?section=report`,owner)).text())
+ const pages=dashboard.match(/<caption[^>]*>Pages<\/caption>([\s\S]*?)<\/table>/)[1]
+ const counts=[...pages.matchAll(/<th[^>]*>([^<]+)<\/th><td[^>]*>(\d+)<\/td>/g)].map(([,path,n])=>[path,Number(n)])
+ assert.deepEqual(counts.sort(),all.topPages.map(p=>[p.path,p.pageviews]).sort())
  const page=await (await a.request(`/app/sites/${id}?section=report&hostOp=is&host=blog.fern.example`,owner)).text()
  assert.ok(page.includes('Filtered: hostname is blog.fern.example'));assert.ok(!page.includes('www.fern.example/pricing'))
 })

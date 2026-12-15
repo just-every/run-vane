@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.21 — 2026-12-15
+
+- On sites with multiple hostnames, the signed-in Pages table now separates pageviews by hostname and path in both periods. Imported history without a hostname keeps its original path.
+
 ## 0.1.20 — 2026-12-14
 
 - Signed-in Top pages shows measured views out of pageviews beside both scroll percentages. Each measured view contributes its deepest reported value, including zero. With no measurements, both percentages stay blank (—).

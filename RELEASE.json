@@ -1,8 +1,8 @@
 {
-  "version": "0.1.20",
-  "previousVersion": "0.1.19",
-  "publicReleaseNotes": "Top pages now shows how many views contributed to average scroll depth and the share reaching 75%. Each measured view counts once, even when it reports several depths.",
+  "version": "0.1.21",
+  "previousVersion": "0.1.20",
+  "publicReleaseNotes": "The dashboard Pages table now shows separate pageview counts for the same path on different hostnames, including the compared period.",
   "migrations": [],
   "breaking": false,
-  "agentUpdateInstructions": "Move the checkout to v0.1.20, run pnpm install --frozen-lockfile and redeploy with rer deploy for the same environment and private settings. To put back, redeploy v0.1.19 to the same environment."
+  "agentUpdateInstructions": "Move the checkout to v0.1.21, run pnpm install --frozen-lockfile and redeploy with rer deploy for the same environment and private settings. To put back, redeploy v0.1.20 to the same environment."
 }

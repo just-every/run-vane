@@ -34,12 +34,17 @@ import { experimentReport } from './experiment-stats'
 import { minorDigits } from './ecommerce'
 import { locationMetrics, metroPlaces, type LocationLevel } from './locations'
 import { metroNaming } from './metro-names'
-const columns='id,site_id,day,kind,path,source,campaign,consent,sample_rate,import_job',nativeColumns=columns+',consented_visitor'
+const occurrenceColumns=(path:string)=>`site_id,day,kind,${path},source,campaign,consent,sample_rate,import_job`
+const columns='id,'+occurrenceColumns('path')
 // Adapted from Mango insights/service.ts 7f27217b8ce03aeac9cf4eb3fa0c8eb7ebc28d3f:
 // repository facts remain separate from their interpretation and time window.
-export function createInsightsService(env:Env,value:Site,now=clock(),range?:{from:string|null,to:string|null,journey?:string|null,journeyMode?:string|null,period?:string|null,compare?:string|null,compareFrom?:string|null,compareTo?:string|null,weekdays?:string|null,interval?:string|null,metric?:string|null,group?:string|null,goal?:string|null,host?:string|null,hostOp?:string|null,filters?:string[],segment?:string|null,searchQuery?:string|null,searchProvider?:string|null,imported?:string|null},members?:string[]) {
+export function createInsightsService(env:Env,value:Site,now=clock(),range?:{from:string|null,to:string|null,journey?:string|null,journeyMode?:string|null,period?:string|null,compare?:string|null,compareFrom?:string|null,compareTo?:string|null,weekdays?:string|null,interval?:string|null,metric?:string|null,group?:string|null,goal?:string|null,host?:string|null,hostOp?:string|null,filters?:string[],segment?:string|null,searchQuery?:string|null,searchProvider?:string|null,imported?:string|null,pageHostnames?:boolean},members?:string[]) {
  // DASH-010: a report covers one site or a roll-up's member sites, bound as a JSON array of site IDs.
  const scope=JSON.stringify(members??[value.id]);
+ // DASH-013: keep the dashboard's page labels identical across aggregate cells,
+ // filtered events and the timed comparison. Imports have only their original path.
+ const pagePath=range?.pageHostnames&&value.config.origins?.length?"COALESCE(hostname,'')||path AS path":'path'
+ const nativeColumns='id,'+occurrenceColumns(pagePath)+',consented_visitor'
  // IMPORT-007: with imported data off (`imported=off`), imported events and source reports leave every figure, comparison and CSV table of this view.
  const importedOff=range?.imported==='off'
  // DASH-013: a Hostname filter narrows every query below; imported history has no hostname, so it leaves the set.
@@ -88,8 +93,7 @@ export function createInsightsService(env:Env,value:Site,now=clock(),range?:{fro
   // Whole-day occurrence cells describe everything admitted so far today. A
   // running comparison's historical cutoff still requires its timed raw set.
   // Import rows retain their reviewed visibility and one occurrence per row.
-  const occurrenceColumns='site_id,day,kind,path,source,campaign,consent,sample_rate,import_job';
-  const analytical=ev==='vane_events',aggregateSet=analytical?`(SELECT ${occurrenceColumns},occurrence_count FROM ${analyticsCellsSource()}${importedOff?'':` UNION ALL SELECT ${occurrenceColumns},1 AS occurrence_count FROM ${visibleImports('vane_import_events')}`})`:null;
+  const analytical=ev==='vane_events',aggregateSet=analytical?`(SELECT ${occurrenceColumns(pagePath)},occurrence_count FROM ${analyticsCellsSource()}${importedOff?'':` UNION ALL SELECT ${occurrenceColumns('path')},1 AS occurrence_count FROM ${visibleImports('vane_import_events')}`})`:null;
   const occurrencesNow=aggregateSet??`(SELECT *,1 AS occurrence_count FROM ${setNow})`,occurrencesThen=aggregateSet&&!cut?aggregateSet:`(SELECT *,1 AS occurrence_count FROM ${setThen})`;
   const seriesFor=(from:string,to:string,interval:Interval,set:string,events:string,revenue='NULL')=>events==='vane_events'&&interval!=='hour'?analyticsReportSeries(env,analyticalRange(from,to),interval,timeZone,revenue,!importedOff):timeSeries(env,scope,from,to,interval,timeZone,set,events,revenue);
   // COVERAGE-001: a partly tracked hour has no reliable conversion count. Each compared range uses its own real hours.

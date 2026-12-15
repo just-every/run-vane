@@ -107,7 +107,7 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
   const chatData=settings?{connections:(await chat.connections(env,selected.id)).map(({sealed_secret,created_by,...c})=>c),schedules:await chatDelivery.schedules(env,selected.id),log:await chatDelivery.deliveryLog(env,selected.id)}:undefined;
   const heat=selected&&asked==='heat'?await heatReport(env,actor!,{siteId:selected.id,path:url.searchParams.get('heatPath')??undefined,from:range.from??new Date(clock()-6*86400000).toISOString().slice(0,10),to:range.to??new Date(clock()+86400000).toISOString().slice(0,10),width:url.searchParams.has('heatWidth')?Number(url.searchParams.get('heatWidth')):undefined}):undefined;
   const askData=selected&&asked==='ask'?{setting:await askSetting(env,actor!,selected.id),result:extra.ask?.result}:undefined;
-  const report=selected&&!live?await createInsightsService(env,selected,clock(),range).list():undefined;
+  const report=selected&&!live?await createInsightsService(env,selected,clock(),{...range,pageHostnames:true}).list():undefined;
   const bingReport=selected&&!live?await bing.report(env,actor!,selected.id,report!.from,report!.to):undefined;
   const search=selected&&!live?await searchConsole.report(env,actor!,selected.id,report!.from,report!.to):undefined;
   const proxyConnections=settings&&actor!.role==='owner'?await listConnections(env,actor!,selected.id):undefined,proxyPlatform=url.searchParams.get('proxyPlatform')??'nextjs',setup=settings&&actor!.role==='owner'&&url.searchParams.get('proxyId')?await proxySetup(env,actor!,selected.id,url.searchParams.get('proxyId')!,proxyPlatform):undefined;
