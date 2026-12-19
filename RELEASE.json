@@ -1,8 +1,8 @@
 {
-  "version": "0.1.22",
-  "previousVersion": "0.1.21",
-  "publicReleaseNotes": "An agent can read a goal's number (qualified visits, signups, first usable result, exports) over a [from,to) UTC window through vane.stats.query goal=, with complete, partial, no_source, read_failed and denied told apart, as-of, rule revision, coverage, numerator/denominator and by-source.",
+  "version": "0.1.23",
+  "previousVersion": "0.1.22",
+  "publicReleaseNotes": "A site can mark its join links with data-vane-join. After Vane counts a page load, its script writes the visit's source onto those links as utm_source, utm_medium and utm_campaign, so the billing seed behind the join can count which source led to a paid join. Only counted visits are labelled; the label carries no identifier and nothing carries across days. The visitor privacy policy now says so.",
   "migrations": [],
   "breaking": false,
-  "agentUpdateInstructions": "Move the checkout to v0.1.22, run pnpm install --frozen-lockfile and redeploy with rer deploy for the same environment and private settings. To put back, redeploy v0.1.21 to the same environment."
+  "agentUpdateInstructions": "Move the checkout to v0.1.23, run pnpm install --frozen-lockfile and redeploy with rer deploy for the same environment and private settings. No migrations. To label joins, mark the site's join links with data-vane-join. To put back, redeploy v0.1.22 to the same environment."
 }

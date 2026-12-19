@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.23 — 2026-12-20
+
+- A site can mark its join links with data-vane-join. After Vane counts a page load, its script writes the visit's source onto those links as utm_source, utm_medium and utm_campaign, so the billing seed behind the join can count which source led to a paid join. Only counted visits are labelled; the label carries no identifier and nothing carries across days. The visitor privacy policy now says so.
+
 ## 0.1.22 — 2026-12-20
 
 - An agent can read a goal's number (qualified visits, signups, first usable result, exports) over a [from,to) UTC window through vane.stats.query goal=, with complete, partial, no_source, read_failed and denied told apart, as-of, rule revision, coverage, numerator/denominator and by-source.
