@@ -47,7 +47,7 @@ of every call and revoking an agent.
 | Tool | What it does | Class | Clauses |
 | --- | --- | --- | --- |
 | `vane.sites.list` | The sites the sponsor may open: id, name, origin, time zone and whether the first event has arrived | standard | TEAM-001, API-004 |
-| `vane.stats.query` | Totals and an optional breakdown for one site and range, exactly as the dashboard and the Stats API answer | standard | API-001, API-004 |
+| `vane.stats.query` | Totals and an optional breakdown for one site and range, exactly as the dashboard and the Stats API answer; with `goal`, that goal's outcome over a UTC window with its status, rule revision, coverage and numerator/denominator | standard | API-001, API-004 |
 | `vane.growth.brief` | The weekly growth brief for one site, as Settings shows it: up to five supported opportunities with figures and report links, or the evidence shortfall. The first call for a week saves it with its local change drafts; the sponsor must be the owner | standard | AGENT-006, API-004 |
 
 The first two only read; the brief saves only the derived brief and local drafts the owner reviews, and nothing is sent. A deactivated sponsor is refused. When the installation
@@ -76,6 +76,44 @@ promises not to store.
    visits start and end on a class page, propose testing a clearer booking link
    and measuring completed bookings. If the list is empty, report the evidence
    gap. The owner reviews any draft before acting.
+
+### Read a goal's outcome
+
+A manager's goal numbers come from goals the owner has approved in Settings:
+a page goal for qualified visits (for example `/pricing`, or a scroll goal), and
+an event goal for each product outcome the product sends once per completion
+through the Events API (`Signup`, `First usable result`, `Export completed`), each naming
+the page load it belongs to.
+Vane holds no identifiers, so the product decides what one completion is: send
+the event only when the registration, first saved result or export has
+completed, with an event `id` derived from the product's own record, so that a
+retried send is acknowledged and not counted again. A click, failure or retry the
+product does not send never counts.
+
+Call `vane.stats.query` with `site_id`, `goal` and `from`/`to` as UTC dates
+(`to` exclusive). The answer has:
+
+- `status`. `complete` means the window was fully covered, so `value: 0` is a real
+  zero. `partial` gives the counted value, and its `reasons` name what is
+  missing: `window_open`, `collection_started`, `rule_started`,
+  `rule_changed`, `rule_removed`, `history_erased`, `tracking_outage`, `sampled`,
+  `consent_required`, `imported_untimed` or `rule_history_unknown`.
+  `no_source` has no figure: `goal_not_configured`, `collection_not_started` or
+  `rule_after_window`. `read_failed` also has no figure: the read did not
+  finish.
+- `window`, `as_of`, and `coverage.counted`, the part of the window actually
+  counted.
+- `definition`: the `rule` and its `revision`, `since` and `until` from the
+  site's approval history, and `current_revision`. A window is counted under
+  the revision in effect at its end, from that revision's approval.
+- `value` and `numerator`, `denominator` (distinct visits with a page load in the
+  window) and `rate`. Page and scroll goals count distinct visits. Event goals
+  count each event ID once. `unit: "visits"` or `"events"` overrides this.
+- `by_source`: the value by traffic source. A visit counts once for each source it
+  converted from.
+
+A sponsor who may not open the site gets the `forbidden` refusal, with no
+figure.
 
 When the installation is set up through Run Edit Run's Business, the Business
 signs its policy and team with the installation's owner-claim key ring; team

@@ -243,7 +243,7 @@
       "executable": false
     },
     "docs/agents.md": {
-      "sha256": "bbf707f5e0dbb3f8fd7443be8fe80cdca77a6644f0474afc21b5fb6902a0cf5f",
+      "sha256": "5e9a8da0592cefa59ee52ebffd17faa98b3da70ae8da4b63d73f168c21ee25a5",
       "executable": false
     },
     "docs/approvals.md": {
@@ -3727,7 +3727,7 @@
       "executable": false
     },
     "src/vane/agent-door/index.ts": {
-      "sha256": "317fc69fe6e2f00f03bda24dfbc59f47d78c6f2e1071da0701fe67bb3ac06434",
+      "sha256": "b0fa0562483baa73850c84bcbb1df5f346fbfc3545f45bce007de3326d9a1750",
       "executable": false
     },
     "src/vane/agent-door/people.ts": {
@@ -3739,7 +3739,7 @@
       "executable": false
     },
     "src/vane/agent-door/tools.ts": {
-      "sha256": "7444d65e8b646cae19b5bdc6ad46803f73b992287e4688b0de1948765b51765f",
+      "sha256": "3575e028fcbe180a957a4d1250b7eafaf07bccd8d519c46798d114d81e729bf6",
       "executable": false
     },
     "src/vane/agent-fence.ts": {
@@ -4184,6 +4184,10 @@
     },
     "src/vane/github-releases.ts": {
       "sha256": "cbc48a6da5c605003bdb0fd99d08b8b8989c90187291394bb43a36044332a49e",
+      "executable": false
+    },
+    "src/vane/goal-outcome.ts": {
+      "sha256": "410caacac9fa1b97ef3d7912fc834f1f3af4a7d9319394c0fb31cf2456e601c7",
       "executable": false
     },
     "src/vane/goals.ts": {
@@ -5022,6 +5026,10 @@
       "sha256": "e313e915bf70484f4414d1075306a10311ee094f254c6095ba85c174f4e75624",
       "executable": false
     },
+    "tests/agent-door/business.mjs": {
+      "sha256": "d393e12f4dbdca56a917852ca1b8377e28a93a0ee78564a941b6d6015cc55b33",
+      "executable": false
+    },
     "tests/agent-door/fixtures.mjs": {
       "sha256": "1c108c20b69b11399759c7686d085f383f5cc1114b70e43553342e228fcba316",
       "executable": false
@@ -5168,6 +5176,10 @@
     },
     "tests/ga4.test.mjs": {
       "sha256": "059f0b1ff7d1ebd475a395ba70f637bdffcca7aefcfaa9395a5004c10f91f912",
+      "executable": false
+    },
+    "tests/goal-outcome.test.mjs": {
+      "sha256": "b09382f0989356504ef85ae655a02891705369c7fbca38d98c73e0fb59446ac2",
       "executable": false
     },
     "tests/gtm.test.mjs": {

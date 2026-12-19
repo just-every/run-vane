@@ -1,0 +1,93 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { installation } from './harness.mjs'
+import { businessRing, companyAgent } from './agent-door/business.mjs'
+
+const at = text => Date.parse(text)
+const codes = answer => answer.reasons?.map(reason => reason.code) ?? []
+const browser = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15'
+
+// A company agent reads a site's goal outcomes through its own door (/mcp, vane.stats.query with `goal`) over a
+// [from,to) UTC window: qualified visits, signups, first usable results and exports, each with status, as-of, rule
+// revision, coverage, numerator/denominator and sources. Synthetic traffic only; the Business is a local key ring.
+test('a company agent reads goal outcomes with an honest status over a UTC window', async () => {
+  const ring = await businessRing(), a = await installation({ vars: ring.vars })
+  try {
+    await a.clock(at('2026-03-01T09:00:00Z'))
+    const goals = { goals: { qualified: '/pricing' }, customGoals: { signup: { event: 'Signup', revenue: false, currency: 'USD' }, 'first-result': { event: 'First usable result', revenue: false, currency: 'USD' }, export: { event: 'Export completed', revenue: false, currency: 'USD' } } }
+    const site = { name: 'Fern Studio', origin: 'https://fern.example', paths: ['/', '/pricing'], consent: 'not-required', sampleRate: 100, retentionDays: 90, timeZone: 'UTC', ...goals }
+    const id = await a.addSite(site), other = await a.addSite({ name: 'Other', origin: 'https://other.example', paths: ['/'], goals: {} })
+    assert.equal((await a.form({ operation: 'team.invite', email: 'viewer@example.test', role: 'viewer', scope: 'selected', ['site_' + other]: 'on' }, a.owner)).status, 303)
+    await a.accept('viewer@example.test')
+    const call = await companyAgent(a, ring, { team: ['viewer@example.test'] })
+    const read = (goal, from, to) => call('vane.stats.query', { site_id: id, goal, from, to })
+
+    let answer = await read('signup', '2026-03-01', '2026-03-02')
+    assert.equal(answer.status, 'no_source'); assert.equal(answer.value, null); assert.deepEqual(codes(answer), ['collection_not_started'])
+
+    const load = async (when, visitor, path, source) => {
+      await a.clock(at(when))
+      const event = a.event(id, { path, source })
+      const response = await a.post('/api/vane/collect', event, '', { origin: site.origin, 'cf-connecting-ip': `203.0.113.${visitor}`, 'user-agent': browser })
+      assert.equal(response.status, 202, await response.clone().text())
+      return event.id
+    }
+    const happen = async (when, page, name, eventId = crypto.randomUUID()) => {
+      await a.clock(at(when))
+      return (await a.post('/api/vane/custom', { id: eventId, siteId: id, page, name, consent: 'not-required' }, '', { origin: site.origin })).status
+    }
+    await load('2026-03-02T10:00:00Z', 1, '/', 'search.example')
+    await load('2026-03-03T00:00:00.000Z', 1, '/pricing', 'search.example') // the window's first instant (the test clock then runs on): in
+    const second = await load('2026-03-03T00:05:00Z', 1, '/pricing', 'search.example') // same visit
+    const s1 = crypto.randomUUID()
+    assert.equal(await happen('2026-03-03T00:05:00Z', second, 'Signup', s1), 202)
+    assert.equal(await happen('2026-03-03T00:06:00Z', second, 'Signup', s1), 200) // the producer's retry: once
+    const b = await load('2026-03-04T12:00:00Z', 2, '/pricing', 'news.example')
+    assert.equal(await happen('2026-03-04T12:01:00Z', b, 'Signup'), 202)
+    const late = await load('2026-03-04T23:59:59Z', 2, '/', 'news.example') // a new visit, the window's last second
+    assert.equal(await happen('2026-03-04T23:59:59Z', late, 'First usable result'), 202)
+    const c = await load('2026-03-05T00:00:00.000Z', 3, '/pricing', 'search.example') // on `to`: out
+    assert.equal(await happen('2026-03-05T00:00:00.000Z', c, 'Signup'), 202)
+    await a.clock(at('2026-03-10T08:00:00Z'))
+
+    const qualified = await read('qualified', '2026-03-03', '2026-03-05')
+    assert.equal(qualified.status, 'complete', JSON.stringify(qualified))
+    assert.deepEqual({ window: qualified.window, as_of: qualified.as_of.slice(0, 16), value: qualified.value, numerator: qualified.numerator, denominator: qualified.denominator, unit: qualified.definition.unit, rule: qualified.definition.rule, revision: qualified.definition.revision, by_source: qualified.by_source },
+      { window: { from: '2026-03-03T00:00:00.000Z', to: '2026-03-05T00:00:00.000Z', time_zone: 'UTC', end: 'exclusive' }, as_of: '2026-03-10T08:00', value: 2, numerator: 2, denominator: 3, unit: 'visits', rule: { kind: 'page', path: '/pricing' }, revision: 1,
+        by_source: [{ source: 'news.example', value: 1 }, { source: 'search.example', value: 1 }] })
+    const signups = await read('signup', '2026-03-03', '2026-03-05')
+    assert.deepEqual([signups.status, signups.value, signups.definition.unit, signups.by_source], ['complete', 2, 'events', [{ source: 'news.example', value: 1 }, { source: 'search.example', value: 1 }]])
+    const first = await read('first-result', '2026-03-03', '2026-03-05')
+    assert.deepEqual([first.status, first.value], ['complete', 1])
+    const exports = await read('export', '2026-03-03', '2026-03-05')
+    assert.deepEqual([exports.status, exports.value, exports.numerator, exports.denominator, codes(exports)], ['complete', 0, 0, 3, []]) // a real zero
+
+    answer = await read('trial', '2026-03-03', '2026-03-05')
+    assert.deepEqual([answer.status, answer.value, codes(answer)], ['no_source', null, ['goal_not_configured']])
+    answer = await read('signup', '2026-03-01', '2026-03-03')
+    assert.deepEqual([answer.status, answer.value, codes(answer)], ['partial', 0, ['rule_started', 'collection_started']])
+    answer = await read('signup', '2026-03-03', '2026-03-12')
+    assert.deepEqual([answer.status, answer.value, codes(answer), answer.coverage.counted.to.slice(0, 16)], ['partial', 3, ['window_open'], '2026-03-10T08:00'])
+
+    // A new rule revision applies from its approval; the earlier window keeps the revision it was counted under.
+    const proposed = await a.post('/api/vane/commands', { command: 'site.configure', input: { ...site, siteId: id, customGoals: { ...goals.customGoals, signup: { event: 'Signup', revenue: false, currency: 'USD', props: { plan: 'pro' } } } } }, a.owner)
+    assert.equal(proposed.status, 201, await proposed.clone().text())
+    assert.equal((await a.form({ operation: 'proposal.approve', id: (await proposed.json()).id }, a.owner)).status, 303)
+    answer = await read('signup', '2026-03-03', '2026-03-05')
+    assert.deepEqual([answer.status, answer.value, answer.definition.revision, answer.definition.current_revision], ['complete', 2, 1, 2])
+    answer = await read('signup', '2026-03-09', '2026-03-11')
+    assert.deepEqual([answer.status, answer.definition.revision, answer.definition.since.slice(0, 16), codes(answer)], ['partial', 2, '2026-03-10T08:00', ['rule_changed', 'window_open']])
+
+    // A sponsor who may not open the site is refused, with no figure in the answer.
+    const denied = await call.as('viewer@example.test')('vane.stats.query', { site_id: id, goal: 'signup', from: '2026-03-03', to: '2026-03-05' })
+    assert.deepEqual([denied.isError, denied.error], [true, 'forbidden'])
+    assert.doesNotMatch(JSON.stringify(denied), /"value"|numerator|by_source/)
+
+    // A read that cannot finish says so and gives no number.
+    await a.inspectDb.prepare('ALTER TABLE vane_admission RENAME TO vane_admission_away').run()
+    answer = await read('signup', '2026-03-03', '2026-03-05')
+    assert.deepEqual([answer.status, answer.value, codes(answer)], ['read_failed', null, ['read_failed']])
+    await a.inspectDb.prepare('ALTER TABLE vane_admission_away RENAME TO vane_admission').run()
+    assert.equal((await read('signup', '2026-03-03', '2026-03-05')).status, 'complete')
+  } finally { await a.close() }
+})
