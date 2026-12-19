@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.25 — 2026-12-20
+
+Agents can filter goal counts by acquisition source and campaign, include visits with zero conversions, and read ordered funnels. With explicit consent, they can follow steps across visits and compare first and last non-direct credit for the same conversion. Agent refusals explain what happened and what to do next. The agent door honors Business token retirements.
+
+Apply additive migration 0133 before upgrading. To return to v0.1.24, keep the migration and block Business bearer access until all retired tokens expire.
+
 ## 0.1.24 — 2026-12-20
 
 - With MAIL_PROVIDER=rer, Vane reports each ended UTC hour's visits per site to the company's Run Edit Run Business as site.qualified_visit counts, so the company's agent and owner read visits among the company numbers. It counts each visit once, in the hour it started, as Vane's hourly chart does, and sends nothing about a visitor. A paused Business, a limit or a failed send keeps the hour and resends it with the same key. Adds migration 0132_vane_company_numbers.sql (additive).
