@@ -17,7 +17,7 @@ async function nativeSession(request:Request,env:Env,actor:Actor) {
 export async function begin(request:Request,env:Env,actor:Actor,siteId:string):Promise<Response> {
  const sessionHash=await nativeSession(request,env,actor);
  insist(request.method==='POST','method','POST required.',405);
- insist(new URL(request.url).origin===env.AUTH_ORIGIN&&request.headers.get('origin')===env.AUTH_ORIGIN&&request.headers.get('sec-fetch-site')!=='cross-site','origin','Same-origin approval is required.',403);
+ insist(new URL(request.url).origin===env.AUTH_ORIGIN&&request.headers.get('origin')===env.AUTH_ORIGIN&&request.headers.get('sec-fetch-site')!=='cross-site','origin',`Send this from ${env.AUTH_ORIGIN} in a signed-in browser; cross-site requests and agents are refused here.`,403);
  inScope(actor,siteId);await site(env,siteId);
  const {client_id}=credentials(env),state=Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join(''),redirectUri=env.AUTH_ORIGIN+CALLBACK_PATH;
  await env.DB.batch([

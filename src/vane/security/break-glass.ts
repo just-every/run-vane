@@ -20,7 +20,7 @@ export async function ownerBreakGlass(request:Request,env:Env,session:Session):P
  const verified=Boolean((await rows(env,'SELECT 1 FROM vane_second_step_sessions WHERE session_id=? AND operator_id=?',session.id,session.operator.id)).length)
  if(request.method==='GET')return securityPage({mode:'break-glass',factor:enrolled&&!verified})
  insist(request.method==='POST','method','Use POST.',405)
- insist(request.headers.get('origin')===env.AUTH_ORIGIN&&request.headers.get('sec-fetch-site')!=='cross-site','origin','Same-origin approval is required.',403)
+ insist(request.headers.get('origin')===env.AUTH_ORIGIN&&request.headers.get('sec-fetch-site')!=='cross-site','origin',`Send this from ${env.AUTH_ORIGIN} in a signed-in browser; cross-site requests and agents are refused here.`,403)
  const text=await request.text();insist(text.length<=4096,'size','The request is too large.',413)
  const input=(request.headers.get('content-type')??'').startsWith('application/json')?JSON.parse(text):Object.fromEntries(new URLSearchParams(text))
  insist(input.confirm==='disable-sso','confirmation','Confirm the identity-provider outage recovery.')

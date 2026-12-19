@@ -108,7 +108,7 @@ export async function verifyInstrumentationFix(env:Env,actor:Actor,p:any) {
  insist(fix,'fix','Choose a fix for this site.',404)
  if(fix.verified_at!==null)return {state:'verified',at:fix.verified_at}
  const proposal=(await rows<any>(env,"SELECT * FROM vane_proposals WHERE id=? AND state='approved'",fix.proposal_id))[0]
- insist(proposal,'approval','The owner must approve the prepared change before verification.',409)
+ insist(proposal,'approval',`Fix ${fix.id} is prepared and not approved yet (proposal ${fix.proposal_id}); verify it again once the owner approves that proposal in Settings.`,409)
  const payload=JSON.parse(proposal.payload_json)
  insist(payload.version+1===value.version,'stale','Settings changed after this approval. Investigate and prepare a fresh fix.',409)
  const stamp=await agentHistoryStamp(env,value.id)

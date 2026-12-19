@@ -45,7 +45,7 @@ export async function securityResponse(request:Request,env:Env,auth:OperatorAuth
    return securityPage({mode:'settings',owner:session.operator.role==='owner',enrolled:state.enrolled,policy:await securityPolicy(env),providers:session.operator.role==='owner'?(await auth.identitySettings(request)).idpSignIn:undefined,saml:Boolean(env.VANE_SAML_CONFIG),issuers:session.operator.role==='owner'?configuredScimIssuers(env):undefined,scim:session.operator.role==='owner'?await listScimCredentials(env):undefined})
   }
   insist(request.method==='POST','method','Use POST.',405)
-  insist(request.headers.get('origin')===env.AUTH_ORIGIN&&request.headers.get('sec-fetch-site')!=='cross-site','origin','Same-origin approval is required.',403)
+  insist(request.headers.get('origin')===env.AUTH_ORIGIN&&request.headers.get('sec-fetch-site')!=='cross-site','origin',`Send this from ${env.AUTH_ORIGIN} in a signed-in browser; cross-site requests and agents are refused here.`,403)
   const text=await request.text();insist(new TextEncoder().encode(text).length<=4096,'size','The request is too large.',413)
   const input:Record<string,unknown>=(request.headers.get('content-type')??'').startsWith('application/json')?JSON.parse(text):Object.fromEntries(new URLSearchParams(text))
   if(path==='/auth/security/scim/issue') {

@@ -85,7 +85,7 @@ export async function publishGitHubDraft(env:Env,actor:Actor,p:any) {
  const fix=(await rows<any>(env,'SELECT * FROM vane_instrumentation_fixes WHERE id=? AND site_id=?',String(p.fixId??''),value.id))[0],draft=(await rows<any>(env,'SELECT * FROM vane_instrumentation_prs WHERE fix_id=? AND site_id=?',String(p.fixId??''),value.id))[0]
  insist(fix&&draft&&draft.generation===c.generation,'github_draft','Prepare a fix against this current repository connection.',409)
  const proposal=(await rows<any>(env,"SELECT * FROM vane_proposals WHERE id=? AND state='approved'",fix.proposal_id))[0]
- insist(proposal&&JSON.parse(proposal.payload_json).version+1===value.version,'approval','The owner must approve this version-bound fix before opening a PR; stale settings require a new investigation.',409)
+ insist(proposal&&JSON.parse(proposal.payload_json).version+1===value.version,'approval',`Fix ${fix.id} has no owner approval for settings version ${value.version}. If settings changed after it was prepared, investigate again and prepare a fresh fix; publish once the owner approves it.`,409)
  if(draft.state==='blocked')throw new VaneError('github_preflight','This draft failed source preflight before any external write. Investigate and approve a fresh fix.',409)
  if(draft.state==='published')return {state:'published',url:draft.pr_url,head:draft.candidate_sha}
  const approval=JSON.parse(proposal.payload_json).instrumentationApproval,diffHash=JSON.parse(fix.draft_json).diffHash

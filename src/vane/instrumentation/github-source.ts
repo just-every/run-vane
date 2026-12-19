@@ -42,7 +42,7 @@ export async function sourceFile(call:SourceCall,root:string,file:string,tree:So
 
 export async function sourcePlan(env:Env,value:Site,call:SourceCall,root:string,head:string,mappings:Mapping[],changes:{page:string;before:string;after:string}[]):Promise<SourcePlan> {
  const files=[...new Set(changes.filter(x=>x.before==='No matching native script').map(x=>mappings.find(m=>m.path===x.page)?.file).filter((f):f is string=>Boolean(f)))].sort()
- insist(files.length>0,'github_template','Map missing-script pages to safe HTML templates; the owner must complete other source changes by hand.',409)
+ insist(files.length>0,'github_template',`No page missing the Vane tag (${changes.filter(x=>x.before==='No matching native script').map(x=>x.page).join(', ')||'none'}) is mapped to an HTML template, so Vane has no file it can edit. Map those pages to their templates and prepare again; a page without a template needs the tag added in its source by hand.`,409)
  files.forEach(templatePath)
  const baseTree=await sourceTree(call,root,head)
  const tree:SourceEdit[]=[],bindings:unknown[]=[],scriptUrls=await nativeScriptUrls(env,value)

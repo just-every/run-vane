@@ -120,7 +120,7 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
   const session=await operatorAuth(env).getSession(request);
   if(!session)return path.startsWith('/app')&&request.method==='GET'?redirect('/signin?'+new URLSearchParams({returnTo:resendReview?.returnTo??'/app'})):json({error:'authentication_required'},401);
   actor=await teamActor(env,session.operator);role(actor,['owner','admin','member']);
-  if(request.method==='POST')insist(request.headers.get('origin')===env.AUTH_ORIGIN&&request.headers.get('sec-fetch-site')!=='cross-site','origin','Same-origin approval is required.',403);
+  if(request.method==='POST')insist(request.headers.get('origin')===env.AUTH_ORIGIN&&request.headers.get('sec-fetch-site')!=='cross-site','origin',`Send this from ${env.AUTH_ORIGIN} in a signed-in browser; cross-site requests and agents are refused here.`,403);
   // TEAM-001: every door that names a site, by query, path or form, answers only for a site the person may open.
   const named=url.searchParams.get('siteId')??siteInPath;if(named)inScope(actor,named);
   if(request.method==='POST'&&path==='/app/agency/logo'){await uploadLogo(env,actor,request);return redirect('/app?section=agency&notice=Logo+uploaded.')}

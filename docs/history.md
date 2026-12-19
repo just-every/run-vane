@@ -242,5 +242,5 @@ separate reviewed documents; incomplete or changing source reports are refused.
 Credentials are encrypted in this installation and never archived. Disconnect
 removes local tokens first and asks Google to revoke the refresh token. Remote
 revocation failures are shown honestly. A refused refresh visibly stops further
-reads until the owner reconnects. Only fixed official Google endpoints receive
+reads until a person reconnects Google, a sign-in only they can do. Only fixed official Google endpoints receive
 credentials, property and dates; no collected Vane visitor records are sent.

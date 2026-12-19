@@ -61,8 +61,8 @@ promises not to store.
 ### Choose a growth action
 
 1. Call `vane.sites.list` and match the site's origin. If `awaitingFirstEvent` is
-   true, ask the owner or administrator to run **Settings → Verify installation**
-   on the page in question. `script_missing` means the check found no Vane tag
+   true, no visit is recorded yet. An owner or administrator runs **Settings →
+   Verify installation** on the page in question; re-read `vane.sites.list` after. `script_missing` means the check found no Vane tag
    there. `blocker_suspected` means the tag was found but no matching pageview
    arrived during the check. Neither result establishes how many people visited.
    Leave changes to the tag, CSP and consent settings to the owner.

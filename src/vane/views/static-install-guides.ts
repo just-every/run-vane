@@ -34,7 +34,7 @@ export const staticInstallLinks = `<p>Static site setup · ${hosts.map(host => `
 export function staticInstallGuides(data: ViewData, snippet: string): string {
   const verify = canPrepare(data.actor.role)
     ? 'Select <a href="#verify-installation">Verify installation</a>, then open the published page in another tab.'
-    : 'Ask an owner or administrator to verify the installation while you open the published page.'
+    : 'An owner or administrator runs Verify installation; open the published page in another tab while they do.'
   return panel('Static site setup', hosts.map(host => `<details>
     <summary>${host.name} setup</summary>
     <h3 id="install-${host.id}">Install Vane on ${host.name}</h3>
