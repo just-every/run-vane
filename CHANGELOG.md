@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.22 — 2026-12-20
+
+- An agent can read a goal's number (qualified visits, signups, first usable result, exports) over a [from,to) UTC window through vane.stats.query goal=, with complete, partial, no_source, read_failed and denied told apart, as-of, rule revision, coverage, numerator/denominator and by-source.
+
 ## 0.1.21 — 2026-12-15
 
 - On sites with multiple hostnames, the signed-in Pages table now separates pageviews by hostname and path in both periods. Imported history without a hostname keeps its original path.

@@ -1,8 +1,8 @@
 {
-  "version": "0.1.21",
-  "previousVersion": "0.1.20",
-  "publicReleaseNotes": "The dashboard Pages table now shows separate pageview counts for the same path on different hostnames, including the compared period.",
+  "version": "0.1.22",
+  "previousVersion": "0.1.21",
+  "publicReleaseNotes": "An agent can read a goal's number (qualified visits, signups, first usable result, exports) over a [from,to) UTC window through vane.stats.query goal=, with complete, partial, no_source, read_failed and denied told apart, as-of, rule revision, coverage, numerator/denominator and by-source.",
   "migrations": [],
   "breaking": false,
-  "agentUpdateInstructions": "Move the checkout to v0.1.21, run pnpm install --frozen-lockfile and redeploy with rer deploy for the same environment and private settings. To put back, redeploy v0.1.20 to the same environment."
+  "agentUpdateInstructions": "Move the checkout to v0.1.22, run pnpm install --frozen-lockfile and redeploy with rer deploy for the same environment and private settings. To put back, redeploy v0.1.21 to the same environment."
 }
