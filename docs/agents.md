@@ -58,6 +58,13 @@ questions (`AGENT-007`) stay on the dashboard and the key-authenticated
 `/api/v1/mcp`, because the door's audit would keep the question text that Vane
 promises not to store.
 
+A refused or held call answers `{code, message, next, ...fields}`: what happened
+and the call, field or person that moves it on. An unknown site id answers
+`site_missing` with next "call `vane.sites.list`"; a refused argument names it
+in `message`. The paired Business can retire one access token early with a
+signed command to `POST /api/rer/agent-access/revoke`; that token then answers
+`unauthenticated` while the agent's other tokens keep working.
+
 ### Choose a growth action
 
 1. Call `vane.sites.list` and match the site's origin. If `awaitingFirstEvent` is

@@ -714,6 +714,12 @@
       "name": "0132_vane_company_numbers.sql",
       "sha256": "47a2cb71acb1f177108b60d5e065d67beb0c48910a1117a6e9b3dd020491aab3",
       "sql": "-- The company's numbers on its Run Edit Run Business (MAIL_PROVIDER=rer). last_hour is each site's last ended UTC hour\n-- (milliseconds / 3600000) whose visits were counted; each counted hour waits in vane_number_events, keyed by the\n-- idempotency key it is always resent with, until the relay records it (201) or knows it (200).\nCREATE TABLE vane_number_hours(site_id TEXT PRIMARY KEY, last_hour INTEGER NOT NULL);\nCREATE TABLE vane_number_events(idempotency_key TEXT PRIMARY KEY, body TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','refused')), attempts INTEGER NOT NULL, next_at INTEGER NOT NULL, outcome TEXT, created_at INTEGER NOT NULL);\nCREATE INDEX vane_number_events_due ON vane_number_events(state,next_at);\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0133_agent_access_revocations.sql",
+      "sha256": "7f2df3cef0a5fe965b88a53c9a89787152f42ae1895d057062c9ef5b939674fe",
+      "sql": "CREATE TABLE IF NOT EXISTS agent_door_access_revocations (\n  issuer TEXT NOT NULL,\n  origin TEXT NOT NULL,\n  business TEXT NOT NULL,\n  installation_id TEXT NOT NULL,\n  token_id TEXT NOT NULL,\n  token_exp INTEGER NOT NULL,\n  PRIMARY KEY (issuer, origin, business, installation_id, token_id)\n);\nCREATE INDEX IF NOT EXISTS agent_door_access_revocations_expiry ON agent_door_access_revocations(token_exp);\n"
     }
   ],
   "compatibilityDate": "2026-09-08",

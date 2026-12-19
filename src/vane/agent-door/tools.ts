@@ -15,7 +15,7 @@ export const scopes = ['vane:read'] as const
 async function native<T>(call: () => Promise<T>): Promise<T> {
   try { return await call() }
   catch (error) {
-    if (error instanceof VaneError) throw new ToolRefusal(error.code, undefined, { status: error.status })
+    if (error instanceof VaneError) throw new ToolRefusal(error.code, error.message, { status: error.status })
     throw error
   }
 }

@@ -1,6 +1,7 @@
 import { createAgentDoor, type Trust } from '../../modules/agent-door/index.ts'
 import { createBusinessSettings } from '../../modules/business-settings/index.ts'
 import { runtimeBindings, type Bindings } from '../../auth.server'
+import { vaneAnswers } from './answers'
 import { vanePeople } from './people'
 import { vaneTools } from './tools'
 import { vaneTeam } from './team'
@@ -34,5 +35,5 @@ export async function agentResponse(request: Request, original: Bindings): Promi
   if (business) return business
   return createAgentDoor({ seed: 'vane', name: 'Vane', specialist: 'analytics analyst', instructions,
     db: env.DB, origin: env.AUTH_ORIGIN, trust: ring,
-    capabilities, people: vanePeople(env), tools: vaneTools(env), resources: [], notTools }).handle(request)
+    capabilities, people: vanePeople(env), tools: vaneTools(env), resources: [], notTools, answers: vaneAnswers }).handle(request)
 }

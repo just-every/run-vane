@@ -19,7 +19,7 @@ async function nativeActor(env: Bindings, id: string): Promise<Actor | null> {
 
 export async function doorActor(env: Bindings, person: Pick<Person, 'id'>): Promise<Actor> {
   const actor = await nativeActor(env, person.id)
-  if (!actor) throw new ToolRefusal('sponsor_unavailable')
+  if (!actor) throw new ToolRefusal('sponsor_unavailable', 'The person this agent acts for has no current Vane access: they are inactive, or this installation requires single sign-on or a second step they have not enrolled.')
   return actor
 }
 
