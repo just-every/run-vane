@@ -25,6 +25,7 @@ import { expireSalts } from './vane/visitors'
 import { expireKept } from './vane/segments'
 import { runExports } from './vane/warehouse'
 import { runWebhooks } from './vane/webhooks'
+import { runCompanyNumbers } from './vane/company-numbers'
 import { runReports, unsubscribeResponse } from './vane/email-reports'
 import { mailEventResponse } from './vane/mail-events'
 import { sync as syncSearchConsole } from './vane/search-console'
@@ -145,6 +146,8 @@ export default withDemo(withFirstRun<Bindings, ExportedHandler<Bindings>>({
     await runHealth(runtimeBindings(env), clock())
     await runTrackingPursuits(runtimeBindings(env), clock())
     await runFollowUps(runtimeBindings(env), clock())
+    // Each ended hour's visits to the company's Run Edit Run Business (MAIL_PROVIDER=rer only).
+    await runCompanyNumbers(runtimeBindings(env), clock())
     if(growth.status==='rejected')throw growth.reason
     } finally {
       const results=await sourceResult;const failed=results.find(r=>r.status==='rejected');if(failed?.status==='rejected')throw failed.reason;

@@ -115,6 +115,16 @@ Call `vane.stats.query` with `site_id`, `goal` and `from`/`to` as UTC dates
 A sponsor who may not open the site gets the `forbidden` refusal, with no
 figure.
 
+### Read visits as company numbers
+
+On a Run Edit Run Business (`MAIL_PROVIDER=rer`), Vane reports each ended UTC
+hour's visits per site to the Business with the relay key it already holds, so
+the company's number tools and the owner's Today show visits without a Vane
+call. Each visit counts once, in the hour of its first page load, as Vane's
+hourly chart counts it. An hour with no visits sends nothing; an hour the relay
+did not record (paused Business, limit, failure) is resent with the same key.
+For sources, pages and goals, read Vane itself.
+
 ### Carry a visit's source to the join
 
 Vane cannot tie a visit to a later payment: it holds no identifiers and a visit

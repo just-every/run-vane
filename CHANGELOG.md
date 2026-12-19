@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.24 — 2026-12-20
+
+- With MAIL_PROVIDER=rer, Vane reports each ended UTC hour's visits per site to the company's Run Edit Run Business as site.qualified_visit counts, so the company's agent and owner read visits among the company numbers. It counts each visit once, in the hour it started, as Vane's hourly chart does, and sends nothing about a visitor. A paused Business, a limit or a failed send keeps the hour and resends it with the same key. Adds migration 0132_vane_company_numbers.sql (additive).
+
 ## 0.1.23 — 2026-12-20
 
 - A site can mark its join links with data-vane-join. After Vane counts a page load, its script writes the visit's source onto those links as utm_source, utm_medium and utm_campaign, so the billing seed behind the join can count which source led to a paid join. Only counted visits are labelled; the label carries no identifier and nothing carries across days. The visitor privacy policy now says so.
