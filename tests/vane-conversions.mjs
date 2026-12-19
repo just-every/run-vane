@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { businessRing, companyAgent } from './agent-door/business.mjs'
 import { mkdir } from 'node:fs/promises'
 import { assert, readFile, createHash, createHmac, crc32, createRequire, installation, appsScript, fixture, unlinked, withApp, DESKTOP_CHROME, browse, movein } from './vane-helpers.mjs'
 
@@ -19,6 +20,107 @@ test('CONV-005 the funnel product → cart → checkout → purchase counts entr
  const link=html.match(/<a href="([^"]+)" aria-label="Journeys onward from \/cart">2<\/a>/)[1].replaceAll('&amp;','&');assert.match(link,/journey=%2Fcart/)
  assert.ok((await (await a.request(`/app/sites/${id}${link}`,owner)).text()).includes('passed through /cart'),'the drop-off opens the journeys through /cart')
 })
+test('CONV-005 a manager compares ordered signup steps and goal visits by entry device', async t => {
+ const ring = await businessRing(), a = await installation({vars:ring.vars})
+ t.after(() => a.close())
+ await a.clock(Date.parse('2026-03-01T12:00Z'))
+ const steps = ['/start','/details','/review','goal:signup']
+ const site_id = await a.addSite({paths:[], goals:{}, timeZone:'America/New_York', consentedVisitors:true,
+  excludeIps:'198.51.100.0/24', customGoals:{signup:{event:'Signup', revenue:false, currency:'USD'}},
+  funnels:[{name:'join', steps}]})
+ const origin = 'https://fern.example', mobile = 'Mozilla/5.0 (iPhone) Mobile/15E148 Safari/604.1'
+ const grant = () => ({id:crypto.randomUUID(), createdAt:Date.parse('2026-03-02T10:00Z')})
+ const first = grant(), returning = grant()
+ let time = Date.parse('2026-03-02T12:00Z')
+ const collect = (event, agent, ip) => a.post('/api/vane/collect',event,'',{origin,'user-agent':agent,'cf-connecting-ip':ip})
+ const sendSteps = async (n, agent, paths, consented, campaign='none') => {
+  const consent = consented ? 'granted' : 'not-required'
+  let page
+  for (const path of paths) {
+   await a.clock(time += 10000)
+   if (path === 'signup') {
+    const signup = {id:crypto.randomUUID(),siteId:site_id,page,name:'Signup',consent}
+    const send = () => a.post('/api/vane/custom',signup,'',{origin})
+    assert.equal((await send()).status,202)
+    assert.equal((await send()).status,200)
+   } else {
+    const event = a.event(site_id,{path,consent,consented,campaign,source:'direct'})
+    assert.equal((await collect(event,agent,'203.0.113.'+n)).status,202)
+    page = event.id
+   }
+  }
+ }
+ const complete = ['/start','/details','/review','signup']
+ // The first visit switches device and campaign before step one. Two actions, one completion.
+ await sendSteps(1,mobile,['/offer'],first,'winter')
+ await sendSteps(1,DESKTOP_CHROME,[...complete,'signup'],first)
+ await sendSteps(2,mobile,['/start','/details','signup','/review'])
+ for (let n=3;n<=7;n++) await sendSteps(n,mobile,['/start'])
+ for (let n=9;n<=11;n++) await sendSteps(n,DESKTOP_CHROME,complete)
+ await sendSteps(12,DESKTOP_CHROME,['/start','/details'],undefined,'winter')
+ await sendSteps(13,DESKTOP_CHROME,['/start'])
+ assert.equal((await collect(a.event(site_id,{path:'/start'}),mobile,'198.51.100.7')).status,403)
+ // Local midnight splits two visits only seconds apart. Only the linked series can finish.
+ time = Date.parse('2026-03-03T04:59:45Z')
+ await sendSteps(8,mobile,['/start'],returning)
+ await sendSteps(8,DESKTOP_CHROME,complete.slice(1),returning)
+ await a.clock(Date.parse('2026-03-04T12:00Z'))
+ await movein(a,site_id,{data:[{...fixture.data[0],urlPath:'/start',createdAt:'2026-03-01T12:00:00Z'}],count:1,page:1,pageSize:1})
+
+ const range = {site_id,from:'2026-03-01',to:'2026-03-04'}
+ const summary = async (filter='') => (await a.request(`/api/vane/summary?siteId=${site_id}&from=${range.from}&to=${range.to}&filter=${filter}`,{headers:{cookie:a.owner}})).json()
+ const all = await summary()
+ assert.deepEqual([all.unknownCoverage,all.exclusions],[1,[{reason:'excluded-ip',count:1}]])
+ const call = await companyAgent(a,ring)
+ const query = args => call('vane.stats.query',{...range,...args})
+ const funnel = {dimension:'funnel',steps}, goal = {goal:'signup',unit:'visits'}
+ const counts = f => f.steps.map(s => s.count)
+ const cases = [
+  {device:'mobile', ordered:[8,2,2,1], converted:2, visits:8, rate:0.25},
+  {device:'desktop', ordered:[5,4,3,3], converted:4, visits:6, rate:0.6667},
+ ]
+ assert.deepEqual((await query(funnel)).funnels.map(counts),[[13,6,5,4],[2,2,2,2]])
+ for (const {device,ordered,converted,visits,rate} of cases) {
+  const filters = ['device:is:'+device], report = await summary(filters[0])
+  const flow = await query({...funnel,filters}), outcome = await query({...goal,filters})
+  assert.deepEqual(flow.filters,filters)
+  assert.deepEqual(flow.funnels.map(f => f.unit),['visits','consented_visitors'])
+  assert.deepEqual(report.funnels[0].steps.map(s => s.visits),ordered)
+  assert.deepEqual(counts(flow.funnels[0]),ordered)
+  assert.deepEqual(counts(flow.funnels[1]),device === 'mobile' ? [2,2,2,2] : [0,0,0,0])
+  assert.deepEqual([report.converters,report.visits],[converted,visits])
+  assert.deepEqual([outcome.filters,outcome.numerator,outcome.denominator,outcome.rate],[filters,converted,visits,rate])
+  assert.equal(outcome.status,'partial')
+  assert.deepEqual(outcome.reasons.map(r => r.code),['rule_started','collection_started'])
+ }
+ const filters = ['device:is_not:desktop','utm_campaign:is:winter']
+ const events = await query({goal:'signup',filters,dimension:'consentedAttribution'})
+ assert.deepEqual([events.value,events.denominator,events.attribution.attributed_visits],[2,1,1])
+ assert.deepEqual(counts((await query({...funnel,filters})).funnels[0]),[1,1,1,1])
+ const empty = await query({...goal,filters:['device:is:tablet']})
+ assert.deepEqual([empty.value,empty.denominator,empty.rate],[0,0,null])
+ assert.equal((await query({...goal,filters:['device:is:phone']})).error,'filter')
+ assert.equal((await query({...funnel,filters:['device:contains:mob']})).error,'filter')
+ assert.equal((await query({...goal,dimension:'device',filters})).error,'dimension')
+ assert.equal((await query({...funnel,unit:'visits',filters})).error,'funnels')
+
+ // Reopen the saved funnel on a fresh Worker using the public archive and restore doors.
+ const archive = await a.archive()
+ await a.close()
+ const b = await installation({vars:ring.vars})
+ t.after(() => b.close())
+ await b.clock(Date.parse('2026-03-04T13:00Z'))
+ assert.equal((await b.post('/api/vane/restore',{archive},b.owner)).status,200)
+ const reopened = await companyAgent(b,ring)
+ for (const {device,ordered,converted,visits,rate} of cases) {
+  const args = {...range,filters:['device:is:'+device]}
+  const saved = await reopened('vane.stats.query',{...args,dimension:'funnel'})
+  const outcome = await reopened('vane.stats.query',{...args,...goal})
+  assert.deepEqual(saved.funnels.map(counts),[ordered])
+  assert.deepEqual([outcome.numerator,outcome.denominator,outcome.rate],[converted,visits,rate])
+ }
+})
+
 test('PERF-001 in a browser a page whose hero image arrives 3 seconds late reports an LCP p75 above 2.5 s on that page only, per page and device class, with no identifier in the report',async t=>{
  const a=await withApp(t),owner={headers:{cookie:a.owner}},id=await a.addSite({paths:[]}),{deflateSync,crc32}=await import('node:zlib'),{randomBytes}=await import('node:crypto')
  // A 160×120 noise PNG: high entropy, so Chrome counts it as a contentful image.

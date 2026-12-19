@@ -47,7 +47,7 @@ of every call and revoking an agent.
 | Tool | What it does | Class | Clauses |
 | --- | --- | --- | --- |
 | `vane.sites.list` | The sites the sponsor may open: id, name, origin, time zone and whether the first event has arrived | standard | TEAM-001, API-004 |
-| `vane.stats.query` | Totals and an optional breakdown for one site and range, exactly as the dashboard and the Stats API answer; with `goal`, that goal's outcome over a UTC window with its status, rule revision, coverage and numerator/denominator | standard | API-001, API-004 |
+| `vane.stats.query` | Totals and an optional breakdown for one site and range as shown on the dashboard, ordered funnels over site dates, or a goal outcome over UTC dates with status, rule revision, coverage and numerator/denominator | standard | API-001, API-004 |
 | `vane.growth.brief` | The weekly growth brief for one site, as Settings shows it: up to five supported opportunities with figures and report links, or the evidence shortfall. The first call for a week saves it with its local change drafts; the sponsor must be the owner | standard | AGENT-006, API-004 |
 
 The first two only read; the brief saves only the derived brief and local drafts the owner reviews, and nothing is sent. A deactivated sponsor is refused. When the installation
@@ -123,6 +123,45 @@ Call `vane.stats.query` with `site_id`, `goal` and `from`/`to` as UTC dates
 A sponsor who may not open the site gets the `forbidden` refusal, with no
 figure.
 
+### Compare signup abandonment by device
+
+Use the site ID from `vane.sites.list` and the approved `signup` goal. These
+four calls compare ordered progress and all signup visits on each device.
+
+```js
+const range = { site_id, from: "2026-03-01", to: "2026-03-04" }
+const steps = ["/start", "/details", "/review", "goal:signup"]
+for (const device of ["mobile", "desktop"]) {
+  const filters = [`device:is:${device}`]
+  const flow = await call("vane.stats.query", { ...range, filters, dimension: "funnel", steps })
+  const goal = await call("vane.stats.query", { ...range, filters, goal: "signup", unit: "visits" })
+}
+```
+
+Read the series with `unit: "visits"`. Each visit counts once at each step
+it reaches in order. In the synthetic example, the native report and agent agree.
+
+| Entry device | /start | /details | /review | Ordered signup | Lost before details | All signup visits / visits |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mobile | 8 | 2 | 2 | 1 | 6/8 (75%) | 2/8 |
+| Desktop | 5 | 4 | 3 | 3 | 1/5 (20%) | 4/6 |
+
+For each transition, divide the loss by the count at the preceding step.
+Overall funnel conversion uses the first step as its denominator. The separate
+goal rate uses all matching visits with a page load in the counted UTC window.
+Here one mobile signup came before review. One desktop visit began at details
+after local midnight. Both count as signup visits. Neither completed the
+ordered visit funnel. The goal reads are partial because the rule and
+collection started during the window. Check `status` and `reasons` before
+reporting. Funnels use site dates, goals use UTC, and both exclude `to`.
+
+Use `device:is` or `device:is_not` with `mobile`, `desktop` or `tablet`.
+The first page of the visit sets its device, even if step one comes later.
+For `consented_visitors`, the visit containing step one qualifies the sequence.
+A linked return can finish it on another device. Excluded requests have only
+site-wide reason counts. Imported activity with unknown coverage cannot be
+assigned to a visit. Neither can establish device-specific abandonment.
+
 ### Follow a campaign through a return visit
 
 Use the same scoped `vane.stats.query` tool. All end dates are exclusive.
@@ -145,9 +184,9 @@ await q({ goal: "signup", dimension: "consentedAttribution",
 ```
 
 **Which visits converted?** Goal filters apply to both the numerator and
-denominator. The four supported breakdowns and filters are `source`,
-`utm_campaign`, `utm_source` and `utm_medium`. Combine exact `is` and `is_not`
-filters with AND. A breakdown includes zero-conversion groups and uses null
+denominator. Goal breakdowns support `source`, `utm_campaign`, `utm_source`
+and `utm_medium`. Filter by any of these or by `device`. Combine exact `is`
+and `is_not` filters with AND. A breakdown includes zero-conversion groups and uses null
 for an absent tag. Direct traffic can include an untagged return. A direct
 completion can therefore coexist with zero completions on winter visits.
 

@@ -2,7 +2,7 @@ import type { Env, Site } from './core'
 import { refreshVisitFacts } from './analytics/visits'
 import { touch } from './analytics/visits/consented'
 import { dimension } from './analytics/visits/sql'
-import { acquisitionWhere, type Acquisition } from './acquisition'
+import { entryWhere, type Acquisition } from './acquisition'
 import { sourceNameSql } from './sources'
 import type { Filter } from './segments'
 import type { GoalUnit } from './goal-outcome'
@@ -32,7 +32,7 @@ const visits = `WITH goals AS (${occurrences('goal')}), pages AS (${occurrences(
     SELECT visit,SUM(hit) AS events,1-MIN(hit) AS base FROM members GROUP BY visit
   ), entries AS (
     SELECT m.*,f.site,?1 AS site_id,f.started AS at,h.consented_visitor,
-      ${(['source','campaign','utm_source','utm_medium'] as const).map(key => `${dimension(key, 'h')} AS ${key}`).join(',')}
+      ${(['source','campaign','utm_source','utm_medium','device'] as const).map(key => `${dimension(key, 'h')} AS ${key}`).join(',')}
     FROM counts m LEFT JOIN vane_visit_facts f ON f.visit=m.visit
     LEFT JOIN vane_raw_occurrences e ON e.raw_id=f.first_raw
     LEFT JOIN vane_raw_groups g ON g.group_id=e.group_id
@@ -59,7 +59,7 @@ export async function goalCounts(env: Env, value: Site, name: string, window: {s
   const { start, end, from, to } = window
   const first = date(start - DAY), last = date(end + DAY)
   const bounds = [value.id, first, last, name]
-  const where = acquisitionWhere(value, filters, 'a')
+  const where = entryWhere(value, filters, 'a')
   const cohort = `${visits}, eligible AS (SELECT * FROM entries a WHERE ${filters.length ? 'a.visit IS NOT NULL AND' : ''} ${where.sql})`
   const args = [...bounds, start, end, ...where.params]
   const attribution = field === 'consentedAttribution'

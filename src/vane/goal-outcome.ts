@@ -2,7 +2,7 @@ import { insist, rows, site, type Config, type Env, type Site } from './core'
 import { clock } from './clock'
 import { localMidnight } from './periods'
 import { goalCounts, type GoalDimension } from './goal-counts'
-import { acquisitionFields, acquisitionFilters } from './acquisition'
+import { acquisitionFields, entryFilters } from './acquisition'
 import { encodeFilter } from './segments'
 import { visitTimeout } from './definitions'
 import { trackingOutagesFor } from './tracking-outages'
@@ -59,9 +59,9 @@ function windowOf(args: { from?: unknown, to?: unknown }) {
 export async function goalOutcome(env: Env, args: { site_id: string, goal: string, from?: unknown, to?: unknown, unit?: unknown, filters?: unknown, dimension?: unknown }) {
   const value = await site(env, args.site_id), name = args.goal, { from, to } = windowOf(args), now = clock()
   insist(args.unit === undefined || args.unit === 'visits' || args.unit === 'events', 'unit', 'Count visits or events.')
-  const filters = acquisitionFilters(args.filters)
+  const filters = entryFilters(args.filters)
   insist(args.dimension === undefined || args.dimension === 'consentedAttribution' || acquisitionFields.some(d => d === args.dimension),
-    'dimension', 'With goal use source, utm_campaign, utm_source, utm_medium or consentedAttribution.')
+    'dimension', 'With goal use source, utm_campaign, utm_source, utm_medium or consentedAttribution. Filter by device with device:is:mobile or device:is:desktop.')
   const dimension = args.dimension as GoalDimension | undefined
   const rule = goalRule(value.config, name)
   const head = { site_id: value.id, goal: name, filters: filters.map(encodeFilter), ...(dimension ? { dimension } : {}), window: { from: iso(from), to: iso(to), time_zone: 'UTC', end: 'exclusive' }, as_of: iso(now) }
@@ -70,8 +70,8 @@ export async function goalOutcome(env: Env, args: { site_id: string, goal: strin
   const definition = { rule, unit, counts: unit === 'visits'
     ? 'Distinct visits with at least one page load or event meeting the rule inside the window.'
     : 'Each accepted event meeting the rule inside the window, once per event ID; a repeated send of the same ID is acknowledged and not counted again. Vane cannot see clicks, failures or retries the producer does not send; the producer decides what one completion is.',
-    denominator: 'Distinct visits with a page load inside the window. Event rate is actions per visit and may exceed one.',
-    acquisition: 'Filters and source credit use the first page of the visit. Visits end at local midnight or after the configured inactivity gap.',
+    denominator: 'Distinct visits matching all filters with a page load in the counted UTC window, whether or not they entered a funnel. Event rate is actions per visit and may exceed one.',
+    acquisition: 'Device and acquisition filters apply to both counts using the first page of the visit, which also sets source credit. Visits end at local midnight or after the configured inactivity gap.',
     site_time_zone: value.config.timeZone ?? 'UTC', current_timeout_minutes: visitTimeout(value.config) }
   const reasons: { code: string, detail: string }[] = []
   try {
