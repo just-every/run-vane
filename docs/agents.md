@@ -115,6 +115,32 @@ Call `vane.stats.query` with `site_id`, `goal` and `from`/`to` as UTC dates
 A sponsor who may not open the site gets the `forbidden` refusal, with no
 figure.
 
+### Carry a visit's source to the join
+
+Vane cannot tie a visit to a later payment: it holds no identifiers and a visit
+ends at midnight. To learn which source led to a paid join, mark the site's join
+links (a checkout, a billing seed's payment link, the product's signup page) with
+`data-vane-join`:
+
+```html
+<a data-vane-join href="https://billing.example/pay-links/team">Start your team</a>
+```
+
+After Vane counts a page load, the script writes the visit's source onto those
+links as `utm_source`, `utm_medium` and `utm_campaign`: the values of the visit's
+first page load, with the source named as the `source` breakdown names it
+(`direct` when there was none). Every visitor from that source gets the same label, so the link carries no
+identifier. A link that already names its own `utm_source` keeps it. Nothing is
+written when Vane did not count the visit (no consent, Do Not Track, Global
+Privacy Control, sampled out, excluded), and a consent withdrawal on the page
+restores the original links. A visit on another day writes that day's source.
+
+The signup or billing seed reads the `utm_*` values back at signup and counts
+joins and first paid starts by that label (Nectar: `nectar.billing.summary`
+with `paid_starts` or `paid_conversion`, `bySource`). Read visits by source here
+with `vane.stats.query` (`dimension: "source"`) over the same dates to put
+the two side by side.
+
 When the installation is set up through Run Edit Run's Business, the Business
 signs its policy and team with the installation's owner-claim key ring; team
 members bind to existing Vane people and the Business can stop or pause every
