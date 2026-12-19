@@ -91,7 +91,7 @@ a page goal for qualified visits (for example `/pricing`, or a scroll goal), and
 an event goal for each product outcome the product sends once per completion
 through the Events API (`Signup`, `First usable result`, `Export completed`), each naming
 the page load it belongs to.
-Vane holds no identifiers, so the product decides what one completion is: send
+The product decides what one completion is. Send
 the event only when the registration, first saved result or export has
 completed, with an event `id` derived from the product's own record, so that a
 retried send is acknowledged and not counted again. A click, failure or retry the
@@ -116,11 +116,63 @@ Call `vane.stats.query` with `site_id`, `goal` and `from`/`to` as UTC dates
 - `value` and `numerator`, `denominator` (distinct visits with a page load in the
   window) and `rate`. Page and scroll goals count distinct visits. Event goals
   count each event ID once. `unit: "visits"` or `"events"` overrides this.
-- `by_source`: the value by traffic source. A visit counts once for each source it
-  converted from.
+- `by_source` groups the numerator by the first page of the visit, using
+  the site's source names. An event rate is actions per visit. Two signups
+  in one visit count twice as events and once with `unit: "visits"`.
 
 A sponsor who may not open the site gets the `forbidden` refusal, with no
 figure.
+
+### Follow a campaign through a return visit
+
+Use the same scoped `vane.stats.query` tool. All end dates are exclusive.
+Replace the example dates and labels with public campaign labels for this site.
+Never put customer details, credentials or tracking IDs in the arguments.
+
+```js
+const q = args => call("vane.stats.query", {
+  site_id, from: "2026-12-12", to: "2026-12-14", ...args
+})
+const filters = ["source:is:newsletter", "utm_campaign:is:winter"]
+await q({ dimension: "source", filters })
+await q({ goal: "signup", filters })
+await q({ goal: "signup", dimension: "utm_campaign" })
+await q({ goal: "signup", filters: ["source:is:direct"], unit: "visits" })
+await q({ dimension: "funnel", filters,
+  steps: ["/offer", "/pricing", "/start", "goal:signup"] })
+await q({ goal: "signup", dimension: "consentedAttribution",
+  from: "2026-12-13", attribution_window: "retained" })
+```
+
+**Which visits converted?** Goal filters apply to both the numerator and
+denominator. The four supported breakdowns and filters are `source`,
+`utm_campaign`, `utm_source` and `utm_medium`. Combine exact `is` and `is_not`
+filters with AND. A breakdown includes zero-conversion groups and uses null
+for an absent tag. Direct traffic can include an untagged return. A direct
+completion can therefore coexist with zero completions on winter visits.
+
+**Which steps happened in order?** Funnels use site dates like ordinary
+statistics. Supply two to eight steps to read both visits and explicitly
+consented visitors, or omit steps to read the saved funnels. Filters select the
+visit containing the first step. Subsequent steps can happen on a direct return
+in the consented series. Each series counts an entrant once per step. The
+visit timeout in force on each local day and local midnight end ordinary
+visits. Moving the start date past the arrival removes the earlier steps.
+Funnel counts reflect recorded steps and the goal rules at collection.
+Use the separate UTC goal read for rule revision and coverage.
+
+**Which earlier sources get credit?** The attribution read selects the same
+UTC goal window and converting visits as the goal query. It looks back through
+retained, explicitly linked pages of this site up to each converting visit's
+entry, including earlier dates. Its only supported window is `retained`.
+The current grant lifetime limits linkage. The available history may be shorter.
+Deletion, expiry and withdrawal can cut the available history short.
+Each eligible visit earns one credit per model, even with several events.
+First touch uses the earliest page. Last non-direct uses the latest non-direct
+page or direct if absent. These rows show the recorded source and tags.
+Do not sum the models. Check `enabled` and `unattributed_visits` before
+reporting them. A cookie-free completion still counts on its own visit.
+These aggregates establish neither personal identity nor causal lift.
 
 ### Read visits as company numbers
 

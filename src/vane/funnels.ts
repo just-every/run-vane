@@ -19,9 +19,9 @@ const eventStep=(step:string)=>{const m=step.match(/^event:([^[]+)(?:\[([^=]+)=(
 const matches=(step:string,load:Load)=>{if(step.startsWith('event:')){const e=eventStep(step);return load.custom.some(c=>c.name===e.name&&(e.key===undefined||c.props[e.key]===e.value))}return step.startsWith('goal:')?load.goals.includes(step.slice(5)):!load.event&&goalApplies(step,load.hostname,load.path)}
 const median=(xs:number[])=>{if(!xs.length)return null;const s=[...xs].sort((a,b)=>a-b),m=s.length>>1;return Math.round((s.length%2?s[m]!:(s[m-1]!+s[m]!)/2)/1000)}
 const share=(part:number,whole:number)=>whole?Math.round(part/whole*1000)/10:null
-function walk(funnel:Funnel,all:Load[][]) {
+export function walk(funnel:Funnel,all:Load[][]) {
  const reached=funnel.steps.map(()=>0),gaps:number[][]=funnel.steps.map(()=>[]),pages=funnel.steps.map(()=>new Map<string,number>())
- for(const loads of all){let index=-1,previous=0;for(const [k,step] of funnel.steps.entries()){const i=loads.findIndex((load,j)=>j>index&&matches(step,load));if(i<0)break;reached[k]!++;if(k)gaps[k]!.push(loads[i]!.at-previous);pages[k]!.set(loads[i]!.path,(pages[k]!.get(loads[i]!.path)??0)+1);index=i;previous=loads[i]!.at}}
+ for(const loads of all){let index=-1,previous=0;for(const [k,step] of funnel.steps.entries()){const i=loads.findIndex((load,j)=>j>index&&(k>0||load.eligible!==false)&&matches(step,load));if(i<0)break;reached[k]!++;if(k)gaps[k]!.push(loads[i]!.at-previous);pages[k]!.set(loads[i]!.path,(pages[k]!.get(loads[i]!.path)??0)+1);index=i;previous=loads[i]!.at}}
  return {reached,gaps,pages}
 }
 export async function funnelReport(env:Env,scope:string,range:{from:string,to:string},compared:{from:string,to:string},events:string,funnels:Funnel[],comparedEvents=events) {

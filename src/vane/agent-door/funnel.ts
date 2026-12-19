@@ -1,0 +1,44 @@
+import { insist, site, type Env } from '../core'
+import { clock } from '../clock'
+import { acquisitionFilters, acquisitionWhere } from '../acquisition'
+import { visitTimeout } from '../definitions'
+import { funnelLoads } from '../funnel-loads'
+import { cleanFunnels, walk } from '../funnels'
+import { localMidnight } from '../periods'
+import { encodeFilter } from '../segments'
+
+// Run an ordered question without changing the site's saved funnels. Return only
+// aggregate step counts, never the load keys, example paths or event properties.
+export async function queryFunnel(env: Env, args: Record<string, unknown>) {
+  const value = await site(env, String(args.site_id)), config = value.config
+  const { from, to } = args
+  const valid = (s: unknown): s is string => typeof s === 'string' && Number.isFinite(Date.parse(s)) && new Date(s).toISOString().startsWith(s)
+  insist(valid(from) && valid(to) && from < to && Date.parse(to) - Date.parse(from) <= 366 * 86400000,
+    'window', 'A funnel needs from and to as site dates, up to 366 days, to exclusive.')
+  const filters = acquisitionFilters(args.filters)
+  const entry = acquisitionWhere(value, filters, 'q')
+  const goals = [config.goals, config.scrollGoals, config.customGoals].flatMap(g => Object.keys(g ?? {}))
+  const funnels = args.steps ? cleanFunnels([
+    { name: 'visit', steps: args.steps }, { name: 'across', steps: args.steps, crossVisit: true },
+  ], goals) : config.funnels ?? []
+  insist(funnels.length, 'funnels', 'There are no saved funnels. Supply steps, for example ["/offer","/start","goal:signup"].')
+  const scope = JSON.stringify([value.id]), zone = config.timeZone ?? 'UTC', now = clock()
+  const start = localMidnight(from, zone), end = localMidnight(to, zone)
+  const read = async (cross: boolean) => {
+    if (!funnels.some(f => !!f.crossVisit === cross) || (cross && !config.consentedVisitors)) return []
+    const sequences = await funnelLoads(env, scope, from, to, 'vane_events', cross, entry)
+    return sequences.map(loads => loads.filter(l => l.at >= start && l.at < end && l.at <= now))
+  }
+  const [visits, linked] = await Promise.all([read(false), read(true)])
+  return {
+    site_id: value.id, dimension: 'funnel', filters: filters.map(encodeFilter),
+    window: { from, to, time_zone: zone, end: 'exclusive', open: now < end }, as_of: new Date(now).toISOString(),
+    current_timeout_minutes: visitTimeout(config), consented_visitors_enabled: !!config.consentedVisitors,
+    definition: 'Filters qualify the visit containing step one. Later steps must occur in order inside the range. Visits end at local midnight or after inactivity. Only explicit consent links visits. Counts reflect recorded steps under the rules at collection.',
+    funnels: funnels.map(f => {
+      const { reached } = walk(f, f.crossVisit ? linked : visits)
+      return { name: f.name, unit: f.crossVisit ? 'consented_visitors' : 'visits',
+        steps: f.steps.map((label, i) => ({ step: i + 1, label, count: reached[i] })) }
+    }),
+  }
+}

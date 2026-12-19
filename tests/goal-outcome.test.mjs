@@ -91,3 +91,37 @@ test('a company agent reads goal outcomes with an honest status over a UTC windo
     assert.equal((await read('signup', '2026-03-03', '2026-03-05')).status, 'complete')
   } finally { await a.close() }
 })
+
+test('a company agent separates entry campaigns, consented return steps and completed actions', async t => {
+  const ring = await businessRing(), a = await installation({ vars: ring.vars })
+  t.after(() => a.close())
+  await a.clock(at('2026-03-01T12:00Z'))
+  const site_id = await a.addSite({ paths: [], goals: {}, consentedVisitors: true, timeZone: 'UTC',
+    customGoals: { signup: { event: 'Signup', currency: 'USD', revenue: false } } })
+  const call = await companyAgent(a, ring)
+  const query = args => call('vane.stats.query', { site_id, from: '2026-03-02', to: '2026-03-04', ...args })
+  const consented = { id: crypto.randomUUID(), createdAt: at('2026-03-02T21:00Z') }
+  const load = async (time, path, extra = {}) => {
+    await a.clock(at(time))
+    const event = a.event(site_id, { path, consented, consent: 'granted', source: 'direct', campaign: 'none', ...extra })
+    assert.equal((await a.collect(event)).status, 202)
+    return event.id
+  }
+  await load('2026-03-02T23:10Z', '/offer', { utm: { source: 'newsletter' }, campaign: 'winter' })
+  await load('2026-03-02T23:15Z', '/pricing')
+  await load('2026-03-02T23:50Z', '/review', { utm: { source: 'partner' }, campaign: 'review' })
+  const page = await load('2026-03-03T00:02Z', '/start')
+  const signup = id => a.post('/api/vane/custom', { id, siteId: site_id, page, name: 'Signup', consent: 'granted' }, '', { origin: 'https://fern.example' })
+  const id = crypto.randomUUID()
+  for (const [key, status] of [[id, 202], [id, 200], [crypto.randomUUID(), 202]]) assert.equal((await signup(key)).status, status)
+  await load('2026-03-03T01:00Z', '/start', { consented: undefined, consent: 'not-required' })
+  await a.clock(at('2026-03-04T08:00Z'))
+  const goal = 'signup', filters = ['utm_campaign:is:winter']
+  const winter = await query({ goal, filters }), direct = await query({ goal, filters: ['source:is:direct'] })
+  assert.deepEqual([winter.value, winter.denominator, winter.by_source, direct.value, direct.denominator], [0, 1, [], 2, 2])
+  const credit = await query({ goal, from: '2026-03-03', dimension: 'consentedAttribution' })
+  assert.deepEqual(credit.attribution.rows.map(r => [r.source, r.utm_campaign, r.conversions]), [['newsletter', 'winter', 1], ['partner', 'review', 1]])
+  const flow = await query({ dimension: 'funnel', steps: ['/offer', '/pricing', '/start', 'goal:signup'], filters })
+  assert.deepEqual(flow.funnels.map(f => f.steps.map(s => s.count)), [[1, 1, 0, 0], [1, 1, 1, 1]])
+  assert.ok((await query({ goal, dimension: 'page' })).isError)
+})

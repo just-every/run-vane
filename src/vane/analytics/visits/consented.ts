@@ -23,9 +23,12 @@ const entryJoin = `CROSS JOIN vane_visit_facts f ON f.site=c.site AND f.day=c.da
 // Each context contributes at most one physical candidate. Select its timestamp
 // through the context/time index, then order only that bucket's decoded logical
 // IDs, preserving canonical UUID and historical text ordering across storage classes.
-function touch(last: boolean) {
+export function touch(last: boolean, withCampaign = false) {
+ const fields = withCampaign
+  ? `json_array(${dimension('source', 'h')},NULLIF(${dimension('campaign', 'h')},'none'),${dimension('utm_medium', 'h')})`
+  : dimension('source', 'h')
  const direction = last ? 'DESC' : 'ASC'
- return `(SELECT ${dimension('source', 'h')} FROM vane_raw_contexts h
+ return `(SELECT ${fields} FROM vane_raw_contexts h
  CROSS JOIN vane_raw_occurrences he ON he.raw_id=(
   SELECT candidate.raw_id FROM vane_raw_groups chosen
   CROSS JOIN vane_raw_occurrences candidate ON candidate.group_id=chosen.group_id
