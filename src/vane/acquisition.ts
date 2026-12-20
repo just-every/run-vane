@@ -1,18 +1,23 @@
 import { insist, type Site } from './core'
 import { dimensionOf, parseFilters, type Filter } from './segments'
-import { keptValue, redactPath } from './paths'
+import { keptValue, redactPath, storedPath } from './paths'
 import { sourceNameSql } from './sources'
 
 export const acquisitionFields = ['source', 'utm_campaign', 'utm_source', 'utm_medium'] as const
 export type Acquisition = typeof acquisitionFields[number]
 
-export function entryFilters(input: unknown) {
+export function entryFilters(value: Site, input: unknown) {
   const filters = parseFilters(input)
   insist(!Array.isArray(input) || input.every(s => String(s).trim()), 'filter', 'Remove empty filters.')
   for (const f of filters) {
-    insist((f.dimension === 'device' || acquisitionFields.some(name => name === f.dimension)) && (f.op === 'is' || f.op === 'is_not'),
-      'filter', 'Use device, source, utm_campaign, utm_source or utm_medium with is or is_not, for example device:is:mobile.')
-    if (f.dimension === 'device') {
+    insist((f.dimension === 'entry' || f.dimension === 'device' || acquisitionFields.some(name => name === f.dimension)) && (f.op === 'is' || f.op === 'is_not'),
+      'filter', 'Use entry, device, source, utm_campaign, utm_source or utm_medium with is or is_not, for example entry:is:/offer.')
+    if (f.dimension === 'entry') {
+      // Collection stops at the first rewrite. A public output may itself match another rule.
+      const publicOutput = value.config.rewrites?.some(rule => rule.to === f.value) && redactPath(f.value) === f.value
+      insist(/^\/[A-Za-z0-9_./:-]*$/.test(f.value) && !f.value.includes('//') && !f.value.split('/').some(s => s === '.' || s === '..')
+        && (publicOutput || storedPath(value.config, f.value) === f.value), 'filter', 'Use an exact public entry path as stored, without a host, query, fragment or wildcard.')
+    } else if (f.dimension === 'device') {
       insist(['mobile', 'desktop', 'tablet'].includes(f.value), 'filter', 'Use mobile, desktop or tablet for device.')
     } else insist(keptValue(f.value) === f.value && redactPath(f.value) === f.value, 'filter', 'Use a public acquisition label of up to 100 characters.')
   }

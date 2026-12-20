@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.27 — 2026-12-20
+
+Agents can filter ordered funnels and goal rates by the first page of a visit with entry:is or entry:is_not. Use the public path stored after the first matching rewrite. Funnels use site dates and the visit containing step one. Goals use UTC dates and apply the filter to both counts.
+
+No new migration is required. Remove entry filters from agent goal and funnel queries before returning to v0.1.26. Retain visits, goals, consent settings and access revocations. Keep the same stores, migrations and migration ledger.
+
 ## 0.1.26 — 2026-12-20
 
 Agents can filter ordered funnels and goal rates by the device on the first page of a visit, together with source and campaign. Funnels use site dates and the visit containing the first step. Goals use UTC dates and count all matching visits in the denominator.

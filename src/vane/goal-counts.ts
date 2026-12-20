@@ -32,7 +32,7 @@ const visits = `WITH goals AS (${occurrences('goal')}), pages AS (${occurrences(
     SELECT visit,SUM(hit) AS events,1-MIN(hit) AS base FROM members GROUP BY visit
   ), entries AS (
     SELECT m.*,f.site,?1 AS site_id,f.started AS at,h.consented_visitor,
-      ${(['source','campaign','utm_source','utm_medium','device'] as const).map(key => `${dimension(key, 'h')} AS ${key}`).join(',')}
+      ${(['path','source','campaign','utm_source','utm_medium','device'] as const).map(key => `${dimension(key, 'h')} AS ${key}`).join(',')}
     FROM counts m LEFT JOIN vane_visit_facts f ON f.visit=m.visit
     LEFT JOIN vane_raw_occurrences e ON e.raw_id=f.first_raw
     LEFT JOIN vane_raw_groups g ON g.group_id=e.group_id
