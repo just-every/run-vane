@@ -1,6 +1,7 @@
 import { clock } from '../clock'
 import { allow, inScope, insist, site, statement, type Actor, type Env, type Site } from '../core'
-import { redactPath, REFERRER_HOST } from '../paths'
+import { publicPath, REFERRER_HOST } from '../paths'
+import { bingPages } from '../bing/pages'
 import { retentionCutoff } from '../retention'
 import { localDay } from '../visitors'
 import { dates, DAY, oldestDate, publicationStatus, shift, sourceToday, storedRange } from './dates'
@@ -10,11 +11,6 @@ const limit = 20
 interface Counts { clicks: number; impressions: number; position: number }
 type Day = SourceDay & Counts
 type Page = Counts & { page: string; path: string; period: string; observed: string; rank: number }
-
-function publicPath(path: string) {
-  return /^\/[A-Za-z0-9_./:-]{0,199}$/.test(path) && redactPath(path) === path &&
-    !path.includes('//') && !path.split('/').some(segment => segment === '.' || segment === '..')
-}
 
 // Only return canonical, site-bound labels. Recheck even historical and restored data.
 function validProperty(property: string, origins: string[]) {
@@ -86,15 +82,18 @@ async function evidence(env: Env, value: Site, previous: Range, current: Range, 
   }
 }
 
-export async function searchPages(env: Env, actor: Actor, siteId: string, from: string, to: string) {
+export async function searchPages(env: Env, actor: Actor, siteId: string, from: string, to: string, source: unknown = 'google') {
   allow(actor, 'analyst')
   inScope(actor, siteId)
   const value = await site(env, siteId)
-  const now = clock(), today = sourceToday(now)
+  const now = clock()
+  const cutoff = retentionCutoff(value.config, localDay(now, value.config.timeZone ?? 'UTC')) ?? '0000-01-01'
+  if (source === 'bing') return bingPages(env, value, from, to, now, cutoff)
+  insist(source === 'google', 'invalid_arguments', 'Choose google or bing.')
+  const today = sourceToday(now)
   const current = storedRange(from, to), length = (Date.parse(to) - Date.parse(from)) / DAY
   insist(from >= '0001-01-01' && length <= 31 && to <= shift(today, 1), 'search_range', 'Choose 1–31 Pacific days through today, with an exclusive end.')
   const previous = { from: shift(from, -length), to: from }
-  const cutoff = retentionCutoff(value.config, localDay(now, value.config.timeZone ?? 'UTC')) ?? '0000-01-01'
   const { connection, erasedBefore, days, pages } = await evidence(env, value, previous, current, cutoff)
   const origins = [value.origin, ...(value.config.origins ?? [])]
   const property = connection ? connection.property : days[0]?.property ?? null

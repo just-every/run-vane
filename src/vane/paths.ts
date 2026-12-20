@@ -18,6 +18,11 @@ function segment(raw:string):string {
  return raw;
 }
 export function redactPath(path:string):string { return path.split('/').map(segment).join('/') }
+export function publicPath(path: string) {
+  return /^\/[A-Za-z0-9_./:-]{0,199}$/.test(path) && redactPath(path) === path &&
+    !path.includes('//') && !path.split('/').some(segment => segment === '.' || segment === '..')
+}
+
 export function storedPath(config:Config,path:string):string {
  const redacted=redactPath(path);
  return (config.rewrites??[]).find(rule=>goalMatches(rule.from,redacted))?.to??redacted;

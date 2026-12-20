@@ -29,6 +29,16 @@ Read package-mode examples run-coaster `3cdb77f`, run-beam `9029728` and run-pie
 
 The exact published RER 0.2.17 package supplies bounded, nonblocking macOS listener ownership inspection. No local RER patches are applied.
 
+## Bing landing pages (2026-12-20T16:26:27Z)
+
+Vane 0.1.34 starts at `5b07357cac155ba9e3bf20d6a0116711e7b132b9`.
+The existing search tool reads retained Bing page and date rows using
+the native position weights and source dates. It shares Google's path
+checks and keeps the same authority. No Base copy, pin, migration,
+collection, provider or sync change. The two-build rehearsal in
+`tests/bing-reversal.journey.mjs` covers the parent ignoring the new
+selector and recovery on the same stores. See docs/agents.md.
+
 ## Organic landing pages (2026-12-20T13:42:40Z)
 
 Vane 0.1.33 starts at `759d082485c9078bba82f85b0fbc543fee9ab405`.

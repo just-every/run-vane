@@ -3,7 +3,7 @@ import { connection } from './store'
 import type { Metrics, Stored } from './types'
 import { keptValue } from '../paths'
 
-function metrics(value:Pick<Stored,'clicks'|'impressions'|'position_sum'|'position_weight'>):Metrics {
+export function metrics(value:Pick<Stored,'clicks'|'impressions'|'position_sum'|'position_weight'>):Metrics {
  return {clicks:value.clicks,impressions:value.impressions,ctr:value.impressions?value.clicks/value.impressions:null,position:value.position_weight?value.position_sum/value.position_weight:null}
 }
 function group(values:Stored[],keys:('query'|'page'|'day')[]):Array<Record<string,string|number|null>&Metrics> {

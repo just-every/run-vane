@@ -43,6 +43,7 @@
       ],
       "clauses": [
         "SEARCH-001",
+        "SEARCH-002",
         "API-004"
       ]
     },

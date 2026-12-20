@@ -169,7 +169,8 @@ Run the agent-door conformance with `rer verify`.
 
 For the [paired Business door](https://github.com/runeditrun/agent-harness/blob/d988a618fe3654f82ce77114d139969b72731bf5/skills/operate/SKILL.md#the-door), request `vane:read` for the Vane installation with `rer business call app.access`.
 For organic page comparisons only, request additional `vane:search` permission
-with a site analyst, admin or owner sponsor. See [the Pacific date example](docs/agents.md#choose-a-landing-page-for-organic-search).
+with a site analyst, admin or owner sponsor. See [Google Pacific dates](docs/agents.md#choose-a-landing-page-for-organic-search)
+and [Bing source weeks](docs/agents.md#compare-bing-landing-pages).
 Request additional `vane:repair` permission only for tracking writes. Follow
 the company review choice and the sponsor’s native site access.
 Keep the short-lived bearer in memory and use it at the returned MCP resource.

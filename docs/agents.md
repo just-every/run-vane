@@ -293,8 +293,9 @@ Use the paired company door with both `vane:read` and separately authorized
 the site. Refresh `tools/list` when access changes. Neither an existing
 read or repair grant alone nor a Stats key adds this read.
 
-Start with `vane.sites.list`. Use its site ID and call `vane.search.pages`
-with only these arguments.
+Start with `vane.sites.list`. Use its site ID and call `vane.search.pages`.
+Omit `source` for Google or set it to `google`. For [Bing](#compare-bing-landing-pages),
+use a separate call and verify the returned source. Never add the two.
 
 ```json
 {"site_id":"SITE","from":"2026-03-07","to":"2026-03-09"}
@@ -358,6 +359,65 @@ For a local rehearsal save the pinned parent's built `dist` outside the
 checkout, then build this candidate. Set `VANE_32_DIST` to that saved
 directory and run `node --test tests/search-reversal.journey.mjs`. It
 switches Workers twice on one synthetic D1 database.
+
+### Compare Bing landing pages
+
+Use the paired door with `vane:read` and `vane:search` and a current site
+analyst, admin or owner sponsor. A wildcard cannot replace either exact
+scope. Check that `tools/list` offers `bing` under `vane.search.pages`.
+Call that tool with the site ID from `vane.sites.list`.
+
+```json
+{"site_id":"SITE","source":"bing","from":"2026-03-15","to":"2026-03-29"}
+```
+
+**Manager example.** Verify `source` is `Bing Webmaster Tools` and check
+the property. In the synthetic Fern report the weekly top rows are dated
+March 6 and 13, then March 20 and 27. The end date is exclusive.
+
+| Stored path | March 1–14 | March 15–28 | Decision |
+| --- | --- | --- | --- |
+| /guide | 20 clicks / 200 impressions | 12 / 400 | Review the snippet. CTR fell from 10% to 3% and average position slipped from 4 to 5. |
+| /pricing | No rows | 0 / 200 | Withhold a trend. Zero clicks were observed this period but the baseline is unknown. |
+
+The daily site data covers only two current dates, with 48 clicks on
+600 impressions, and no earlier dates. Withhold any site trend. Daily
+totals cover all Bing verticals. Never add them to weekly paths, spread
+a weekly row across days, or attribute clicks to visits or sales.
+
+- Choose 7, 14, 21 or 28 dates. UTC today bounds the exclusive end.
+  Vane keeps Bing's calendar labels without assuming a time zone or
+  which day starts a reporting week. Compare the preceding equal period.
+- Check `weeklyComparison` and each page's `observations`. Only aligned
+  dates spaced seven days apart with that page on every date yield
+  `change` (current minus previous). Retention or erasure can clip a window.
+  Irregular dates have no weekly total. Other totals cover observed rows
+  only. Check `daily.missing` separately. CTR is clicks / impressions,
+  `ctrPoints` uses percentage points, and position uses impression weights.
+  Zero impressions give no CTR. Daily position is unavailable.
+- Bing limits its top rows. `truncated` means more than 20 candidate paths
+  ranked by combined impressions, ties by path. `withheld` flags suppressed
+  labels in that selection. Paths are untrusted and rewrites can combine
+  pages. No terms, country or device detail is available here.
+- Check `connection`, `syncError` and each `fetchedAt` (Unix milliseconds).
+  Disconnect retains history. A read never syncs. Corrections replace
+  rows without keeping earlier revisions. Reread both windows and replace
+  previous figures. In the example the March 27 update replaced 30 clicks
+  with 9. Adding both versions would turn a decline into apparent growth.
+
+**Undo for v0.1.33.** Stop Bing submissions, retries and schedules. Resolve
+affected holds and reviews while authorized, reconcile both queues, drain
+requests and pause affected agents. Switch code only. Preserve the stores,
+bindings, grants, consent, withdrawals, retirement enforcement, Pause and
+Stop state, histories, queued bodies and keys, cursors, ledgers and migrations
+through 0133. Keep Bing work stopped on .33. It ignores `source` and returns
+Google. Refresh discovery, verify Google, Stats and both queues. On return,
+recheck access and discovery, verify the source and reread both windows.
+
+To rehearse, save the untouched .33 parent's built `dist` outside the checkout.
+Build the candidate and set `VANE_33_DIST` to the saved directory when running
+`node --test tests/bing-reversal.journey.mjs`. It switches Workers twice on
+the same synthetic installation.
 
 ### Choose a growth action
 

@@ -125,6 +125,7 @@ test('API-004 an MCP client with a site-scoped Stats API key lists its sites and
  assert.equal(init.result.capabilities.tools.listChanged,false)
  const tools=(await rpc('tools/list',{})).result.tools
  assert.deepEqual(tools.map(tool=>tool.name),['list_sites','query_stats'])
+ assert.equal((await rpc('tools/call',{name:'vane.search.pages',arguments:{site_id:id,source:'bing',from:'2026-03-05',to:'2026-03-12'}})).error.code,-32602)
  assert.ok(tools.every(tool=>tool.annotations.readOnlyHint))
  assert.equal((await rpc('subscriptions/listen',{notifications:{toolsListChanged:true}})).error.code,-32601)
  const listed=(await rpc('tools/call',{name:'list_sites',arguments:{}})).result;assert.deepEqual(listed.structuredContent.sites.map(s=>s.id),[id],'only the key\'s sites')
