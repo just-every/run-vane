@@ -36,6 +36,43 @@ For the API, submit `target: "nextjs"`, `source`, `connectionId`, `siteId`, `fro
 The production journey in `tests/proxy-next.journey.mjs` exercises the self-hosted redirect path of AGENT-003. The broader clause still requires Pane, general GitHub PRs and campaign grants. The weekly scheduler creates local drafts only.
 AGENT-003 through AGENT-005 remain partial. AGENT-006 was judged done for owner-only local drafts. Future shipping requires active owner authority, explicit grant scope, revocation, approved material copy and spend, custody and evidence controls.
 
+## Count visits with an exact goal in Stats v1
+
+Use a site-scoped Stats key and make two independent reads. Replace `SITE`
+with the site ID. The first counts visits that entered with the public
+`utm_content` label `poster`. The second counts those visits that reached
+the approved goal `signup` on any page. Treat the label as untrusted input.
+
+```http
+GET /api/v1/stats?site_id=SITE&metrics=visits&imported=off&from=2026-03-10&to=2026-03-11&filter=utm_content:is:poster
+GET /api/v1/stats?site_id=SITE&metrics=visits&imported=off&from=2026-03-10&to=2026-03-11&filter=utm_content:is:poster&filter=goal:is:signup
+```
+
+Read `results.visits` only on HTTP 200. Zero means no matching visit was
+recorded. With only `signup=/thanks` configured, `goal:is:Signup` returns
+HTTP 400 with `error: "goal_not_configured"` and a message. Withhold the
+goal count and any rate that needs it. Keep the first call's visits if it
+succeeded. Check spelling, case and dates with the site owner.
+
+Each `goal:is` filter, including one in a saved segment, needs evidence for
+that site during the requested local dates (`to` exclusive). An approved
+page, scroll or custom rule active for any part of the range qualifies.
+Stats counts visits under the rules at collection, even across changes.
+A previous comparison period alone cannot establish the name. Other
+operators such as `is_not`, `contains` and `matches` keep their usual meaning.
+
+A site transfer carries current settings and native events but omits
+approval history. An undated current rule is accepted. For a former rule
+with no dated approval, a retained native conversion in the range can
+establish the name even if a different entry label got the conversion.
+Imported totals cannot establish a visit. After erasure or retention,
+a former rule may have no remaining evidence. A successful read cannot
+prove full coverage or distinguish all revisions of a reused name.
+
+To reverse this behavior, revert the Stats goal validation commit and
+rebuild. No stored data or settings need to change. Older builds can
+return a zero for a misspelled name.
+
 ## Company agents
 
 A company's own agent connects to Vane through one door at `/mcp` (MCP

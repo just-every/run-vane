@@ -17,7 +17,7 @@ import { searchMetrics } from './search'
 import { sourceNameSql } from './sources'
 import { sourceCounts } from './analytics/source-counts'
 import { filtered, hostFilter } from './hosts'
-import { encodeFilter, filterText, parseFilters, segment, keptVisits, segmentStart } from './segments'
+import { encodeFilter, filterText, parseFilters, segment, keptVisits, segmentStart, type Filter } from './segments'
 import { bucketKey, comparisonRange, COMPARISONS, intervalOf, localMidnight, PERIODS, presetRange, runningCut, upTo, type Comparison, type Period, type Interval } from './periods'
 import { METRICS, timeSeries, type Metric } from './series'
 import { trackingOutagesFor } from './tracking-outages'
@@ -36,6 +36,7 @@ import { locationMetrics, metroPlaces, type LocationLevel } from './locations'
 import { metroNaming } from './metro-names'
 const occurrenceColumns=(path:string)=>`site_id,day,kind,${path},source,campaign,consent,sample_rate,import_job`
 const columns='id,'+occurrenceColumns('path')
+export type ValidateFilters = (filters:Filter[],from:string,to:string,timeZone:string)=>Promise<void>
 // Adapted from Mango insights/service.ts 7f27217b8ce03aeac9cf4eb3fa0c8eb7ebc28d3f:
 // repository facts remain separate from their interpretation and time window.
 export function createInsightsService(env:Env,value:Site,now=clock(),range?:{from:string|null,to:string|null,journey?:string|null,journeyMode?:string|null,period?:string|null,compare?:string|null,compareFrom?:string|null,compareTo?:string|null,weekdays?:string|null,interval?:string|null,metric?:string|null,group?:string|null,goal?:string|null,host?:string|null,hostOp?:string|null,filters?:string[],segment?:string|null,searchQuery?:string|null,searchProvider?:string|null,imported?:string|null,pageHostnames?:boolean},members?:string[]) {
@@ -68,7 +69,7 @@ export function createInsightsService(env:Env,value:Site,now=clock(),range?:{fro
  const hosts=(value.config.origins??[]).length>0,sourceName=sourceNameSql(value.config.sourceRules),groups=pageGroups(range?.group),goal=range?.goal||null;
  // DASH-004: a selected goal narrows the conversion rate of the page, channel, source and UTM tables.
  insist(goal===null||Object.hasOwn(value.config.goals,goal)||Object.hasOwn(value.config.customGoals??{},goal)||Object.hasOwn(value.config.scrollGoals??{},goal),'goal','Choose one of the site’s goals.');
- return {async list(comparisonTable?:string){
+ return {async list(comparisonTable?:string,validateFilters?:ValidateFilters){
   const saved=range?.segment?await segment(env,value.id,range.segment):null,extra=adHoc.filter(f=>!saved?.filters.some(s=>s.dimension===f.dimension&&s.op===f.op&&s.value===f.value)),filters=[...(saved?.filters??[]),...extra];
   // CONV-006: revenue sums in the site's currency (a roll-up's first site's), converted only at owner-entered rates.
   const scoped=await rows<{id:string,name:string,config_json:string}>(env,'SELECT id,name,config_json FROM vane_sites WHERE id IN (SELECT value FROM json_each(?)) ORDER BY created_at',scope),currency=value.config.currency??'USD',converted=convertedSql(scoped.map(s=>({id:s.id,config:JSON.parse(s.config_json)})),currency),cents=(n:number)=>Math.round(n*10**minorDigits(currency))/10**minorDigits(currency);
@@ -83,6 +84,7 @@ export function createInsightsService(env:Env,value:Site,now=clock(),range?:{fro
   const searchQuery=range?.searchQuery??null,searchProvider=range?.searchProvider??null;
   insist(!searchQuery||['google','bing'].includes(searchProvider??''),'search_query','Choose a connected keyword source.');
   insist(!searchQuery||searchQuery.length<=100,'search_query','Choose one of the source query labels.');
+  if(filters.length&&validateFilters)await validateFilters(filters,from,to,timeZone)
   const entryPaths=searchQuery?await (searchProvider==='bing'?bingQueryPaths:googleQueryPaths)(env,value.id,searchQuery,from,to):undefined;
   let release=async()=>{};
   if(filters.length||entryPaths!==undefined){
