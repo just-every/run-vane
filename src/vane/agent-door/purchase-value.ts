@@ -1,10 +1,9 @@
-import { entryFilters, entryWhere } from '../acquisition'
+import { entryFilters, entryWhere, isPublicEntryLabel } from '../acquisition'
 import { refreshVisitFacts } from '../analytics/visits'
 import { dimension } from '../analytics/visits/sql'
 import { clock } from '../clock'
 import { insist, rows, site, type Env } from '../core'
 import { firstReceipt, minorDigits } from '../ecommerce'
-import { keptValue, redactPath } from '../paths'
 import { localMidnight } from '../periods'
 import { packedIdSql } from '../raw/schema'
 import { MICROS } from '../revenue'
@@ -41,7 +40,7 @@ const activity = `${purchases}, activity AS (
   LEFT JOIN vane_raw_groups g ON g.group_id=e.group_id
 ), entries AS (
   SELECT a.*, f.first_raw,
-    ${(['path','campaign','source','device','utm_source','utm_medium'] as const).map(key => `${dimension(key)} AS ${key}`).join(',')}
+    ${(['path','campaign','source','device','utm_source','utm_medium','utm_content'] as const).map(key => `${dimension(key)} AS ${key}`).join(',')}
   FROM activity a LEFT JOIN vane_visit_facts f ON f.visit=a.visit
   LEFT JOIN vane_raw_occurrences e ON e.raw_id=f.first_raw
   LEFT JOIN vane_raw_groups g ON g.group_id=e.group_id
@@ -97,17 +96,19 @@ export async function queryPurchaseValue(env: Env, args: Record<string, unknown>
   const valid = (s: unknown): s is string => typeof s === 'string' && Number.isFinite(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s
   insist(valid(from) && valid(to) && from < to && Date.parse(to) - Date.parse(from) <= 366 * 86400000,
     'window', 'Use from and to as site dates up to 366 days apart, to exclusive.')
-  insist(field === undefined || field === 'utm_campaign' || field === 'entry_page',
-    'dimension', 'Use utm_campaign or entry_page for purchase_value.')
+  insist(field === undefined || field === 'utm_campaign' || field === 'utm_content' || field === 'entry_page',
+    'dimension', 'Use utm_campaign, utm_content or entry_page for purchase_value.')
   insist(Array.isArray(args.metrics) && args.metrics.every(m => m === 'visits' || m === 'purchase_value') &&
     !['period','segment','compare','compare_from','compare_to'].some(k => args[k] !== undefined),
     'metrics', 'Use purchase_value with visits, explicit dates and optional entry filters. Omit segments and comparisons.')
 
   const value = await site(env, String(args.site_id)), { id, config } = value
-  const filters = entryFilters(value, args.filters), where = entryWhere(value, filters, 'a')
+  const filters = entryFilters(value, args.filters, 'purchase_value'), where = entryWhere(value, filters, 'a')
   const scope = JSON.stringify([id]), zone = config.timeZone ?? 'UTC', now = clock()
   const start = localMidnight(from, zone), end = localMidnight(to, zone)
-  const label = field === 'entry_page' ? 'path' : field === 'utm_campaign' ? "NULLIF(campaign,'none')" : 'NULL'
+  const label = field === 'entry_page' ? 'path'
+    : field === 'utm_campaign' ? "NULLIF(campaign,'none')"
+    : field === 'utm_content' ? 'utm_content' : 'NULL'
   // A receipt may have arrived across midnight. Refresh those visit chains
   // too, without counting them as visits in the order window.
   const [coverage] = await rows<{
@@ -131,7 +132,7 @@ export async function queryPurchaseValue(env: Env, args: Record<string, unknown>
   const buckets = new Map<string | null, Group[]>()
   for (const g of groups) {
     if (!field || !g.linked) continue
-    const key = field === 'utm_campaign' && g.label && (keptValue(g.label) !== g.label || redactPath(g.label) !== g.label) ? null : g.label
+    const key = field !== 'entry_page' && g.label !== null && !isPublicEntryLabel(g.label) ? null : g.label
     const bucket = buckets.get(key) ?? []
     bucket.push(g)
     buckets.set(key, bucket)
@@ -154,7 +155,7 @@ export async function queryPurchaseValue(env: Env, args: Record<string, unknown>
   const hasHistory = coverage.first && coverage.first < to && (!coverage.erased || coverage.erased < to) && start < now
   return {
     site_id: id, from, to, time_zone: zone, as_of: new Date(now).toISOString(), filters: filters.map(encodeFilter),
-    definition: 'Recorded checkout payments by original order day and currency, net of cumulative refunds. First Purchase receipt sets visit entry. Unconfirmed browser amounts exclude item events and never enter checkout totals. Collection completeness is unknown.',
+    definition: 'Recorded checkout payments by original order day and currency, net of cumulative refunds. The first retained Purchase receipt identifies the visit. Its first page sets the entry labels. A tag alone cannot establish who visited, which post they followed or whether they saw a creative. Unconfirmed browser amounts exclude item events and never enter checkout totals. Collection completeness is unknown.',
     status: !results.purchase_value && !results.unconfirmed_value ? 'no_source' : reasons.length ? 'partial' : 'recorded',
     reasons, coverage: { first_collected_day: coverage.first, sample_rate: config.sampleRate, consent: config.consent },
     results: { ...results, visits: hasHistory || results.visits ? results.visits : null },

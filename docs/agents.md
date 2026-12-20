@@ -94,17 +94,34 @@ const range = { site_id, from: "2026-11-24", to: "2026-11-25",
   metrics: ["visits", "purchase_value"] }
 const campaigns = await call("vane.stats.query", { ...range, dimension: "utm_campaign" })
 const pages = await call("vane.stats.query", { ...range, dimension: "entry_page" })
-const winter = await call("vane.stats.query", { ...range, dimension: "entry_page",
-  filters: ["utm_campaign:is:winter"] })
+const all = await call("vane.stats.query", { ...range, dimension: "utm_content" })
+const winter = { ...range, dimension: "utm_content", filters: ["utm_campaign:is:winter"] }
+const creatives = await call("vane.stats.query", winter)
+const hero = await call("vane.stats.query", { ...winter,
+  filters: [...winter.filters, "utm_content:is:hero"] })
+const tile = await call("vane.stats.query", { ...winter,
+  filters: [...winter.filters, "utm_content:is:tile"] })
 ```
 
 Read `results` for totals and `breakdown` for each entry label. A visit
 counts once even with several orders. The first retained browser `Purchase`
-for an order identifies the visit. Its first page sets both labels. A null
-campaign means no public campaign label. The same exact entry filters as
-funnels apply to both visits and orders. Omit the dimension for totals only.
-Use separate calls for different periods. Goal, segment, comparison and
-other metric options are unavailable with this read.
+for an order identifies the visit. Its first page sets the campaign, content
+and entry path. A later receipt under a different tag cannot move the order.
+A public `utm_content` tag labels a link. It cannot establish who visited,
+which post they followed or whether they saw a creative.
+
+For purchase queries, the funnel entry filters plus `utm_content:is:hero`
+or `utm_content:is_not:hero` apply to visits and orders together. They match
+exactly and combine with AND. Filter by campaign when tags are reused.
+Omit the dimension for totals only. Use separate calls for different periods.
+Goal, segment, comparison and other metric options are unavailable with this read.
+
+For each currency, compare the two filtered nets with the matching rows
+in `creatives.breakdown`. Include any other labels and the `value: null`
+row for linked visits with missing or withheld content. Those rows together
+give the campaign total. To reconcile the entire site, sum every row of
+`all.breakdown` and the separate `all.unattributed` remainder once. Compare
+that sum with `all.results`. A campaign filter already excludes unlinked cash.
 
 - `purchase_value` gives [checkout](checkout-webhook.md) orders, gross,
   cumulative refunds and net in original currency units. Compare like
@@ -303,13 +320,41 @@ These aggregates establish neither personal identity nor causal lift.
 
 ### Read visits as company numbers
 
-On a Run Edit Run Business (`MAIL_PROVIDER=rer`), Vane reports each ended UTC
-hour's visits per site to the Business with the relay key it already holds, so
-the company's number tools and the owner's Today show visits without a Vane
-call. Each visit counts once, in the hour of its first page load, as Vane's
-hourly chart counts it. An hour with no visits sends nothing; an hour the relay
-did not record (paused Business, limit, failure) is resent with the same key.
-For sources, pages and goals, read Vane itself.
+The company's number tools and the owner's Today view can show visits
+without a separate Vane call. With `MAIL_PROVIDER=rer`, Vane reports each
+site's nonempty hours to Run Edit Run Business over the existing managed
+relay. Each visit counts once, in the hour of its first page load. Vane waits
+five minutes after the hour ends.
+
+A new report contains only `type` (`site.qualified_visit`), `count`,
+`idempotency_key` (`visits-<site>-<YYYYMMDDHH>`) and `source_day` (`YYYY-MM-DD`).
+The key and day both use the UTC visit hour, even when the site uses another
+time zone. For sources, pages and goals, read Vane itself.
+
+Business counts a delayed report on its source day and keeps the actual
+receipt time. For example, two visits in the 22:00 UTC hour and one in
+the 23:00 hour count as three on that day. A visit at 00:00 UTC counts on
+the next day, even if all three reports arrive together. Vane never replays
+reported hours to add dates. Undated reports already queued keep their
+original bodies and receipt-day accounting.
+
+A pause, rate limit or lost acknowledgement leaves the saved key and body
+intact for retry. Business returns 201 on first receipt and 200 for an exact
+duplicate. Changing a report under a used key causes a conflict.
+
+**Before downgrading**, keep the date-aware relay available and let scheduled
+delivery drain pending dated reports. Stop scheduled runs and check the
+remaining count in the installation's database.
+
+```sql
+SELECT COUNT(*) FROM vane_number_events
+WHERE state = 'pending' AND json_type(body, '$.source_day') IS NOT NULL;
+```
+
+If the count is nonzero, hold scheduled delivery through the downgrade until
+the same installation can send to a relay that accepts dates. Preserve the
+database, including `vane_number_events` and the `vane_number_hours` cursors.
+Never strip dates, reserialize bodies, replace keys or reset cursors.
 
 ### Carry a visit's source to the join
 

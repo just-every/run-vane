@@ -369,6 +369,7 @@ test('vane.stats.query compares original-currency checkout amounts and visits at
  for (const privateValue of [key, paid.orderId, duplicate.id, page, other, '123456789', 'hidden', 'order_key', 'visitor', 'page_id', 'revenue_micros'])
   assert.ok(!text.includes(privateValue), 'only aggregate evidence leaves the door')
  const denied = await query({site_id:other})
+ assert.equal((await query({site_id:other, dimension:'utm_content', filters:['utm_content:is:hero']})).error, 'forbidden')
  assert.deepEqual([denied.isError,denied.error], [true,'forbidden'])
  assert.doesNotMatch(JSON.stringify(denied), /purchase_value|88888/)
  for (const extra of [{goal:'signup'}, {dimension:'page'}, {compare:'previous'}, {metrics:['purchase_value','visitors']},
@@ -386,7 +387,7 @@ test('checkout and vane.stats.query keep the first browser campaign across midni
  const paid = purchase(crypto.randomUUID(), 10001), browserOnly = crypto.randomUUID()
  const deliver = event => send(app, id, key, event).then(response => expectStatus(response, 202))
  const refund = amountMinor => deliver({...paid, type:'refund', amountMinor})
- const url = campaign => `https://fern.example/thanks?utm_source=search&utm_medium=cpc&utm_campaign=${campaign}`
+ const url = campaign => `https://fern.example/thanks?utm_source=search&utm_medium=cpc&utm_campaign=${campaign}&utm_content=link-${campaign}`
  const html = `<script src="${app.origin}/vane.js" data-site="${id}"></script>`
  const {context} = await browse(t, app, {[url('early')]:html, [url('paid')]:html, [url('later')]:html})
  const page = await context.newPage()
@@ -411,9 +412,9 @@ test('checkout and vane.stats.query keep the first browser campaign across midni
  for (const amount of [3500, 3500, 2500]) await refund(amount)
  await app.clock(at(end, '09:00'))
 
- async function reconcile(from, to, campaign) {
-  const filters = campaign ? ['utm_campaign:is:' + campaign] : []
-  const stats = await call('vane.stats.query', {site_id:id, from, to, filters, metrics:['visits','purchase_value'], dimension:'utm_campaign'})
+ async function reconcile(from, to, tag, dimension = 'utm_campaign') {
+  const filters = tag ? [dimension + ':is:' + tag] : []
+  const stats = await call('vane.stats.query', {site_id:id, from, to, filters, metrics:['visits','purchase_value'], dimension})
   const params = new URLSearchParams({siteId:id, from, to})
   for (const filter of filters) params.append('filter', filter)
   const response = await app.request('/api/vane/summary?' + params, {headers:{cookie:app.owner}})
@@ -433,6 +434,106 @@ test('checkout and vane.stats.query keep the first browser campaign across midni
  assert.equal((await reconcile(next, end)).results.unconfirmed, 0)
  const first = await reconcile(DAY, next, 'paid')
  assert.deepEqual([first.results.visits, first.results.outside_window, first.results.purchase_value[0].net], [0, 1, 65.01])
+ const byContent = await reconcile(DAY, next, 'link-paid', 'utm_content')
+ assert.deepEqual(byContent.results, first.results)
+ assert.deepEqual(byContent.breakdown, [{value:'link-paid', ...first.results}])
  const later = await reconcile(DAY, end, 'later')
  assert.deepEqual([later.results.visits, later.results.purchase_value, later.results.unconfirmed], [1, null, 0])
+ assert.deepEqual((await reconcile(DAY, end, 'link-later', 'utm_content')).results, later.results)
+})
+
+test('vane.stats.query reconciles two entry creatives with later refunds, missing labels and unlinked payments', async t => {
+ const ring = await businessRing(), app = await installation({vars: ring.vars})
+ t.after(() => app.close())
+ const next = '2026-11-25', end = '2026-11-26'
+ await app.clock(at(DAY, '08:00'))
+ const site_id = await app.addSite({paths:[], timeZone:'America/Los_Angeles', consent:'required'})
+ const call = await companyAgent(app, ring), key = await enable(app, site_id)
+ const range = {site_id, from:DAY, to:next, metrics:['visits','purchase_value']}
+ const query = extra => call('vane.stats.query', {...range, dimension:'utm_content', ...extra})
+ const winter = 'utm_campaign:is:winter'
+ const creative = content => query({filters:[winter, 'utm_content:is:' + content]})
+ const empty = await creative('hero')
+ assert.deepEqual([empty.status, empty.results.visits, empty.results.purchase_value, empty.breakdown], ['no_source', null, null, []])
+
+ const load = async (day, time, content, campaign = 'winter', path = '/offer') => {
+  await app.clock(at(day, time))
+  const event = app.event(site_id, {path, campaign, utm:{content}, consent:'granted'})
+  await expectStatus(await app.collect(event), 202)
+  return event.id
+ }
+ const receipt = (page, order) => app.post('/api/vane/custom', {siteId:site_id, page, id:crypto.randomUUID(),
+  name:'Purchase', consent:'granted', orderId:order.orderId, revenue:{amount:99, currency:'USD'}},
+  '', {origin:'https://fern.example'}).then(response => expectStatus(response, 202))
+ const deliver = order => send(app, site_id, key, order).then(response => expectStatus(response, 202))
+ const hero = purchase(crypto.randomUUID(), 8000), tile = purchase(crypto.randomUUID(), 4500)
+ const missing = purchase(crypto.randomUUID(), 700), blocked = purchase(crypto.randomUUID(), 1200)
+ const yen = purchase(crypto.randomUUID(), 600, {currency:'JPY'})
+ await load(DAY, '09:00', 'hero')
+ const thanks = await load(DAY, '09:02', 'internal', 'checkout', '/thanks')
+ await receipt(thanks, hero)
+ await receipt(thanks, yen)
+ const second = await load(DAY, '11:00', 'tile')
+ await receipt(second, tile)
+ await receipt(second, hero)
+ await receipt(second, {orderId:crypto.randomUUID()})
+ await receipt(await load(DAY, '14:00'), missing)
+ const privateTag = 'order/abcdef12-aaaa-bbbb-cccc-abcdefabcdef'
+ await load(DAY, '15:00', privateTag)
+ for (const order of [hero, tile, missing, blocked, yen]) await deliver(order)
+ await receipt(await load(next, '08:01', 'tile', 'spring'), hero)
+ await app.clock(at(end))
+ await deliver({...hero, type:'refund', amountMinor:2000})
+
+ const all = await query(), campaign = await query({filters:[winter]})
+ assert.equal(all.dimension, 'utm_content')
+ assert.equal(all.status, 'partial')
+ assert.ok(all.reasons.includes('consent_required'))
+ assert.deepEqual(all.results, (await query({dimension:'utm_campaign'})).results)
+ assert.deepEqual(all.breakdown, campaign.breakdown)
+ assert.deepEqual(new Set(all.breakdown.map(row => row.value)), new Set(['hero', 'tile', null]))
+ assert.ok(!JSON.stringify(all).includes(privateTag))
+ const a = await creative('hero'), b = await creative('tile')
+ const exact = await query({dimension:'entry_page', filters:['utm_content:is:hero']})
+ assert.deepEqual(exact.breakdown, [{value:'/offer', ...a.results}])
+ assert.equal((await creative('Hero')).results.visits, 0)
+ for (const [value, filtered] of [['hero',a], ['tile',b]]) {
+  assert.deepEqual(filtered.filters, [winter, 'utm_content:is:' + value])
+  assert.equal(filtered.unattributed, undefined)
+  assert.deepEqual(filtered.breakdown, [{value, ...filtered.results}])
+  assert.deepEqual(filtered.breakdown[0], all.breakdown.find(row => row.value === value))
+ }
+ assert.deepEqual([a.results.visits, a.results.confirmed, a.results.unconfirmed], [1,2,0])
+ assert.deepEqual(a.results.purchase_value, [
+  {currency:'JPY',orders:1,gross:600,refunds:0,net:600},
+  {currency:'USD',orders:1,gross:80,refunds:20,net:60},
+ ])
+ assert.deepEqual([b.results.visits, b.results.confirmed, b.results.unconfirmed], [1,1,1])
+ assert.deepEqual(b.results.purchase_value, [{currency:'USD',orders:1,gross:45,refunds:0,net:45}])
+ assert.deepEqual(b.results.unconfirmed_value, [{currency:'USD',orders:1,amount:99}])
+ const unlabeled = all.breakdown.find(row => row.value === null)
+ assert.deepEqual([unlabeled.visits, unlabeled.confirmed, unlabeled.purchase_value[0].net], [2,1,7])
+ assert.deepEqual([all.unattributed.server_only, all.unattributed.purchase_value[0].net], [1,12])
+ const parts = [a.results, b.results, unlabeled, all.unattributed]
+ for (const count of ['visits','confirmed','server_only','unconfirmed'])
+  assert.equal(parts.reduce((n, part) => n + part[count], 0), all.results[count])
+ for (const total of all.results.purchase_value) {
+  const rows = parts.flatMap(part => part.purchase_value).filter(row => row.currency === total.currency)
+  for (const field of ['orders','gross','refunds','net'])
+   assert.equal(rows.reduce((sum, row) => sum + row[field], 0), total[field])
+ }
+ const rest = await query({filters:['utm_content:is_not:hero','utm_content:is_not:tile']})
+ assert.deepEqual(rest.breakdown, [unlabeled])
+ assert.equal(rest.unattributed, undefined)
+ const replay = await query({from:next, to:end, filters:['utm_content:is:tile']})
+ assert.deepEqual([replay.results.visits, replay.results.purchase_value, replay.results.unconfirmed], [1,null,0])
+ for (const filter of ['utm_content:is:'+privateTag, 'utm_content:is:user@example.test', 'utm_content:contains:her', 'utm_content:is:'])
+  assert.equal((await query({filters:[filter]})).error, 'filter')
+
+ const proposal = await app.post('/api/vane/commands', {command:'history.erase', input:{siteId:site_id}}, app.owner)
+ await expectStatus(proposal, 201)
+ await expectStatus(await app.form({operation:'proposal.approve', id:(await proposal.json()).id}, app.owner), 303)
+ const erased = await query()
+ assert.ok(erased.reasons.includes('history_erased'))
+ assert.deepEqual([erased.results.visits, erased.results.purchase_value, erased.breakdown, erased.unattributed], [null,null,[],undefined])
 })

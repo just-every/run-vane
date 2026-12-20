@@ -181,6 +181,10 @@ test('a company agent compares checkout steps and goal visits by landing page wi
     assert.deepEqual(outcome.filters, filters)
     assert.deepEqual([outcome.status, outcome.numerator, outcome.denominator], ['complete', converted, 3])
   }
+  const filters = ['utm_content:is:hero']
+  assert.equal((await query({ ...goal, filters })).error, 'filter')
+  assert.equal((await query({ dimension: 'funnel', steps, filters })).error, 'filter')
+  assert.equal((await query({ ...goal, dimension: 'utm_content' })).error, 'dimension')
   for (const filter of ['entry:contains:guide', 'entry:is:/guide*', 'entry:is://fern.example', 'entry:is:/guide?q=x',
     'entry:is:/guide#top', 'entry:is:/orders/123456', 'entry:is:/user%40example.test']) {
     assert.equal((await query({ ...goal, filters: [filter] })).error, 'filter')

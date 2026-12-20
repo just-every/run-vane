@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.29 — 2026-12-20
+
+In vane.stats.query, group or filter purchase_value by entry utm_content. The first retained browser receipt sets visit credit. Payments follow site-local order dates and currencies, net of refunds. Server-only orders stay separate and collection completeness remains unknown. New managed visit reports use the UTC day of the hour each visit began.
+
+No migration is required. Before returning to v0.1.28, remove content grouping and filters from purchase queries. Drain dated retries or hold them unchanged with reporting stopped until upgrade. Preserve every queued body, key, cursor, order, refund, visit, consent record, grant, revocation, retirement and migration ledger entry.
+
 ## 0.1.28 — 2026-12-20
 
 Agents can request purchase_value from vane.stats.query by campaign or entry page. Payments follow the order day and currency, net of cumulative refunds. The first retained browser receipt sets visit credit even across midnight and repeat visits. Unmatched payments stay unattributed and unconfirmed browser amounts remain separate.
