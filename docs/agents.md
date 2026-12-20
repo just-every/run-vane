@@ -162,6 +162,49 @@ A linked return can finish it on another device. Excluded requests have only
 site-wide reason counts. Imported activity with unknown coverage cannot be
 assigned to a visit. Neither can establish device-specific abandonment.
 
+### Compare landing pages for one campaign and device
+
+Start with `entry_page` to find the paths where visits began. Then hold the
+campaign, device and checkout steps fixed. This example uses a UTC site with
+a `signup` page goal at `/thanks` and the site ID from `vane.sites.list`.
+
+```js
+const query = args => call("vane.stats.query", {
+  site_id, from: "2026-03-02", to: "2026-03-04", ...args
+})
+const audience = ["utm_campaign:is:winter", "device:is:mobile"]
+const entries = await query({ dimension: "entry_page", metrics: ["visits"], filters: audience })
+const steps = ["/checkout", "/review", "goal:signup"]
+for (const path of ["/guide", "/offer"]) {
+  const filters = [...audience, `entry:is:${path}`]
+  const flow = await query({ dimension: "funnel", steps, filters })
+  const goal = await query({ goal: "signup", unit: "visits", filters })
+}
+```
+
+In the synthetic flow the native report and agent agree on visit counts.
+Both goal reads have `status: "complete"`.
+
+| First page | Checkout | Review | Ordered signup | Lost before review | All signup visits / visits |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `/guide` | 3 | 1 | 1 | 2/3 (67%) | 1/3 |
+| `/offer` | 2 | 2 | 2 | 0/2 (0%) | 3/3 |
+
+One `/guide` visit passed through `/offer` and repeated checkout and signup.
+It counts once under `/guide`. One `/offer` visit signed up without checkout.
+A consented visitor started checkout from `/guide` and finished on a direct
+return. The `consented_visitors` series for `/guide` is 1 → 1 → 1. The signup
+belongs to the return visit for goal counts.
+
+Use `entry:is` or `entry:is_not` with an exact public path as stored after
+redaction and rewrites, such as `/orders/:id`. Use up to 200 characters with
+ASCII letters, digits, slashes, dots, hyphens, underscores and colons.
+Omit hosts, queries, fragments, wildcards and personal details. Funnel filters
+match the first page of the visit containing step one. Goal filters match the
+first page of each visit for both the numerator and denominator.
+Funnels use site dates and goals use UTC dates, both excluding `to`. Check
+goal coverage before comparing results across different time zones.
+
 ### Follow a campaign through a return visit
 
 Use the same scoped `vane.stats.query` tool. All end dates are exclusive.
@@ -185,7 +228,7 @@ await q({ goal: "signup", dimension: "consentedAttribution",
 
 **Which visits converted?** Goal filters apply to both the numerator and
 denominator. Goal breakdowns support `source`, `utm_campaign`, `utm_source`
-and `utm_medium`. Filter by any of these or by `device`. Combine exact `is`
+and `utm_medium`. Filter by any of these, `device` or `entry`. Combine exact `is`
 and `is_not` filters with AND. A breakdown includes zero-conversion groups and uses null
 for an absent tag. Direct traffic can include an untagged return. A direct
 completion can therefore coexist with zero completions on winter visits.

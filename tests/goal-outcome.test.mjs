@@ -125,3 +125,64 @@ test('a company agent separates entry campaigns, consented return steps and comp
   assert.deepEqual(flow.funnels.map(f => f.steps.map(s => s.count)), [[1, 1, 0, 0], [1, 1, 1, 1]])
   assert.ok((await query({ goal, dimension: 'page' })).isError)
 })
+
+test('a company agent compares checkout steps and goal visits by landing page within a campaign and device', async t => {
+  const ring = await businessRing(), a = await installation({ vars: ring.vars })
+  t.after(() => a.close())
+  await a.clock(at('2026-03-01T12:00Z'))
+  const steps = ['/checkout', '/review', 'goal:signup']
+  const site_id = await a.addSite({ paths: [], timeZone: 'UTC', consentedVisitors: true, excludeIps: '198.51.100.0/24',
+    funnels: [{ name: 'join', steps }] })
+  let now = at('2026-03-02T12:00Z')
+  const mobile = 'Mozilla/5.0 (iPhone) Mobile/15E148 Safari/604.1'
+  const visit = async (n, paths, campaign = 'winter', consented, agent = mobile) => {
+    for (const [i, path] of paths.entries()) {
+      await a.clock(now += 10000)
+      const event = a.event(site_id, { path, campaign: i ? 'none' : campaign, source: 'direct',
+        consent: consented ? 'granted' : 'not-required', consented })
+      const response = await a.post('/api/vane/collect', event, '', { origin: 'https://fern.example',
+        'user-agent': agent, 'cf-connecting-ip': n ? '203.0.113.' + n : '198.51.100.2' })
+      assert.equal(response.status, n ? 202 : 403)
+    }
+  }
+  const finish = ['/checkout', '/review', '/thanks']
+  await visit(1, ['/guide', '/offer', '/checkout', ...finish, '/thanks'])
+  await visit(2, ['/guide', '/checkout'])
+  await visit(3, ['/offer', ...finish])
+  await visit(4, ['/offer', ...finish])
+  await visit(5, ['/offer', '/thanks'])
+  await visit(6, ['/guide', ...finish], 'summer')
+  await visit(7, ['/guide', ...finish], 'winter', undefined, browser)
+  await visit(0, ['/guide'])
+  const consented = { id: crypto.randomUUID(), createdAt: now }
+  await visit(8, ['/guide', '/checkout'], 'winter', consented)
+  now = at('2026-03-03T12:00Z')
+  await visit(8, ['/review', '/thanks'], 'none', consented)
+  await a.clock(at('2026-03-04T12:00Z'))
+
+  const call = await companyAgent(a, ring)
+  const range = { site_id, from: '2026-03-02', to: '2026-03-04' }
+  const query = args => call('vane.stats.query', { ...range, ...args })
+  const goal = { goal: 'signup', unit: 'visits' }
+  for (const [entry, ordered, linked, converted] of [
+    ['entry:is:/guide', [3, 1, 1], [1, 1, 1], 1],
+    ['entry:is:/offer', [2, 2, 2], [0, 0, 0], 3],
+    ['entry:is_not:/guide', [2, 2, 2], [0, 0, 0], 3],
+  ]) {
+    const filters = ['utm_campaign:is:winter', 'device:is:mobile', entry]
+    const params = new URLSearchParams({ siteId: site_id, from: range.from, to: range.to })
+    for (const filter of filters) params.append('filter', filter)
+    const report = await (await a.request('/api/vane/summary?' + params, { headers: { cookie: a.owner } })).json()
+    assert.deepEqual([report.funnels[0].steps.map(s => s.visits), report.converters, report.visits], [ordered, converted, 3])
+    const flow = await query({ dimension: 'funnel', steps, filters })
+    assert.deepEqual(flow.filters, filters)
+    assert.deepEqual(flow.funnels.map(f => f.steps.map(s => s.count)), [ordered, linked])
+    const outcome = await query({ ...goal, filters })
+    assert.deepEqual(outcome.filters, filters)
+    assert.deepEqual([outcome.status, outcome.numerator, outcome.denominator], ['complete', converted, 3])
+  }
+  for (const filter of ['entry:contains:guide', 'entry:is:/guide*', 'entry:is://fern.example', 'entry:is:/guide?q=x',
+    'entry:is:/guide#top', 'entry:is:/orders/123456', 'entry:is:/user%40example.test']) {
+    assert.equal((await query({ ...goal, filters: [filter] })).error, 'filter')
+  }
+})

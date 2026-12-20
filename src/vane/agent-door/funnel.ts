@@ -15,7 +15,7 @@ export async function queryFunnel(env: Env, args: Record<string, unknown>) {
   const valid = (s: unknown): s is string => typeof s === 'string' && Number.isFinite(Date.parse(s)) && new Date(s).toISOString().startsWith(s)
   insist(valid(from) && valid(to) && from < to && Date.parse(to) - Date.parse(from) <= 366 * 86400000,
     'window', 'A funnel needs from and to as site dates, up to 366 days, to exclusive.')
-  const filters = entryFilters(args.filters)
+  const filters = entryFilters(value, args.filters)
   const entry = entryWhere(value, filters, 'q')
   const goals = [config.goals, config.scrollGoals, config.customGoals].flatMap(g => Object.keys(g ?? {}))
   const funnels = args.steps ? cleanFunnels([
@@ -34,7 +34,7 @@ export async function queryFunnel(env: Env, args: Record<string, unknown>) {
     site_id: value.id, dimension: 'funnel', filters: filters.map(encodeFilter),
     window: { from, to, time_zone: zone, end: 'exclusive', open: now < end }, as_of: new Date(now).toISOString(),
     current_timeout_minutes: visitTimeout(config), consented_visitors_enabled: !!config.consentedVisitors,
-    definition: 'Device and acquisition filters use the first page of the visit containing step one. Step one counts entrants. Each later count includes only entrants reaching that step in order within the range, once per unit. Subtract adjacent counts for drop-off and divide by the earlier count for its rate. Visits end at local midnight or after inactivity. Only explicit consent links visits. Counts reflect recorded steps under the rules at collection.',
+    definition: 'Entry path, device and acquisition filters use the first page of the visit containing step one. Step one counts entrants. Each later count includes only entrants reaching that step in order within the range, once per unit. Subtract adjacent counts for drop-off and divide by the earlier count for its rate. Visits end at local midnight or after inactivity. Only explicit consent links visits. Counts reflect recorded steps under the rules at collection.',
     funnels: funnels.map(f => {
       const { reached } = walk(f, f.crossVisit ? linked : visits)
       return { name: f.name, unit: f.crossVisit ? 'consented_visitors' : 'visits',
