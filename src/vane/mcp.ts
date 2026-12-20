@@ -5,8 +5,7 @@ import { PERIODS } from './periods'
 import { ask } from './ask'
 // API-004: a Model Context Protocol endpoint (Streamable HTTP, stateless, JSON answers) at POST /api/v1/mcp. It takes
 // the same read-only Stats API key as /api/v1/stats, with the same site scope and rate limits, and its query tool
-// answers with exactly the Stats API's answer. Write tools need an agent grant (AGENT-003); until grants exist, every
-// write tool is refused and changes nothing.
+// answers with exactly the Stats API's answer. Company grants apply only at /mcp. This endpoint never offers or executes writes.
 export const MCP_VERSIONS=['2025-06-18','2025-03-26','2024-11-05']
 const READ_TOOLS=[
  {name:'list_sites',title:'List sites',description:'The sites this key may read: ID, name, origin and time zone.',inputSchema:{type:'object',properties:{},additionalProperties:false},annotations:{readOnlyHint:true}},
@@ -38,7 +37,7 @@ export async function mcp(env:Env,key:ApiKey,origin:string,message:any):Promise<
  if(!message||typeof message!=='object'||Array.isArray(message)||message.jsonrpc!=='2.0')return {status:400,body:failure(null,-32600,'Send one JSON-RPC 2.0 message.')}
  if(message.id===undefined||message.method===undefined)return {status:202}
  const {id,method,params}=message
- if(method==='initialize'){const asked=String(params?.protocolVersion??'');return {status:200,body:result(id,{protocolVersion:MCP_VERSIONS.includes(asked)?asked:MCP_VERSIONS[0],capabilities:{tools:{listChanged:false}},serverInfo:{name:'vane',title:'Vane analytics',version:'1'},instructions:'Read-only website analytics for the sites this key covers. Call list_sites, then query_stats.'})}}
+ if(method==='initialize'){const asked=String(params?.protocolVersion??'');return {status:200,body:result(id,{protocolVersion:MCP_VERSIONS.includes(asked)?asked:MCP_VERSIONS[0],capabilities:{tools:{listChanged:false}},serverInfo:{name:'vane',title:'Vane analytics',version:'1'},instructions:'Read-only website analytics for the sites this key covers. Call list_sites, then query_stats. Goal changes require separate Business authorization at /mcp. Never send this Stats key there.'})}}
  if(method==='ping')return {status:200,body:result(id,{})}
  if(method==='tools/list'){
   // One enabled site within this key is enough. The call still checks its exact site.

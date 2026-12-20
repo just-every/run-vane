@@ -1,8 +1,8 @@
 {
-  "version": "0.1.36",
-  "previousVersion": "0.1.35",
-  "publicReleaseNotes": "Owners and separately authorized paired site admins can save local reports across more than 20 sites. Paired managers can find saved views and compare combined totals. Every member must be accessible.",
+  "version": "0.1.37",
+  "previousVersion": "0.1.36",
+  "publicReleaseNotes": "A paired manager can inspect, create and correct one site goal under separate delegation. Compare campaign conversions by the rule in effect, including its counting unit and coverage. Existing grants stay unchanged.",
   "migrations": [],
   "breaking": false,
-  "agentUpdateInstructions": "No migration or automatic grant. Request vane:read and vane:rollup together. Refresh tools/list and reuse the original save request and key after a lost reply. Before returning to v0.1.35 stop submissions and retries, resolve affected holds and reviews, drain requests and pause agents. Keep stores, bindings, migrations through 0133, grants, enforcement, withdrawals, histories, queues, bodies, keys, cursors and ledgers. Keep paired roll-ups paused on .35. Check older browser membership and recheck access on return. See docs/agents.md."
+  "agentUpdateInstructions": "No migration. Request vane:read and vane:goals together. Refresh tools/list and check origin and site version before saving. Before reverting to v0.1.36 stop goal submissions, retries and schedules, reconcile decisions, drain requests and pause agents. Keep stores, bindings, migrations through 0133, grants, withdrawals, retirement enforcement, histories, queues, original bodies, keys, cursors and ledgers. Keep goal writes and comparisons across rule changes paused until return. See docs/campaign-goals.md."
 }

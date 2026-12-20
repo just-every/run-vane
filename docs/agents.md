@@ -85,6 +85,8 @@ of every call and revoking an agent.
 
 | Tool | What it does | Class | Clauses |
 | --- | --- | --- | --- |
+| [`vane.goals.list`](campaign-goals.md) | Inspect one site's rules, revision dates and settings version | standard | CONV-001, CONV-002, TEAM-001, API-004 |
+| [`vane.goals.save`](campaign-goals.md) | Create or replace one goal for future collection | live | CONV-001, CONV-002, TEAM-001, API-004 |
 | [`vane.rollups.create`](#save-and-read-a-local-roll-up) | Save an ordered local multi-site report under separate delegation | standard | DASH-010, TEAM-001, API-004 |
 | `vane.rollups.list` | Find accessible reports, including owner-created views | standard | DASH-010, TEAM-001, API-004 |
 | `vane.rollups.read` | Compare aggregate totals across all members of one saved view | standard | DASH-010, TEAM-001, API-004 |
@@ -125,6 +127,9 @@ An analyst, admin or owner with both `vane:read` and `vane:search` also sees
 [`vane.search.pages`](#choose-a-landing-page-for-organic-search).
 An admin or owner with `vane:read` and `vane:rollup` can also
 [save and read a local roll-up](#save-and-read-a-local-roll-up).
+An analyst, admin or owner with paired `vane:read` and `vane:goals` can
+[inspect and submit goal changes](campaign-goals.md). Live changes require
+an owner sponsor or approval by the current owner.
 Each additional scope alone lists nothing. An explicitly empty site grant also lists nothing.
 Vane reads the sponsor's current team and agency access on each request.
 A missing scope gives HTTP 403 (`insufficient_scope`) even on a direct call.
@@ -645,9 +650,10 @@ and total tracking coverage remain unknown.
 
 ### Read a goal's outcome
 
-A manager's goal numbers come from goals the owner has approved in Settings:
-a page goal for qualified visits (for example `/pricing`, or a scroll goal), and
-an event goal for each product outcome the product sends once per completion
+A manager can use goals approved in Settings or
+[configured through the paired door](campaign-goals.md). Use a page goal
+such as `/pricing` or a scroll goal for qualified visits. Use an event
+goal for each product outcome the product sends once per completion
 through the Events API (`Signup`, `First usable result`, `Export completed`), each naming
 the page load it belongs to.
 The product decides what one completion is. Send

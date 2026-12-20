@@ -49,6 +49,13 @@ export async function prepare(env:Env,actor:Actor,command:string,input:any,chann
  await atomic(env,actor,[statement(env,"INSERT INTO vane_proposals(id,command,payload_json,state,prepared_by,created_at) VALUES(?,?,?,'pending',?,?)",id,command,JSON.stringify(payload),actor.id,proposalTime(command)),auditStatement(env,actor.id,channel==='command API'?'agent.prepare':'proposal.prepare',id,`${command} for site ${payload.siteId} via ${channel}`)],actor.access==='analyst'?['owner','admin','member']:['owner','admin']);
  return {id,command,payload,state:'pending'};
 }
+// Native owner decisions and delegated changes commit the same dated settings
+// against the version that was reviewed. The caller batches authority and history.
+export function configurationUpdate(env:Env,current:Site,next:Pick<Site,'name'|'origin'|'config'>,at:number) {
+ const config=versioned(current.config,next.config,localDay(at,next.config.timeZone??'UTC'),at)
+ return statement(env,'UPDATE vane_sites SET name=?,origin=?,config_json=?,version=version+1 WHERE id=? AND version=?',
+  next.name,next.origin,JSON.stringify(config),current.id,current.version)
+}
 export async function decide(env:Env,actor:Actor,id:string,approve:boolean) {
  role(actor);
  const p=(await rows(env,'SELECT * FROM vane_proposals WHERE id=?',id))[0];
@@ -65,7 +72,7 @@ export async function decide(env:Env,actor:Actor,id:string,approve:boolean) {
   const current=await site(env,payload.siteId); insist(current.version===payload.version,'stale','Site settings changed; prepare a new proposal.',409);
   operations.push(statement(env,'INSERT INTO vane_guard(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM vane_sites WHERE id=? AND version=?) THEN 1 ELSE 0 END',current.id,payload.version));
   if(p.command==='site.configure'){for(const [name,g] of Object.entries(payload.config.customGoals??{}) as [string,any][])if(g.source&&JSON.stringify(current.config.customGoals?.[name])!==JSON.stringify(g))operations.push(statement(env,"INSERT INTO vane_annotations(id,site_id,day,kind,text,url,author,at) VALUES(?,?,?,'settings',?,NULL,?,?)",uid(),current.id,localDay(clock(),payload.config.timeZone??'UTC'),`Goal ${name} approved; recovered source: ${g.source}.`,actor.id,clock()));for(const name of payload.config.propertyNames??[])if(payload.config.propertySources?.[name]&&current.config.propertySources?.[name]!==payload.config.propertySources[name])operations.push(statement(env,"INSERT INTO vane_annotations(id,site_id,day,kind,text,url,author,at) VALUES(?,?,?,'settings',?,NULL,?,?)",uid(),current.id,localDay(clock(),payload.config.timeZone??'UTC'),`Property ${name} approved; recovered source: ${payload.config.propertySources[name]}.`,actor.id,clock()))}
-  if(p.command==='site.configure')operations.push(statement(env,'UPDATE vane_sites SET name=?,origin=?,config_json=?,version=version+1 WHERE id=?',payload.name,payload.origin,JSON.stringify(dated(current.config,payload.config)),current.id));
+  if(p.command==='site.configure')operations.push(configurationUpdate(env,current,payload,at));
   // SITE-001: deleting a site first erases its history exactly as history.erase does, then removes the site with its
   // counters and salts. Import custody checks the site at the end of its erasure, so the site goes in a second batch;
   // until it commits the proposal stays pending and approving again finishes the deletion.

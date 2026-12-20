@@ -1,3 +1,4 @@
+import { goalTools } from './goals'
 import { rollupTools } from './rollups'
 import { searchPages } from '../search-console/pages'
 import { trackingTools } from './tracking'
@@ -16,7 +17,7 @@ import { goalOutcome } from '../goal-outcome'
 
 const date = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' }
 const object = (properties: Record<string, unknown>, required: string[] = []): JsonSchemaObject => ({ type: 'object', properties, required, additionalProperties: false } as JsonSchemaObject)
-export const scopes = ['vane:read','vane:repair','vane:search','vane:rollup'] as const
+export const scopes = ['vane:read','vane:repair','vane:search','vane:rollup','vane:goals'] as const
 
 async function native<T>(call: () => Promise<T>): Promise<T> {
   try { return await call() }
@@ -72,6 +73,7 @@ export function vaneTools(env: Bindings, recheck: Recheck): ToolDefinition[] {
   const common = { scope: 'vane:read', readOnly: true, classes: ['standard'] as ['standard'], outputSchema: { type: 'object' }, untrusted: true }
   return [
     ...trackingTools(env,recheck,native),
+    ...goalTools(env,recheck,native),
     ...rollupTools(env,recheck,native),
     { ...common, name: 'vane.sites.list', title: 'List sites',
       description: 'The sites the sponsor may open in Vane: id, name, origin, time zone and whether the first event has arrived.',

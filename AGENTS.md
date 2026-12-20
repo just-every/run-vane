@@ -171,6 +171,9 @@ For the [paired Business door](https://github.com/runeditrun/agent-harness/blob/
 For organic page comparisons only, request additional `vane:search` permission
 with a site analyst, admin or owner sponsor. See [Google Pacific dates](docs/agents.md#choose-a-landing-page-for-organic-search)
 and [Bing source weeks](docs/agents.md#compare-bing-landing-pages).
+For [campaign goals](docs/campaign-goals.md), request additional `vane:goals`
+on the paired door. Inspect the exact site before each new change. Use an
+owner sponsor for standing live authority. Analysts and admins need owner approval.
 For [local roll-ups](docs/agents.md#save-and-read-a-local-roll-up), request
 additional `vane:rollup` with a current admin or owner for every site.
 Request additional `vane:repair` permission only for tracking writes. Follow

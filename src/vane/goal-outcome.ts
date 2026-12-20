@@ -13,7 +13,7 @@ import { trackingOutagesFor } from './tracking-outages'
 // names its rule revision, coverage and numerator/denominator. Nothing here reads or stores a visitor identifier.
 export type GoalUnit = 'visits' | 'events'
 export type Status = 'complete' | 'partial' | 'no_source' | 'read_failed'
-type Rule = { kind: 'page', path: string, props?: Record<string, string> } | { kind: 'scroll', path: string, depth: number, props?: Record<string, string> } | { kind: 'event', event: string, props?: Record<string, string>, revenue: boolean }
+export type Rule = { kind: 'page', path: string, props?: Record<string, string> } | { kind: 'scroll', path: string, depth: number, props?: Record<string, string> } | { kind: 'event', event: string, props?: Record<string, string>, revenue: boolean, currency?: string }
 
 const DAY = 86400000
 const iso = (at: number) => new Date(at).toISOString()
@@ -26,14 +26,14 @@ export function goalRule(config: Partial<Config>, name: string): Rule | null {
   if (!Object.hasOwn(config.customGoals ?? {}, name)) return null
   const g = config.customGoals![name]!, props = g.props && Object.keys(g.props).length ? { props: g.props } : {}
   if (g.path) return g.depth === undefined ? { kind: 'page', path: g.path, ...props } : { kind: 'scroll', path: g.path, depth: g.depth, ...props }
-  return { kind: 'event', event: g.event, revenue: g.revenue, ...props }
+  return { kind: 'event', event: g.event, revenue: g.revenue, ...(g.revenue ? { currency: g.currency } : {}), ...props }
 }
 
 // One approved timeline per read, even when a Stats request combines several goals.
 type Approval = { config: Partial<Config>, approved_at: number }
 export async function goalHistory(env: Env, value: Site): Promise<Approval[]> {
   const history = await rows<{ payload_json: string, approved_at: number }>(env, `SELECT payload_json,approved_at FROM vane_proposals
-    WHERE state='approved' AND command IN ('site.create','site.configure') AND json_extract(payload_json,'$.siteId')=? ORDER BY approved_at,id`, value.id)
+    WHERE state='approved' AND command IN ('site.create','site.configure') AND json_extract(payload_json,'$.siteId')=? ORDER BY approved_at,COALESCE(json_extract(payload_json,'$.version'),0),id`, value.id)
   return history.map(p => ({ config: JSON.parse(p.payload_json).config ?? {}, approved_at: p.approved_at }))
 }
 
@@ -72,13 +72,15 @@ export async function goalOutcome(env: Env, args: { site_id: string, goal: strin
   const rule = goalRule(value.config, name)
   const head = { site_id: value.id, goal: name, filters: filters.map(encodeFilter), ...(dimension ? { dimension } : {}), window: { from: iso(from), to: iso(to), time_zone: 'UTC', end: 'exclusive' }, as_of: iso(now) }
   if (!rule) return { ...head, status: 'no_source' as Status, value: null, reasons: [{ code: 'goal_not_configured', detail: `This site has no goal named ${JSON.stringify(name)}. Configured goals: ${[...Object.keys(value.config.goals ?? {}), ...Object.keys(value.config.scrollGoals ?? {}), ...Object.keys(value.config.customGoals ?? {})].join(', ') || 'none'}. Approve one in Settings (a page path, or an event name the product sends once per completed outcome through the Events API) to start counting.` }] }
-  const unit: GoalUnit = (args.unit as GoalUnit | undefined) ?? (rule.kind === 'event' ? 'events' : 'visits')
-  const definition = { rule, unit, counts: unit === 'visits'
-    ? 'Distinct visits with at least one page load or event meeting the rule inside the window.'
-    : 'Each accepted event meeting the rule inside the window, once per event ID; a repeated send of the same ID is acknowledged and not counted again. Vane cannot see clicks, failures or retries the producer does not send; the producer decides what one completion is.',
-    denominator: 'Distinct visits matching all filters with a page load in the counted UTC window, whether or not they entered a funnel. Event rate is actions per visit and may exceed one.',
-    acquisition: 'Entry path, device and acquisition filters apply to both counts using the first page of the visit, which also sets source credit. Visits end at local midnight or after the configured inactivity gap.',
-    site_time_zone: value.config.timeZone ?? 'UTC', current_timeout_minutes: visitTimeout(value.config) }
+  const describe = (rule: Rule) => {
+    const unit: GoalUnit = (args.unit as GoalUnit | undefined) ?? (rule.kind === 'event' ? 'events' : 'visits')
+    return { rule, unit, counts: unit === 'visits'
+      ? 'Distinct visits with at least one page load or event meeting the rule inside the window.'
+      : 'Each accepted event meeting the rule inside the window, once per event ID; a repeated send of the same ID is acknowledged and not counted again. Vane cannot see clicks, failures or retries the producer does not send; the producer decides what one completion is.',
+      denominator: 'Distinct visits matching all filters with a page load in the counted UTC window, whether or not they entered a funnel. Event rate is actions per visit and may exceed one.',
+      acquisition: 'Entry path, device and acquisition filters apply to both counts using the first page of the visit, which also sets source credit. Visits end at local midnight or after the configured inactivity gap.',
+      site_time_zone: value.config.timeZone ?? 'UTC', current_timeout_minutes: visitTimeout(value.config) }
+  }
   const reasons: { code: string, detail: string }[] = []
   try {
     const [history, first, deletions, outages] = await Promise.all([
@@ -91,7 +93,9 @@ export async function goalOutcome(env: Env, args: { site_id: string, goal: strin
     const revisions = ruleRevisions(history, name, rule)
     const inWindow = revisions?.filter(r => r.since < to && (r.until === null || r.until > from)) ?? null
     const counted = inWindow?.at(-1) ?? null
-    const ruled = { ...definition, rule: counted?.rule ?? rule, revision: revisions ? counted?.revision ?? null : null, current_revision: revisions?.at(-1)?.revision ?? null,
+    // A correction can change the kind. Default units follow the measured revision.
+    const definition = describe(counted?.rule ?? rule), { unit } = definition
+    const ruled = { ...definition, revision: revisions ? counted?.revision ?? null : null, current_revision: revisions?.at(-1)?.revision ?? null,
       since: counted ? iso(counted.since) : null, until: counted?.until ? iso(counted.until) : null }
     if (inWindow && !counted) return { ...head, status: 'no_source' as Status, value: null, definition: ruled, reasons: [{ code: 'rule_after_window', detail: `No revision of this goal was in effect during the window; it took effect ${iso(revisions!.at(-1)!.since)}.` }] }
     const firstDay = first[0]?.day ?? null
@@ -121,6 +125,6 @@ export async function goalOutcome(env: Env, args: { site_id: string, goal: strin
   } catch (error) {
     // A read that did not finish is reported as such, never as a number.
     console.error('goal outcome read failed', error)
-    return { ...head, status: 'read_failed' as Status, value: null, definition, reasons: [{ code: 'read_failed', detail: 'The read did not complete; no figure is given. Try again; if it persists, the installation\'s logs name the failure.' }] }
+    return { ...head, status: 'read_failed' as Status, value: null, definition: describe(rule), reasons: [{ code: 'read_failed', detail: 'The read did not complete; no figure is given. Try again; if it persists, the installation\'s logs name the failure.' }] }
   }
 }

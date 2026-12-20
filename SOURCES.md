@@ -29,6 +29,15 @@ Read package-mode examples run-coaster `3cdb77f`, run-beam `9029728` and run-pie
 
 The exact published RER 0.2.17 package supplies bounded, nonblocking macOS listener ownership inspection. No local RER patches are applied.
 
+## Delegated campaign goals (2026-12-20T23:29:04Z)
+
+Vane 0.1.37 starts at `9f7b512afb25fd6ae66054eac9624f623fb75d6a`.
+The paired tools use native site validation, versioned settings, approval
+history, collection and goal outcomes. No Base, migration, instrumentation
+or provider change. See `tests/manager-goals.test.mjs`,
+`tests/goal-authority.test.mjs` and `tests/goals-reversal.journey.mjs`.
+The [manager guide](docs/campaign-goals.md) includes the retained-install rehearsal.
+
 ## Local multi-site reports (2026-12-20T19:55:20Z)
 
 Vane 0.1.36 starts at `e1c215d1686066d2eece3e262277dd6c7716232c`.

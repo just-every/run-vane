@@ -19,9 +19,10 @@ async function nativeActor(env: Bindings, id: string): Promise<Actor | null> {
 
 // Resolve the effective team/agency grant even for a saved approval. Each
 // additional scope requires read access. Tools check every site involved.
-export async function currentScopes(env: Bindings, { person, scopes }: Principal): Promise<string[]> {
+export async function currentScopes(env: Bindings, { person, scopes, consent, source }: Principal): Promise<string[]> {
   const actor = await nativeActor(env, person.id)
   if (!actor || actor.sites?.length === 0 || !scopes.includes('vane:read')) return []
+  if (!consent || source !== 'business' || actor.access === 'viewer') scopes = scopes.filter(scope => scope !== 'vane:goals')
   if (actor.access === 'owner' || actor.access === 'admin') return scopes
   return scopes.filter(scope => scope !== 'vane:repair' && scope !== 'vane:rollup' && (scope !== 'vane:search' || actor.access === 'analyst'))
 }

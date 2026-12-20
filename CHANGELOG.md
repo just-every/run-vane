@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.37 — 2026-12-20
+
+A paired manager can inspect, create and correct one site goal under separate delegation. Compare campaign conversions by the rule in effect, including its counting unit and coverage. Existing grants stay unchanged.
+
+No migration. Request vane:read and vane:goals together. Refresh tools/list and check origin and site version before saving. Before reverting to v0.1.36 stop goal submissions, retries and schedules, reconcile decisions, drain requests and pause agents. Keep stores, bindings, migrations through 0133, grants, withdrawals, retirement enforcement, histories, queues, original bodies, keys, cursors and ledgers. Keep goal writes and comparisons across rule changes paused until return. See docs/campaign-goals.md.
+
 ## 0.1.36 — 2026-12-20
 
 Owners and separately authorized paired site admins can save local reports across more than 20 sites. Paired managers can find saved views and compare combined totals. Every member must be accessible.

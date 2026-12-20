@@ -157,6 +157,34 @@
         "TEAM-001",
         "API-004"
       ]
+    },
+    {
+      "name": "vane.goals.list",
+      "scope": "vane:goals",
+      "readOnly": true,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "CONV-001",
+        "CONV-002",
+        "TEAM-001",
+        "API-004"
+      ]
+    },
+    {
+      "name": "vane.goals.save",
+      "scope": "vane:goals",
+      "readOnly": false,
+      "classes": [
+        "live"
+      ],
+      "clauses": [
+        "CONV-001",
+        "CONV-002",
+        "TEAM-001",
+        "API-004"
+      ]
     }
   ],
   "notTools": [
@@ -440,6 +468,63 @@
           }
         }
       ]
+    },
+    {
+      "id": "goalSettings",
+      "tool": "vane.goals.list",
+      "args": {
+        "site_id": {
+          "$fixture": "site",
+          "pointer": "/other"
+        }
+      },
+      "expect": [
+        {
+          "class": "standard",
+          "facts": {
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "saveGoal",
+      "tool": "vane.goals.save",
+      "args": {
+        "site_id": {
+          "$from": "goalSettings",
+          "pointer": "/site_id"
+        },
+        "origin": {
+          "$from": "goalSettings",
+          "pointer": "/origin"
+        },
+        "site_version": {
+          "$from": "goalSettings",
+          "pointer": "/site_version"
+        },
+        "mode": "create",
+        "goal": "campaign",
+        "rule": {
+          "kind": "page",
+          "path": "/"
+        }
+      },
+      "expect": [
+        {
+          "class": "live",
+          "facts": {
+            "measure": 1
+          }
+        }
+      ],
+      "target": {
+        "kind": "site",
+        "id": {
+          "$fixture": "site",
+          "pointer": "/other"
+        }
+      }
     }
   ],
   "witness": {
