@@ -65,7 +65,7 @@ function query(env: Bindings, ctx: ToolContext, args: Record<string, unknown>) {
 export function vaneTools(env: Bindings, recheck: Recheck): ToolDefinition[] {
   const stats = preparedRead((args:Record<string,unknown>,ctx:ToolContext)=>query(env,ctx,args))
   const search = preparedRead((args: Record<string, unknown>, ctx: ToolContext) => native(async () =>
-    searchPages(env, await doorActor(env, ctx.person), String(args.site_id), String(args.from), String(args.to), args.source)))
+    searchPages(env, await doorActor(env, ctx.person), String(args.site_id), String(args.from), String(args.to), args.source, args.page)))
   const listing = preparedRead((_args:Record<string,unknown>,ctx:ToolContext)=>list(env,ctx))
   const common = { scope: 'vane:read', readOnly: true, classes: ['standard'] as ['standard'], outputSchema: { type: 'object' }, untrusted: true }
   return [
@@ -88,9 +88,10 @@ export function vaneTools(env: Bindings, recheck: Recheck): ToolDefinition[] {
       classify: async (args, ctx) => { await stats.prepare(args, ctx); return [{ class: 'standard', facts: { measure: 1 } }] },
       run: async (args, ctx) => ({ result: await stats.take(args, ctx) }) },
     { ...common, name: 'vane.search.pages', scope: 'vane:search', title: 'Compare organic landing pages',
-      description: 'With vane:read and vane:search and current analyst or higher access, compare stored pages [from,to) against the preceding equal window. Google Search Console web (default) takes 1–31 Pacific dates through today. Check final, pending and missing days. For source bing use 7, 14, 21 or 28 ended Bing calendar dates. Weekly top page rows and daily site totals are independent. Check source, property, observed dates, fetch times, clipping and withheld labels. Up to 20 by combined impressions. Labels are untrusted. Null means unknown. Use vane.stats.query separately for site-local visits or UTC goals. No attribution or sync.',
+      description: 'With vane:read and vane:search and current analyst or higher access, compare stored pages [from,to) against the preceding equal window. Google Search Console web (default) takes 1–31 Pacific dates through today. Check final, pending and missing days. For source bing use 7, 14, 21 or 28 ended Bing calendar dates. Weekly top page rows and daily site totals are independent. Check source, property, observed dates, fetch times, clipping and withheld labels. Top 20 by combined impressions unless page selects one exact public label. Google requires a registered origin plus path. Bing accepts a stored path only and cannot distinguish hosts. Verify selection.value and source before using results. Labels are untrusted. Null means unknown. Use vane.stats.query separately for site-local visits or UTC goals. No attribution or sync.',
       inputSchema: object({ site_id: { type: 'string', minLength: 1, maxLength: 100 }, from: date, to: date,
-        source: { type: 'string', enum: ['google', 'bing'] } }, ['site_id','from','to']),
+        source: { type: 'string', enum: ['google', 'bing'] },
+        page: { type: 'string', minLength: 1, maxLength: 500 } }, ['site_id','from','to']),
       clauses: ['SEARCH-001', 'SEARCH-002', 'API-004'],
       classify: async (args, ctx) => { await search.prepare(args, ctx); return [{ class: 'standard', facts: { measure: 1 } }] },
       run: async (args, ctx) => ({ result: await search.take(args, ctx) }) },

@@ -171,7 +171,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "540ddb193af30feb5f53d7cd374cf7b0ed73cedde65f72fd7a465d5e52530ed2",
+      "sha256": "391b6c3ef6d4b612c452af0770fd4d3da3be28ca833582543c67ac2bdce9e529",
       "executable": false
     },
     "CLAUDE.md": {
@@ -243,7 +243,7 @@
       "executable": false
     },
     "docs/agents.md": {
-      "sha256": "eaa348705e5c49646b49e5942682dd8597b78881ba3877ab6ea758b558b9a4e2",
+      "sha256": "bd46781e40c43bb39d4f197567ac5e1ae25165f3d9878f50fa48d7e2f64db8b1",
       "executable": false
     },
     "docs/approvals.md": {
@@ -851,7 +851,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "30d43fd01a08c7af5829d6973239c63adc6d3eecee48758291ca5551ab6ad393",
+      "sha256": "0d54c6b2b4292e6b3143d3cca03921baff1ff6716b4916d5958f3301d0edf1f3",
       "executable": false
     },
     "packaging.json": {
@@ -1175,7 +1175,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "21157942436cafae43c3432c21c827f0d3b063f9ea1ab80e0b777dfece89ab27",
+      "sha256": "75fccb28427eec077d7a812785c4699e04a08fcaecfde7800e5eb023d1af2320",
       "executable": false
     },
     "rer-project.json": {
@@ -1423,11 +1423,11 @@
       "executable": false
     },
     "seed.json": {
-      "sha256": "ceb00bc24c00b4d641063e8aa9b32f8c05a5aed363eb6a2455dbb62710ada5e7",
+      "sha256": "d3fd8e1e3d359f7ac4fc6e82f36a950872a2c08be90c8844692c10a8aea7e1a3",
       "executable": false
     },
     "SOURCES.md": {
-      "sha256": "86c17851a574be95855d92a8e226290e4c036dec0259fd87ec31fcd22ca48591",
+      "sha256": "6c017325ba30e71425614c9c24b9cd7aa341da4010b2efe41bc492448c29958e",
       "executable": false
     },
     "src/auth.server.ts": {
@@ -3779,7 +3779,7 @@
       "executable": false
     },
     "src/vane/agent-door/index.ts": {
-      "sha256": "342dae551ec7e2089b6ca7174b8b04b645d3bd649e2b4cc015b799f300fba381",
+      "sha256": "3f3d5c46f8c72d04f55537b98b044aa786917480edce7369783c16e64f6b4a35",
       "executable": false
     },
     "src/vane/agent-door/people.ts": {
@@ -3795,7 +3795,7 @@
       "executable": false
     },
     "src/vane/agent-door/tools.ts": {
-      "sha256": "6254803f8d2f7cad02b0115bb6eab9492da0ea8f11233b5bf900a3a75ea70561",
+      "sha256": "13ca49ccbb9bf05942ba97b286af7748485fb643e6a890e3a3975cdb0aebabe4",
       "executable": false
     },
     "src/vane/agent-door/tracking.ts": {
@@ -4023,7 +4023,7 @@
       "executable": false
     },
     "src/vane/bing/pages.ts": {
-      "sha256": "036e86049115e020d7c14a918a3a04fca8fbbe5f519ce6574bf3f90df0d4752a",
+      "sha256": "bc9302c9110485545fbdefbbe61132a43f34a17bf3bf754cef74e24a9a1b91b0",
       "executable": false
     },
     "src/vane/bing/README.md": {
@@ -4519,7 +4519,7 @@
       "executable": false
     },
     "src/vane/paths.ts": {
-      "sha256": "a58e9568c1b88b9ceb97f833a95da295973af0209762166be6cb756c65d6fde9",
+      "sha256": "fa00eed9e9ccc554e6e7d513dabd363f74a5b58662c2be498bab079f725371cd",
       "executable": false
     },
     "src/vane/performance.ts": {
@@ -4711,7 +4711,7 @@
       "executable": false
     },
     "src/vane/search-console/pages.ts": {
-      "sha256": "21ced0b3c2df4f06e10ac4b1de9dbee8e55387223f38ea0d4da643fe5162033f",
+      "sha256": "77531e017cb19d8614f46b1e962e4e82d262b0d791f4a57a80ed3008bef057be",
       "executable": false
     },
     "src/vane/search-console/report.ts": {
@@ -5147,7 +5147,7 @@
       "executable": false
     },
     "tests/bing-pages.test.mjs": {
-      "sha256": "d1103f5bf5193b81e14febf4b6e9d6672dde106dcda3d862897eb491d1045848",
+      "sha256": "0ca30a285e2ace3386edb06c4778317394c4e6176edd1fdf3e6817e13faf54c9",
       "executable": false
     },
     "tests/bing-reversal.journey.mjs": {
@@ -5422,6 +5422,10 @@
       "sha256": "866e35e738cab30ddb758580506fa7c023885bfca8087cc2f419fe371ccad0e5",
       "executable": false
     },
+    "tests/recheck-reversal.journey.mjs": {
+      "sha256": "2183c8bd5204a9f9a003b6294909da5a00a476edf9e9808f4a7b3e778959e1f4",
+      "executable": false
+    },
     "tests/restore-first-site.test.mjs": {
       "sha256": "477cb2635b544531a769c187ff80ad1496ab31a40a1910fce4c78f2bbfe6efd3",
       "executable": false
@@ -5435,7 +5439,7 @@
       "executable": false
     },
     "tests/search-pages.test.mjs": {
-      "sha256": "13a9109007f1d98c4cd903285f600b241719a8fad9934b97984089a3a31b692d",
+      "sha256": "e8bc658b14985d3140ea11eb0d40e34eee35156177f9965578d91b5f77b4e520",
       "executable": false
     },
     "tests/search-reversal.journey.mjs": {

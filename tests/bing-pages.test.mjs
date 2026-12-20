@@ -58,7 +58,14 @@ test('Bing weekly top pages keep their source dates, independent daily coverage,
   for (const path of ['/private?token=x','/private#anchor','https://foreign.example/','/private%40test','/user@example.test',
     '/123456789','/private/555-123-4567','//foreign','/../private','/private/:email','/private' + 'x'.repeat(200)])
     await row(third, path, 1, 1, 1)
+  for (const page of [property + 'guide','//other','/private?name','/private#x','/private%40','/private/:id',
+    '/private/../guide','/private/555-123-4567','/123456789','/' + 'x'.repeat(200)]) {
+    const refused = await read({ page })
+    assert.equal(refused.error, 'invalid_arguments')
+    assert.doesNotMatch(JSON.stringify(refused), /private|123456789/)
+  }
   const original = await read()
+  assert.deepEqual((await read({ page: '/guide' })).pages, [original.pages[0]])
   assert.equal(original.pages[0].current.totals.clicks, 33)
   // A published replacement occupies the same primary key, with a new fetch time.
   await sql("UPDATE vane_bing_rows SET clicks=9,fetched_at=? WHERE site_id=? AND day=? AND kind='page' AND page='/guide'",
@@ -85,6 +92,7 @@ test('Bing weekly top pages keep their source dates, independent daily coverage,
   assert.doesNotMatch(JSON.stringify(report), /private|foreign|exclusive|@|123456789|:777[,}]/)
   assert.deepEqual(report.pages.map(p => p.page), ['/guide','/pricing','/former','/zero'])
   const [guide, pricing, former, zero] = report.pages
+  assert.deepEqual((await read({ page: '/guide' })).pages, [guide])
   assert.deepEqual(guide.current.totals, { clicks: 12, impressions: 400, ctr: 0.03, position: 5 })
   assert.deepEqual(guide.current.observations.map(r => [r.day, r.fetchedAt]), [[third,fetchedAt],[fourth,fetchedAt + 1000]])
   assert.equal(guide.previous.totals.ctr, 0.1)
@@ -114,8 +122,21 @@ test('Bing weekly top pages keep their source dates, independent daily coverage,
   assert.equal(bounded.truncated, true)
   assert.equal(bounded.pages.length, 20)
   assert.deepEqual((await read()).pages, bounded.pages)
+  for (const date of labels) await row(date, '/quiet', date < range.from ? 1 : 0, 1, 2)
+  assert.deepEqual((await read()).pages, bounded.pages)
+  const selected = await read({ page: '/quiet' })
+  assert.deepEqual(selected.selection, { kind: 'bing-path', value: '/quiet' })
+  assert.equal(selected.limit, 1)
+  assert.equal(selected.truncated, false)
+  assert.equal(selected.pages.length, 1)
+  assert.equal(selected.pages[0].current.totals.clicks, 0)
+  assert.equal(selected.pages[0].change.clicks, -2)
+  assert.deepEqual(selected.current, bounded.current)
+  assert.deepEqual((await read({ page: '/Quiet' })).pages, [])
+  assert.deepEqual((await read({ page: '/zero' })).pages, [zero])
   await row(first, '/below-limit', 0, 0, null, { property: property + 'other/' })
   assert.equal((await read()).error, 'search_property')
+  assert.equal((await read({ page: '/quiet' })).error, 'search_property')
   for (const label of ['https://foreign.example/',property+'?private',property+'user@example.test',property+'123456789']) {
     await sql('UPDATE vane_bing_rows SET property=? WHERE site_id=?', label, site_id)
     await sql('UPDATE vane_bing_connections SET property=? WHERE site_id=?', label, site_id)
@@ -140,6 +161,7 @@ test('Weekly comparisons need matching cadence and page evidence even with every
   assert.equal(missing.weeklyComparison, 'aligned')
   assert.equal(missing.pages[0].current.status, 'partial')
   assert.equal(missing.pages[0].change, null)
+  assert.deepEqual((await read({ page: '/guide' })).pages, [missing.pages[0]])
   await row(labels[3], '/guide', 0, 20, null)
   const measured = await read()
   assert.equal(measured.pages[0].change.clicks, -2)
@@ -160,6 +182,7 @@ test('Weekly comparisons need matching cadence and page evidence even with every
   assert.equal(clipped.weeklyComparison, 'clipped')
   assert.equal(clipped.previous.daily.overall.clicks, 12)
   assert.equal(clipped.pages[0].change, null)
+  assert.deepEqual((await read({ page: '/guide' })).pages, [clipped.pages[0]])
   assert.deepEqual(app.egress, [])
 })
 
@@ -182,20 +205,23 @@ test('Bing discovery and direct calls require exact scopes and effective site ac
   const policy = autonomousPolicy()
   policy.rules.push({ id: 'hold', class: 'standard', do: 'approval', approver: ['role:owner'], wait: 'PT1H' })
   await company.policy(policy)
-  const held = await read()
-  assert.ok(held.pending)
+  const holds = [await read(), await read({ page: '/guide' })]
+  for (const held of holds) assert.ok(held.pending)
   const sites = ids => sql("UPDATE vane_grants SET site_ids=? WHERE operator_id='analyst'", JSON.stringify(ids))
   await sites([other])
   // The sponsor still has both scopes for another site. Approval must recheck this one.
-  const path = '/agents/api/approvals/' + held.pending
-  const { approval } = await (await app.request(path, { headers: { cookie: app.owner } })).json()
-  const decision = await app.post(path + '/approve', {
-    revision: approval.revision, summary_sha256: approval.summary_sha256,
-  }, app.owner)
-  assert.equal(decision.status, 200)
-  assert.equal((await decision.json()).approval.state, 'refused')
+  for (const held of holds) {
+    const path = '/agents/api/approvals/' + held.pending
+    const { approval } = await (await app.request(path, { headers: { cookie: app.owner } })).json()
+    const decision = await app.post(path + '/approve', {
+      revision: approval.revision, summary_sha256: approval.summary_sha256,
+    }, app.owner)
+    assert.equal(decision.status, 200)
+    assert.equal((await decision.json()).approval.state, 'refused')
+  }
   await company.policy(autonomousPolicy())
   assert.equal((await read()).error, 'forbidden')
+  assert.equal((await read({ page: '/guide' })).error, 'forbidden')
   await sites([])
   assert.equal(await visible(client), false)
   assert.equal((await read()).error, 'insufficient_scope')
@@ -234,5 +260,6 @@ test('Bing discovery and direct calls require exact scopes and effective site ac
   await app.restart()
   assert.equal((await fresh.rpc('tools/list')).status, 401)
   assert.equal((await fresh.call(name, args)).status, 401)
+  assert.equal((await fresh.call(name, { ...args, page: '/guide' })).status, 401)
   assert.deepEqual(app.egress, [])
 })

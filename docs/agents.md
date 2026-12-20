@@ -296,6 +296,7 @@ read or repair grant alone nor a Stats key adds this read.
 Start with `vane.sites.list`. Use its site ID and call `vane.search.pages`.
 Omit `source` for Google or set it to `google`. For [Bing](#compare-bing-landing-pages),
 use a separate call and verify the returned source. Never add the two.
+Use [page](#recheck-one-edited-landing-page) to recheck a known label outside the top 20.
 
 ```json
 {"site_id":"SITE","from":"2026-03-07","to":"2026-03-09"}
@@ -418,6 +419,59 @@ To rehearse, save the untouched .33 parent's built `dist` outside the checkout.
 Build the candidate and set `VANE_33_DIST` to the saved directory when running
 `node --test tests/bing-reversal.journey.mjs`. It switches Workers twice on
 the same synthetic installation.
+
+### Recheck one edited landing page
+
+Use the same paired `vane.search.pages` read and access. Refresh `tools/list`
+and require `inputSchema.properties.page` of type `string` and the requested
+`source` in its enum. Omit `page` for the usual top 20. With it, Vane selects
+one exact retained label before ranking. Send only a known public label.
+Never send terms, private links, query strings, fragments, encoded paths,
+identifiers or redaction placeholders. Paths are case-sensitive, at most
+200 characters, including the leading slash. Trailing slashes matter.
+
+```jsonl
+{"site_id":"SITE","source":"google","page":"https://fern.example/quiet","from":"2026-03-07","to":"2026-03-09"}
+{"site_id":"SITE","source":"bing","page":"/quiet","from":"2026-03-15","to":"2026-03-29"}
+```
+
+Before reporting, verify the site, property and both windows. Require
+`limit: 1`, the following source and kind, and `selection.value` exactly
+equal to the sent `page`. Require zero or one row and the same label on
+any row. Stop on any mismatch. **v0.1.34 ignores page** and can even
+return a coincidentally matching row without `selection`.
+
+| Returned source | selection.kind | Identity limit |
+| --- | --- | --- |
+| Google Search Console web | google-page | Exact registered origin plus stored path within the property, at most 500 characters total. The same path on another origin is separate. |
+| Bing Webmaster Tools | bing-path | Stored path alone. Hosts cannot be distinguished. Never infer a URL from the property. |
+
+Rewrites can combine pages on both sources. Empty `pages` or a null side
+means unknown, including omitted or withheld evidence. The selection
+confirms the request only. Neither `withheld` nor `truncated` establishes
+source completeness. Keep the source limits above.
+
+**Worked example.** The edited page falls below rank 20. On Google its
+March 5–6 rows total 2 clicks on 2 impressions. March 7–8 both have
+finalized page rows, totaling 0 clicks on 2 impressions. Report a recorded
+change of −2 clicks. A different origin with only one day has no comparison.
+On Bing, check March 6 and 13 against March 20 and 27. Two clicks followed
+by zero across those aligned path rows also gives −2 for that path alone.
+Daily site totals cannot fill a missing week. With partial page coverage,
+clipping or null change, report the gap. Reread both windows after
+corrections and replace earlier figures. Neither result measures lift
+from the edit or attributes visits or sales.
+
+**Undo to v0.1.34.** Stop targeted submissions, schedules and retries.
+Resolve affected holds and reviews while authorized, reconcile both queues,
+drain requests and pause affected agents. Switch code only. Keep stores,
+bindings, migrations through 0133, grants, consent, withdrawals, Pause,
+Stop, bearer retirement, histories, queued bodies and keys, cursors and
+ledgers intact. Keep targeted work stopped on .34. Check both default
+reports, Stats and queues. On return recheck access, discovery and both
+exact responses before resuming. Rehearse on one synthetic installation
+by saving the untouched .34 build outside the checkout, rebuilding .35
+and running `VANE_34_DIST=/path/to/saved/dist node --test tests/recheck-reversal.journey.mjs`.
 
 ### Choose a growth action
 

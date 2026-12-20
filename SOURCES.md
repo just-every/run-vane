@@ -29,6 +29,13 @@ Read package-mode examples run-coaster `3cdb77f`, run-beam `9029728` and run-pie
 
 The exact published RER 0.2.17 package supplies bounded, nonblocking macOS listener ownership inspection. No local RER patches are applied.
 
+## Exact landing page rechecks (2026-12-20T18:13:52Z)
+
+Vane 0.1.35 starts at `307ad0c8fe536e1358bacb285880a282a15679c6`.
+The existing paired search read selects a retained label before ranking.
+No Base, migration, authority, collection or provider changes. See
+`tests/recheck-reversal.journey.mjs` and the rehearsal in docs/agents.md.
+
 ## Bing landing pages (2026-12-20T16:26:27Z)
 
 Vane 0.1.34 starts at `5b07357cac155ba9e3bf20d6a0116711e7b132b9`.

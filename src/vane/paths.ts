@@ -23,6 +23,10 @@ export function publicPath(path: string) {
     !path.includes('//') && !path.split('/').some(segment => segment === '.' || segment === '..')
 }
 
+export function publicSearchPath(path: string) {
+  return publicPath(path) && !/:|www\.|\d[\d.-]{5,}\d/i.test(path)
+}
+
 export function storedPath(config:Config,path:string):string {
  const redacted=redactPath(path);
  return (config.rewrites??[]).find(rule=>goalMatches(rule.from,redacted))?.to??redacted;

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.35 — 2026-12-20
+
+Paired analysts can recheck one retained Google page or Bing path below the top 20 with the optional page argument to vane.search.pages. Missing evidence stays unknown.
+
+No migration or new grant. Require page in tools/list and verify the returned source and selection. Before reverting to v0.1.34 stop targeted calls, retries and schedules, reconcile holds and reviews, drain requests and pause affected agents. Keep targeted work stopped on .34 because it ignores page. Preserve all stores, bindings, migrations through 0133, authority, withdrawals, histories, queues, keys, cursors and ledgers. See docs/agents.md.
+
 ## 0.1.34 — 2026-12-20
 
 Paired search analysts can compare retained Bing landing pages with vane.search.pages. Weekly top paths and daily site totals show their own dates and coverage. Missing pages stay unknown. Google remains the default.

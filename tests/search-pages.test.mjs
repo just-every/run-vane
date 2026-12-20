@@ -13,7 +13,7 @@ test('A paired analyst compares retained Pacific page observations through the b
   const app = await installation({ vars: ring.vars })
   t.after(() => app.close())
   await app.clock(Date.parse('2026-03-12T05:00Z')) // March 11 in Pacific, March 12 in Tokyo
-  const site_id = await app.addSite({ timeZone: 'Asia/Tokyo', retentionDays: 30 })
+  const site_id = await app.addSite({ origins: ['https://shop.fern.example'], timeZone: 'Asia/Tokyo', retentionDays: 30 })
   const other = await app.addSite({ origin: 'https://other.example' })
   const db = app.inspectDb
   const sql = (text, ...args) => db.prepare(text).bind(...args).run()
@@ -38,7 +38,8 @@ test('A paired analyst compares retained Pacific page observations through the b
   assert.equal((await read({ from: '2026-01-01' })).error, 'search_range')
   assert.equal((await read({ to: '2026-03-13' })).error, 'search_range')
   const tool = (await analyst.rpc('tools/list')).tools.find(tool => tool.name === name)
-  assert.deepEqual(Object.keys(tool.inputSchema.properties).sort(), ['from','site_id','source','to'])
+  assert.deepEqual(Object.keys(tool.inputSchema.properties).sort(), ['from','page','site_id','source','to'])
+  assert.deepEqual(tool.inputSchema.properties.page, { type: 'string', minLength: 1, maxLength: 500 })
   assert.deepEqual(tool.inputSchema.properties.source.enum, ['google','bing'])
   assert.deepEqual(tool.inputSchema.required, ['site_id','from','to'])
   assert.equal(tool.annotations.readOnlyHint, true)
@@ -68,6 +69,15 @@ test('A paired analyst compares retained Pacific page observations through the b
   await row(first,'/guide',999,999,1,'live',other)
   for (const path of ['/private?name=hidden','/private#fragment','/private%40example.test','/account/123456789','/../private'])
     await row(first,path,1,1,1)
+  const page = origin + '/guide'
+  assert.equal((await read({ site_id: other, page })).error, 'forbidden')
+  for (const bad of [null, [], '', '/guide', 'https://other.example/guide', 'https://private@fern.example/guide',
+    origin + '/private?x', origin + '/private#x', origin + '/private%40', origin + '/private/../guide',
+    origin + '/:email', origin + '/123456789', origin + '/private/555-123-4567', origin + '/' + 'x'.repeat(200)]) {
+    const refused = await read({ page: bad })
+    assert.equal(refused.error, 'invalid_arguments')
+    assert.doesNotMatch(JSON.stringify(refused), /private|123456789/)
+  }
   const before = app.egress.length
   await sql('UPDATE vane_search_days SET property=? WHERE day=? AND site_id=?', 'sc-domain:fern.example',first,site_id)
   assert.equal((await read()).error, 'search_property')
@@ -87,6 +97,9 @@ test('A paired analyst compares retained Pacific page observations through the b
   assert.equal(report.withheld, true)
   assert.doesNotMatch(JSON.stringify(report), /private|hidden|fragment|123456789|999/)
   const [guide, pricing, former] = report.pages
+  assert.equal(report.selection, undefined)
+  assert.deepEqual((await read({ page })).pages, [guide])
+  assert.equal((await read({ page: 'https://shop.fern.example/guide' })).error, 'invalid_arguments')
   assert.equal(guide.page, origin + '/guide')
   assert.deepEqual(guide.current, { clicks:12, impressions:400, ctr:0.03, position:5, days:[first,second] })
   assert.equal(guide.previous.ctr, 0.1)
@@ -117,13 +130,42 @@ test('A paired analyst compares retained Pacific page observations through the b
   assert.equal(corrected.current.overall.clicks, 65)
   assert.equal(corrected.current.finalized[1].checkedAt, 2)
   assert.equal(corrected.pages[0].current.clicks, 1002)
+  assert.deepEqual((await read({ page })).pages, [corrected.pages[0]])
   for (let n=0;n<22;n++) await row(first,'/item-'+n,1,5,1)
   const bounded = await read()
   assert.equal(bounded.truncated, true)
   assert.equal(bounded.pages.length, 20)
   assert.deepEqual((await read()).pages, bounded.pages)
+  const quiet = origin + '/quiet', shop = 'https://shop.fern.example/quiet'
+  await sql("UPDATE vane_search_days SET property='sc-domain:fern.example' WHERE site_id=?", site_id)
+  for (const date of ['2026-03-05','2026-03-06',first,second])
+    await row(date,'/quiet',date < first ? 1 : 0,1,4,date === second ? 'staged' : 'live')
+  await sql("INSERT INTO vane_search_rows VALUES(?,?,'live','page','',?,'/quiet',2,2,1,1)",site_id,first,shop)
+  assert.deepEqual((await read()).pages, bounded.pages)
+  const selected = await read({ page: quiet })
+  assert.deepEqual(selected.selection, { kind: 'google-page', value: quiet })
+  assert.equal(selected.limit, 1)
+  assert.equal(selected.truncated, false)
+  assert.equal(selected.pages.length, 1)
+  assert.equal(selected.pages[0].page, quiet)
+  assert.equal(selected.pages[0].current.clicks, 0)
+  assert.equal(selected.pages[0].change.clicks, -2)
+  const sibling = (await read({ page: shop })).pages[0]
+  assert.equal(sibling.current.clicks, 2)
+  assert.equal(sibling.change, null)
+  const absent = await read({ page: quiet + '/' })
+  assert.deepEqual(absent.pages, [])
+  assert.equal(absent.withheld, false)
+  // A suppressed row with a mismatched stored path must not be detectable.
+  await sql("INSERT INTO vane_search_rows VALUES(?,?,'live','page','',?,'/private?hidden',8,10,0.8,1)",site_id,first,quiet + '/')
+  assert.deepEqual(await read({ page: quiet + '/' }), absent)
+  await sql('UPDATE vane_search_days SET property=? WHERE site_id=?', origin + '/',site_id)
   await day('2026-02-09')
   await row('2026-02-09','',1,1,1)
+  await row('2026-02-09','/guide',1,1,1)
+  const expired = await read({page,from:'2026-02-09',to:'2026-02-10'})
+  assert.equal(expired.current.clipped, true)
+  assert.deepEqual(expired.pages, [])
   assert.equal((await read({from:'2026-02-09',to:'2026-02-10'})).current.overall, null)
   assert.equal(app.egress.length, before)
 
@@ -168,6 +210,8 @@ test('A paired analyst compares retained Pacific page observations through the b
   assert.equal(fenced.current.overall, null)
   assert.deepEqual(fenced.current.pending, [])
   assert.equal(app.egress.length, before)
+  assert.deepEqual((await read({ page })).pages, [])
   await company.revoke()
+  assert.equal((await read({ page })).status, 401)
   assert.ok((await read()).isError)
 })

@@ -1,5 +1,5 @@
 import { day, insist, statement, type Env, type Site } from '../core'
-import { publicPath } from '../paths'
+import { publicSearchPath } from '../paths'
 import { dates, DAY, shift, storedRange } from '../search-console/dates'
 import type { Range } from '../search-console/types'
 import { metrics } from './report'
@@ -11,21 +11,17 @@ type Page = Observation & { page: string | null; rank: number }
 type State = { version: number; property: string | null; lastSyncAt: number | null; failed: number; erasedBefore: string | null }
 
 // Bing stores rewritten paths, never a verified host for each page. Do not construct URLs from them.
-function safePath(path: string) {
-  return publicPath(path) && !/:|www\.|\d[\d.-]{5,}\d/i.test(path)
-}
-
 function safeProperty(property: string, site: Site) {
   try {
     const url = new URL(property)
     return [site.origin, ...(site.config.origins ?? [])].includes(url.origin) &&
-      (property === url.origin || property === url.origin + url.pathname && safePath(url.pathname))
+      (property === url.origin || property === url.origin + url.pathname && publicSearchPath(url.pathname))
   } catch { return false }
 }
 
 // Read one consistent replacement snapshot. Check property and cadence across the full
 // selection, including rows outside the result limit. Never read query grains or keys.
-async function evidence(env: Env, site: Site, range: Range, cutoff: string) {
+async function evidence(env: Env, site: Site, range: Range, cutoff: string, page?: string) {
   const fence = `(SELECT MAX(before_day) FROM vane_deletions WHERE site_id=?)`
   const source = `WITH visible AS (
     SELECT day, property, kind, page, clicks, impressions, position_sum, position_weight, fetched_at
@@ -45,11 +41,11 @@ async function evidence(env: Env, site: Site, range: Range, cutoff: string) {
       FROM visible WHERE kind='date' ORDER BY day`, ...params),
     statement(env, source + `, ranked AS (
         SELECT page, ROW_NUMBER() OVER (ORDER BY SUM(impressions) DESC, page) AS rank
-        FROM visible WHERE kind='page' GROUP BY page ORDER BY rank LIMIT ?
+        FROM visible WHERE kind='page' ${page ? 'AND page=?' : ''} GROUP BY page ORDER BY rank LIMIT ?
       )
       SELECT rank, CASE WHEN length(CAST(v.page AS BLOB))<=200 THEN v.page END AS page,
         day, clicks, impressions, position_sum, position_weight, fetched_at
-      FROM visible v JOIN ranked r ON v.page=r.page WHERE v.kind='page' ORDER BY rank, day`, ...params, limit + 1)
+      FROM visible v JOIN ranked r ON v.page=r.page WHERE v.kind='page' ORDER BY rank, day`, ...params, ...(page ? [page] : []), limit + 1)
   ])
   const config = state!.results[0] as State | undefined
   insist(config?.version === site.version, 'search_changed', 'Site settings changed. Read the site again.', 409)
@@ -83,12 +79,13 @@ function totals(rows: Observation[]) {
 
 // Called only after the shared search role and site checks. Bing supplies calendar
 // labels, without a week boundary or time zone. UTC bounds requests only.
-export async function bingPages(env: Env, site: Site, from: string, to: string, now: number, cutoff: string) {
+export async function bingPages(env: Env, site: Site, from: string, to: string, now: number, cutoff: string, page?: string) {
+  insist(page === undefined || publicSearchPath(page), 'invalid_arguments', 'Choose one exact public Bing path.')
   const length = (Date.parse(to) - Date.parse(from)) / DAY
   insist(from >= '0001-01-01' && [7, 14, 21, 28].includes(length) && to <= day(now),
     'search_range', 'Choose 7, 14, 21 or 28 Bing dates with an exclusive end no later than today in UTC.')
   const requested = storedRange(from, to), preceding = { from: shift(from, -length), to: from }
-  const { config, property, weekly, daily, pages } = await evidence(env, site, { from: preceding.from, to }, cutoff)
+  const { config, property, weekly, daily, pages } = await evidence(env, site, { from: preceding.from, to }, cutoff, page)
   const weeks = length / 7
   function window(range: Range) {
     const within = (date: string) => date >= range.from && date < range.to
@@ -114,7 +111,7 @@ export async function bingPages(env: Env, site: Site, from: string, to: string, 
   let withheld = false
   for (const row of pages) {
     if (row.rank > limit) continue
-    if (!row.page || !safePath(row.page)) {
+    if (!row.page || !publicSearchPath(row.page)) {
       withheld = true
       continue
     }
@@ -132,7 +129,8 @@ export async function bingPages(env: Env, site: Site, from: string, to: string, 
     site_id: site.id, source: 'Bing Webmaster Tools', timeZone: null, property,
     connection: config.property === null ? 'disconnected' : 'connected',
     lastSyncAt: config.lastSyncAt, syncError: config.property === null ? null : !!config.failed,
-    current, previous, weeklyComparison, limit, withheld, truncated: pages.some(row => row.rank > limit),
+    current, previous, weeklyComparison, limit: page ? 1 : limit, withheld, truncated: pages.some(row => row.rank > limit),
+    ...(page && { selection: { kind: 'bing-path', value: page } }),
     pages: [...selection].map(([page, rows]) => {
       const entry = { page, current: pageWindow(rows, current), previous: pageWindow(rows, previous) }
       const a = entry.current?.totals, b = entry.previous?.totals
@@ -144,6 +142,8 @@ export async function bingPages(env: Env, site: Site, from: string, to: string, 
         position: a.position === null || b.position === null ? null : a.position - b.position,
       } }
     }),
-    guidance: 'Exclusive ends, Bing source dates. Weekly top paths ranked by combined impressions. Observed dates do not guarantee all pages. Daily all-vertical site totals have no position. No country or device breakdown. Never allocate weekly counts to days or add sources or datasets. Totals cover observations only. Missing means unknown. Change requires every aligned weekly row, current minus previous. CTR is clicks / impressions, ctrPoints in percentage points, position impression-weighted. Corrections replace rows without revision history. Check fetchedAt and reread both windows. No visit or sale attribution.'
+    guidance: 'Exclusive ends, Bing source dates. ' + (page
+      ? 'Exact retained path across hosts and rewrites. No verified URL. Empty means unknown or withheld. '
+      : 'Weekly top paths ranked by combined impressions. ') + 'Observed dates do not guarantee all pages. Daily all-vertical site totals have no position. No country or device breakdown. Never allocate weekly counts to days or add sources or datasets. Totals cover observations only. Missing means unknown. Change requires every aligned weekly row, current minus previous. CTR is clicks / impressions, ctrPoints in percentage points, position impression-weighted. Corrections replace rows without revision history. Check fetchedAt and reread both windows. No visit or sale attribution.'
   }
 }
