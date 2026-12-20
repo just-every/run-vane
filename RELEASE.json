@@ -1,10 +1,8 @@
 {
-  "version": "0.1.25",
-  "previousVersion": "0.1.24",
-  "publicReleaseNotes": "Agents can filter goal counts by acquisition source and campaign, include visits with zero conversions, and read ordered funnels. With explicit consent, they can follow steps across visits and compare first and last non-direct credit for the same conversion. Agent refusals explain what happened and what to do next. The agent door honors Business token retirements.",
-  "migrations": [
-    "migrations/core/0133_agent_access_revocations.sql"
-  ],
+  "version": "0.1.26",
+  "previousVersion": "0.1.25",
+  "publicReleaseNotes": "Agents can filter ordered funnels and goal rates by the device on the first page of a visit, together with source and campaign. Funnels use site dates and the visit containing the first step. Goals use UTC dates and count all matching visits in the denominator.",
+  "migrations": [],
   "breaking": false,
-  "agentUpdateInstructions": "Update from v0.1.24 to v0.1.25 with pnpm install --frozen-lockfile and retain existing settings and data. Apply additive migration 0133 before upgrading. To return to v0.1.24, keep the migration and block Business bearer access until all retired tokens expire."
+  "agentUpdateInstructions": "No new migration is required. Retain visits, goals, consent settings and all migrations, including 0133 for access revocations. Remove device filters from agent queries before returning to v0.1.25."
 }

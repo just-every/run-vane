@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.26 — 2026-12-20
+
+Agents can filter ordered funnels and goal rates by the device on the first page of a visit, together with source and campaign. Funnels use site dates and the visit containing the first step. Goals use UTC dates and count all matching visits in the denominator.
+
+No new migration is required. Retain visits, goals, consent settings and all migrations, including 0133 for access revocations. Remove device filters from agent queries before returning to v0.1.25.
+
 ## 0.1.25 — 2026-12-20
 
 Agents can filter goal counts by acquisition source and campaign, include visits with zero conversions, and read ordered funnels. With explicit consent, they can follow steps across visits and compare first and last non-direct credit for the same conversion. Agent refusals explain what happened and what to do next. The agent door honors Business token retirements.
