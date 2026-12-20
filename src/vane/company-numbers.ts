@@ -1,17 +1,13 @@
 import { rows, statement, type Env } from './core'
 import { refreshVisitFacts } from './analytics/visits'
 
-// The company's numbers on its Run Edit Run Business. With MAIL_PROVIDER=rer, each ended UTC hour of each site with
-// visits is reported once to new URL('events', MAIL_RELAY_URL) with the relay key, as {type:'site.qualified_visit',
-// count, idempotency_key:'visits-<site>-<YYYYMMDDHH>'}. The count is the hour's visits as Vane's own hourly visits
-// series counts them: each visit once, in the hour of its first page load. Nothing else leaves: no path, source or
-// visitor. An event waits in vane_number_events until the relay answers 201 (recorded) or 200 (duplicate); a pause,
-// limit, server, missing-door or network failure resends it later with the same key, so it is counted once.
+// With MAIL_PROVIDER=rer, report nonempty ended UTC hours to the company's Run Edit Run Business.
+// Like Vane's hourly visit series, count each visit once in the hour of its first page load.
+// Only the event type, count, hourly key and UTC day leave Vane. No path, source or visitor data.
 const HOUR = 3600000, DAY = 86400000, SETTLE = 300000, CATCH_UP = 24, CAP = 1000000, SEND = 100
 const BACKOFF = [300000, 900000, 3600000, 21600000]
 
 const date = (at: number) => new Date(at).toISOString().slice(0, 10)
-const hourStamp = (hour: number) => new Date(hour * HOUR).toISOString().slice(0, 13).replace(/\D/g, '')
 
 // A site ID that cannot sit in a key (A-Za-z0-9_-, 96 characters, no run of 13 digits) is replaced by its hash.
 async function siteKey(id: string) {
@@ -36,8 +32,10 @@ async function queue(env: Env, now: number) {
     const key = await siteKey(id)
     await env.DB.batch([
       ...counts.map(c => {
-        const idempotency_key = `visits-${key}-${hourStamp(Number(c.hour))}`
-        const body = JSON.stringify({ type: 'site.qualified_visit', count: Math.min(Number(c.visits), CAP), idempotency_key })
+        const hour = new Date(Number(c.hour) * HOUR).toISOString()
+        const idempotency_key = `visits-${key}-${hour.slice(0, 13).replace(/\D/g, '')}`
+        // Freeze the UTC day here. Retries send the stored body verbatim, including older undated reports.
+        const body = JSON.stringify({ type: 'site.qualified_visit', count: Math.min(Number(c.visits), CAP), idempotency_key, source_day: hour.slice(0, 10) })
         return statement(env, "INSERT INTO vane_number_events(idempotency_key,body,state,attempts,next_at,created_at) VALUES(?,?,'pending',0,?,?) ON CONFLICT(idempotency_key) DO NOTHING", idempotency_key, body, now, now)
       }),
       statement(env, 'INSERT INTO vane_number_hours(site_id,last_hour) VALUES(?,?) ON CONFLICT(site_id) DO UPDATE SET last_hour=excluded.last_hour', id, last),

@@ -243,7 +243,7 @@
       "executable": false
     },
     "docs/agents.md": {
-      "sha256": "ef0fb9230436a73c11439a037aca62354c1254cf7b2510db2685dabc570000c6",
+      "sha256": "c63115b3612eaad28585643ad5a79ab3646b2b405181188ff4e8e4c2eb1a4e32",
       "executable": false
     },
     "docs/approvals.md": {
@@ -4103,7 +4103,7 @@
       "executable": false
     },
     "src/vane/company-numbers.ts": {
-      "sha256": "37c0b7aa5c8a3f6d63de68f2f70906c86f60d024f81a8e6be4cd49471b06dbf7",
+      "sha256": "6eced94f08303ded8229b0139cc455f81b6fcfee7f946f0ef3e556012e1376b6",
       "executable": false
     },
     "src/vane/consent.ts": {
@@ -5131,7 +5131,7 @@
       "executable": false
     },
     "tests/company-numbers.test.mjs": {
-      "sha256": "65180ef208acb37495e492895f119124518d784c3092d7477867125a78679c4a",
+      "sha256": "b044c0b0d3bedf78727e4003cbb33b2e752896eddf6a77b4d59142ee23f0f751",
       "executable": false
     },
     "tests/consented.test.mjs": {
