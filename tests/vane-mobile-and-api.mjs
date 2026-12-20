@@ -122,7 +122,11 @@ test('API-004 an MCP client with a site-scoped Stats API key lists its sites and
  const rpc=async(method,params,token)=>{const id=++next,r=await send({jsonrpc:'2.0',id,method,params},token);assert.equal(r.status,200,await r.clone().text());const body=await r.json();assert.equal(body.id,id);return body}
  const init=await rpc('initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'test-client',version:'1'}});assert.equal(init.result.protocolVersion,'2025-06-18');assert.ok(init.result.capabilities.tools);version=init.result.protocolVersion
  assert.equal((await send({jsonrpc:'2.0',method:'notifications/initialized'})).status,202)
- const tools=(await rpc('tools/list',{})).result.tools;assert.ok(['list_sites','query_stats','add_annotation'].every(name=>tools.some(tool=>tool.name===name)));assert.equal(tools.find(tool=>tool.name==='query_stats').annotations.readOnlyHint,true)
+ assert.equal(init.result.capabilities.tools.listChanged,false)
+ const tools=(await rpc('tools/list',{})).result.tools
+ assert.deepEqual(tools.map(tool=>tool.name),['list_sites','query_stats'])
+ assert.ok(tools.every(tool=>tool.annotations.readOnlyHint))
+ assert.equal((await rpc('subscriptions/listen',{notifications:{toolsListChanged:true}})).error.code,-32601)
  const listed=(await rpc('tools/call',{name:'list_sites',arguments:{}})).result;assert.deepEqual(listed.structuredContent.sites.map(s=>s.id),[id],'only the key\'s sites')
  // Last week's top sources: the tool's answer is the Stats API's answer.
  const asked=(await rpc('tools/call',{name:'query_stats',arguments:{site_id:id,period:'7d',dimension:'source',metrics:['visitors','visits']}})).result

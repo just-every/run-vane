@@ -29,16 +29,28 @@ export async function companyAgent(a, { signer }, { email = 'owner@example.test'
   if (!adopted.ok) throw new Error(`Policy adoption refused: HTTP ${adopted.status} ${await adopted.text()}`)
   let id = 0
   // An agent acts for one sponsor: each person's agent is its own.
-  const door = (person, agentId) => async (name, args, claims = {}) => {
-    const context = { ...base, person, agentId }
-    const response = await a.request('/mcp', { method: 'POST', headers: { origin: a.origin, accept: 'application/json, text/event-stream', 'content-type': 'application/json',
-      'mcp-protocol-version': '2025-06-18', authorization: `Bearer ${await accessToken(context, claims)}` }, body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method: 'tools/call', params: { name, arguments: args } }) })
-    const body = await response.json()
-    if (body.error) return { isError: true, status: response.status, error: body.error.data?.code ?? body.error.message }
-    const result = body.result
-    const approval = result._meta?.['com.runeditrun/approval'] ?? result._meta?.['com.runeditrun/error']?.approval
-    if (approval) return { pending: approval.id }
-    return result.isError ? { isError: true, error: result._meta?.['com.runeditrun/error']?.code ?? result.content?.[0]?.text, result } : result.structuredContent
+  const door = (person, agentId) => {
+    // Reuse one signed credential across discovery, calls and native role changes.
+    const connect = async (claims = {}) => {
+      const bearer = await accessToken({ ...base, person, agentId }, claims)
+      const rpc = async (method, params = {}) => {
+        const response = await a.request('/mcp', { method: 'POST', headers: { origin: a.origin, accept: 'application/json, text/event-stream', 'content-type': 'application/json',
+          'mcp-protocol-version': '2025-06-18', authorization: `Bearer ${bearer}` }, body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params }) })
+        const body = await response.json()
+        if (body.error) return { isError: true, status: response.status, error: body.error.data?.code ?? body.error.message }
+        return body.result
+      }
+      const call = async (name, args) => {
+        const result = await rpc('tools/call', { name, arguments: args })
+        if (result.status) return result
+        const approval = result._meta?.['com.runeditrun/approval'] ?? result._meta?.['com.runeditrun/error']?.approval
+        if (approval) return { pending: approval.id }
+        return result.isError ? { isError: true, error: result._meta?.['com.runeditrun/error']?.code ?? result.content?.[0]?.text, result } : result.structuredContent
+      }
+      return { rpc, call }
+    }
+    const call = async (name, args, claims) => (await connect(claims)).call(name, args)
+    return Object.assign(call, { connect })
   }
   const call = door({ sub, email }, base.agentId)
   call.as = address => door({ sub: members.find(member => member.email === address).id, email: address }, `company-agent-${randomUUID().slice(0, 8)}`)

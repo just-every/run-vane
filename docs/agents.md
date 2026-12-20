@@ -107,6 +107,33 @@ in `message`. The paired Business can retire one access token early with a
 signed command to `POST /api/rer/agent-access/revoke`; that token then answers
 `unauthenticated` while the agent's other tokens keep working.
 
+### Discover available tools
+
+Refresh `tools/list` with the credential you will use. Both Vane MCP
+endpoints report `tools.listChanged: false`. Re-list after access or policy
+changes and after reconnecting. The company door at `/mcp` checks the
+sponsor's current native role even when you reuse the same credential.
+
+| On the company door | What to expect |
+| --- | --- |
+| `vane:read` | List sites, query statistics, preview growth and diagnose tracking. Only an owner also sees `vane.growth.brief`, which can save a brief and drafts. |
+| Tracking writes | Capture, repair and verify require both `vane:read` and `vane:repair` and site admin or owner access. An admin needs the current owner's approval to apply or reverse a selector change. |
+| Site access | Use the IDs returned by `vane.sites.list`. A name in discovery never grants access to a particular site, run or fix. |
+
+A missing scope can produce `insufficient_scope`. Ask the company for the
+specific permission only if the sponsor is eligible. A `forbidden` response
+can mean the sponsor lacks site access, ownership or the required owner
+approval. More scopes cannot supply those. In particular a credential can
+advertise tracking writes that the sponsor cannot perform. Use
+`vane.growth.preview` for a read without saving owner work.
+
+The separate Stats-key endpoint at `/api/v1/mcp` lists `list_sites` and
+`query_stats`. It lists `ask_question` only when AI is enabled and the
+owner has enabled questions on at least one site covered by that key.
+The selected site, question limits and provider availability are checked
+when you ask. `add_annotation` is absent and direct requests still return
+`grant_required`.
+
 ### Find older approvals and reviews
 
 Open **Agents** at `/agents` with your Vane session. Follow **Older approvals**

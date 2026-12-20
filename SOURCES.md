@@ -29,6 +29,67 @@ Read package-mode examples run-coaster `3cdb77f`, run-beam `9029728` and run-pie
 
 The exact published RER 0.2.17 package supplies bounded, nonblocking macOS listener ownership inspection. No local RER patches are applied.
 
+## MCP discovery (2026-12-20T10:42:17Z)
+
+Starting at Vane `8a7d1edb8e7bb5e413e935ad2a1c88821a55f424`, Base's
+`refresh-base --copy src/modules/agent-door` advanced just that record from
+`270c0a32603162ce6a0ac1c945230a0d3fe2e419` to #967
+`3964f76b29405d0099b0c2f28637044201cf0b04`. Keep `tool-list.ts`, `index.ts`,
+`transport.ts`, `subscriptions.ts` and the record together. The #964 scope
+checks and #965 queues remain in place. No grant, capability or schema changed.
+
+### Worker evidence and integration
+
+With populated synthetic D1, an analyst and an admin using `vane:read` saw
+five names before this change. Calling the advertised `vane.growth.brief`
+returned `forbidden`. They now see four reads. An owner still sees five
+and can save a brief. The native role comes from the authenticated person.
+The filter removes only that full name for non-owners, preserving other
+eligible candidates including any built-ins. It performs no tool calls.
+
+- `tests/agent-discovery.test.mjs` checks disjoint and narrowed credentials,
+  a changed site grant, promotion and demotion under one credential, consent
+  withdrawal and a restart. Approving the exact held brief after demotion
+  leaves it refused and saves no work.
+- `tests/tracking-agent.test.mjs` keeps the admin's path to an owner decision.
+  Autonomous execution by the admin fails. A Stop during the public fixture
+  recheck prevents the change. Discovery cannot decide a particular target,
+  policy outcome or evidence revision. The restart fixture now advances
+  from the actual repair timestamp. A fixed one-second offset could put
+  browser evidence before the repair on a slower run.
+- The Stats-key Worker used to list four tools even with questions off.
+  `tests/vane-mobile-and-api.mjs` now expects the two unconditional reads
+  and still checks direct write refusal and unchanged annotations.
+  `tests/ask.test.mjs` checks the owner switch inside and outside key scope.
+- Vane declines subscriptions. An isolated test of the copied door with
+  subscriptions enabled on synthetic storage observed list changes after
+  name filtering and scope narrowing, retention of the eligible events tool
+  and closure on Stop. No stream is enabled in Vane.
+  `tests/agent-queues.test.mjs` repeats both independent dashboard and API
+  journeys past 400 inaccessible rows per queue.
+
+The separate `currentScopes` adapter must merge alongside `filterTools` in
+`src/vane/agent-door/index.ts`. On this branch an analyst holding both
+scopes or an admin holding only `vane:repair` can still see the three
+tracking writes. Capture refuses them with `forbidden` and
+`insufficient_scope` respectively. The adapter owns the common read
+requirement, nonempty site access and repair scope narrowing to admins
+and owners. Recheck the analyst capture expectation when that lands.
+Keep native site, approval and effect checks and regenerate the edition
+lock from the combined changes.
+
+Before and after refresh the seed verifier flags `ONBOARDING.md` and
+`src/modules/owner-claim/verify.{mjs,d.mts}`. Base's adaptation-aware
+verifier recognizes both owner-claim files as acknowledged adaptations.
+Onboarding remains modified. No unrecorded copies were found.
+
+To reverse this change, restore the previous recorded copy and its record,
+Vane discovery changes, tests, docs and matching edition lock together.
+Rebuild and re-list. If later work is present, retain its access checks
+and regenerate the lock. Keep the database including grants, revocations,
+briefs, drafts, approvals, reviews and audit. Earlier listings return and
+completed actions remain in effect.
+
 ## Agent queues (2026-12-20T10:14:03Z)
 
 For release review, the range after Vane 0.1.29 (`22b6df0`) already includes

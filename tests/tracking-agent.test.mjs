@@ -69,13 +69,17 @@ test('Scoped Business diagnosis, explicit repair authority, reviewed recovery ac
  assert.equal((await capture()).problems.find(p=>p.kind==='missing-selector').replacement,'#join-now')
  assert.equal(broken.problems.find(p=>p.kind==='missing-selector').replacement,'#join-now')
  const repair='vane.tracking.repair'
+ const client=await admin.connect({scope:'vane:read vane:repair'})
+ const listed=async()=> (await client.rpc('tools/list')).tools.map(tool=>tool.name)
+ assert.ok((await listed()).includes(repair))
  assert.equal((await admin(repair,args,{scope:'vane:read'})).status,403)
- assert.equal((await admin(repair,{...args,...key()})).error,'forbidden')
+ assert.equal((await client.call(repair,{...args,...key()})).error,'forbidden')
  const policy=autonomousPolicy()
  policy.rules.push({id:'hold',class:'live',do:'approval',approver:['role:owner'],wait:'PT1H'})
  await call.policy(policy)
+ assert.ok((await listed()).includes(repair),'an admin can request an owner decision')
  const decide=async(args,action)=>{
-  const {pending,error}=await admin(repair,args)
+  const {pending,error}=await client.call(repair,args)
   assert.ok(pending,error)
   const path='/agents/api/approvals/'+pending
   const {approval}=await (await a.request(path,{headers:{cookie:a.owner}})).json()
@@ -88,8 +92,11 @@ test('Scoped Business diagnosis, explicit repair authority, reviewed recovery ac
  await decide(args,'approve')
  const done=await admin(repair,args)
  assert.equal(done.state,'applied',done.error)
+ // A slow approval can take more than a second. Keep new browser evidence
+ // strictly after the recorded repair when the Worker clock restarts.
+ assert.ok(done.at>=start+day)
  await a.restart()
- await a.clock(start+day+1000)
+ await a.clock(done.at+1000)
  assert.deepEqual(await admin(repair,args),done)
  assert.equal((await current()).config.eventDefinitions[0].target,'#join, #join-now')
  const verify=()=>admin('vane.tracking.verify',{site_id,fix_id:done.fix_id,...key()})
@@ -167,11 +174,16 @@ test('Autonomous repair respects policy, expiry, changed consent, revocation and
 })
 
 test('A Stop during a public recheck prevents an already admitted live change',async t=>{
- const {site_id,call,state,capture,current}=await setup(t)
+ const {a,site_id,call,state,capture,current}=await setup(t)
  const broken=await capture()
+ const client=await call.connect()
+ assert.ok((await client.rpc('tools/list')).tools.some(tool=>tool.name==='vane.tracking.repair'))
  state.beforePage=()=>call.stop()
- const result=await call('vane.tracking.repair',{site_id,run_id:broken.run_id,...key()})
+ const result=await client.call('vane.tracking.repair',{site_id,run_id:broken.run_id,...key()})
  assert.equal(result.isError,true)
  assert.equal((await current()).version,1)
  assert.equal((await call('vane.sites.list',{})).status,401)
+ await a.restart()
+ assert.equal((await client.rpc('tools/list')).status,401)
+ assert.equal((await client.call('vane.sites.list',{})).status,401)
 })

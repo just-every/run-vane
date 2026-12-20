@@ -17,7 +17,6 @@ const READ_TOOLS=[
   filters:{type:'array',items:{type:'string',description:'dimension:op:value, as the Stats API filter parameter'}},segment:{type:'string'}}},annotations:{readOnlyHint:true}},
  {name:'ask_question',title:'Ask in plain English',description:'Answers one question about one site with a Stats API query Vane validates and runs itself, and returns the exact query beside the figures. Needs the owner to have turned questions on for the site; the question text goes to the deployment’s model provider and is not stored.',inputSchema:{type:'object',required:['site_id','question'],additionalProperties:false,properties:{site_id:{type:'string'},question:{type:'string',maxLength:300}}},annotations:{readOnlyHint:true}},
 ]
-const WRITE_TOOLS=[{name:'add_annotation',title:'Add a chart annotation',description:'Adds a note to a site’s charts. Needs an agent grant (AGENT-003); a Stats API key alone is refused.',inputSchema:{type:'object',required:['site_id','day','text'],additionalProperties:false,properties:{site_id:{type:'string'},day:{type:'string',format:'date'},text:{type:'string',maxLength:280}}},annotations:{readOnlyHint:false,destructiveHint:false}}]
 const result=(id:unknown,value:unknown)=>({jsonrpc:'2.0',id,result:value})
 const failure=(id:unknown,code:number,message:string)=>({jsonrpc:'2.0',id:id??null,error:{code,message}})
 const tool=(value:unknown,isError=false)=>({content:[{type:'text',text:JSON.stringify(value)}],structuredContent:value,isError})
@@ -31,7 +30,7 @@ async function call(env:Env,key:ApiKey,origin:string,name:string,args:any) {
   try{keySites(key,String(args.site_id??''));return tool(await statsV1(env,url))}catch(error){if(error instanceof VaneError)return tool({error:error.code,message:error.message},true);throw error}
  }
  if(name==='ask_question'){try{keySites(key,String(args.site_id??''));return tool(await ask(env,{siteId:String(args.site_id),question:args.question,actor:'key:'+key.label}))}catch(error){if(error instanceof VaneError)return tool({error:error.code,message:error.message},true);throw error}}
- if(WRITE_TOOLS.some(t=>t.name===name))return tool({error:'grant_required',message:'Write tools need an agent grant (AGENT-003); this Stats API key is read-only, so nothing was changed.'},true)
+ if(name==='add_annotation')return tool({error:'grant_required',message:'Write tools need an agent grant (AGENT-003); this Stats API key is read-only, so nothing was changed.'},true)
  return null
 }
 // One JSON-RPC message per POST; a notification or a response gets 202 with no body.
@@ -41,7 +40,13 @@ export async function mcp(env:Env,key:ApiKey,origin:string,message:any):Promise<
  const {id,method,params}=message
  if(method==='initialize'){const asked=String(params?.protocolVersion??'');return {status:200,body:result(id,{protocolVersion:MCP_VERSIONS.includes(asked)?asked:MCP_VERSIONS[0],capabilities:{tools:{listChanged:false}},serverInfo:{name:'vane',title:'Vane analytics',version:'1'},instructions:'Read-only website analytics for the sites this key covers. Call list_sites, then query_stats.'})}}
  if(method==='ping')return {status:200,body:result(id,{})}
- if(method==='tools/list')return {status:200,body:result(id,{tools:[...READ_TOOLS,...WRITE_TOOLS]})}
+ if(method==='tools/list'){
+  // One enabled site within this key is enough. The call still checks its exact site.
+  const questions=env.AI_ENABLED==='true'&&await env.DB.prepare(
+   'SELECT 1 FROM vane_ask_sites WHERE site_id IN (SELECT value FROM json_each(?)) LIMIT 1'
+  ).bind(key.site_ids).first()
+  return {status:200,body:result(id,{tools:READ_TOOLS.filter(t=>t.name!=='ask_question'||questions)})}
+ }
  if(method==='tools/call'){const answer=await call(env,key,origin,String(params?.name??''),params?.arguments??{});return {status:200,body:answer?result(id,answer):failure(id,-32602,`Unknown tool: ${String(params?.name??'')}.`)}}
  return {status:200,body:failure(id,-32601,`Method not found: ${String(method)}.`)}
 }
