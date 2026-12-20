@@ -37,7 +37,11 @@ export async function agentResponse(request: Request, original: Bindings): Promi
   const options:AgentDoorOptions={ seed: 'vane', name: 'Vane', specialist: 'analytics analyst', instructions,
     db: env.DB, origin: env.AUTH_ORIGIN, trust: ring,
     currentScopes: principal => currentScopes(env, principal),
-    capabilities, people: vanePeople(env), tools: [], resources: [], notTools, answers: vaneAnswers }
+    capabilities, people: vanePeople(env), tools: [], resources: [], notTools, answers: vaneAnswers,
+    // The door resolves the native person on each request. Only the saved brief
+    // requires ownership among the tools sharing vane:read (see agentSite).
+    filterTools: ({ person }, names) => person.role === 'owner' ? names : names.filter(name => name !== 'vane.growth.brief'),
+  }
   options.tools=vaneTools(env,async ctx=>{
     // Held actions run on the signed-in approver request under Base's saved admission.
     if(ctx.approvers.length)return true

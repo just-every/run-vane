@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.32 — 2026-12-20
+
+Agents shows older approvals and reviews independently. Follow each next link even through empty pages. Company MCP discovery now reserves saved growth briefs for owners and keeps the current site and tracking permissions. Stats keys list read tools only, with questions shown when enabled for a covered site. Refresh tool lists after access changes. Neither endpoint offers list-change subscriptions.
+
+No new migration or grant. Keep migrations through 0133. Stale clients can miss decisions or offer unavailable tools. Before returning to v0.1.31 stop submissions, retries and scheduled delivery, drain requests, reconcile both queues and reverse unwanted selector changes while authorized. Pause agents and retain the same stores, bindings, enforcement, grants, histories, queues, original bodies and keys, cursors and ledgers. Keep affected work paused on the previous release. See docs/agents.md for recovery.
+
 ## 0.1.31 — 2026-12-20
 
 Company agents can diagnose missing events, preview growth opportunities and query native-only Stats. With separate repair permission, they can save evidence, add a single renamed ID selector under company policy, verify fresh page and event arrivals and reverse the change. Site admins need owner approval for the selector change. Source edits and deployment remain separate. Small samples can remain inconclusive. MCP discovery and calls follow current sponsor access. An expired or retired bearer cannot call. An authorized person can still decide a valid hold before its deadline under current policy.

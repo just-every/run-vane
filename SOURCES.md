@@ -4,7 +4,7 @@ Started from the committed Base foundation at
 `fc0e1041efa55771142bbb57c4ab4743147e264d`, converted to package mode with RER
 0.2.17. `composition.lock.json` records foundation provenance and the original source
 descriptor checksum. `base-copies.json` pins the maintained copies by path.
-Vane pins rer 0.2.194 and takes its agent door from the corresponding Base
+Vane pinned rer 0.2.194 and took its agent door from the corresponding Base
 commit, `9cbf01f478aadf620417cdf6fc36c63aedf58543`. Migration
 `0130_owner_mail_authority.sql` combines that revision’s owner mailbox and local
 mail authority schemas. Vane’s copied auth service and store record that
@@ -28,6 +28,49 @@ Read package-mode examples run-coaster `3cdb77f`, run-beam `9029728` and run-pie
 `dcd4c59`. No sibling repository was changed.
 
 The exact published RER 0.2.17 package supplies bounded, nonblocking macOS listener ownership inspection. No local RER patches are applied.
+
+## MCP discovery (2026-12-20T10:42:17Z)
+
+Starting at Vane `8a7d1edb8e7bb5e413e935ad2a1c88821a55f424`, Base's
+`refresh-base --copy src/modules/agent-door` advanced just that record from
+`270c0a32603162ce6a0ac1c945230a0d3fe2e419` to #967
+`3964f76b29405d0099b0c2f28637044201cf0b04`. Keep `tool-list.ts`, `index.ts`,
+`transport.ts`, `subscriptions.ts` and the record together. The #964 scope
+checks and #965 queues remain in place. No grant, capability or schema changed.
+
+Vane 0.1.32 integrates both commits on v0.1.31. The native
+`currentScopes` check requires read scope and site access, and restricts
+repair scope to owners and admins. The discovery filter additionally
+hides saved briefs from non-owners. Calls, approvals and effects retain
+their own checks. Vane does not enable subscriptions.
+
+The pinned Base checker recognizes the existing acknowledged adaptations
+to onboarding and both owner-claim verification files. The older embedded
+checker reports those three files as modified. Keep their original records.
+
+## Agent queues (2026-12-20T10:14:03Z)
+
+For release review, the range after Vane 0.1.29 (`22b6df0`) already includes
+the Stats goal change (`c75161b`) and tracking work (`5754a8e`). This queue
+change starts at `5754a8eb951b3010d57c6375d43562a63084befd`. It refreshes
+only `src/modules/agent-door` from Base `95f0b7ac84f91a45dacc883f738802c5ac16696c`
+through `270c0a32603162ce6a0ac1c945230a0d3fe2e419` with Base's
+`refresh-base --copy`. No package, grant, policy or migration change is needed.
+
+Keep #965's `queue.ts`, `approvals.ts`, `reviews.ts` and `pages.ts` together.
+The intervening #964 also supplies `transport.ts`, `principal.ts` and
+`pipeline.ts`. MCP `tools/list` now omits tools outside the credential's
+effective scopes. Listing still cannot confer site or repair authority.
+
+On the built Worker, 400 newer rows for other people in each queue left
+the old dashboard saying nothing was waiting. Only the reviews API linked
+onward. With #965, `tests/agent-queues.test.mjs` follows both lists through
+two empty windows to the exact visible IDs, including after a new arrival.
+It checks browser decisions, revocation, Business Stop and Worker restart on
+synthetic local D1. See [client behavior](docs/agents.md#find-older-approvals-and-reviews).
+Pages reflect current access and state on each read, without a frozen snapshot.
+
+See [recovery](docs/agents.md#updating-tool-discovery) before switching back.
 
 ## DASH-005 metro names (20 October 2026)
 

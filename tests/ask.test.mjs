@@ -94,12 +94,22 @@ test('AGENT-007 questions are off until the owner enables them, owner-only to ch
  const question='How many visitors and pageviews did we have in the last 7 days?'
  a.sites=[id];const key=await statsKey(a);assert.ok(key)
  const mcp=async siteId=>(await a.request('/api/v1/mcp',{method:'POST',headers:{authorization:'Bearer '+key,'content-type':'application/json','mcp-protocol-version':'2025-06-18'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'ask_question',arguments:{site_id:siteId,question}}})})).json()
+ const listed=async()=> {
+  const response=await a.post('/api/v1/mcp',{jsonrpc:'2.0',id:1,method:'tools/list'},'',{authorization:'Bearer '+key})
+  return (await response.json()).result.tools.map(tool=>tool.name)
+ }
+ assert.deepEqual(await listed(),['list_sites','query_stats'])
+ assert.equal((await post({siteId:other,enabled:true},a.owner,'/api/vane/ask-settings')).status,200)
+ assert.deepEqual(await listed(),['list_sites','query_stats'],'an enabled site outside the key is invisible')
+ assert.equal((await post({siteId:other,enabled:false},a.owner,'/api/vane/ask-settings')).status,200)
  assert.equal((await post({siteId:id,question})).status,403,'off by default');assert.equal(seen.length,0,'nothing is sent while off')
  assert.equal((await mcp(id)).result.structuredContent.error,'ask_disabled','MCP shares the owner-controlled site switch')
  const viewer=await a.invite('synthetic-vane-ask-viewer@example.test','member'),admin=await a.invite('synthetic-vane-ask-admin@example.test','admin')
  assert.equal((await post({siteId:id,enabled:'on'},admin,'/api/vane/ask-settings')).status,403,'only the owner enables questions');assert.equal((await post({siteId:id,enabled:'on'},'','/api/vane/ask-settings')).status,401)
  assert.equal((await post({siteId:id,enabled:'maybe'},a.owner,'/api/vane/ask-settings')).status,400);assert.equal((await post({siteId:id,enabled:'on',note:'x'},a.owner,'/api/vane/ask-settings')).status,400)
  assert.equal((await post({siteId:id,enabled:true},a.owner,'/api/vane/ask-settings')).status,200)
+ assert.deepEqual(await listed(),['list_sites','query_stats','ask_question'])
+ assert.equal(seen.length,0,'discovery never asks a question')
  assert.equal((await mcp(id)).result.structuredContent.kind,'answer','the same MCP tool works once its site is enabled')
  assert.equal((await mcp(other)).result.isError,true,'the Stats API key cannot ask about a site outside its scope')
  assert.equal((await post({siteId:id,question},viewer)).status,200,'a team member with access asks');assert.equal((await post({siteId:other,question})).status,403,'a site the owner has not enabled stays off')
@@ -134,5 +144,6 @@ test('AGENT-007 questions are off until the owner enables them, owner-only to ch
  await a.inspectDb.prepare('UPDATE vane_audit SET at=at-3660000').run();assert.equal((await post({siteId:id,question})).status,200)
  // Turning it off stops asking and the model is not called again.
  assert.equal((await a.form({operation:'ask.configure',siteId:id,enabled:'off'},a.owner)).status,303);const calls=(await a.dump()).vane_audit.length;assert.equal((await post({siteId:id,question})).status,403);assert.equal((await a.dump()).vane_audit.length,calls)
+ assert.deepEqual(await listed(),['list_sites','query_stats'])
  assert.equal((await mcp(id)).result.structuredContent.error,'ask_disabled');assert.equal((await a.dump()).vane_audit.length,calls)
 })

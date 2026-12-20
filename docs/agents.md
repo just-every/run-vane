@@ -114,8 +114,9 @@ signed command to `POST /api/rer/agent-access/revoke`; that token then answers
 Request `vane:read` through `rer business call app.access` for this installation.
 Only the company can grant additional scopes.
 Use `tools/list` again after access changes. Treat the result as private to
-this grant. With all policy classes answered, read access lists five tools,
-including diagnosis and the owner-only brief. A site admin or owner with
+this grant. With all policy classes answered, a sponsor with site access
+and read scope sees four tools for sites, Stats, growth preview and tracking
+diagnosis. Only owners also see and can save `vane.growth.brief`. A site admin or owner with
 both `vane:read` and `vane:repair` also sees capture, repair and verification.
 Repair alone lists nothing. An explicitly empty site grant also lists nothing.
 Vane reads the sponsor's current team and agency access on each request.
@@ -140,6 +141,40 @@ refuses the change without applying it. Reject a pending request to cancel
 it. A signed policy revoking the consent or agent expires matching pending
 requests. Business Stop prevents Business calls and held execution across
 restart, even with a fresh bearer. It does not undo earlier changes.
+Neither MCP endpoint offers list-change subscriptions. Re-list after
+reconnecting or changing policy, grants or roles. A stale client can
+offer an unavailable tool or miss one that has become available.
+Keep cached lists separate by credential. Use `vane.growth.preview`
+for a read without saving owner work.
+
+The separate Stats-key endpoint at `/api/v1/mcp` lists `list_sites` and
+`query_stats`. It lists `ask_question` only when AI is enabled and the
+owner has enabled questions on at least one site covered by that key.
+The selected site, question limits and provider availability are checked
+when you ask. `add_annotation` is absent and direct requests still return
+`grant_required`.
+
+### Find older approvals and reviews
+
+Open **Agents** at `/agents` with your Vane session. Follow **Older approvals**
+or **Older reviews** even on an empty page. Each link moves just that list.
+**Newest approvals** and **Newest reviews** also reset only their own list.
+Open a pending approval to check the exact request before deciding. Use
+**Mark reviewed** on an open or flagged review. If access changes, the
+server checks it again when you act.
+
+Clients reading `/agents/api/approvals` or `/agents/api/reviews` should follow
+the same-origin `Link` with `rel="next"` until it disappears. Each request
+checks up to 200 stored rows before filtering for you, so several arrays
+in a row can be empty. The APIs include visible history as well as waiting
+work. Preserve the query string and the session. Each `after` value belongs
+to that list. The dashboard keeps separate `approvalsAfter` and `reviewsAfter`
+values. Duplicate, zero, padded or unsafe integer cursors return HTTP 400.
+
+A client that stops on an empty array can miss pending decisions. These
+are live windows. A cursor reveals a storage position and whether more
+rows exist. It says nothing about who can act. Start again at the newest
+window for new arrivals or changed access. A saved link grants no rights.
 
 ### Diagnose and repair tracking
 
@@ -224,11 +259,30 @@ Workers. These include Business settings and people, the door and replay
 records (`0117`–`0121`), installer grants (`0131`) and access revocations
 (`0133`). Keep active token denials when restoring a backup.
 
-To reverse the discovery update, resolve pending work first. Restore the
-previous shared door, Vane adapter, copy record and edition lock together,
-then rebuild. Keep the database intact. The previous Worker can advertise
-tools outside the grant. If going further back to a Worker without token
-retirement, keep enforcement in place until all retired tokens have expired.
+Before returning to v0.1.31, stop new submissions and retries. Quiesce
+scheduled producers and delivery separately. Let in-flight work settle.
+Check both queues through the last link, individual request URLs, audit,
+settings versions, selectors and annotations. Resolve each outstanding
+hold by its deadline with the authorized reviewer and exact revision and
+summary hash. Reject unwanted holds or wait for expiry. Marking a review
+does not undo an effect. Reverse unwanted selector changes as above while
+authorized. If anything is uncertain, leave it paused and reconcile first.
+
+Use **Pause agents** in Agents and confirm the pause in `/agents/api/state`.
+For an emergency, pause first. Preserve every existing Pause, Stop, token
+denial and withdrawal. Agent pause alone leaves tracking and delivery
+running. Freeze writes and take a consistent backup. Restore the complete
+previous Worker and assets together, keeping stores, bindings, grants,
+consent, revocations, replay and decision history, ledgers, migrations and
+queue bodies, keys, attempts and cursors intact. No down migration.
+
+Keep affected work paused on v0.1.31. Older clients and that dashboard
+can miss work. That release can advertise unavailable briefs, questions
+and annotation writes. Reopen Agents without cursors after restoring
+v0.1.32 or a corrected version. Check pause and denial enforcement, site
+settings, decisions and delivery acknowledgements. Refresh discovery and
+compare scoped reads. Resume only authorized work from saved positions
+with original keys and bodies. Never repeat an acknowledged effect.
 
 ### Choose a growth action
 

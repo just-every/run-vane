@@ -50,7 +50,7 @@ async function setup(t,team=false){
 }
 
 const denied={isError:true,status:403,error:'insufficient_scope'}
-const reads=['vane.growth.brief','vane.growth.preview','vane.sites.list','vane.stats.query','vane.tracking.diagnose']
+const reads=['vane.growth.preview','vane.sites.list','vane.stats.query','vane.tracking.diagnose']
 const repair='vane.tracking.repair'
 const allTools=[...reads,'vane.tracking.capture',repair,'vane.tracking.verify'].sort()
 const both={scope:'vane:read vane:repair'}
@@ -95,19 +95,25 @@ test('Scoped Business diagnosis, explicit repair authority, reviewed recovery ac
  const broken=await capture(),args={site_id,run_id:broken.run_id,...key()}
  assert.equal((await capture()).problems.find(p=>p.kind==='missing-selector').replacement,'#join-now')
  assert.equal(broken.problems.find(p=>p.kind==='missing-selector').replacement,'#join-now')
+ const client=await admin.issue(both)
+ assert.ok((await client.list()).names.includes(repair))
  assert.equal((await admin(repair,args,{scope:'vane:read'})).status,403)
- assert.equal((await admin(repair,{...args,...key()})).error,'forbidden')
+ assert.equal((await client(repair,{...args,...key()})).error,'forbidden')
  await call.policy(hold())
- const reject=await requestApproval(a,admin,{...args,...key()})
+ assert.ok((await client.list()).names.includes(repair))
+ const reject=await requestApproval(a,client,{...args,...key()})
  assert.equal((await current()).version,1)
  assert.deepEqual(await reject('reject'),{state:'rejected',code:null})
- const approve=await requestApproval(a,admin,args)
+ const approve=await requestApproval(a,client,args)
  assert.equal((await current()).version,1)
  assert.deepEqual(await approve(),{state:'executed',code:null})
  const done=await admin(repair,args)
  assert.equal(done.state,'applied',done.error)
+ // A slow approval can take more than a second. Keep new browser evidence
+ // strictly after the recorded repair when the Worker clock restarts.
+ assert.ok(done.at>=start+day)
  await a.restart()
- await a.clock(start+day+1000)
+ await a.clock(done.at+1000)
  assert.deepEqual(await admin(repair,args),done)
  assert.equal((await current()).config.eventDefinitions[0].target,'#join, #join-now')
  const verify=()=>admin('vane.tracking.verify',{site_id,fix_id:done.fix_id,...key()})
@@ -185,13 +191,18 @@ test('Autonomous repair respects policy, expiry, changed consent, revocation and
 })
 
 test('A Stop during a public recheck prevents an already admitted live change',async t=>{
- const {site_id,call,state,capture,current}=await setup(t)
+ const {a,site_id,call,state,capture,current}=await setup(t)
  const broken=await capture()
+ const client=await call.connect()
+ assert.ok((await client.rpc('tools/list')).tools.some(tool=>tool.name==='vane.tracking.repair'))
  state.beforePage=()=>call.stop()
- const result=await call('vane.tracking.repair',{site_id,run_id:broken.run_id,...key()})
+ const result=await client.call('vane.tracking.repair',{site_id,run_id:broken.run_id,...key()})
  assert.equal(result.isError,true)
  assert.equal((await current()).version,1)
  assert.equal((await call('vane.sites.list',{})).status,401)
+ await a.restart()
+ assert.equal((await client.rpc('tools/list')).status,401)
+ assert.equal((await client.call('vane.sites.list',{})).status,401)
 })
 
 test('MCP discovery and held repair follow the same live site administrator grant',async t=>{
