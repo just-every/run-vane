@@ -54,6 +54,23 @@ export function checkoutOrderKey(siteId: string, id: unknown) {
  return digest(JSON.stringify(['vane-checkout-order-v1', siteId, id]))
 }
 
+// Pick the receipt before filtering. Replaying an order on another visit or
+// day cannot move its credit. A paid order always belongs to its order day.
+export const firstReceipt = (alias: 'o' | 'ce') => `SELECT r.id FROM vane_custom_events r
+  WHERE r.site_id=${alias}.site_id AND r.order_key=${alias}.order_key AND r.name='Purchase'
+  ORDER BY r.day,r.at,r.id LIMIT 1`
+
+// A filtered report needs the whole visits behind both periods' payments,
+// including visits outside the usual traffic and comparison dates.
+export async function checkoutVisitRange(env: Env, siteId: string, from: string, to: string, previousFrom: string, previousTo: string) {
+ const [range] = await rows<{first: string | null, until: string | null}>(env, `
+  SELECT MIN(ce.day) AS first, date(MAX(ce.day),'+1 day') AS until
+  FROM vane_checkout_orders o JOIN vane_custom_events ce ON ce.id=(${firstReceipt('o')})
+  WHERE o.site_id=?1 AND o.gross_minor IS NOT NULL
+   AND ((o.day>=?2 AND o.day<?3) OR (o.day>=?4 AND o.day<?5))`, siteId, from, to, previousFrom, previousTo)
+ return range
+}
+
 interface CheckoutOutcome {
  status: 'confirmed' | 'serverOnly' | 'unconfirmed'
  currency: string | null
@@ -79,27 +96,27 @@ export async function checkoutReport(env: Env, site: Site, from: string, to: str
  // With traffic filters, require a matching page load in the filtered set.
  const outcomes = await rows<CheckoutOutcome>(env, `
   WITH paid AS (
-   SELECT order_key, currency, gross_minor, refunded_minor FROM vane_checkout_orders
+   SELECT site_id, order_key, currency, gross_minor, refunded_minor FROM vane_checkout_orders
    WHERE site_id=?4 AND day>=?2 AND day<?3 AND gross_minor IS NOT NULL
   ), candidates AS (
-   SELECT id, day, at, page_id, order_key FROM vane_custom_events
-   WHERE site_id=?4 AND day>=?2 AND day<?3 AND name='Purchase'
+   SELECT ce.id, ce.page_id, ce.order_key FROM vane_custom_events ce
+   WHERE ce.site_id=?4 AND ce.day>=?2 AND ce.day<?3 AND ce.name='Purchase'
+    AND (ce.order_key IS NULL OR ce.id=(${firstReceipt('ce')}))
    UNION ALL
-   SELECT ce.id, ce.day, ce.at, ce.page_id, ce.order_key FROM paid o
-   JOIN vane_custom_events ce ON ce.site_id=?4 AND ce.order_key=o.order_key
+   SELECT ce.id, ce.page_id, ce.order_key FROM paid o
+   JOIN vane_custom_events ce ON ce.id=(${firstReceipt('o')})
    WHERE ce.day<?2 OR ce.day>=?3
   ), browser AS (
-   SELECT ce.id, ce.order_key, ${sourceNameSql(site.config.sourceRules, 'p.source')} AS source,
-    ROW_NUMBER() OVER(PARTITION BY COALESCE(ce.order_key,ce.id) ORDER BY ce.day,ce.at,ce.id) AS ordinal
+   SELECT ce.id, ce.order_key, ${sourceNameSql(site.config.sourceRules, 'p.source')} AS source
    FROM candidates ce ${pageJoin}
   ), outcomes AS (
    SELECT CASE WHEN b.id IS NULL THEN 'serverOnly' ELSE 'confirmed' END AS status,
     o.currency, b.source, o.gross_minor, o.refunded_minor
-   FROM paid o LEFT JOIN browser b ON b.order_key=o.order_key AND b.ordinal=1
+   FROM paid o LEFT JOIN browser b ON b.order_key=o.order_key
    WHERE ?5=1 OR b.id IS NOT NULL
    UNION ALL
    SELECT 'unconfirmed', NULL, NULL, 0, 0 FROM browser b
-   WHERE b.ordinal=1 AND NOT EXISTS (
+   WHERE NOT EXISTS (
     SELECT 1 FROM vane_checkout_orders o WHERE o.site_id=?4 AND o.order_key=b.order_key AND o.gross_minor IS NOT NULL
    )
   )

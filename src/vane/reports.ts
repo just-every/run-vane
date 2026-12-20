@@ -25,7 +25,7 @@ import { journeys, type JourneyMode } from './journeys'
 import { funnelReport } from './funnels'
 import { perfReport } from './performance'
 import { customReport } from './custom-reports'
-import { ECOMMERCE, ECOMMERCE_FUNNEL, checkoutReport, productReport } from './ecommerce'
+import { ECOMMERCE, ECOMMERCE_FUNNEL, checkoutReport, checkoutVisitRange, productReport } from './ecommerce'
 import { visitTimeout } from './definitions'
 import { annotationsFor } from './annotations'
 import { movers, variation, type Explanation } from './explain'
@@ -85,7 +85,15 @@ export function createInsightsService(env:Env,value:Site,now=clock(),range?:{fro
   insist(!searchQuery||searchQuery.length<=100,'search_query','Choose one of the source query labels.');
   const entryPaths=searchQuery?await (searchProvider==='bing'?bingQueryPaths:googleQueryPaths)(env,value.id,searchQuery,from,to):undefined;
   let release=async()=>{};
-  if(filters.length||entryPaths!==undefined){const kept=await keptVisits(env,scope,filters,segmentStart(from,previousFrom),to>previousTo?to:previousTo,base,value.config.sourceRules,entryPaths);ev=kept.events;release=kept.release;eventSet=`(SELECT ${nativeColumns},visitor FROM ${ev})`}
+  if(filters.length||entryPaths!==undefined){
+   const receipts=members?null:await checkoutVisitRange(env,value.id,from,to,previousFrom,previousTo)
+   const first=segmentStart(from,previousFrom),until=to>previousTo?to:previousTo
+   const kept=await keptVisits(env,scope,filters,
+    receipts?.first&&receipts.first<first?receipts.first:first,
+    receipts?.until&&receipts.until>until?receipts.until:until,
+    base,value.config.sourceRules,entryPaths)
+   ev=kept.events;release=kept.release;eventSet=`(SELECT ${nativeColumns},visitor FROM ${ev})`
+  }
   try{
   // DASH-008 like with like (periods.ts): with today in the range, the compared period counts up to the same moment of its matching day.
   const cut=runningCut(now,timeZone,from,to,previousFrom),setOf=(events:string,through:string)=>host||importedOff||filters.length||entryPaths!==undefined?`(SELECT ${nativeColumns},visitor FROM ${events})`:`(SELECT ${nativeColumns},visitor FROM ${events} UNION ALL SELECT ${columns},NULL AS consented_visitor,NULL AS visitor FROM ${visibleImports('vane_import_events')} WHERE day<='${through}')`

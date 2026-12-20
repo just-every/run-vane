@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.28 — 2026-12-20
+
+Agents can request purchase_value from vane.stats.query by campaign or entry page. Payments follow the order day and currency, net of cumulative refunds. The first retained browser receipt sets visit credit even across midnight and repeat visits. Unmatched payments stay unattributed and unconfirmed browser amounts remain separate.
+
+No migration is required. Remove purchase_value from queries before returning to v0.1.27. The older filtered report can misattribute repeat or cross-day receipts. Retain the same stores, orders, refunds, visit history, consent, grants, retirements, revocations and migration ledger.
+
 ## 0.1.27 — 2026-12-20
 
 Agents can filter ordered funnels and goal rates by the first page of a visit with entry:is or entry:is_not. Use the public path stored after the first matching rewrite. Funnels use site dates and the visit containing step one. Goals use UTC dates and apply the filter to both counts.

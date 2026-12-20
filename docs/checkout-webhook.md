@@ -42,7 +42,9 @@ Use the original order's date in the Vane site's time zone and the original curr
 
 ## Read the report
 
-Open **Goals → Confirmed orders and refunds** in the site report. Confirmed means the browser purchase matched a checkout payment for the same site. Unconfirmed means Vane saw a browser purchase and has no matching payment. Server-only means the checkout reported a payment but Vane saw no matching browser purchase. The panel shows net revenue after refunds by checkout currency. It assigns a source to matched orders using their browser purchase. Traffic filters only include orders with an eligible browser purchase. Paid orders and their refunds appear under the original order date, and unconfirmed orders appear under their browser event date.
+Open **Goals → Confirmed orders and refunds** in the site report. Confirmed means the browser purchase matched a checkout payment for the same site. Unconfirmed means Vane saw a browser purchase and has no matching payment. Server-only means the checkout reported a payment but Vane saw no matching browser purchase. The panel shows net revenue after refunds by checkout currency. Paid orders and their refunds appear under the original order date.
+
+For each order ID, Vane uses the first retained browser purchase on that site to assign a source and apply traffic filters. A receipt after midnight can confirm the previous day's payment. Opening the receipt again from a different campaign does not move the credit. An unconfirmed order counts once on its first browser purchase date. Server-only payments appear in unfiltered totals and have no campaign.
 
 Checkout comparisons use whole order days. Download order counts, revenue and matched orders by source from **Notes and coverage → Download tables as CSV**.
 
