@@ -3,19 +3,13 @@ import { refreshVisitFacts } from '../analytics/visits'
 import { dimension } from '../analytics/visits/sql'
 import { clock } from '../clock'
 import { insist, rows, site, type Env } from '../core'
-import { minorDigits } from '../ecommerce'
+import { firstReceipt, minorDigits } from '../ecommerce'
 import { keptValue, redactPath } from '../paths'
 import { localMidnight } from '../periods'
 import { packedIdSql } from '../raw/schema'
 import { MICROS } from '../revenue'
 import { encodeFilter } from '../segments'
 import { trackingOutagesFor } from '../tracking-outages'
-
-// Pick the receipt before filtering. Replaying an order on another visit or
-// day cannot move its credit. A paid order always belongs to its order day.
-const firstReceipt = (alias: string) => `SELECT r.id FROM vane_custom_events r
-  WHERE r.site_id=?1 AND r.order_key=${alias}.order_key AND r.name='Purchase'
-  ORDER BY r.day,r.at,r.id LIMIT 1`
 
 const purchases = `WITH purchases AS (
   SELECT ce.page_id, ce.day, o.currency, o.gross_minor AS amount, o.refunded_minor AS refunds,

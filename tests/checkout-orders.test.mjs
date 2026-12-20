@@ -375,3 +375,64 @@ test('vane.stats.query compares original-currency checkout amounts and visits at
   {from:'2026-02-30'}, {filters:['entry:is:/offer?secret']}, {filters:['prop.plan:is:hidden']}])
   assert.ok((await query(extra)).isError)
 })
+
+test('checkout and vane.stats.query keep the first browser campaign across midnight and refund retries', async t => {
+ const ring = await businessRing(), app = await installation({vars: ring.vars})
+ t.after(() => app.close())
+ const next = '2026-11-25', end = '2026-11-26'
+ await app.clock(at(next, '07:59'))
+ const id = await app.addSite({timeZone:'America/Los_Angeles'})
+ const call = await companyAgent(app, ring), key = await enable(app, id)
+ const paid = purchase(crypto.randomUUID(), 10001), browserOnly = crypto.randomUUID()
+ const deliver = event => send(app, id, key, event).then(response => expectStatus(response, 202))
+ const refund = amountMinor => deliver({...paid, type:'refund', amountMinor})
+ const url = campaign => `https://fern.example/thanks?utm_source=search&utm_medium=cpc&utm_campaign=${campaign}`
+ const html = `<script src="${app.origin}/vane.js" data-site="${id}"></script>`
+ const {context} = await browse(t, app, {[url('early')]:html, [url('paid')]:html, [url('later')]:html})
+ const page = await context.newPage()
+ async function visit(campaign, orders) {
+  const load = page.waitForResponse(r => r.url().endsWith('/api/vane/collect'))
+  await page.goto(url(campaign))
+  assert.equal((await load).status(), 202)
+  for (const order of orders) {
+   const sent = page.waitForResponse(r => r.url().endsWith('/api/vane/custom'))
+   await page.evaluate(orderId => vane('Purchase', {orderId, revenue:{amount:88, currency:'USD'}}), order)
+   assert.equal((await sent).status(), 202)
+  }
+ }
+ await visit('early', [browserOnly])
+ await refund(2000)
+ await app.clock(at(next, '08:00'))
+ await visit('paid', [paid.orderId, browserOnly])
+ await deliver(paid)
+ await deliver(purchase(crypto.randomUUID(), 2300))
+ await app.clock(at(next, '10:00'))
+ await visit('later', [paid.orderId, browserOnly])
+ for (const amount of [3500, 3500, 2500]) await refund(amount)
+ await app.clock(at(end, '09:00'))
+
+ async function reconcile(from, to, campaign) {
+  const filters = campaign ? ['utm_campaign:is:' + campaign] : []
+  const stats = await call('vane.stats.query', {site_id:id, from, to, filters, metrics:['visits','purchase_value'], dimension:'utm_campaign'})
+  const params = new URLSearchParams({siteId:id, from, to})
+  for (const filter of filters) params.append('filter', filter)
+  const response = await app.request('/api/vane/summary?' + params, {headers:{cookie:app.owner}})
+  await expectStatus(response, 200)
+  const {checkoutOrders, visits} = await response.json()
+  assert.equal(visits, stats.results.visits)
+  const {confirmed, unconfirmed, server_only, purchase_value} = stats.results
+  assert.deepEqual(checkoutOrders.totals, {browserReported:confirmed + unconfirmed, confirmed, unconfirmed, serverOnly:server_only})
+  assert.deepEqual(checkoutOrders.revenue, (purchase_value ?? []).map(({currency,gross,refunds,net}) => ({currency,gross,refunds,net})))
+  return stats
+ }
+ const day = await reconcile(DAY, next)
+ assert.deepEqual(day.results.purchase_value, [{currency:'USD', orders:2, gross:123.01, refunds:35, net:88.01}])
+ assert.equal(day.unattributed.purchase_value[0].net, 23)
+ assert.deepEqual(day.results.unconfirmed_value, [{currency:'USD', orders:1, amount:88}])
+ assert.ok(day.reasons.includes('receipt_outside_window'))
+ assert.equal((await reconcile(next, end)).results.unconfirmed, 0)
+ const first = await reconcile(DAY, next, 'paid')
+ assert.deepEqual([first.results.visits, first.results.outside_window, first.results.purchase_value[0].net], [0, 1, 65.01])
+ const later = await reconcile(DAY, end, 'later')
+ assert.deepEqual([later.results.visits, later.results.purchase_value, later.results.unconfirmed], [1, null, 0])
+})
