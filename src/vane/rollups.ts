@@ -103,7 +103,7 @@ export async function rollupReport(env:Env,r:Rollup,range:Record<string,any>,spl
   return await combined(env,r,range,split)
  } catch(error) {
   if(error instanceof Error && !(error instanceof VaneError) &&
-   /too many (subrequests|sql variables|requests)|statement too long|too (large|big)|exceeded.*limit|limit exceeded/i.test(error.message))
+   /SQLITE_NOMEM|SQLITE_TOOBIG|too many (subrequests|sql variables|requests)|statement too long|too (large|big)|exceeded.*limit|limit exceeded/i.test(error.message))
    throw new VaneError('rollup_size','This report exceeded a runtime or query limit. Try a combined view, fewer sites or a shorter range.',413)
   throw error
  }

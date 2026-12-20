@@ -33,7 +33,10 @@ The exact published RER 0.2.17 package supplies bounded, nonblocking macOS liste
 
 Vane 0.1.36 starts at `e1c215d1686066d2eece3e262277dd6c7716232c`.
 The paired roll-up tools use the existing view, reporting engine, Business
-policy and audit. No Base copy, pin, migration, provider or collection change.
+policy and audit. The local adaptation of modules/agent-door/execution.ts
+honors an explicit read summary to keep private roll-up IDs out of durable
+decision history. Other reads still use their arguments. No Base pin,
+migration, provider or collection change.
 See `tests/rollups.test.mjs`, `tests/rollup-reversal.journey.mjs` and
 [the retained-install rehearsal](docs/agents.md#save-and-read-a-local-roll-up).
 

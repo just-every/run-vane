@@ -1268,7 +1268,16 @@
         "modules/agent-door/transport.ts",
         "modules/agent-door/types.ts",
         "modules/agent-door/wire.ts"
-      ]
+      ],
+      "adapted": {
+        "src/modules/agent-door/execution.ts": "3964f76b29405d0099b0c2f28637044201cf0b04"
+      },
+      "acknowledged": {
+        "src/modules/agent-door/execution.ts": {
+          "sha256": "f7de36316a68f3cb6415c962ce177f9cd5b571e6af368a536843d21154e0dda0",
+          "mode": "100644"
+        }
+      }
     },
     {
       "path": "src/modules/ai",

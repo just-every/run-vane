@@ -59,7 +59,10 @@ test('Instrumentation investigation compares a renamed signup control and missin
  a.fixtureSites[origin]=request=>{const p=new URL(request.url).pathname;return p==='/robots.txt'?new Response('User-agent: *'):p==='/sitemap.xml'?new Response(`<urlset><url><loc>${origin}/</loc></url><url><loc>${origin}/pricing</loc></url><url><loc>${origin}/unchanged</loc></url></urlset>`):new Response(fixed(p),{headers:{'content-type':'text/html'}})}
  await a.clock(now+4000)
  const pages={[origin+'/']:fixed('/'),[origin+'/pricing']:fixed('/pricing'),[origin+'/unchanged']:fixed('/unchanged')},{context}=await browse(t,a,pages),page=await context.newPage()
+ // The tracker function exists before the first page has been accepted.
+ const firstLoad=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/vane/collect')
  await page.goto(origin+'/');await page.waitForFunction(()=>typeof window.vane==='function')
+ assert.equal((await firstLoad).status(),202)
  const clicked=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/vane/custom'&&r.request().postDataJSON().name==='Signup');await page.getByRole('button',{name:'Join',exact:true}).click();assert.equal((await clicked).status(),202)
  await a.clock(now+5000);const pricing=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/vane/collect');await page.goto(origin+'/pricing');assert.equal((await pricing).status(),202)
  const pricingEvent=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/vane/custom');await page.getByRole('button',{name:'Join',exact:true}).click();assert.equal((await pricingEvent).status(),202)

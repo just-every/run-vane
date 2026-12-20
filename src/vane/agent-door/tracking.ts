@@ -64,7 +64,7 @@ export function trackingTools(env:Env,recheck:Recheck,native:<T>(fn:()=>Promise<
   description:(capture?'With vane:read and vane:repair save structural evidence and a local draft. Capture a healthy baseline, then capture again after a rename. Use run_id for repair. Requires admin or owner.':'Read native arrivals. Admins and owners also inspect public pages without saving a scan. Instead supply fix_id, compared_from and compared_to for matched weekdays before a verified fix against ended from/to after verification.')+
    ' Use 1–31 site days, to exclusive. page_limit bounds the crawl (default 50), never the traffic totals. No connected source reads. Static matches cannot prove execution.',
   inputSchema:input(['from','to'],{from:date,to:date,page_limit:{type:'integer',minimum:1,maximum:500},...capture?{}:{fix_id:id,compared_from:date,compared_to:date}}),
-  summary:async(args,ctx)=>native(async()=>{
+  summary:!capture?undefined:async(args,ctx)=>native(async()=>{
    const {value}=await access(env,ctx,args)
    return {target:{id:value.id,name:value.name},items:[`Save public tracking evidence for ${args.from} to ${args.to} exclusive, up to ${args.page_limit??50} pages`]}
   }),

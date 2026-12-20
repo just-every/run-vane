@@ -1,5 +1,5 @@
 import type { JsonSchemaObject, ToolContext, ToolDefinition } from '../../modules/agent-door/index.ts'
-import { allow, insist, statement, type Env } from '../core'
+import { allow, digest, insist, statement, type Env } from '../core'
 import { rollup, rollupInput, rollupReport, saveRollup, visibleRollups } from '../rollups'
 import { businessFence, type Recheck } from './business-fence'
 import { doorActor } from './people'
@@ -10,7 +10,10 @@ const date = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' }
 const schema = (properties: Args): JsonSchemaObject => ({
   type: 'object', properties, required: Object.keys(properties), additionalProperties: false,
 } as JsonSchemaObject)
-const standard = (measure = 1) => [{ class: 'standard' as const, facts: { measure } }]
+// Count one operation. Audit and decision history can outlive any member grant.
+// Bind the exact selection without putting private labels or IDs in those queues.
+const standard = () => [{ class: 'standard' as const, facts: { measure: 1 } }]
+const selection = async (values: unknown[]) => 'Selection SHA-256 ' + await digest(JSON.stringify(values))
 
 async function manager(env: Env, ctx: ToolContext) {
   const actor = await doorActor(env, ctx.person)
@@ -41,7 +44,7 @@ export function rollupTools(env: Env, recheck: Recheck, native: <T>(fn: () => Pr
     classify: (args, ctx) => native(async () => { await plan(args, ctx); return standard() }),
     summary: (args, ctx) => native(async () => {
       const { input } = await plan(args, ctx)
-      return { items: [`Save local roll-up “${input.name}” over ${input.count} sites in this order`, input.siteIds] }
+      return { items: ['Save a named local roll-up without sharing or sending.', await selection([input.name, args.site_ids])] }
     }),
     run: (args, ctx) => native(async () => {
       const fence = await businessFence(env, ctx)
@@ -58,7 +61,7 @@ export function rollupTools(env: Env, recheck: Recheck, native: <T>(fn: () => Pr
     ...base, name: 'vane.rollups.list', title: 'Find saved roll-ups', readOnly: true,
     description: 'List local views whose entire ordered membership the admin or owner can open now. Use rollup_id with vane.rollups.read. Requires vane:read and vane:rollup.',
     inputSchema: schema({}),
-    classify: (_, ctx) => native(async () => standard(Math.max(1, (await list(ctx)).length))),
+    classify: (_, ctx) => native(async () => { await list(ctx); return standard() }),
     run: (_, ctx) => native(async () => {
       const fence = await businessFence(env, ctx)
       const rollups = (await list(ctx)).map(({ id, name, site_ids }) => ({ rollup_id: id, name, site_ids }))
@@ -70,6 +73,10 @@ export function rollupTools(env: Env, recheck: Recheck, native: <T>(fn: () => Pr
     description: 'Read dashboard totals and the preceding period for [from,to) in first-site dates. Each event keeps its site-local date. Visitors and visits sum per site. Rates and durations use combined observations. Requires vane:read and vane:rollup and admin or owner access to every site.',
     inputSchema: schema({ rollup_id: id, from: date, to: date }),
     classify: (args, ctx) => native(async () => { await open(args, ctx); return standard() }),
+    summary: async args => ({ items: [
+      `Read combined totals from ${args.from} to ${args.to} exclusive.`,
+      await selection([args.rollup_id, args.from, args.to]),
+    ] }),
     run: (args, ctx) => native(async () => {
       const fence = await businessFence(env, ctx)
       const view = await open(args, ctx)

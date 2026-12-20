@@ -167,7 +167,7 @@
       "executable": false
     },
     "base-copies.json": {
-      "sha256": "d595ea1ce1c1a608d3185c2486e96efbd2e743ea0ac9c1cabf1f54227f422a89",
+      "sha256": "91dfdb8607b2aa1dd5177e3707de098a1f4d85d15c722f06c1e50b849d45a060",
       "executable": false
     },
     "CHANGELOG.md": {
@@ -243,7 +243,7 @@
       "executable": false
     },
     "docs/agents.md": {
-      "sha256": "a331c7dabff7a10db573946478b0c57f3400d1b5f409f5ab8a099f5c7305cf8a",
+      "sha256": "2fe5562c3deccb424d1ad275efe0ce2f4746d89c764c94392674dec464ff880e",
       "executable": false
     },
     "docs/approvals.md": {
@@ -1427,7 +1427,7 @@
       "executable": false
     },
     "SOURCES.md": {
-      "sha256": "86c79192dbaa37fd9a8d99f43f0e26e171ea5789c367313e279c3aa6443a84e4",
+      "sha256": "371b41fc705bec443b367b1a811d0f1debdabdf167cf9bf707f3720901f05ad4",
       "executable": false
     },
     "src/auth.server.ts": {
@@ -1803,7 +1803,7 @@
       "executable": false
     },
     "src/modules/agent-door/execution.ts": {
-      "sha256": "290c05ab0d0a67aa654c5c45da9fc04b2d4afcdce01a80810a2970e44d11e7ba",
+      "sha256": "f7de36316a68f3cb6415c962ce177f9cd5b571e6af368a536843d21154e0dda0",
       "executable": false
     },
     "src/modules/agent-door/explain.ts": {
@@ -3795,7 +3795,7 @@
       "executable": false
     },
     "src/vane/agent-door/rollups.ts": {
-      "sha256": "8295dd939f904b28a2a0f892d0d055dc8ea77cda6b3f1f3f4bce37fe8aec023c",
+      "sha256": "8eaa3ccc78edfc0d4a78605b1f09cde0ef81f2e3a3e1fa285d60f80331cd0b47",
       "executable": false
     },
     "src/vane/agent-door/team.ts": {
@@ -3807,7 +3807,7 @@
       "executable": false
     },
     "src/vane/agent-door/tracking.ts": {
-      "sha256": "931f154cbc9814b192ebd49fb6a92a049eac47f4892cf8ccf1c7ab36ed8e9ec7",
+      "sha256": "ee31156a3310c73a0afce6b8030aec8a1f35fd4e4fd26f08ad8ad0573e484792",
       "executable": false
     },
     "src/vane/agent-fence.ts": {
@@ -4687,7 +4687,7 @@
       "executable": false
     },
     "src/vane/rollups.ts": {
-      "sha256": "a81a219e6261daa0df79867f79997088548434c74358758705ce9f22fe508fa6",
+      "sha256": "c45cf462b43fc35a56f9dd258d9d713e3f1d0bb8ddd268fe54350d047319f8ab",
       "executable": false
     },
     "src/vane/routes.ts": {
@@ -5371,7 +5371,7 @@
       "executable": false
     },
     "tests/instrumentation.test.mjs": {
-      "sha256": "d21f9dbfb4ea8f69a18abbc9130459acc6238ddd1df165608e27ff044c34cc51",
+      "sha256": "48d1d7d7653d99dcffe6d9c53ced47b36e2313ea096d4b9427d1e37c44fe4df9",
       "executable": false
     },
     "tests/join-source.test.mjs": {
