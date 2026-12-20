@@ -26,6 +26,7 @@ export function localWorker(options) {
  deadline.catch(()=>{})
  return {
   mf,
+  restart:()=>mf.setOptions(convertV4MiniflareOptions({...options,handleStructuredLogs})),
   // Runs one setup step against the shared deadline.
   async step(name,work) {state.step=name;return Promise.race([work(),deadline])},
   async ready() {state.url=await this.step('starting the Workers runtime (workerd)',()=>mf.ready);return state.url},

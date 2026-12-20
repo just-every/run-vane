@@ -1,8 +1,9 @@
-import { createAgentDoor, type Trust } from '../../modules/agent-door/index.ts'
+import { authenticate } from '../../modules/agent-door/credentials.ts'
+import { createAgentDoor, type AgentDoorOptions, type Trust } from '../../modules/agent-door/index.ts'
 import { createBusinessSettings } from '../../modules/business-settings/index.ts'
 import { runtimeBindings, type Bindings } from '../../auth.server'
 import { vaneAnswers } from './answers'
-import { vanePeople } from './people'
+import { currentScopes, vanePeople } from './people'
 import { vaneTools } from './tools'
 import { vaneTeam } from './team'
 
@@ -15,7 +16,7 @@ export const notTools = [
   { clauses: ['API-002'], reason: 'connector' as const },
 ]
 /** What a company's agent reads first: what Vane is for, the work it does here, where that work waits, and the guide. */
-export const instructions = `website visitor analytics for the company's own sites. Start with vane.sites.list. If awaitingFirstEvent is true, no visit is recorded yet: a person runs Settings → Verify installation on the page, then re-read vane.sites.list. Zero recorded visits alone cannot tell you whether the tag is present. Use vane.stats.query to compare visitors, sources and pages for seven ended local days with the previous week. Use the same exclusive to date for vane.growth.brief. Recommend one action supported by the visible opportunities and their figures, or report the evidence gap. For a goal's number (qualified visits, signups, first results, exports), call vane.stats.query with goal and UTC from/to dates: report value only when status is complete or partial (with its reasons); no_source and read_failed have no figure. To learn which source led to a paid join, the site marks its join links with data-vane-join; Vane writes the visit's source onto them as utm_source/utm_medium/utm_campaign and the billing seed counts paid joins by that label. Nothing is sent or changed on the site. The owner reviews the brief and local drafts in Settings. Guide: https://github.com/just-every/run-vane/blob/main/docs/agents.md.`
+export const instructions = `website visitor analytics for the company's own sites. Start with vane.sites.list. If awaitingFirstEvent is true, no visit is recorded yet: check coverage and consent. Use vane.tracking.diagnose with vane:read for native arrivals. Site admins and owners also get a public scan. With separate vane:repair permission, use vane.tracking.capture before and after a rename, vane.tracking.repair with the broken run_id, then vane.tracking.verify with fix_id. Compare ended weekdays with diagnose using fix_id, compared_from, compared_to, from and to. To reverse a selector addition use repair with the original run_id and rollback_fix_id. Follow the company decision. Retry pending calls with the same arguments and idempotency_key. Use a fresh key for a new observation. Reacquire expired access without changing scope. Zero recorded visits alone cannot tell you whether the tag is present. Use vane.stats.query to compare visitors, sources and pages for seven ended local days with the previous week. Use the same exclusive to date with vane.growth.preview for a read or vane.growth.brief to save owner drafts. Recommend one action supported by the visible opportunities and their figures, or report the evidence gap. For a goal's number (qualified visits, signups, first results, exports), call vane.stats.query with goal and UTC from/to dates: report value only when status is complete or partial (with its reasons); no_source and read_failed have no figure. To learn which source led to a paid join, the site marks its join links with data-vane-join; Vane writes the visit's source onto them as utm_source/utm_medium/utm_campaign and the billing seed counts paid joins by that label. A selector repair changes live tracking. No source is published. The owner reviews the brief and local drafts in Settings. Guide: https://github.com/just-every/run-vane/blob/main/docs/agents.md.`
 const doorPaths = /^\/(?:mcp(?:\/|$)|agents(?:\/|$)|api\/rer\/|\.well-known\/oauth-protected-resource|rer-business)/
 
 function trust(env: Bindings): Trust | null {
@@ -33,7 +34,16 @@ export async function agentResponse(request: Request, original: Bindings): Promi
     trust: ring ? { v: 1, issuer: ring.issuer, audience: ring.appOrigin, subject: ring.installationId, email: env.OWNER_EMAIL, keys: ring.publicKeys } : null })
   const business = await settings.handle(request)
   if (business) return business
-  return createAgentDoor({ seed: 'vane', name: 'Vane', specialist: 'analytics analyst', instructions,
+  const options:AgentDoorOptions={ seed: 'vane', name: 'Vane', specialist: 'analytics analyst', instructions,
     db: env.DB, origin: env.AUTH_ORIGIN, trust: ring,
-    capabilities, people: vanePeople(env), tools: vaneTools(env), resources: [], notTools, answers: vaneAnswers }).handle(request)
+    currentScopes: principal => currentScopes(env, principal),
+    capabilities, people: vanePeople(env), tools: [], resources: [], notTools, answers: vaneAnswers }
+  options.tools=vaneTools(env,async ctx=>{
+    // Held actions run on the signed-in approver request under Base's saved admission.
+    if(ctx.approvers.length)return true
+    const business=await env.DB.prepare("SELECT json_extract(envelope,'$.business') AS business FROM agent_door_state WHERE id=1").first<string>('business')
+    const live=await authenticate(options,request,business)
+    return !!live&&live.agent.id===ctx.agent.id&&live.person.id===ctx.person.id&&live.consent===ctx.consent&&ctx.scopes.every(scope=>live.scopes.includes(scope))
+  })
+  return createAgentDoor(options).handle(request)
 }

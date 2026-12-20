@@ -2,7 +2,7 @@ import { visibleBrief, type GrowthOpportunity } from './brief-view'
 import { report as searchReport } from '../search-console/report'
 import { agentCommitGuard, agentHistoryStamp } from '../agent-fence'
 import { readEmailCampaigns } from '../analytics/visits/read'
-import { atomic, day, uid, insist, rows, statement, type Actor, type Env } from '../core'
+import { allow, inScope, site, atomic, day, uid, insist, rows, statement, type Actor, type Env } from '../core'
 import { clock } from '../clock'
 import { auditStatement } from '../audit'
 import { localDate } from '../annotations'
@@ -13,8 +13,10 @@ import { nextDue } from '../email-reports'
 import { agentSite, draftPayload, workStatements } from './drafts'
 export const OPPORTUNITIES=['entry-exit','campaign','slow-page','funnel','search'] as const
 export async function dismissOpportunity(env:Env,actor:Actor,p:any){const value=await agentSite(env,actor,String(p.siteId??''));insist(OPPORTUNITIES.includes(p.type),'type','Choose an existing opportunity type.');await atomic(env,actor,[statement(env,'INSERT OR IGNORE INTO vane_agent_dismissals(site_id,type,actor,at) VALUES(?,?,?,?)',value.id,p.type,actor.id,clock()),auditStatement(env,actor.id,'agent.dismiss',value.id,p.type)]);return {dismissed:p.type}}
-export async function growthBrief(env:Env,actor:Actor,p:any){
- const value=await agentSite(env,actor,String(p.siteId??'')),now=clock(),timeZone=value.config.timeZone??'UTC'
+export async function growthBrief(env:Env,actor:Actor,p:any,preview=false){
+ const siteId=String(p.siteId??'')
+ allow(actor,preview?'viewer':'owner');inScope(actor,siteId)
+ const value=await site(env,siteId),now=clock(),timeZone=value.config.timeZone??'UTC'
  const to=localDate(p.to??localDay(now,timeZone)),from=day(Date.parse(to)-7*86400000)
  insist(to<=localDay(now,timeZone),'range','Use an ended local week.')
  const stamp=await agentHistoryStamp(env,value.id)
@@ -25,7 +27,7 @@ export async function growthBrief(env:Env,actor:Actor,p:any){
   // The stored payload preserves dismissed drafts for history. Return only the visible brief.
   return saved?visibleBrief({...JSON.parse(saved.payload_json),id:saved.id,siteId:value.id},dismissed):undefined
  }
- const prior=await savedBrief()
+ const prior=preview?undefined:await savedBrief()
  if(prior)return prior
  const r=await createInsightsService(env,value,now,{from,to,imported:'off'}).list(),candidates:Omit<GrowthOpportunity,'draftId'|'draft'>[]=[]
  const {channels,utmCampaigns}=r as typeof r & {channels:VisitRow[];utmCampaigns:VisitRow[]}
@@ -52,6 +54,9 @@ export async function growthBrief(env:Env,actor:Actor,p:any){
  for(const f of r.funnels)for(let i=1;i<f.steps.length;i++){const before=f.steps[i-1]!,step=f.steps[i]!;if(before.visits>=5&&step.visits<before.visits/2)candidates.push({type:'funnel',title:`Review ${f.name}: ${step.label}`,figures:{entered:before.visits,reached:step.visits},evidence:evidence+'#funnels'})}
  // Prefer one supported candidate per type before filling remaining places.
  const eligible=candidates.filter(c=>!dismissed.has(c.type)),first=[...new Map(eligible.map(c=>[c.type,eligible.find(v=>v.type===c.type)!])).values()],selected=[...first,...eligible.filter(c=>!first.includes(c))].slice(0,5)
+ const coverage='Native observed activity and finalized source-limited Search Console aggregates only. Blockers and total audience coverage are unknown; opportunities are hypotheses, not predicted lift.'
+ const shortfall=selected.length<3?'Fewer than three supported opportunities; missing evidence is not invented.':null
+ if(preview)return {siteId,from,to,coverage,shortfall,opportunities:selected,eligibleCount:eligible.length}
  const opportunities=selected.map(c=>{
   const draftId=uid()
   return {...c,draftId,draft:`/api/vane/agent/work?${new URLSearchParams({siteId:value.id,id:draftId})}`}
@@ -66,7 +71,7 @@ export async function growthBrief(env:Env,actor:Actor,p:any){
   }:draftPayload({title,target:'github',effect:'Test whether the proposed page change improves native goal conversion.',guardrail:'Keep consent coverage and page performance stable.',measurement:'Use an experiment with an interval; otherwise compare matched weekdays and report coverage uncertainty.'})
   return workStatements(env,actor,{siteId:value.id,kind:'draft',from,to,payload},o.draftId)
  })
- const id=uid(),payload={from,to,opportunities,coverage:'Native observed activity and finalized source-limited Search Console aggregates only. Blockers and total audience coverage are unknown; opportunities are hypotheses, not predicted lift.',shortfall:opportunities.length<3?'Fewer than three supported opportunities; missing evidence is not invented.':null}
+ const id=uid(),payload={from,to,opportunities,coverage,shortfall}
  // Commit the brief and all its drafts together. A competing run can only read the winner's saved week.
  try{
   await atomic(env,actor,[agentCommitGuard(env,value,stamp),

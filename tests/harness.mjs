@@ -96,6 +96,6 @@ export async function installation({setup=true,vars:extra={},origin='http://127.
    await mf.dispose()
   }
  })()
- return {inspectDb:db,dump,scheduled,clock,origin,cookieOf,request,post,form,owner,invite,accept,sentMail,egress,fixtureSites,addSite,event,collect,archive,beforeClose:run=>cleanup.push(run),close}
+ return {restart:worker.restart,inspectDb:db,dump,scheduled,clock,origin,cookieOf,request,post,form,owner,invite,accept,sentMail,egress,fixtureSites,addSite,event,collect,archive,beforeClose:run=>cleanup.push(run),close}
  } catch(error) {throw await worker.failure(error)}
 }

@@ -35,6 +35,18 @@
       ]
     },
     {
+      "name": "vane.growth.preview",
+      "scope": "vane:read",
+      "readOnly": true,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "AGENT-006",
+        "API-004"
+      ]
+    },
+    {
       "name": "vane.growth.brief",
       "scope": "vane:read",
       "readOnly": false,
@@ -43,6 +55,54 @@
       ],
       "clauses": [
         "AGENT-006",
+        "API-004"
+      ]
+    },
+    {
+      "name": "vane.tracking.diagnose",
+      "scope": "vane:read",
+      "readOnly": true,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "AGENT-001",
+        "API-004"
+      ]
+    },
+    {
+      "name": "vane.tracking.capture",
+      "scope": "vane:repair",
+      "readOnly": false,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "AGENT-001",
+        "API-004"
+      ]
+    },
+    {
+      "name": "vane.tracking.repair",
+      "scope": "vane:repair",
+      "readOnly": false,
+      "classes": [
+        "live"
+      ],
+      "clauses": [
+        "AGENT-001",
+        "API-004"
+      ]
+    },
+    {
+      "name": "vane.tracking.verify",
+      "scope": "vane:repair",
+      "readOnly": false,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "AGENT-001",
         "API-004"
       ]
     }
@@ -111,12 +171,126 @@
       ]
     },
     {
+      "id": "preview",
+      "tool": "vane.growth.preview",
+      "args": {
+        "site_id": {
+          "$fixture": "site",
+          "pointer": "/id"
+        }
+      },
+      "expect": [
+        {
+          "class": "standard",
+          "facts": {
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
       "id": "brief",
       "tool": "vane.growth.brief",
       "args": {
         "site_id": {
           "$fixture": "site",
           "pointer": "/id"
+        }
+      },
+      "expect": [
+        {
+          "class": "standard",
+          "facts": {
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "diagnose",
+      "tool": "vane.tracking.diagnose",
+      "args": {
+        "site_id": {
+          "$fixture": "site",
+          "pointer": "/id"
+        },
+        "from": {
+          "$fixture": "site",
+          "pointer": "/from"
+        },
+        "to": {
+          "$fixture": "site",
+          "pointer": "/to"
+        }
+      },
+      "expect": [
+        {
+          "class": "standard",
+          "facts": {
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "capture",
+      "tool": "vane.tracking.capture",
+      "args": {
+        "site_id": {
+          "$fixture": "site",
+          "pointer": "/id"
+        },
+        "from": {
+          "$fixture": "site",
+          "pointer": "/from"
+        },
+        "to": {
+          "$fixture": "site",
+          "pointer": "/to"
+        }
+      },
+      "expect": [
+        {
+          "class": "standard",
+          "facts": {
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "repair",
+      "tool": "vane.tracking.repair",
+      "args": {
+        "site_id": {
+          "$fixture": "site",
+          "pointer": "/id"
+        },
+        "run_id": {
+          "$from": "capture",
+          "pointer": "/run_id"
+        }
+      },
+      "expect": [
+        {
+          "class": "live",
+          "facts": {
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "verify",
+      "tool": "vane.tracking.verify",
+      "args": {
+        "site_id": {
+          "$fixture": "site",
+          "pointer": "/id"
+        },
+        "fix_id": {
+          "$from": "repair",
+          "pointer": "/fix_id"
         }
       },
       "expect": [
@@ -139,6 +313,14 @@
   "verification": {
     "fixtures": {
       "module": "tests/agent-door/fixtures.mjs"
+    },
+    "network": {
+      "module": "tests/agent-door/tracking-network.mjs",
+      "origins": [
+        "https://autonomous.tracking.example",
+        "https://held.tracking.example",
+        "https://blocked-live.tracking.example"
+      ]
     }
   }
 }

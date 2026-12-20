@@ -1,10 +1,14 @@
 import type { AnswerEntry } from '../../modules/agent-door/index.ts'
 
 /** What to do after Vane's own refusals. The refusal's message (Vane's error text) says what was wrong. */
-const corrected = { message: 'Vane could not read this request.', next: 'Correct the argument as the message says (tools/list shows the inputSchema) and call again; vane.growth.brief takes a new idempotency_key.' }
-const argumentCodes = ['funnels', 'period', 'range', 'compare', 'filter', 'segment', 'metrics', 'metric', 'dimension', 'imported', 'window', 'events', 'goal', 'interval', 'search_query']
+const corrected = { message: 'Vane could not read this request.', next: 'Correct the argument as the message says (tools/list shows the inputSchema) and call again; use a new idempotency_key for corrected writes.' }
+const argumentCodes = ['funnels', 'period', 'range', 'compare', 'filter', 'segment', 'metrics', 'metric', 'dimension', 'imported', 'window', 'events', 'goal', 'interval', 'search_query','scan_limit','goal_not_configured','selector']
 
 export const vaneAnswers: Record<string, AnswerEntry> = {
   ...Object.fromEntries(argumentCodes.map(code => [code, corrected])),
+  stale: { message: 'Tracking evidence or authority changed.', next: 'Read current settings and capture fresh evidence. Never replay an old change against a new version.' },
+  fix: { message: 'The requested repair is unavailable.', next: 'Check the site, run and fix IDs. Repair only a single unambiguous control rename.' },
+  instrumentation_run: { message: 'This investigation is unavailable.', next: 'Use vane.tracking.capture on this site to save a new investigation.' },
+  change: { message: 'A verified repair is needed.', next: 'Use vane.tracking.verify and wait for a complete matched window after verification.' },
   site_missing: { message: 'No site has that id here.', next: 'Call vane.sites.list for the site ids this agent may read, then call again with one of them.' },
 }

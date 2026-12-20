@@ -1,4 +1,4 @@
-import { operatorAuthPeople, ToolRefusal, type PeopleAdapter, type Person } from '../../modules/agent-door/index.ts'
+import { operatorAuthPeople, ToolRefusal, type PeopleAdapter, type Person, type Principal } from '../../modules/agent-door/index.ts'
 import { authConfig, operatorAuth, type Bindings } from '../../auth.server'
 import { rows, type Actor } from '../core'
 import { teamActor } from '../team'
@@ -15,6 +15,14 @@ async function nativeActor(env: Bindings, id: string): Promise<Actor | null> {
   if (policy.sso) return null
   if (policy.secondStep && !(await rows(env, 'SELECT 1 FROM vane_totp_credentials WHERE operator_id=?', id)).length) return null
   return teamActor(env, { id: operator.id, role: operator.role, displayName: operator.displayName })
+}
+
+// Re-read the effective team/agency grant even for a saved approval. Tracking
+// writes also need read access. Each tool still checks its particular site.
+export async function currentScopes(env: Bindings, { person, scopes }: Principal): Promise<string[]> {
+  const actor = await nativeActor(env, person.id)
+  if (!actor || actor.sites?.length === 0 || !scopes.includes('vane:read')) return []
+  return actor.access === 'owner' || actor.access === 'admin' ? scopes : scopes.filter(scope => scope !== 'vane:repair')
 }
 
 export async function doorActor(env: Bindings, person: Pick<Person, 'id'>): Promise<Actor> {

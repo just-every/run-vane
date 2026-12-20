@@ -2,7 +2,7 @@ import { agentHistoryStamp } from '../agent-fence'
 import { analyticsConverters } from '../analytics'
 import { annotationsFor, localDate } from '../annotations'
 import { clock } from '../clock'
-import { insist, rows, type Actor, type Config, type Env, type Site } from '../core'
+import { allow, inScope, insist, rows, site, type Actor, type Config, type Env, type Site } from '../core'
 import { visitTimeout } from '../definitions'
 import { wilson } from '../experiment-stats'
 import { MAX_DAILY_EXCLUSION_COUNT } from '../exclusions'
@@ -98,6 +98,16 @@ function matchedInterval(before: Sample, after: Sample): Interval | null {
 
 export async function measureChange(env: Env, actor: Actor, p: any) {
  const value = await agentSite(env, actor, String(p.siteId ?? ''))
+ const fence = {value, stamp: await agentHistoryStamp(env, value.id)}
+ const payload = await comparison(env, actor, p)
+ return saveWork(env, actor, {siteId: value.id, kind: 'measurement', from: payload.comparedFrom, to: payload.to, payload}, undefined, fence)
+}
+
+// Company readers can compute the same aggregate comparison without saving owner work.
+export async function comparison(env: Env, actor: Actor, p: any) {
+ allow(actor,'viewer')
+ inScope(actor,String(p.siteId))
+ const value = await site(env, String(p.siteId))
  const now = clock(), timeZone = value.config.timeZone ?? 'UTC'
  const from = localDate(p.from), to = localDate(p.to), comparedFrom = localDate(p.comparedFrom), comparedTo = localDate(p.comparedTo)
  const span = Date.parse(to) - Date.parse(from)
@@ -105,7 +115,6 @@ export async function measureChange(env: Env, actor: Actor, p: any) {
   && span === Date.parse(comparedTo) - Date.parse(comparedFrom) && span <= 31 * DAY
   && (Date.parse(from) - Date.parse(comparedFrom)) % (7 * DAY) === 0 && to <= localDay(now, timeZone),
   'range', 'Compare ended, non-overlapping matched-weekday windows of equal length, at most 31 days.')
- const fence = {value, stamp: await agentHistoryStamp(env, value.id)}
  const [fix] = await rows<{id: string; verified_at: number; proposal_id: string; approved_at: number | null}>(env, `
   SELECT f.id,f.verified_at,f.proposal_id,p.approved_at FROM vane_instrumentation_fixes f
   LEFT JOIN vane_proposals p ON p.id=f.proposal_id AND p.state='approved' AND p.command='site.configure'
@@ -190,5 +199,5 @@ export async function measureChange(env: Env, actor: Actor, p: any) {
    : verdict === 'measured improvement' ? 'Keep the fix and monitor the guardrails.' : 'Keep the fix under review.',
   limitation: 'This uses observed native traffic only. Blockers are unmeasured. Before-and-after comparisons cannot establish what caused the change.',
  }
- return saveWork(env, actor, {siteId: value.id, kind: 'measurement', from: comparedFrom, to, payload}, undefined, fence)
+ return payload
 }

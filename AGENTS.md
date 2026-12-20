@@ -160,14 +160,16 @@ The product code lives in `src/vane/` and the Worker entry is `src/server.ts`.
 
 Use native owner/operator sessions. Enforce the actor's current site access in
 each private HTTP handler and server function. Keep secrets and data access
-in server-only modules. Site commands are prepared before an owner approves
-them. Preserve collection consent, data retention, erasure and archive behavior.
+in server-only modules. Native site commands require owner approval. The company decides delegated
+selector repairs through the live policy class. Preserve collection consent, data retention, erasure and archive behavior.
 
-[Company agents](docs/agents.md#company-agents) use the read-only site and stats
+[Company agents](docs/agents.md#company-agents) use the scoped analytics and tracking
 tools in `agent-surface.json`. Preserve sponsor mapping, scope checks and audit.
 Run the agent-door conformance with `rer verify`.
 
 For the [paired Business door](https://github.com/runeditrun/agent-harness/blob/d988a618fe3654f82ce77114d139969b72731bf5/skills/operate/SKILL.md#the-door), request `vane:read` for the Vane installation with `rer business call app.access`.
+Request additional `vane:repair` permission only for tracking writes. Follow
+the company review choice and the sponsor’s native site access.
 Keep the short-lived bearer in memory and use it at the returned MCP resource.
 For [scheduled work](https://github.com/runeditrun/agent-harness/blob/d988a618fe3654f82ce77114d139969b72731bf5/skills/manage-on-schedule/SKILL.md#scheduled-authority), follow the company's standing access and holds.
 

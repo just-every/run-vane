@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.31 — 2026-12-20
+
+Company agents can diagnose missing events, preview growth opportunities and query native-only Stats. With separate repair permission, they can save evidence, add a single renamed ID selector under company policy, verify fresh page and event arrivals and reverse the change. Site admins need owner approval for the selector change. Source edits and deployment remain separate. Small samples can remain inconclusive. MCP discovery and calls follow current sponsor access. An expired or retired bearer cannot call. An authorized person can still decide a valid hold before its deadline under current policy.
+
+No new migration or grant. Keep migrations through 0133. Refresh tools/list after access changes. Before returning to v0.1.30, stop submissions and retries, reconcile pending decisions and in-flight writes against settings history, reverse unwanted selector additions while still on this release, then pause affected agents. Keep the same stores, bindings, grants, withdrawals, retirement enforcement, approvals, consent, histories, queues, original dated bodies and keys, cursors, migrations and ledgers. Keep affected calls paused on the older door, which can list tools outside the grant. See docs/agents.md for recovery.
+
 ## 0.1.30 — 2026-12-20
 
 Stats v1 now returns HTTP 400 with goal_not_configured and no counts when an exact goal is unavailable for the requested site dates. Check spelling, case and the dates the rule was active. A successful visit count of zero means no matching visits were recorded. Keep independent visit counts and withhold unavailable goal counts and rates.
