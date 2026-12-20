@@ -171,7 +171,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "0a2f3197c4f10c1bbfcc223bd26322fdaef12b466a30aa6aef56d9d500f57267",
+      "sha256": "0db214ad125e7eb67cdf47952223b334198dd58f7bbdd862f6a5e60f02ad6795",
       "executable": false
     },
     "CLAUDE.md": {
@@ -243,7 +243,7 @@
       "executable": false
     },
     "docs/agents.md": {
-      "sha256": "9b70854336a3b8cfee99e72007b21973ab74c0dfde588321b14825d3e3faf540",
+      "sha256": "fac63192649937b6981f33cbb97b6c2ced46adc686564a4073fd64df7fd650da",
       "executable": false
     },
     "docs/approvals.md": {
@@ -851,7 +851,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "26f5e271ee5e05cf94bf9756b4c8c19c9cbd116a9325eec23d8021198e5235da",
+      "sha256": "a0aef70c63950b850e3f68073b49cc8abc767ea13988a7d34d8107b0c71a13f6",
       "executable": false
     },
     "packaging.json": {
@@ -1175,7 +1175,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "bc2364f33db4fa2b6d34336eed7106dc6bdab0c6dfca2063092cfad2ac24dcca",
+      "sha256": "46d172a498c5161c1196e56502d2b844fad41739ab7fa07b1e3d052cc839f940",
       "executable": false
     },
     "rer-project.json": {
@@ -1423,7 +1423,7 @@
       "executable": false
     },
     "seed.json": {
-      "sha256": "40e0ac46f27e8929b70ada124d8124e08264ef9dc7b3a4ac790eeeb46f150faa",
+      "sha256": "382523abd6b6747a5984ba0cc52b2a3cbd4105276e26826dce5ddc359ec70b55",
       "executable": false
     },
     "SOURCES.md": {
@@ -4243,7 +4243,7 @@
       "executable": false
     },
     "src/vane/goal-outcome.ts": {
-      "sha256": "5410c35417aff34c671d8fde1ec7b9a14f9d01653cbb2511da395f9c5b205701",
+      "sha256": "9c2a7794c27addeabc5f35b381f47d2ac89cd1d80d06b50eb7bd03c1554ba001",
       "executable": false
     },
     "src/vane/goals.ts": {
@@ -4647,7 +4647,7 @@
       "executable": false
     },
     "src/vane/reports.ts": {
-      "sha256": "aee413fa929938bd6b21b046641f1a915e7805575f4ba5cb599901a7bbd3f4e7",
+      "sha256": "022e4b53a86da7542f240e23c9be72430012e74209376827e5bfb7a990bcc714",
       "executable": false
     },
     "src/vane/retention.ts": {
@@ -4771,7 +4771,7 @@
       "executable": false
     },
     "src/vane/stats-api.ts": {
-      "sha256": "57d48d8512bca464d19873e630cad7e17afdd86f26d7f63ba5529f38b3e238f0",
+      "sha256": "ae03339b999d087c00d79cbcf77709fc2996e9931b6c719359f849699c09093b",
       "executable": false
     },
     "src/vane/team.ts": {
@@ -5412,6 +5412,10 @@
     },
     "tests/static-install.test.mjs": {
       "sha256": "75dba63104a395830a7c8f98156434b3add95006d0bd41bdaec21fd424b26b6d",
+      "executable": false
+    },
+    "tests/stats-goals.test.mjs": {
+      "sha256": "d7e670f3368200d522addbef74490ee00cd6fe59908aab229b54baaf89454b68",
       "executable": false
     },
     "tests/tracking-health.test.mjs": {

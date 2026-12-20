@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.30 — 2026-12-20
+
+Stats v1 now returns HTTP 400 with goal_not_configured and no counts when an exact goal is unavailable for the requested site dates. Check spelling, case and the dates the rule was active. A successful visit count of zero means no matching visits were recorded. Keep independent visit counts and withhold unavailable goal counts and rates.
+
+No migration is required. Before returning to v0.1.29, pause reports that rely on exact goal filters, including saved segments, or verify each name, case and site date range independently. That version can return false zeros. Preserve the same stores, bindings, approvals, consent, grants, revocations, retirements, visits, checkout history, dated reports, queued bodies and keys, cursors and migration records.
+
 ## 0.1.29 — 2026-12-20
 
 In vane.stats.query, group or filter purchase_value by entry utm_content. The first retained browser receipt sets visit credit. Payments follow site-local order dates and currencies, net of refunds. Server-only orders stay separate and collection completeness remains unknown. New managed visit reports use the UTC day of the hour each visit began.

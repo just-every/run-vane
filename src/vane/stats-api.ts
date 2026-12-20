@@ -1,8 +1,9 @@
-import { insist, site, sites, type Env, type Site } from './core'
-import { createInsightsService } from './reports'
+import { insist, rows, site, sites, type Env, type Site } from './core'
+import { createInsightsService, type ValidateFilters } from './reports'
 import { clock } from './clock'
-import { PERIODS } from './periods'
+import { localMidnight, PERIODS } from './periods'
 import { FILTER_OPS } from './segments'
+import { goalHistory, goalRule, ruleRevisions } from './goal-outcome'
 import { EVENT_LIMITS, RATE_LIMITS } from './api-keys'
 // API-001: the Stats API answers from the same report service as the dashboard, so its figures are the dashboard's.
 // A range is the site's local dates; `to` is exclusive in /api/v1/stats as on the dashboard, and inclusive in the
@@ -11,8 +12,8 @@ export const BREAKDOWNS:Record<string,string>={channel:'channels',source:'source
 export const METRICS:Record<string,string>={visitors:'visitors',visits:'visits',pageviews:'pageviews',bounce_rate:'bounceRate',visit_duration:'averageDuration',views_per_visit:'pagesPerVisit',conversion_rate:'conversionRate'}
 const PREVIOUS:Record<string,string>={visitors:'previousVisitors',visits:'previousVisits',pageviews:'previousPageviews',bounce_rate:'previousBounceRate'}
 export interface StatsQuery { from?:string|null; to?:string|null; period?:string|null; compare?:string|null; compareFrom?:string|null; compareTo?:string|null; filters:string[]; segment?:string|null; searchQuery?:string|null; searchProvider?:string|null; imported?:string|null }
-export async function report(env:Env,value:Site,query:StatsQuery,comparisonTable?:string) {
- return createInsightsService(env,value,clock(),{from:query.from??null,to:query.to??null,period:query.period??null,compare:query.compare??null,compareFrom:query.compareFrom??null,compareTo:query.compareTo??null,filters:query.filters,segment:query.segment??null,searchQuery:query.searchQuery??null,searchProvider:query.searchProvider??null,imported:query.imported??null}).list(comparisonTable) as Promise<any>
+export async function report(env:Env,value:Site,query:StatsQuery,comparisonTable?:string,validateFilters?:ValidateFilters) {
+ return createInsightsService(env,value,clock(),{from:query.from??null,to:query.to??null,period:query.period??null,compare:query.compare??null,compareFrom:query.compareFrom??null,compareTo:query.compareTo??null,filters:query.filters,segment:query.segment??null,searchQuery:query.searchQuery??null,searchProvider:query.searchProvider??null,imported:query.imported??null}).list(comparisonTable,validateFilters) as Promise<any>
 }
 // A breakdown row's label and its figures, in the shape the dashboard table shows them.
 // A US metro row's value is its code, which filters match, beside metro_code and metro_name (null when unnamed).
@@ -38,6 +39,28 @@ function breakdown(report:any,table:string,metrics:string[],hosts:boolean) {
   return {value:row.metro_code??label??path??key,...row,previous,previousMetrics}
  })
 }
+// Use the report's parsed filters (including saved segments) and primary site dates.
+// A second filter can hide every conversion, so validate names independently of the kept visits.
+const requireExactGoals=(env:Env,value:Site):ValidateFilters=>async(filters,from,to,timeZone)=>{
+ const names=filters.filter(f=>f.dimension==='goal'&&f.op==='is').map(f=>f.value)
+ if(!names.length)return
+ const start=localMidnight(from,timeZone),end=localMidnight(to,timeZone)
+ const history=await goalHistory(env,value)
+ const missing=names.filter(name=>{
+  const current=goalRule(value.config,name),revisions=ruleRevisions(history,name,current)
+  // A moved site can have a current rule without any dated approvals.
+  if(revisions===null)return current===null
+  return !revisions.some(r=>r.since<end&&(r.until===null||r.until>start))
+ })
+ if(!missing.length)return
+ // A site transfer carries native events but leaves the approvals behind. Only a
+ // retained goal on this site in this range is evidence, never a pageview or an import.
+ const observed=await rows<{kind:string}>(env,`SELECT DISTINCT kind FROM vane_analytics_cells
+  WHERE site_id=? AND day>=? AND day<? AND n>0 AND kind!='pageview'
+    AND kind IN (SELECT value FROM json_each(?))`,value.id,from,to,JSON.stringify(missing))
+ insist(missing.every(name=>observed.some(row=>row.kind===name)),'goal_not_configured','An exact goal filter is unavailable for this site and date range. Check the goal name and case.')
+}
+
 export async function statsV1(env:Env,url:URL) {
  const value=await site(env,url.searchParams.get('site_id')??'');
  const query:StatsQuery={from:url.searchParams.get('from'),to:url.searchParams.get('to'),period:url.searchParams.get('period'),compare:url.searchParams.get('compare'),compareFrom:url.searchParams.get('compare_from'),compareTo:url.searchParams.get('compare_to'),filters:url.searchParams.getAll('filter'),segment:url.searchParams.get('segment'),searchQuery:url.searchParams.get('search_query'),searchProvider:url.searchParams.get('search_provider'),imported:url.searchParams.get('imported')};
@@ -46,7 +69,7 @@ export async function statsV1(env:Env,url:URL) {
  insist(metrics.every(m=>Object.hasOwn(METRICS,m)),'metrics',`Ask for metrics among ${Object.keys(METRICS).join(', ')}.`);
  const dimension=url.searchParams.get('dimension');insist(!dimension||Object.hasOwn(BREAKDOWNS,dimension),'dimension',`Break down by one of ${Object.keys(BREAKDOWNS).join(', ')}.`);
  const table=dimension?BREAKDOWNS[dimension]:undefined
- const r=await report(env,value,query,table);
+ const r=await report(env,value,query,table,requireExactGoals(env,value))
  return {site_id:value.id,from:r.from,to:r.to,time_zone:r.timeZone,compare:{mode:r.compare,from:r.previousFrom,to:r.previousTo},filters:r.filterParams,segment:r.segment,search_query:r.searchQuery,search_provider:r.searchProvider,
   results:Object.fromEntries(metrics.map(m=>[m,r[METRICS[m]!]??null])),previous:Object.fromEntries(metrics.filter(m=>PREVIOUS[m]).map(m=>[m,r[PREVIOUS[m]!]])),
   imported:!r.importedOff,transport:r.transport,
@@ -106,7 +129,7 @@ export function openApi(origin:string) {
     {name:'dimension',in:'query',schema:{type:'string',enum:Object.keys(BREAKDOWNS)}},{name:'period',in:'query',schema:{type:'string',enum:Object.keys(PERIODS)}},
     {name:'from',in:'query',schema:{type:'string',format:'date'}},{name:'to',in:'query',schema:{type:'string',format:'date',description:'Exclusive, in the site time zone'}},
     {name:'compare',in:'query',schema:{type:'string',enum:['previous','year','custom']}},{name:'compare_from',in:'query',schema:{type:'string',format:'date'}},{name:'compare_to',in:'query',schema:{type:'string',format:'date'}},
-    {name:'filter',in:'query',schema:{type:'array',items:{type:'string',description:`dimension:op:value, op among ${Object.keys(FILTER_OPS).join(', ')}`}},style:'form',explode:true},{name:'segment',in:'query',schema:{type:'string',description:'A saved segment ID'}},{name:'imported',in:'query',schema:{type:'string',enum:['on','off'],description:'off leaves imported history out of every figure'}}],
+    {name:'filter',in:'query',schema:{type:'array',items:{type:'string',description:`dimension:op:value, op among ${Object.keys(FILTER_OPS).join(', ')}. goal:is:name is case-sensitive. An unavailable exact goal returns 400 goal_not_configured without counts.`}},style:'form',explode:true},{name:'segment',in:'query',schema:{type:'string',description:'A saved segment ID'}},{name:'imported',in:'query',schema:{type:'string',enum:['on','off'],description:'off leaves imported history out of every figure'}}],
     responses:{'200':{description:'Statistics. Each breakdown row has previousMetrics keyed by requested metric. A missing count is zero and an unavailable figure is null. For one metric, previous is its compared value. For multiple metrics, previous retains the dashboard visitor count. Pages include paths seen only in the compared period. Counts reflect observed activity only.'},'400':err,'401':err,'403':err,'429':err}}},
    '/api/v2/query':{post:{summary:'Plausible Stats API v2-compatible query',requestBody:{content:{'application/json':{schema:{type:'object',required:['site_id','metrics','date_range'],properties:{site_id:{type:'string'},metrics:{type:'array',items:{type:'string',enum:Object.keys(METRICS)}},date_range:{oneOf:[{type:'string',enum:Object.keys(PLAUSIBLE_RANGES)},{type:'array',items:{type:'string',format:'date'},description:'First and last day, both included'}]},dimensions:{type:'array',maxItems:1,items:{type:'string',enum:Object.keys(PLAUSIBLE_DIMENSIONS)}},filters:{type:'array'},include:{type:'object',properties:{comparisons:{type:'object',required:['mode'],properties:{mode:{type:'string',enum:['previous_period','year_over_year']}}},imports:{type:'boolean',description:'false leaves imported history out of every figure'}}}}}}}},responses:{'200':{description:'Results. Source and UTM campaign rows include the compared metrics when requested.'},'400':err,'401':err,'403':err,'429':err}}},
    '/api/v1/events':{post:{summary:`Server-side and mobile pageviews and custom events with a site's events token: one event, or {events:[...]} with up to 100, each with the script's fields, type pageview or event, and the visitor's client_ip and user_agent (used in memory only, never stored). An Idempotency-Key header makes a repeat within 24 hours answer the first results again. Per token: ${EVENT_LIMITS.burst.requests} requests per ${EVENT_LIMITS.burst.seconds} seconds and ${EVENT_LIMITS.events.events} events per clock hour (UTC); over either, 429 with Retry-After.`,parameters:[{name:'Idempotency-Key',in:'header',schema:{type:'string',maxLength:200}}],responses:{'200':{description:'Per-event results'},'400':err,'401':err,'403':err,'409':err,'413':err,'429':err}}},

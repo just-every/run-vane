@@ -29,15 +29,21 @@ export function goalRule(config: Partial<Config>, name: string): Rule | null {
   return { kind: 'event', event: g.event, revenue: g.revenue, ...props }
 }
 
-/** The goal's rule revisions from the site's approved settings history: each rule with the instant it took effect and the
- * instant a later approval replaced or removed it. Null when no approval dates the current rule (a site moved in). */
-async function ruleRevisions(env: Env, value: Site, name: string, current: Rule) {
+// One approved timeline per read, even when a Stats request combines several goals.
+type Approval = { config: Partial<Config>, approved_at: number }
+export async function goalHistory(env: Env, value: Site): Promise<Approval[]> {
   const history = await rows<{ payload_json: string, approved_at: number }>(env, `SELECT payload_json,approved_at FROM vane_proposals
     WHERE state='approved' AND command IN ('site.create','site.configure') AND json_extract(payload_json,'$.siteId')=? ORDER BY approved_at,id`, value.id)
+  return history.map(p => ({ config: JSON.parse(p.payload_json).config ?? {}, approved_at: p.approved_at }))
+}
+
+/** The goal's rule revisions from the site's approved settings history: each rule with the instant it took effect and the
+ * instant a later approval replaced or removed it. Null when no approval dates the current rule (a site moved in). */
+export function ruleRevisions(history: Approval[], name: string, current: Rule | null) {
   const revisions: { revision: number, rule: Rule, since: number, until: number | null }[] = []
   let last = 'null'
   for (const p of history) {
-    const rule = goalRule(JSON.parse(p.payload_json).config ?? {}, name), text = JSON.stringify(rule)
+    const rule = goalRule(p.config, name), text = JSON.stringify(rule)
     if (text === last) continue
     last = text
     const open = revisions.at(-1)
@@ -75,13 +81,14 @@ export async function goalOutcome(env: Env, args: { site_id: string, goal: strin
     site_time_zone: value.config.timeZone ?? 'UTC', current_timeout_minutes: visitTimeout(value.config) }
   const reasons: { code: string, detail: string }[] = []
   try {
-    const [revisions, first, deletions, outages] = await Promise.all([
-      ruleRevisions(env, value, name, rule),
+    const [history, first, deletions, outages] = await Promise.all([
+      goalHistory(env, value),
       rows<{ day: string | null }>(env, 'SELECT MIN(day) AS day FROM vane_admission WHERE site_id=?', value.id),
       rows<{ before_day: string, reason: string }>(env, 'SELECT before_day,reason FROM vane_deletions WHERE site_id=? AND before_day>? ORDER BY before_day DESC LIMIT 1', value.id, date(from - DAY)),
       trackingOutagesFor(env, JSON.stringify([value.id]), from, to),
     ])
     // The revision in effect at the window's end (the latest one overlapping it) is the one counted.
+    const revisions = ruleRevisions(history, name, rule)
     const inWindow = revisions?.filter(r => r.since < to && (r.until === null || r.until > from)) ?? null
     const counted = inWindow?.at(-1) ?? null
     const ruled = { ...definition, rule: counted?.rule ?? rule, revision: revisions ? counted?.revision ?? null : null, current_revision: revisions?.at(-1)?.revision ?? null,
