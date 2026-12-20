@@ -1,7 +1,8 @@
 import test from 'node:test'
 import { excludedTable } from '@runeditrun/rer/modules/portability/catalogue'
 import { installationPolicy } from '../scripts/installer/portability-policy.mjs'
-import { assert, browse, createHash, createHmac, withApp } from './vane-helpers.mjs'
+import { businessRing, companyAgent } from './agent-door/business.mjs'
+import { assert, browse, createHash, createHmac, installation, withApp } from './vane-helpers.mjs'
 
 const DAY = '2026-11-24'
 const RANGE = `from=${DAY}&to=2026-11-25`
@@ -267,4 +268,110 @@ test('CONV-008 archives and site transfers preserve matches and refunds, and sit
  assert.deepEqual(erased.payload.tables.vane_custom_events, [])
  await app.clock(time + 86400000)
  await expectStatus(await send(app, id, key, purchase(crypto.randomUUID(), 2500, {orderDay: '2026-11-26'})), 202)
+})
+
+test('vane.stats.query compares original-currency checkout amounts and visits at entry, independent of browser estimates', async t => {
+ const ring = await businessRing(), app = await installation({vars: ring.vars})
+ t.after(() => app.close())
+ await app.clock(at(DAY, '07:50'))
+ const id = await app.addSite({paths: [], goals: {}, timeZone: 'America/Los_Angeles', consent: 'required', signalCounter:true, rates: ['JPY 0.01 from 2026-11-01']})
+ const other = await app.addSite({name: 'Other shop', origin: 'https://other.example'})
+ const viewer = 'viewer@example.test'
+ assert.equal((await app.form({operation:'team.invite', email:viewer, role:'viewer', scope:'selected', ['site_'+id]:'on'}, app.owner)).status, 303)
+ await app.accept(viewer)
+ const owner = await companyAgent(app, ring, {team:[viewer]}), call = owner.as(viewer)
+ const args = {site_id:id, from:DAY, to:'2026-11-25', metrics:['visits','purchase_value']}
+ const query = extra => call('vane.stats.query', {...args, ...extra})
+ const empty = await query()
+ assert.deepEqual([empty.status, empty.results.visits, empty.results.purchase_value], ['no_source', null, null])
+ const key = await enable(app, id), otherKey = await enable(app, other)
+ const load = async (day, time, path, campaign) => {
+  await app.clock(at(day, time))
+  const event = app.event(id, {path, campaign, consent:'granted'})
+  await expectStatus(await app.collect(event), 202)
+  return event.id
+ }
+ const receipt = async (page, data, status = 202) => expectStatus(await app.post('/api/vane/custom',
+  {siteId:id, page, id:crypto.randomUUID(), name:'Purchase', consent:'granted', ...data}, '', {origin:'https://fern.example'}), status)
+ const paid = purchase(crypto.randomUUID(), 7501)
+ const yen = purchase(crypto.randomUUID(), 600, {currency:'JPY'})
+ const free = purchase(crypto.randomUUID(), 0)
+ const late = purchase(crypto.randomUUID(), 500, {currency:'CAD'})
+ const blocked = purchase(crypto.randomUUID(), 1200)
+ const refund = {...paid, type:'refund', amountMinor:2000}
+ const usd = amount => ({revenue:{currency:'USD', amount}})
+ const before = await load(DAY, '07:59', '/before', 'early')
+ await receipt(before, usd(111))
+ await load(DAY, '08:00', '/offer', 'winter')
+ const page = await load(DAY, '08:04', '/receipt', 'internal')
+ const origin = 'https://fern.example'
+ for (const header of ['sec-gpc','dnt']) {
+  await expectStatus(await app.post('/api/vane/collect', app.event(id,{consent:'granted'}), '', {origin,[header]:'1'}), 403)
+  await expectStatus(await app.request('/api/vane/signal/'+id, {method:'POST',headers:{origin},body:''}), 202)
+ }
+ await receipt(page, {...usd(123), consent:'not-required'}, 403)
+ await receipt(page, {name:'Signup', ...usd(456)})
+ const duplicate = {id:crypto.randomUUID(), orderId:paid.orderId, ...usd(99), props:{plan:'hidden'}}
+ await receipt(page, duplicate)
+ await receipt(page, duplicate, 200)
+ await receipt(page, {orderId:yen.orderId})
+ const unknown = await load(DAY, '10:00', '/guide', 'winter')
+ await receipt(unknown, {orderId:paid.orderId, ...usd(99)})
+ await receipt(unknown, {})
+ await receipt(unknown, {items:[{sku:'hidden',name:'hidden',price:321}], currency:'USD'})
+ const browser = {orderId:crypto.randomUUID(), revenue:{currency:'EUR',amount:1.23}}
+ await receipt(unknown, browser)
+ await receipt(unknown, browser)
+ await load(DAY, '12:00', '/order/123456789', crypto.randomUUID())
+ const zero = await load('2026-11-25', '07:59', '/offer', 'spring')
+ await receipt(zero, {orderId:free.orderId})
+ const after = await load('2026-11-25', '08:00', '/after', 'return')
+ await receipt(after, {orderId:late.orderId})
+ await receipt(after, usd(222))
+ const pending = purchase(crypto.randomUUID(), 500, {type:'refund'})
+ for (const event of [paid, paid, refund, refund, yen, free, late, blocked, pending])
+  await expectStatus(await send(app, id, key, event), 202)
+ await expectStatus(await send(app, other, otherKey, {...paid, amountMinor:88888}), 202)
+ assert.equal((await app.form({operation:'tracking-outage.record',siteId:id,start:DAY+'T11:00',end:DAY+'T11:10'},app.owner)).status,303)
+
+ const report = await query({dimension:'utm_campaign'})
+ assert.equal(report.time_zone, 'America/Los_Angeles')
+ assert.equal(report.status, 'partial')
+ for (const code of ['unconfirmed','consent_required','privacy_signals','tracking_outage','visit_unlinked','receipt_outside_window','refund_without_payment'])
+  assert.ok(report.reasons.includes(code), code)
+ assert.deepEqual(report.results.purchase_value, [
+  {currency:'CAD',orders:1,gross:5,refunds:0,net:5},
+  {currency:'JPY',orders:1,gross:600,refunds:0,net:600},
+  {currency:'USD',orders:3,gross:87.01,refunds:20,net:67.01},
+ ])
+ assert.deepEqual(report.unattributed.purchase_value, [{currency:'USD',orders:1,gross:12,refunds:0,net:12}])
+ assert.deepEqual([report.results.visits,report.results.confirmed,report.results.server_only], [4,4,1])
+ const byCampaign = Object.fromEntries(report.breakdown.map(row => [row.value,row]))
+ assert.deepEqual(Object.keys(byCampaign).sort(), ['null','return','spring','winter'])
+ assert.deepEqual([byCampaign.null.visits,byCampaign.null.purchase_value], [1,null])
+ const redacted = await query({dimension:'entry_page', filters:['entry:is:/order/:number']})
+ assert.deepEqual([redacted.status,redacted.results.visits,redacted.breakdown[0].value], ['no_source',1,'/order/:number'])
+ assert.deepEqual(byCampaign.winter.purchase_value, [
+  {currency:'JPY',orders:1,gross:600,refunds:0,net:600},
+  {currency:'USD',orders:1,gross:75.01,refunds:20,net:55.01},
+ ])
+ assert.deepEqual([byCampaign.winter.visits,byCampaign.spring.visits,byCampaign.spring.purchase_value[0].net], [2,1,0])
+ assert.deepEqual([byCampaign.return.visits,byCampaign.return.outside_window,byCampaign.return.purchase_value[0].net], [0,1,5])
+ const pages = await query({dimension:'entry_page', filters:['utm_campaign:is:winter']})
+ assert.equal(pages.results.visits, 2)
+ assert.deepEqual(pages.results.purchase_value, byCampaign.winter.purchase_value)
+ assert.equal(pages.unattributed, undefined)
+ const guide = pages.breakdown.find(row => row.value === '/guide')
+ assert.deepEqual([guide.visits,guide.purchase_value,guide.unconfirmed,guide.missing_value,guide.with_items], [1,null,3,1,1])
+ assert.deepEqual(guide.unconfirmed_value, [{currency:'EUR',orders:1,amount:1.23}])
+ assert.deepEqual(pages.breakdown.find(row => row.value === '/offer').purchase_value, byCampaign.winter.purchase_value)
+ const text = JSON.stringify([report,pages,redacted])
+ for (const privateValue of [key, paid.orderId, duplicate.id, page, other, '123456789', 'hidden', 'order_key', 'visitor', 'page_id', 'revenue_micros'])
+  assert.ok(!text.includes(privateValue), 'only aggregate evidence leaves the door')
+ const denied = await query({site_id:other})
+ assert.deepEqual([denied.isError,denied.error], [true,'forbidden'])
+ assert.doesNotMatch(JSON.stringify(denied), /purchase_value|88888/)
+ for (const extra of [{goal:'signup'}, {dimension:'page'}, {compare:'previous'}, {metrics:['purchase_value','visitors']},
+  {from:'2026-02-30'}, {filters:['entry:is:/offer?secret']}, {filters:['prop.plan:is:hidden']}])
+  assert.ok((await query(extra)).isError)
 })

@@ -243,7 +243,7 @@
       "executable": false
     },
     "docs/agents.md": {
-      "sha256": "956aad45735d4c1af6e7711d11eda731bc7f788726096baf8caa62093c170dcd",
+      "sha256": "ef0fb9230436a73c11439a037aca62354c1254cf7b2510db2685dabc570000c6",
       "executable": false
     },
     "docs/approvals.md": {
@@ -3778,12 +3778,16 @@
       "sha256": "94d8ac6ac48689d1ecec10a88acd6c6b3f76a0d5d4c3375edd9c79579ad40713",
       "executable": false
     },
+    "src/vane/agent-door/purchase-value.ts": {
+      "sha256": "f21719b371e803c92878d52b645e762b89c8e89f8f20714449cd40f4ebff3ccf",
+      "executable": false
+    },
     "src/vane/agent-door/team.ts": {
       "sha256": "bbf818fff9446e2000db1ca9a3e43adc9eb7119d047a14b1a5be96c720b38fdf",
       "executable": false
     },
     "src/vane/agent-door/tools.ts": {
-      "sha256": "8c51c49bcfe80e41ea01061f2ada0edbeff8352df576d1498acc0a5c74c6ea9d",
+      "sha256": "a085527f53e2795d3019ae4ca709eb1eafe696d876472dd9ea4ba17d7fb10f3e",
       "executable": false
     },
     "src/vane/agent-fence.ts": {
@@ -5115,7 +5119,7 @@
       "executable": false
     },
     "tests/checkout-orders.test.mjs": {
-      "sha256": "c566551bdc1aad8be38bf9c3e9263218a8de86e22c113a2a3085d511e48a3891",
+      "sha256": "af17abeece34a3f764b0729d5b3943e1bdc68505588bab16f345361b280882a6",
       "executable": false
     },
     "tests/collection-batch.test.mjs": {

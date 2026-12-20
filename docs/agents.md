@@ -47,7 +47,7 @@ of every call and revoking an agent.
 | Tool | What it does | Class | Clauses |
 | --- | --- | --- | --- |
 | `vane.sites.list` | The sites the sponsor may open: id, name, origin, time zone and whether the first event has arrived | standard | TEAM-001, API-004 |
-| `vane.stats.query` | Totals and an optional breakdown for one site and range as shown on the dashboard, ordered funnels over site dates, or a goal outcome over UTC dates with status, rule revision, coverage and numerator/denominator | standard | API-001, API-004 |
+| `vane.stats.query` | Totals and an optional breakdown for one site and range as shown on the dashboard, checkout amounts by campaign or entry page, ordered funnels over site dates, or a goal outcome over UTC dates with status, rule revision, coverage and numerator/denominator | standard | API-001, API-004 |
 | `vane.growth.brief` | The weekly growth brief for one site, as Settings shows it: up to five supported opportunities with figures and report links, or the evidence shortfall. The first call for a week saves it with its local change drafts; the sponsor must be the owner | standard | AGENT-006, API-004 |
 
 The first two only read; the brief saves only the derived brief and local drafts the owner reviews, and nothing is sent. A deactivated sponsor is refused. When the installation
@@ -83,6 +83,51 @@ signed command to `POST /api/rer/agent-access/revoke`; that token then answers
    visits start and end on a class page, propose testing a clearer booking link
    and measuring completed bookings. If the list is empty, report the evidence
    gap. The owner reviews any draft before acting.
+
+### Compare recorded purchase value with visits
+
+Use the site ID from `vane.sites.list` and explicit site dates. The end is
+exclusive. Ask for up to 366 days at a time.
+
+```js
+const range = { site_id, from: "2026-11-24", to: "2026-11-25",
+  metrics: ["visits", "purchase_value"] }
+const campaigns = await call("vane.stats.query", { ...range, dimension: "utm_campaign" })
+const pages = await call("vane.stats.query", { ...range, dimension: "entry_page" })
+const winter = await call("vane.stats.query", { ...range, dimension: "entry_page",
+  filters: ["utm_campaign:is:winter"] })
+```
+
+Read `results` for totals and `breakdown` for each entry label. A visit
+counts once even with several orders. The first retained browser `Purchase`
+for an order identifies the visit. Its first page sets both labels. A null
+campaign means no public campaign label. The same exact entry filters as
+funnels apply to both visits and orders. Omit the dimension for totals only.
+Use separate calls for different periods. Goal, segment, comparison and
+other metric options are unavailable with this read.
+
+- `purchase_value` gives [checkout](checkout-webhook.md) orders, gross,
+  cumulative refunds and net in original currency units. Compare like
+  currencies. A recorded zero remains zero. A null amount list means no
+  amount is available. Payments follow the original order day, even when
+  the matching receipt arrived on another day. `outside_window` counts
+  matches whose visits fall outside the range.
+- `confirmed` counts matched payments. `server_only` counts payments without
+  a browser receipt. Unlinked amounts appear in the unfiltered total and
+  its `unattributed` subset only. Never add that subset to the total.
+- `unconfirmed_value` lists browser amounts without matching payments.
+  Keep these separate from checkout totals. `unconfirmed` includes purchases
+  with `missing_value` and those `with_items`. Both are excluded from the
+  amount list because Vane can derive amounts from product lines and stores
+  no flag distinguishing that calculation. Without an order ID, each
+  distinct event ID counts once. Dashboard revenue can include other events
+  and currency conversions and answers a different question.
+
+Report `status` with the figures. `recorded` describes observed payments
+only. `partial` flags limits such as consent, sampling, outages, unmatched
+orders or an open window. `no_source` means no usable amounts. Check
+`reasons` and `coverage` even when visits are available. Unobserved sales
+and total tracking coverage remain unknown.
 
 ### Read a goal's outcome
 
