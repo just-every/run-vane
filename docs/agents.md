@@ -94,17 +94,34 @@ const range = { site_id, from: "2026-11-24", to: "2026-11-25",
   metrics: ["visits", "purchase_value"] }
 const campaigns = await call("vane.stats.query", { ...range, dimension: "utm_campaign" })
 const pages = await call("vane.stats.query", { ...range, dimension: "entry_page" })
-const winter = await call("vane.stats.query", { ...range, dimension: "entry_page",
-  filters: ["utm_campaign:is:winter"] })
+const all = await call("vane.stats.query", { ...range, dimension: "utm_content" })
+const winter = { ...range, dimension: "utm_content", filters: ["utm_campaign:is:winter"] }
+const creatives = await call("vane.stats.query", winter)
+const hero = await call("vane.stats.query", { ...winter,
+  filters: [...winter.filters, "utm_content:is:hero"] })
+const tile = await call("vane.stats.query", { ...winter,
+  filters: [...winter.filters, "utm_content:is:tile"] })
 ```
 
 Read `results` for totals and `breakdown` for each entry label. A visit
 counts once even with several orders. The first retained browser `Purchase`
-for an order identifies the visit. Its first page sets both labels. A null
-campaign means no public campaign label. The same exact entry filters as
-funnels apply to both visits and orders. Omit the dimension for totals only.
-Use separate calls for different periods. Goal, segment, comparison and
-other metric options are unavailable with this read.
+for an order identifies the visit. Its first page sets the campaign, content
+and entry path. A later receipt under a different tag cannot move the order.
+A public `utm_content` tag labels a link. It cannot establish who visited,
+which post they followed or whether they saw a creative.
+
+For purchase queries, the funnel entry filters plus `utm_content:is:hero`
+or `utm_content:is_not:hero` apply to visits and orders together. They match
+exactly and combine with AND. Filter by campaign when tags are reused.
+Omit the dimension for totals only. Use separate calls for different periods.
+Goal, segment, comparison and other metric options are unavailable with this read.
+
+For each currency, compare the two filtered nets with the matching rows
+in `creatives.breakdown`. Include any other labels and the `value: null`
+row for linked visits with missing or withheld content. Those rows together
+give the campaign total. To reconcile the entire site, sum every row of
+`all.breakdown` and the separate `all.unattributed` remainder once. Compare
+that sum with `all.results`. A campaign filter already excludes unlinked cash.
 
 - `purchase_value` gives [checkout](checkout-webhook.md) orders, gross,
   cumulative refunds and net in original currency units. Compare like
