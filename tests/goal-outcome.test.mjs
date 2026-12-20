@@ -186,3 +186,30 @@ test('a company agent compares checkout steps and goal visits by landing page wi
     assert.equal((await query({ ...goal, filters: [filter] })).error, 'filter')
   }
 })
+
+test('goal and funnel entry filters accept the stored result of the first matching rewrite', async t => {
+  const ring = await businessRing(), a = await installation({ vars: ring.vars })
+  t.after(() => a.close())
+  await a.clock(at('2026-04-01T12:00Z'))
+  const site_id = await a.addSite({ paths: [], timeZone: 'UTC',
+    rewrites: ['/promo/*=/landing/sale', '/landing/*=/landing/:id', '/private/*=/orders/123456'] })
+  for (const [i, path] of ['/promo/red', '/cart', '/thanks'].entries()) {
+    await a.clock(at('2026-04-02T12:00Z') + i * 10000)
+    assert.equal((await a.collect(a.event(site_id, { path }))).status, 202)
+  }
+  await a.clock(at('2026-04-04T12:00Z'))
+  const call = await companyAgent(a, ring)
+  const query = args => call('vane.stats.query', { site_id, from: '2026-04-02', to: '2026-04-03', ...args })
+  const entries = await query({ dimension: 'entry_page', metrics: ['visits'] })
+  assert.deepEqual(entries.breakdown.map(row => row.value), ['/landing/sale'])
+  for (const [op, count] of [['is', 1], ['is_not', 0]]) {
+    const filters = [`entry:${op}:/landing/sale`]
+    const goal = await query({ goal: 'signup', filters })
+    assert.deepEqual([goal.status, goal.numerator, goal.denominator], ['complete', count, count])
+    const flow = await query({ dimension: 'funnel', steps: ['/cart', 'goal:signup'], filters })
+    assert.deepEqual(flow.funnels[0].steps.map(step => step.count), [count, count])
+  }
+  for (const path of ['/promo/red', '/landing/other', '/orders/123456', '/landing/sale?q=x']) {
+    assert.equal((await query({ goal: 'signup', filters: ['entry:is:' + path] })).error, 'filter')
+  }
+})

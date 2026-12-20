@@ -3739,7 +3739,7 @@
       "executable": false
     },
     "src/vane/acquisition.ts": {
-      "sha256": "4c2e3a406b9484ee5ea3c774e538705cecc25bc3d5eeb1ce4e28fbd8fcacffb1",
+      "sha256": "28c66fdb913cbf944e7335afab99f427c33e0851a9beb198682602e5b6331736",
       "executable": false
     },
     "src/vane/actions.ts": {
@@ -5239,7 +5239,7 @@
       "executable": false
     },
     "tests/goal-outcome.test.mjs": {
-      "sha256": "f9e7a40d13e954955a082424e0e34015dc45978814269756810e5706d1f0093b",
+      "sha256": "ae1d7452ca9f49cbb271f914a43f05235e5af0398c9c821d7c1dde83ed9576bb",
       "executable": false
     },
     "tests/gtm.test.mjs": {
