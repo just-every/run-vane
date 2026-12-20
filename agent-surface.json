@@ -35,6 +35,18 @@
       ]
     },
     {
+      "name": "vane.search.pages",
+      "scope": "vane:search",
+      "readOnly": true,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "SEARCH-001",
+        "API-004"
+      ]
+    },
+    {
       "name": "vane.growth.preview",
       "scope": "vane:read",
       "readOnly": true,
@@ -160,6 +172,32 @@
           "pointer": "/id"
         },
         "period": "30d"
+      },
+      "expect": [
+        {
+          "class": "standard",
+          "facts": {
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "search",
+      "tool": "vane.search.pages",
+      "args": {
+        "site_id": {
+          "$fixture": "site",
+          "pointer": "/id"
+        },
+        "from": {
+          "$fixture": "site",
+          "pointer": "/from"
+        },
+        "to": {
+          "$fixture": "site",
+          "pointer": "/to"
+        }
       },
       "expect": [
         {

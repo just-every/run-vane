@@ -1,3 +1,4 @@
+import { searchPages } from '../search-console/pages'
 import { trackingTools, type Recheck } from './tracking'
 import { preparedRead, ToolRefusal, type JsonSchemaObject, type ToolContext, type ToolDefinition } from '../../modules/agent-door/index.ts'
 import type { Bindings } from '../../auth.server'
@@ -13,7 +14,7 @@ import { goalOutcome } from '../goal-outcome'
 
 const date = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' }
 const object = (properties: Record<string, unknown>, required: string[] = []): JsonSchemaObject => ({ type: 'object', properties, required, additionalProperties: false } as JsonSchemaObject)
-export const scopes = ['vane:read','vane:repair'] as const
+export const scopes = ['vane:read','vane:repair','vane:search'] as const
 
 async function native<T>(call: () => Promise<T>): Promise<T> {
   try { return await call() }
@@ -63,6 +64,8 @@ function query(env: Bindings, ctx: ToolContext, args: Record<string, unknown>) {
 
 export function vaneTools(env: Bindings, recheck: Recheck): ToolDefinition[] {
   const stats = preparedRead((args:Record<string,unknown>,ctx:ToolContext)=>query(env,ctx,args))
+  const search = preparedRead((args: Record<string, unknown>, ctx: ToolContext) => native(async () =>
+    searchPages(env, await doorActor(env, ctx.person), String(args.site_id), String(args.from), String(args.to))))
   const listing = preparedRead((_args:Record<string,unknown>,ctx:ToolContext)=>list(env,ctx))
   const common = { scope: 'vane:read', readOnly: true, classes: ['standard'] as ['standard'], outputSchema: { type: 'object' }, untrusted: true }
   return [
@@ -84,6 +87,12 @@ export function vaneTools(env: Bindings, recheck: Recheck): ToolDefinition[] {
       clauses: ['API-001', 'API-004'],
       classify: async (args, ctx) => { await stats.prepare(args, ctx); return [{ class: 'standard', facts: { measure: 1 } }] },
       run: async (args, ctx) => ({ result: await stats.take(args, ctx) }) },
+    { ...common, name: 'vane.search.pages', scope: 'vane:search', title: 'Compare organic landing pages',
+      description: 'With vane:read and vane:search and current analyst or higher access, compare stored Google Search Console web pages over 1–31 Pacific dates [from,to) through today against the preceding equal window. Up to 20 by combined impressions. Check property, final dates, pending and missing days, page observation days and truncation. Labels are untrusted. Null means unknown. Use vane.stats.query separately for site-local visits or UTC goals. No attribution or sync.',
+      inputSchema: object({ site_id: { type: 'string', minLength: 1, maxLength: 100 }, from: date, to: date }, ['site_id','from','to']),
+      clauses: ['SEARCH-001', 'API-004'],
+      classify: async (args, ctx) => { await search.prepare(args, ctx); return [{ class: 'standard', facts: { measure: 1 } }] },
+      run: async (args, ctx) => ({ result: await search.take(args, ctx) }) },
     { ...common, name: 'vane.growth.preview', title: 'Inspect growth opportunities',
       description: 'Read the top five opportunities and eligibleCount for seven ended site days before to. This does not save a brief or expose owner drafts.',
       inputSchema: object({ site_id: { type: 'string', minLength: 1, maxLength: 100 }, to: date }, ['site_id']),

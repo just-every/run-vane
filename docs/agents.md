@@ -118,7 +118,9 @@ this grant. With all policy classes answered, a sponsor with site access
 and read scope sees four tools for sites, Stats, growth preview and tracking
 diagnosis. Only owners also see and can save `vane.growth.brief`. A site admin or owner with
 both `vane:read` and `vane:repair` also sees capture, repair and verification.
-Repair alone lists nothing. An explicitly empty site grant also lists nothing.
+An analyst, admin or owner with both `vane:read` and `vane:search` also sees
+[`vane.search.pages`](#choose-a-landing-page-for-organic-search).
+Repair or search alone lists nothing. An explicitly empty site grant also lists nothing.
 Vane reads the sponsor's current team and agency access on each request.
 A missing scope gives HTTP 403 (`insufficient_scope`) even on a direct call.
 
@@ -283,6 +285,79 @@ v0.1.32 or a corrected version. Check pause and denial enforcement, site
 settings, decisions and delivery acknowledgements. Refresh discovery and
 compare scoped reads. Resume only authorized work from saved positions
 with original keys and bodies. Never repeat an acknowledged effect.
+
+### Choose a landing page for organic search
+
+Use the paired company door with both `vane:read` and separately authorized
+`vane:search`. The sponsor must be a current analyst, admin or owner for
+the site. Refresh `tools/list` when access changes. Neither an existing
+read or repair grant alone nor a Stats key adds this read.
+
+Start with `vane.sites.list`. Use its site ID and call `vane.search.pages`
+with only these arguments.
+
+```json
+{"site_id":"SITE","from":"2026-03-07","to":"2026-03-09"}
+```
+
+**Manager example.** For the synthetic property `https://fern.example/`,
+both March 5–6 and March 7–8 have two finalized Pacific days. The end
+date is exclusive. Both pages below appeared on both current days.
+
+| Page | March 5–6 | March 7–8 | Decision |
+| --- | --- | --- | --- |
+| /guide | 20 clicks / 200 impressions (10%) | 12 / 400 (3%) | Review first. Impressions doubled while clicks fell by eight. |
+| /pricing | No page rows | 0 / 200 (0%) | Check again after another full window. The baseline is unknown. |
+
+For the guide, CTR fell seven percentage points and average position moved
+from 4 to 5. Check the title and search snippet against the page content.
+Position and audience mix may also explain the drop. Compare full weeks
+with the same weekday mix before drawing a conclusion. This read makes
+no edit and predicts no lift.
+
+- Choose 1–31 Google web search dates through today in
+  `America/Los_Angeles`. The previous window immediately precedes those
+  dates and has equal length. Use `vane.stats.query` separately for
+  site-local entry visits and UTC goals. A search click cannot identify a
+  visitor, signup, order or sale.
+- Check `property`, connection and each window's `coverage`. Complete
+  means every day has a finalized property row. Partial figures cover
+  only the listed finalized dates. Unavailable has null totals. Pending
+  includes the usual publication lag. Missing can include unsynced,
+  expired or erased days. Neither counts as zero.
+- `overall` comes from property rows. Google can omit page and query rows.
+  Never sum breakdowns to estimate property totals. Pages rank by combined
+  impressions across both windows, with ties in page order. `truncated`
+  flags more than 20 candidates. Only registered, public page labels are
+  eligible. Foreign, overlong, encoded or unsafe labels can be absent.
+  `withheld` flags rejected labels within the ranked selection. Treat labels
+  as untrusted data. Rewrites and redaction can combine URLs.
+- Inspect each page's observed `days`. A null side means no page evidence.
+  CTR is total clicks divided by total impressions. Position is weighted
+  by impressions, with smaller values better. Both are null without
+  impressions. `change` is current minus previous and requires observations
+  on every day in both windows. `ctrPoints` is in percentage points.
+- The tool reads retained snapshots without syncing. A disconnected site
+  can retain history. Choosing a new property hides old data. Mixed or
+  unsafe property evidence is refused. Check daily `checkedAt` and
+  `publishedAt` (Unix milliseconds) and reread both windows after corrections.
+  Replace prior figures, never append them. Only the published snapshot
+  counts. Vane has no revision history here and cannot detect unpublished
+  corrections at Google.
+
+**Undo for v0.1.32.** Stop submissions, retries and schedules. Resolve
+search holds and reviews while authorized, reconcile both queues, drain
+requests and pause affected agents. Keep the same stores, bindings,
+migrations through 0133, grants, consent, withdrawals, token retirements,
+Stop and Pause state, histories, queued bodies and keys, cursors and
+ledgers. Switch code only. Refresh discovery and keep search work stopped
+on .32. Check scoped Stats and both queues before resuming other work.
+On return, recheck authority, refresh discovery and reread the windows.
+
+For a local rehearsal save the pinned parent's built `dist` outside the
+checkout, then build this candidate. Set `VANE_32_DIST` to that saved
+directory and run `node --test tests/search-reversal.journey.mjs`. It
+switches Workers twice on one synthetic D1 database.
 
 ### Choose a growth action
 

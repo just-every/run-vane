@@ -6,10 +6,16 @@ import { randomBytes } from 'node:crypto'
 import assert from 'node:assert/strict'
 const require=createRequire(import.meta.url),{unstable_splitSqlQuery:split}=require('wrangler')
 export async function installation({setup=true,vars:extra={},origin='http://127.0.0.1:8787',meter=false}={}) {
- const root=resolve('dist/server'),config=JSON.parse(await readFile(join(root,'wrangler.json'),'utf8'))
- const paths=await readdir(root,{recursive:true})
- const entry=join(root,config.main)
- const modules=[entry,...paths.filter(p=>p.endsWith('.js')&&join(root,p)!==entry).map(p=>join(root,p))].map(path=>({type:'ESModule',path}))
+ const build=async dist=>{
+  const root=resolve(dist,'server'),config=JSON.parse(await readFile(join(root,'wrangler.json'),'utf8'))
+  const paths=await readdir(root,{recursive:true})
+  const entry=join(root,config.main)
+  const modules=[entry,...paths.filter(p=>p.endsWith('.js')&&join(root,p)!==entry).map(p=>join(root,p))].map(path=>({type:'ESModule',path}))
+  return {modules,modulesRoot:root,compatibilityDate:config.compatibility_date,compatibilityFlags:config.compatibility_flags,
+    assets:{directory:resolve(dist,'client'),binding:'ASSETS',routerConfig:{has_user_worker:true,invoke_user_worker_ahead_of_assets:true}}}
+ }
+ const application={name:'app',...await build('dist')}
+ const {modules,modulesRoot:root}=application
  // Optional observation of real D1 results for the hosting measurement; no data or answers are replaced.
  if(meter)modules.unshift({type:'ESModule',path:join(root,'hosting-meter.mjs'),contents:`
  import app from './index.js'; export * from './index.js';
@@ -31,7 +37,13 @@ export async function installation({setup=true,vars:extra={},origin='http://127.
  // The ingress passes the request's cf fields (bot score, ASN, as Cloudflare's edge sets them) through to the app.
  // Every outbound request from the Worker is recorded; only the fake mail edge and fixture websites answer.
  const mailEdge=async request=>{egress.push(request.url);const site=fixtureSites[new URL(request.url).origin];if(site)return site(request);if(new URL(request.url).hostname!=='api.resend.com')throw new Error('Unexpected test egress');sentMail.push(await request.json());return Response.json({id:crypto.randomUUID()})}
- const worker=localWorker({host:'127.0.0.1',port:0,cf:false,workers:[{name:'ingress',modules:true,script:`export default {fetch(request,env){const url=new URL(request.headers.get('x-original-url')),headers=new Headers(request.headers);headers.delete('x-original-url');headers.set('host',url.host);return env.APP.fetch(new Request(url,{method:request.method,headers,redirect:'manual',cf:request.cf,...(!['GET','HEAD'].includes(request.method)?{body:request.body}:{})}))}}`,serviceBindings:{APP:'app'}},{name:'app',outboundService:mailEdge,modules,modulesRoot:root,compatibilityDate:config.compatibility_date,compatibilityFlags:config.compatibility_flags,bindings:vars,d1Databases:{DB:'test-vane'},assets:{directory:resolve('dist/client'),binding:'ASSETS',routerConfig:{has_user_worker:true,invoke_user_worker_ahead_of_assets:true}}}]}),mf=worker.mf
+ Object.assign(application,{outboundService:mailEdge,bindings:vars,d1Databases:{DB:'test-vane'}})
+ // Reload only the built application. Keep D1, bindings, network boundary and native sessions.
+ const switchBuild=async dist=>{
+  Object.assign(application,await build(dist))
+  await worker.restart()
+ }
+ const worker=localWorker({host:'127.0.0.1',port:0,cf:false,workers:[{name:'ingress',modules:true,script:`export default {fetch(request,env){const url=new URL(request.headers.get('x-original-url')),headers=new Headers(request.headers);headers.delete('x-original-url');headers.set('host',url.host);return env.APP.fetch(new Request(url,{method:request.method,headers,redirect:'manual',cf:request.cf,...(!['GET','HEAD'].includes(request.method)?{body:request.body}:{})}))}}`,serviceBindings:{APP:'app'}},application]}),mf=worker.mf
  try {
  await worker.ready()
  const db=await worker.step('opening the D1 database',()=>mf.getD1Database('DB','app'))
@@ -96,6 +108,6 @@ export async function installation({setup=true,vars:extra={},origin='http://127.
    await mf.dispose()
   }
  })()
- return {restart:worker.restart,inspectDb:db,dump,scheduled,clock,origin,cookieOf,request,post,form,owner,invite,accept,sentMail,egress,fixtureSites,addSite,event,collect,archive,beforeClose:run=>cleanup.push(run),close}
+ return {restart:worker.restart,switchBuild,inspectDb:db,dump,scheduled,clock,origin,cookieOf,request,post,form,owner,invite,accept,sentMail,egress,fixtureSites,addSite,event,collect,archive,beforeClose:run=>cleanup.push(run),close}
  } catch(error) {throw await worker.failure(error)}
 }

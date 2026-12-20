@@ -1,6 +1,6 @@
 import { clock } from '../clock'
 import { inScope, role, rows, site, type Actor, type Env } from '../core'
-import { dates, oldestDate, storedRange, shift, sourceToday } from './dates'
+import { dates, oldestDate, storedRange, publicationStatus, sourceToday } from './dates'
 import { connection } from './storage'
 import { queryLabel } from './labels'
 import type { GoogleProperty, Metrics, SearchEnv, SearchRow, SourceDay } from './types'
@@ -35,8 +35,7 @@ export async function report(env:Env,actor:Actor,siteId:string,from:string,to:st
  const today=sourceToday(now),oldest=oldestDate(now);
  const days=dates(range).map(date=>{
   const d=storedMap.get(date),row=overallDays.get(date);
-  const live=date>=oldest&&date<=today;
-  const status=d?.status==='final'?'final':live&&(d?.status==='pending'||selected&&date>=shift(today,-3))?'pending':'not-synced';
+  const status=publicationStatus(date,d,selected,today,oldest);
   return {day:date,status,checkedAt:d?.checked_at??null,publishedAt:d?.published_at??null,...(row?metrics(row):{})};
  });
  const overall=aggregate(source,'overall',[])[0];

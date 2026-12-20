@@ -22,7 +22,8 @@ async function nativeActor(env: Bindings, id: string): Promise<Actor | null> {
 export async function currentScopes(env: Bindings, { person, scopes }: Principal): Promise<string[]> {
   const actor = await nativeActor(env, person.id)
   if (!actor || actor.sites?.length === 0 || !scopes.includes('vane:read')) return []
-  return actor.access === 'owner' || actor.access === 'admin' ? scopes : scopes.filter(scope => scope !== 'vane:repair')
+  if (actor.access === 'owner' || actor.access === 'admin') return scopes
+  return scopes.filter(scope => scope !== 'vane:repair' && (scope !== 'vane:search' || actor.access === 'analyst'))
 }
 
 export async function doorActor(env: Bindings, person: Pick<Person, 'id'>): Promise<Actor> {

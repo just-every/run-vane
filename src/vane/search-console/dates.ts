@@ -1,7 +1,7 @@
 import { day, insist } from '../core'
 import { localDay } from '../visitors'
 import { clock } from '../clock'
-import type { Range } from './types'
+import type { Range, SourceDay } from './types'
 
 export const DAY=86400000
 export const shift=(date:string,n:number)=>day(Date.parse(date)+n*DAY)
@@ -24,3 +24,10 @@ export function rangeOf(from:string,to:string,now=clock()):Range {
  return {from,to};
 }
 export function dates({from,to}:Range):string[] {const out:string[]=[];for(let d=from;d<to;d=shift(d,1))out.push(d);return out}
+
+// Both reports use the same Pacific publication lag, including days not yet checked.
+export function publicationStatus(date: string, row: SourceDay | undefined, selected: string | null, today: string, oldest: string) {
+ if (row?.status === 'final') return 'final'
+ const live = date >= oldest && date <= today
+ return live && (row?.status === 'pending' || selected && date >= shift(today, -3)) ? 'pending' : 'not-synced'
+}

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.33 — 2026-12-20
+
+Paired analysts can compare stored Google Search Console landing pages with vane.search.pages. Review Pacific coverage, clicks, impressions, CTR and position against the previous equal window. A missing page is unknown. Search clicks carry no visit or sales attribution.
+
+No migration or automatic grant. Keep migrations through 0133. Search needs vane:read plus vane:search and current analyst or higher site access. Refresh discovery. Before returning to v0.1.32 stop submissions, schedules and retries, resolve search holds and reviews, reconcile both queues, drain requests and pause affected agents. Keep the same stores, bindings, grants, withdrawals, enforcement, histories, queues, dated bodies and keys, cursors and ledgers. Keep search paused on .32. See docs/agents.md.
+
 ## 0.1.32 — 2026-12-20
 
 Agents shows older approvals and reviews independently. Follow each next link even through empty pages. Company MCP discovery now reserves saved growth briefs for owners and keeps the current site and tracking permissions. Stats keys list read tools only, with questions shown when enabled for a covered site. Refresh tool lists after access changes. Neither endpoint offers list-change subscriptions.

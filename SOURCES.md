@@ -29,6 +29,15 @@ Read package-mode examples run-coaster `3cdb77f`, run-beam `9029728` and run-pie
 
 The exact published RER 0.2.17 package supplies bounded, nonblocking macOS listener ownership inspection. No local RER patches are applied.
 
+## Organic landing pages (2026-12-20T13:42:40Z)
+
+Vane 0.1.33 starts at `759d082485c9078bba82f85b0fbc543fee9ab405`.
+The native Search Console report and agent read share Pacific publication
+rules. The agent reads only retained property and page aggregates. The
+separate `vane:search` tool scope keeps existing Stats grants unchanged.
+No Base copy, dependency, migration, provider connection or sync changed.
+See docs/agents.md for the two-build rehearsal and recovery.
+
 ## MCP discovery (2026-12-20T10:42:17Z)
 
 Starting at Vane `8a7d1edb8e7bb5e413e935ad2a1c88821a55f424`, Base's
