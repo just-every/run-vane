@@ -4,7 +4,7 @@ Started from the committed Base foundation at
 `fc0e1041efa55771142bbb57c4ab4743147e264d`, converted to package mode with RER
 0.2.17. `composition.lock.json` records foundation provenance and the original source
 descriptor checksum. `base-copies.json` pins the maintained copies by path.
-Vane pins rer 0.2.194 and takes its agent door from the corresponding Base
+Vane pinned rer 0.2.194 and took its agent door from the corresponding Base
 commit, `9cbf01f478aadf620417cdf6fc36c63aedf58543`. Migration
 `0130_owner_mail_authority.sql` combines that revision’s owner mailbox and local
 mail authority schemas. Vane’s copied auth service and store record that
@@ -28,6 +28,37 @@ Read package-mode examples run-coaster `3cdb77f`, run-beam `9029728` and run-pie
 `dcd4c59`. No sibling repository was changed.
 
 The exact published RER 0.2.17 package supplies bounded, nonblocking macOS listener ownership inspection. No local RER patches are applied.
+
+## Agent queues (2026-12-20T10:14:03Z)
+
+For release review, the range after Vane 0.1.29 (`22b6df0`) already includes
+the Stats goal change (`c75161b`) and tracking work (`5754a8e`). This queue
+change starts at `5754a8eb951b3010d57c6375d43562a63084befd`. It refreshes
+only `src/modules/agent-door` from Base `95f0b7ac84f91a45dacc883f738802c5ac16696c`
+through `270c0a32603162ce6a0ac1c945230a0d3fe2e419` with Base's
+`refresh-base --copy`. No package, grant, policy or migration change is needed.
+
+Keep #965's `queue.ts`, `approvals.ts`, `reviews.ts` and `pages.ts` together.
+The intervening #964 also supplies `transport.ts`, `principal.ts` and
+`pipeline.ts`. MCP `tools/list` now omits tools outside the credential's
+effective scopes. Listing still cannot confer site or repair authority.
+When integrating native `currentScopes` in `src/vane/agent-door`, retain the
+#965 copy and its `base-copies.json` entry, then regenerate `sources.lock.json`
+with the adapter edits. Preserve the site and analyst checks.
+
+On the built Worker, 400 newer rows for other people in each queue left
+the old dashboard saying nothing was waiting. Only the reviews API linked
+onward. With #965, `tests/agent-queues.test.mjs` follows both lists through
+two empty windows to the exact visible IDs, including after a new arrival.
+It checks browser decisions, revocation, Business Stop and Worker restart on
+synthetic local D1. See [client behavior](docs/agents.md#find-older-approvals-and-reviews).
+Pages reflect current access and state on each read, without a frozen snapshot.
+
+To undo this change alone, restore the prior source, recorded door and
+edition lock together, rebuild and reopen `/agents` without cursors. Retain
+the database, including pending work, decisions, reviews and audit history.
+Completed actions stay completed. The earlier limits on finding older work
+return and discovery can again advertise tools outside a credential's scopes.
 
 ## DASH-005 metro names (20 October 2026)
 

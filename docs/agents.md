@@ -107,6 +107,23 @@ in `message`. The paired Business can retire one access token early with a
 signed command to `POST /api/rer/agent-access/revoke`; that token then answers
 `unauthenticated` while the agent's other tokens keep working.
 
+### Find older approvals and reviews
+
+Open **Agents** at `/agents` with your Vane session. Follow **Older approvals**
+or **Older reviews** even on an empty page. Each link moves just that list.
+**Newest approvals** and **Newest reviews** also reset only their own list.
+Open a pending approval to check the exact request before deciding. Use
+**Mark reviewed** on an open or flagged review. If access changes, the
+server checks it again when you act.
+
+Clients reading `/agents/api/approvals` or `/agents/api/reviews` should follow
+the same-origin `Link` with `rel="next"` until it disappears. Each request
+checks up to 200 stored rows before filtering for you, so several arrays
+in a row can be empty. The APIs include visible history as well as waiting
+work. Preserve the query string and the session. Each `after` value belongs
+to that list. The dashboard keeps separate `approvalsAfter` and `reviewsAfter`
+values. Duplicate, zero, padded or unsafe integer cursors return HTTP 400.
+
 ### Diagnose and repair tracking
 
 Use `rer business call app.access` for this installation. Request `vane:read`
