@@ -29,21 +29,31 @@ export async function instrumentationHistory(env:Env,actor:Actor,siteId:string) 
  ])
  return {measurements,github:await githubSetting(env,actor,siteId),githubDrafts:await githubDrafts(env,actor,siteId),runs:runs.map(r=>JSON.parse(r.report_json) as InstrumentationReport),fixes:fixes.map(({draft_json,...f})=>({...f,draft:JSON.parse(draft_json)}))}
 }
-export async function investigateInstrumentation(env:Env,actor:Actor,p:any):Promise<InstrumentationReport> {
- const value=await owner(env,actor,String(p.siteId??'')),from=localDate(p.from),to=localDate(p.to)
+export type TrackingFence = () => Promise<D1PreparedStatement>
+export async function investigateInstrumentation(env:Env,actor:Actor,p:any,door?:{capture:boolean; fence:TrackingFence}):Promise<InstrumentationReport> {
+ const siteId=String(p.siteId??'')
+ allow(actor,door?(door.capture?'admin':'viewer'):'owner');inScope(actor,siteId)
+ const value=await site(env,siteId),from=localDate(p.from),to=localDate(p.to)
  insist(from<to&&Date.parse(to)-Date.parse(from)<=31*86400000,'range','Investigate between 1 and 31 whole local days.')
  const stamp=await agentHistoryStamp(env,value.id)
- const previous=(await scans(env,actor,value.id)).find(s=>s.state==='complete'&&s.pages.some(p=>p.native))
- const scriptUrls=await nativeScriptUrls(env,value),current=await scan(env,actor,{siteId:value.id,pageLimit:p.pageLimit??50},html=>inspectPage(html,value,scriptUrls))
+ const crawl=!door||actor.access==='owner'||actor.access==='admin'
+ const history=crawl?(await scans(env,actor,value.id)).filter(s=>s.state==='complete'):[]
+ const prior=history.map(s=>new Map(s.pages.filter(p=>p.native&&new URL(p.url).origin===value.origin).map(p=>[path(p.url),p.native])))
+ const scriptUrls=crawl?await nativeScriptUrls(env,value):[]
+ const current=crawl?await scan(env,actor,{siteId:value.id,pageLimit:p.pageLimit??50},html=>inspectPage(html,value,scriptUrls),!!door)
+  :{id:'',pages:[],state:'uninspected',refused:0,at:clock(),page_limit:0,fetched:0}
  let github:GitHubObservation|null=null,githubUnavailable=false
- try{github=await readGitHubDiff(env,actor,value.id)}catch{githubUnavailable=true}
+ if(!door)try{github=await readGitHubDiff(env,actor,value.id)}catch{githubUnavailable=true}
  const problems:Problem[]=[],link=evidence(value.id,current.id)
  for(const page of current.pages) {
   const pagePath=path(page.url)
   if(page.status&&page.status>=400){problems.push({kind:'unreachable-page',page:pagePath,detail:`The sitemap page answered HTTP ${page.status}; its body was not inspected.`,evidence:link});continue}
-  const native=page.native!,base=previous?.pages.find(p=>path(p.url)===pagePath)?.native
+  const native=page.native!
+  // Repeated failed observations must not displace the last healthy control.
+  const earlier=prior.map(pages=>pages.get(pagePath))
   if(native.scripts!==1)problems.push({kind:native.scripts?'duplicate-script':'missing-script',page:pagePath,detail:`${native.scripts} matching native script tags on this page; expected one. Static HTML does not prove execution.`,evidence:link})
   for(const d of native.selectors)if(d.matches===0||d.matches===null) {
+   const base=earlier.find(n=>n?.selectors.some(s=>s.name===d.name&&s.kind===d.kind&&s.target===d.target&&s.matches===1))
    const old=base?.controls.find(c=>c.selector===d.target),candidates=old?native.controls.filter(c=>c.tag===old.tag&&c.ordinal===old.ordinal):[]
    const replacement=candidates.length===1&&candidates[0]!.selector!==d.target?candidates[0]!.selector:undefined
    problems.push({kind:d.matches===null?'invalid-selector':'missing-selector',page:pagePath,name:d.name,target:d.target,...(replacement?{replacement}:{}),detail:`${d.name}: ${d.target} ${d.matches===null?'could not be parsed':'matched no element'}${replacement?`; ${replacement} is a structural candidate, not proof of semantic equivalence`:''}.`,evidence:link})
@@ -65,7 +75,7 @@ export async function investigateInstrumentation(env:Env,actor:Actor,p:any):Prom
  }
  for(const name of declared) {
   const found=arrivals.find(r=>r.name===name)
-  if(!found)problems.push({kind:'silent-event',name,detail:`No ${name} event among ${loads[0]!.n} accepted page loads in this window. Lack of an event alone does not prove a fault.`,evidence:reportLink+'#goals'})
+  if(!found&&(!door||loads[0]!.n))problems.push({kind:'silent-event',name,detail:`No ${name} event among ${loads[0]!.n} accepted page loads in this window. Lack of an event alone does not prove a fault.`,evidence:reportLink+'#goals'})
   if(found&&found.n>found.pages)problems.push({kind:'possible-duplicate',name,detail:`${found.n} ${name} events on ${found.pages} distinct page loads; repeated interactions can be legitimate.`,evidence:reportLink+'#goals'})
   for(const other of arrivals.filter(r=>r.name!==name&&r.name.toLowerCase()===name.toLowerCase()))problems.push({kind:'misnamed-event',name:other.name,detail:`${other.n} ${other.name} events arrived; declared spelling is ${name}. Names are case-sensitive.`,evidence:reportLink+'#goals'})
  }
@@ -73,12 +83,18 @@ export async function investigateInstrumentation(env:Env,actor:Actor,p:any):Prom
  for(const file of github?.files??[])problems.push({kind:'deploy-diff',detail:`Mapped source ${file.file}: ${file.status}${file.scriptRemoved?'; a native script line was removed':''}. This is source evidence, not proof of deployment.`,evidence:`https://github.com/${github!.repository}/compare/${github!.previousHead}...${github!.head}`})
  const changes=problems.flatMap(p=>p.kind==='missing-script'?[{page:p.page!,before:'No matching native script',after:`<script defer src="${new URL('/vane.js',env.AUTH_ORIGIN).href}" data-site="${value.id}"></script>`}]:p.kind==='missing-selector'&&p.replacement?[{page:p.page!,before:`${p.name}: ${p.target}`,after:`${p.name}: ${p.target}, ${p.replacement}`}]:[])
  const manual=problems.filter(p=>['unreachable-page','missing-funnel-step','silent-goal','silent-funnel-step','misnamed-event','possible-duplicate'].includes(p.kind)).map(p=>p.kind==='unreachable-page'||p.kind==='missing-funnel-step'?`Restore ${p.page??p.name} in the existing source workflow, or prepare a person-reviewed definition change; no redirect or definition is applied automatically.`:`Investigate ${p.name??p.kind} against the shown payload/denominator evidence, reproduce the intended action and preserve the approved event spelling and fields. Repeated interactions and silence are not faults by themselves.`)
- const unknown=[...(current.state!=='complete'?['The crawl failed; no clean-site conclusion is possible.']:[]),...(current.refused?[`${current.refused} sitemap/page requests were refused, unavailable or exceeded the selected limit; those pages are unverified.`]:[]),'Static HTML cannot prove consent, script execution, blockers or a real user action.',...(githubUnavailable?['The connected GitHub source could not be read; no source diff or source-head assumption is made.']:!github?['GitHub source diffs and PR submission are not connected; the PR remains a local review draft.']:['GitHub source changes are read at the shown full SHA; they do not establish deployment. Opening a draft PR requires a separate explicit owner action after approving the fix.']),'Pane deploy diffs and hand-off are unavailable until INSTALL-004 and AGENT-003 ship.','Server-confirmed outcomes from Stripe, Shopify and CRM are unavailable until CONV-008 is connected.','GTM and Pane fix hand-off are unavailable until INSTALL-005 and AGENT-003 ship.']
+ const unknown=[...(!crawl?['Native arrivals only. A fresh public crawl requires site administrator access.']:current.state!=='complete'?['The crawl failed; no clean-site conclusion is possible.']:[]),...(current.refused?[`${current.refused} sitemap/page requests were refused, unavailable or exceeded the selected limit; those pages are unverified.`]:[]),'Static HTML cannot prove consent, script execution, blockers or a real user action.',...(door?['Source providers are outside this diagnostic.']:githubUnavailable?['The connected GitHub source could not be read; no source diff or source-head assumption is made.']:!github?['GitHub source diffs and PR submission are not connected; the PR remains a local review draft.']:['GitHub source changes are read at the shown full SHA; they do not establish deployment. Opening a draft PR requires a separate explicit owner action after approving the fix.']),'Pane deploy diffs and hand-off are unavailable until INSTALL-004 and AGENT-003 ship.','Server-confirmed outcomes from Stripe, Shopify and CRM are unavailable until CONV-008 is connected.','GTM and Pane fix hand-off are unavailable until INSTALL-005 and AGENT-003 ship.']
  const result:InstrumentationReport={id:uid(),siteId:value.id,at:clock(),...(github?{github}:{}),scanId:current.id,siteVersion:value.version,inspectedPages:current.pages.filter(p=>p.native).length,from,to,comparedFrom:report.previousFrom,comparedTo:report.previousTo,runningComparison:report.running!==null,goals,funnels,pageviews:{count:report.pageviews,previous:report.previousPageviews},problems,unknown,draft:{title:'Repair analytics instrumentation',state:'draft-only',changes,manual,body:`Review these structural observations against the deployed source. Preserve consent, event names, properties and the collection field set. ${changes.length} suggested changes; no repository or website has been edited.`}}
- await atomic(env,actor,[agentCommitGuard(env,value,stamp),...(github?[githubObservationGuard(env,value.id,github),rememberGitHubHead(env,value.id,github)]:[]),statement(env,'INSERT INTO vane_instrumentation_runs(id,site_id,actor_id,at,scan_id,from_day,to_day,report_json) VALUES(?,?,?,?,?,?,?,?)',result.id,value.id,actor.id,result.at,current.id,from,to,JSON.stringify(result)),auditStatement(env,actor.id,'agent.instrumentation',value.id,result.id)])
+ if(door&&!door.capture)return result
+ const capture:D1PreparedStatement[]=[]
+ if(door){
+  const pages=current.pages.map(page=>({...page,url:value.origin+path(page.url)}))
+  capture.push(await door.fence(),statement(env,'INSERT INTO vane_cutover_scans(id,site_id,actor_id,at,page_limit,fetched,refused,state,findings_json) VALUES(?,?,?,?,?,?,?,?,?)',current.id,value.id,actor.id,current.at,current.page_limit,current.fetched,current.refused,current.state,JSON.stringify(pages)))
+ }
+ await atomic(env,actor,[...capture,agentCommitGuard(env,value,stamp),...(github?[githubObservationGuard(env,value.id,github),rememberGitHubHead(env,value.id,github)]:[]),statement(env,'INSERT INTO vane_instrumentation_runs(id,site_id,actor_id,at,scan_id,from_day,to_day,report_json) VALUES(?,?,?,?,?,?,?,?)',result.id,value.id,actor.id,result.at,current.id,from,to,JSON.stringify(result)),auditStatement(env,actor.id,'agent.instrumentation',value.id,result.id)],door?['owner','admin']:['owner'])
  return result
 }
-async function runOf(env:Env,siteId:string,id:string):Promise<InstrumentationReport> {
+export async function runOf(env:Env,siteId:string,id:string):Promise<InstrumentationReport> {
  const row=(await rows<{report_json:string}>(env,'SELECT report_json FROM vane_instrumentation_runs WHERE id=? AND site_id=?',id,siteId))[0]
  insist(row,'instrumentation_run','Choose an investigation for this site.',404);return JSON.parse(row.report_json)
 }
@@ -102,34 +118,47 @@ export async function prepareInstrumentationFix(env:Env,actor:Actor,p:any) {
  await atomic(env,actor,[agentCommitGuard(env,value,stamp),statement(env,'INSERT INTO vane_instrumentation_fixes(id,site_id,run_id,created_by,created_at,proposal_id,draft_json) VALUES(?,?,?,?,?,?,?)',id,value.id,run.id,actor.id,at,proposal.id,JSON.stringify({...run.draft,diffHash:sourceApproval?.diffHash,github:run.github,problems:run.problems,eventDefinitions})),...(run.github&&sourceApproval?[githubObservationGuard(env,value.id,run.github),prepareGitHubDraft(env,value.id,id,run.github)]:[]),auditStatement(env,actor.id,'agent.fix.prepare',value.id,`${id}: proposal ${proposal.id}; no outbound edit` )])
  return {id,proposalId:proposal.id,draft:run.draft,state:'awaiting-owner-approval'}
 }
-export async function verifyInstrumentationFix(env:Env,actor:Actor,p:any) {
- const value=await owner(env,actor,String(p.siteId??''))
+export async function verifyInstrumentationFix(env:Env,actor:Actor,p:any,door?:TrackingFence) {
+ const siteId=String(p.siteId??'')
+ allow(actor,door?'admin':'owner');inScope(actor,siteId)
+ const value=await site(env,siteId)
  const fix=(await rows<any>(env,'SELECT * FROM vane_instrumentation_fixes WHERE id=? AND site_id=?',String(p.fixId??''),value.id))[0]
  insist(fix,'fix','Choose a fix for this site.',404)
- if(fix.verified_at!==null)return {state:'verified',at:fix.verified_at}
  const proposal=(await rows<any>(env,"SELECT * FROM vane_proposals WHERE id=? AND state='approved'",fix.proposal_id))[0]
  insist(proposal,'approval',`Fix ${fix.id} is prepared and not approved yet (proposal ${fix.proposal_id}); verify it again once the owner approves that proposal in Settings.`,409)
  const payload=JSON.parse(proposal.payload_json)
+ insist(proposal.command==='site.configure'&&payload.siteId===value.id,'fix','The approval must match this site.',409)
  insist(payload.version+1===value.version,'stale','Settings changed after this approval. Investigate and prepare a fresh fix.',409)
+ if(fix.verified_at!==null)return {state:'verified',at:fix.verified_at}
  const stamp=await agentHistoryStamp(env,value.id)
- const draft=JSON.parse(fix.draft_json),scriptUrls=await nativeScriptUrls(env,value),current=await scan(env,actor,{siteId:value.id,pageLimit:500},html=>inspectPage(html,value,scriptUrls)),missing:string[]=[]
+ const draft=JSON.parse(fix.draft_json),scriptUrls=await nativeScriptUrls(env,value),current=await scan(env,actor,{siteId:value.id,pageLimit:500},html=>inspectPage(html,value,scriptUrls),!!door),missing:string[]=[]
  const deploy=(await rows<{at:number}>(env,"SELECT at FROM vane_annotations WHERE site_id=? AND kind IN ('deploy','release') AND at>? AND at>=? ORDER BY at DESC LIMIT 1",value.id,fix.created_at,proposal.approved_at))[0],deployed=Boolean(deploy),after=Math.max(fix.created_at,Number(proposal.approved_at),deploy?.at??0)
- if(!deployed)missing.push('A deploy or release annotation received after this fix was prepared is required.')
+ if(!deployed&&!draft.selectorRepair)missing.push('A deploy or release annotation received after this fix was prepared is required.')
  for(const change of draft.changes as {page:string}[]) {
   const page=current.pages.find(p=>path(p.url)===change.page)
   if(!page?.native||page.native.scripts!==1){missing.push(`${change.page}: exactly one matching script was not observed.`);continue}
+  if(draft.selectorRepair&&!page.native.selectors.some(d=>d.name===draft.selectorRepair.name&&d.target===draft.selectorRepair.after&&d.matches===1))
+   missing.push(change.page+': the repaired selector must uniquely match the intended control.')
   for(const d of page.native.selectors)if(d.matches===0||d.matches===null)missing.push(`${change.page}: ${d.name} still has no usable selector.`)
   const loads=await rows<{n:number}>(env,"SELECT COUNT(*) AS n FROM vane_events WHERE site_id=? AND kind='pageview' AND path=? AND at>?",value.id,change.page,after)
-  if(!loads[0]!.n)missing.push(`${change.page}: no accepted page-load payload after approval and deployment.`)
+  if(!loads[0]!.n)missing.push(`${change.page}: no accepted page-load payload after the change took effect.`)
  }
  for(const problem of draft.problems as Problem[])if(problem.kind==='missing-selector'&&problem.replacement) {
+  if(draft.selectorRepair&&!current.pages.some(p=>path(p.url)===problem.page&&p.native?.controls.some(c=>c.selector===problem.replacement)))
+   missing.push(problem.page+': the renamed control was not observed.')
   const result=await rows<{n:number}>(env,'SELECT COUNT(*) AS n FROM vane_custom_events c JOIN vane_events e ON e.id=c.page_id AND e.kind=\'pageview\' WHERE c.site_id=? AND e.site_id=? AND c.name=? AND e.path=? AND c.at>? AND e.at>?',value.id,value.id,problem.name,problem.page,after,after)
-  if(!result[0]!.n)missing.push(`${problem.page}: no accepted ${problem.name} payload on a new page load after approval and deployment.`)
+  if(!result[0]!.n)missing.push(`${problem.page}: no accepted ${problem.name} payload on a new page load after the change took effect.`)
  }
  if(current.state!=='complete')missing.push('The verification scan failed.')
- await auditStatement(env,actor.id,'agent.fix.verify',value.id,`${fix.id}: ${missing.length?'not verified':'payload and page evidence observed'}`).run()
- if(missing.length)return {state:'unverified',missing,scanId:current.id}
+ const verification=auditStatement(env,actor.id,'agent.fix.verify',value.id,`${fix.id}: ${missing.length?'not verified':'payload and page evidence observed'}`)
+ const guards=[...(door?[await door()]:[]),agentCommitGuard(env,value,stamp),verification]
+ const roles=door?['owner','admin']:['owner']
+ const evidence=door?{}:{scanId:current.id}
+ if(missing.length){
+  await atomic(env,actor,guards,roles)
+  return {state:'unverified',missing,...evidence}
+ }
  const at=clock(),annotationId='instrumentation:'+fix.id,pr=(await rows<{pr_url:string}>(env,"SELECT pr_url FROM vane_instrumentation_prs WHERE fix_id=? AND state='published'",fix.id))[0]
- await atomic(env,actor,[agentCommitGuard(env,value,stamp),statement(env,'INSERT INTO vane_guard(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM vane_instrumentation_fixes WHERE id=? AND verified_at IS NULL) THEN 1 ELSE 0 END',fix.id),statement(env,'UPDATE vane_instrumentation_fixes SET verified_at=? WHERE id=? AND verified_at IS NULL',at,fix.id),statement(env,"INSERT OR IGNORE INTO vane_annotations(id,site_id,day,kind,text,url,author,at) VALUES(?,?,?,'settings',?,?,?,?)",annotationId,value.id,localDay(at,value.config.timeZone??'UTC'),`Instrumentation fix verified: ${draft.changes.length} page/selector changes; approved settings, deployed page and new accepted payloads checked.`,pr?.pr_url??null,actor.id,at)])
- return {state:'verified',at,scanId:current.id,annotationId}
+ await atomic(env,actor,[...guards,statement(env,'INSERT INTO vane_guard(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM vane_instrumentation_fixes WHERE id=? AND verified_at IS NULL) THEN 1 ELSE 0 END',fix.id),statement(env,'UPDATE vane_instrumentation_fixes SET verified_at=? WHERE id=? AND verified_at IS NULL',at,fix.id),statement(env,"INSERT OR IGNORE INTO vane_annotations(id,site_id,day,kind,text,url,author,at) VALUES(?,?,?,'settings',?,?,?,?)",annotationId,value.id,localDay(at,value.config.timeZone??'UTC'),`Instrumentation fix verified: ${draft.changes.length} page/selector changes; approved settings, deployed page and new accepted payloads checked.`,pr?.pr_url??null,actor.id,at)],roles)
+ return {state:'verified',at,...evidence,annotationId}
 }

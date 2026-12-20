@@ -29,16 +29,33 @@ export async function companyAgent(a, { signer }, { email = 'owner@example.test'
   if (!adopted.ok) throw new Error(`Policy adoption refused: HTTP ${adopted.status} ${await adopted.text()}`)
   let id = 0
   // An agent acts for one sponsor: each person's agent is its own.
-  const door = (person, agentId) => async (name, args) => {
+  const door = (person, agentId) => async (name, args, claims = {}) => {
     const context = { ...base, person, agentId }
     const response = await a.request('/mcp', { method: 'POST', headers: { origin: a.origin, accept: 'application/json, text/event-stream', 'content-type': 'application/json',
-      'mcp-protocol-version': '2025-06-18', authorization: `Bearer ${await accessToken(context)}` }, body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method: 'tools/call', params: { name, arguments: args } }) })
+      'mcp-protocol-version': '2025-06-18', authorization: `Bearer ${await accessToken(context, claims)}` }, body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method: 'tools/call', params: { name, arguments: args } }) })
     const body = await response.json()
     if (body.error) return { isError: true, status: response.status, error: body.error.data?.code ?? body.error.message }
     const result = body.result
+    const approval = result._meta?.['com.runeditrun/approval'] ?? result._meta?.['com.runeditrun/error']?.approval
+    if (approval) return { pending: approval.id }
     return result.isError ? { isError: true, error: result._meta?.['com.runeditrun/error']?.code ?? result.content?.[0]?.text, result } : result.structuredContent
   }
   const call = door({ sub, email }, base.agentId)
   call.as = address => door({ sub: members.find(member => member.email === address).id, email: address }, `company-agent-${randomUUID().slice(0, 8)}`)
+  let revision = 1
+  call.policy = async (document, options = {}) => {
+    const { policy } = await policyEnvelope(base, document, { revision: ++revision, seq: revision, ...options })
+    const r = await a.post('/api/rer/agent-policy', { policy })
+    if (!r.ok) throw new Error('Policy refused: ' + r.status)
+  }
+  call.revoke = () => call.policy(autonomousPolicy(), { revoked: { agents: [], consents: [base.consent] } })
+  call.stop = async () => {
+    const iat = seconds()
+    const detached = await signJws(signer.privateKey, signer.kid, 'rer-business-settings+jwt', {
+      v: 1, iss: signer.issuer, aud: a.origin, sub: signer.installationId, business, email, owner_id: sub,
+      jti: randomUUID(), iat, exp: iat + 300, rev: 2, values: {}, logo: null, team: null, detached: true })
+    const r = await a.post('/api/rer/business-settings', { settings: detached })
+    if (!r.ok) throw new Error('Stop refused: ' + r.status)
+  }
   return call
 }

@@ -15,11 +15,11 @@ async function body(response:Response) {
  try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>2_000_000)throw Error('Response exceeds scan capacity');parts.push(value)}}finally{await reader.cancel()}
  const bytes=new Uint8Array(size);let offset=0;for(const part of parts){bytes.set(part,offset);offset+=part.length}return new TextDecoder().decode(bytes);
 }
-export async function scan(env:Env,actor:Actor,input:{siteId:string,pageLimit:unknown},inspect?:(html:string)=>Promise<import('../instrumentation/page').NativePage>):Promise<Scan> {
+export async function scan(env:Env,actor:Actor,input:{siteId:string,pageLimit:unknown},inspect?:(html:string)=>Promise<import('../instrumentation/page').NativePage>,transient=false):Promise<Scan> {
  allow(actor,'admin');inScope(actor,input.siteId);const current=await site(env,input.siteId),limit=Number(input.pageLimit);
  insist(Number.isInteger(limit)&&limit>=1&&limit<=500,'scan_limit','Choose a page limit from 1 to 500.');
  const result:Scan={id:uid(),site_id:current.id,actor_id:actor.id,at:clock(),page_limit:limit,fetched:0,refused:0,state:'running',pages:[]};
- await env.DB.prepare("INSERT INTO vane_cutover_scans(id,site_id,actor_id,at,page_limit,fetched,refused,state,findings_json) VALUES(?,?,?,?,?,0,0,'running','[]')").bind(result.id,current.id,actor.id,result.at,limit).run();
+ if(!transient)await env.DB.prepare("INSERT INTO vane_cutover_scans(id,site_id,actor_id,at,page_limit,fetched,refused,state,findings_json) VALUES(?,?,?,?,?,0,0,'running','[]')").bind(result.id,current.id,actor.id,result.at,limit).run();
  const origin=new URL(current.origin).origin,valid=(raw:string,base=origin)=>{try{const u=new URL(raw,base);return u.origin===origin&&!u.username&&!u.password&&['http:','https:'].includes(u.protocol)?u:null}catch{return null}};
  let policy=robots('');
  const load=async(url:URL,check=true):Promise<Response>=>{
@@ -44,11 +44,11 @@ export async function scan(env:Env,actor:Actor,input:{siteId:string,pageLimit:un
     const url=valid(raw,map.href);if(!url){result.refused++;continue}url.hash='';if(seenPages.has(url.href))continue;seenPages.add(url.href);
     if(result.fetched>=limit||!policy.allows(url)){result.refused++;continue}
     result.fetched++;
-    try{const r=await load(url);if(!r.ok){await r.body?.cancel();result.refused++;if(inspect)result.pages.push({url:url.href,at:clock(),status:r.status,findings:[]});continue}const html=await body(r);result.pages.push({url:url.href,at:clock(),findings:findings(html,script,current.config.currency??'USD'),...(inspect?{native:await inspect(html)}:{})})}catch{result.refused++}
+    try{const r=await load(url);if(!r.ok){await r.body?.cancel();result.refused++;if(inspect)result.pages.push({url:url.href,at:clock(),status:r.status,findings:[]});continue}const html=await body(r);result.pages.push({url:url.href,at:clock(),findings:transient?[]:findings(html,script,current.config.currency??'USD'),...(inspect?{native:await inspect(html)}:{})})}catch{result.refused++}
    }
   }
   result.state='complete';
  } catch {result.refused++;result.state='failed'}
- await env.DB.batch([env.DB.prepare('UPDATE vane_cutover_scans SET fetched=?,refused=?,state=?,findings_json=? WHERE id=?').bind(result.fetched,result.refused,result.state,JSON.stringify(result.pages),result.id),auditStatement(env,actor.id,'install.scan',current.id,`${result.id}: ${result.fetched} pages fetched, ${result.refused} refused`)]);
+ if(!transient)await env.DB.batch([env.DB.prepare('UPDATE vane_cutover_scans SET fetched=?,refused=?,state=?,findings_json=? WHERE id=?').bind(result.fetched,result.refused,result.state,JSON.stringify(result.pages),result.id),auditStatement(env,actor.id,'install.scan',current.id,`${result.id}: ${result.fetched} pages fetched, ${result.refused} refused`)]);
  return result;
 }
