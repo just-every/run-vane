@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.36 — 2026-12-20
+
+Owners and separately authorized paired site admins can save local reports across more than 20 sites. Paired managers can find saved views and compare combined totals. Every member must be accessible.
+
+No migration or automatic grant. Request vane:read and vane:rollup together. Refresh tools/list and reuse the original save request and key after a lost reply. Before returning to v0.1.35 stop submissions and retries, resolve affected holds and reviews, drain requests and pause agents. Keep stores, bindings, migrations through 0133, grants, enforcement, withdrawals, histories, queues, bodies, keys, cursors and ledgers. Keep paired roll-ups paused on .35. Check older browser membership and recheck access on return. See docs/agents.md.
+
 ## 0.1.35 — 2026-12-20
 
 Paired analysts can recheck one retained Google page or Bing path below the top 20 with the optional page argument to vane.search.pages. Missing evidence stays unknown.

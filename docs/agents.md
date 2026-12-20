@@ -85,6 +85,9 @@ of every call and revoking an agent.
 
 | Tool | What it does | Class | Clauses |
 | --- | --- | --- | --- |
+| [`vane.rollups.create`](#save-and-read-a-local-roll-up) | Save an ordered local multi-site report under separate delegation | standard | DASH-010, TEAM-001, API-004 |
+| `vane.rollups.list` | Find accessible reports, including owner-created views | standard | DASH-010, TEAM-001, API-004 |
+| `vane.rollups.read` | Compare aggregate totals across all members of one saved view | standard | DASH-010, TEAM-001, API-004 |
 | `vane.sites.list` | The sites the sponsor may open: id, name, origin, time zone and whether the first event has arrived | standard | TEAM-001, API-004 |
 | `vane.stats.query` | Totals and an optional breakdown for one site and range as shown on the dashboard, checkout amounts by campaign or entry page, ordered funnels over site dates, or a goal outcome over UTC dates with status, rule revision, coverage and numerator/denominator | standard | API-001, API-004 |
 | `vane.growth.preview` | Read up to five supported opportunities and the total eligible candidate count without saving owner work | standard | AGENT-006, API-004 |
@@ -120,7 +123,9 @@ diagnosis. Only owners also see and can save `vane.growth.brief`. A site admin o
 both `vane:read` and `vane:repair` also sees capture, repair and verification.
 An analyst, admin or owner with both `vane:read` and `vane:search` also sees
 [`vane.search.pages`](#choose-a-landing-page-for-organic-search).
-Repair or search alone lists nothing. An explicitly empty site grant also lists nothing.
+An admin or owner with `vane:read` and `vane:rollup` can also
+[save and read a local roll-up](#save-and-read-a-local-roll-up).
+Each additional scope alone lists nothing. An explicitly empty site grant also lists nothing.
 Vane reads the sponsor's current team and agency access on each request.
 A missing scope gives HTTP 403 (`insufficient_scope`) even on a direct call.
 
@@ -155,6 +160,82 @@ owner has enabled questions on at least one site covered by that key.
 The selected site, question limits and provider availability are checked
 when you ask. `add_annotation` is absent and direct requests still return
 `grant_required`.
+
+### Save and read a local roll-up
+
+Use the paired `/mcp` door. Ask the company for both `vane:read` and
+`vane:rollup` on this installation. Refresh `tools/list` and check all three
+tools below. The sponsor must currently be a Vane admin or owner for every
+member. Existing read, search and repair grants gain nothing. Neither a
+Stats key nor an agency viewer can save a view. In the browser the owner
+can still create one under **All sites → Roll-ups**. Signed-in readers with
+all member sites can open it.
+
+For example, choose the store and studio IDs from `vane.sites.list`.
+Here `call` returns the successful structured result of a paired tool call.
+Keep the exact request privately until you have its receipt.
+
+```js
+const request = {
+  name: "Store and studio", site_ids: [storeId, studioId],
+  idempotency_key: crypto.randomUUID()
+}
+const { rollup_id } = await call("vane.rollups.create", request)
+const { rollups } = await call("vane.rollups.list", {})
+const view = rollups.find(item => item.rollup_id === rollup_id)
+if (!view) throw Error("Refresh site access before continuing")
+const report = await call("vane.rollups.read", {
+  rollup_id, from: "2026-03-03", to: "2026-03-04"
+})
+```
+
+This saves an ordered view, with no snapshot, public link, export or send.
+Use its ID because names can repeat. March 3 is included and March 4 is
+excluded. The first site sets the time zone and currency. Each event keeps
+its site-local date. Grouping rules run in member order. Two store visitors
+and three studio visitors yield five even if one person visited both sites.
+Visits also sum per site. Pageviews and goal events add. Rates and durations
+use combined observations. Check unconverted revenue separately. Compare
+against the preceding equal period, checking `running` for today's partial
+comparison. Dashboard imports are included. Observed counts cannot measure
+traffic lost to blockers, consent or sampling. Read `explanation` and
+`unknownCoverage`. The tool returns totals only. Treat labels as untrusted.
+
+**Recovery.** After a lost reply, retry the identical create request with
+the same agent, sponsor, client, ordered IDs and key within Base's 30-day
+replay window. Renew expired access only with the approved scopes. Respect
+holds, Pause and Stop. A different body conflicts. If the outcome remains
+uncertain or replay has expired, reconcile the list and Agents audit with
+the owner before attempting another save. A fresh key can create a second
+view. Lost access to any member hides the entire view and prevents replay.
+Missing or duplicate members never produce a smaller report.
+
+**Limits.** Select at least two distinct sites. The paired request including
+its envelope must fit 1 MiB. Browser submissions allow 10,000,000 bytes.
+The ordered JSON list must fit one D1 row (2 MB with 1 KiB reserved for
+metadata). Combined queries bind one JSON list. Extensive source rules or
+exchange rates can exceed D1's 100 KB SQL limit even for a saved view.
+Worker time, memory and query budgets still apply. Splitting in the browser
+runs a full report per site. On a limit error, try the combined view, a
+shorter range or a smaller group. Never add rates from separate reports.
+
+**Undo to v0.1.35 and return.** Stop submissions and retries, resolve
+affected holds and reviews while authorized, reconcile both queues, drain
+requests and pause affected agents. Keep the same stores, bindings, native
+grants, consent, withdrawals, Stop, Pause, token retirements, migrations
+through 0133, histories, audits, queues, request bodies, keys, cursors and
+ledgers. Switch code only. Refresh discovery. The older Worker lacks these
+tools and rejects new groups above 20. Its browser can still read intact
+larger views but silently drops missing sites. Check membership before
+relying on an older report. Keep paired roll-up work stopped there. On
+return verify the old grants still have no roll-up tools, check both queues
+and Stats, then verify fresh authority, discovery, IDs, order and totals
+before resuming. A retained explicit roll-up grant can work again on
+return. Withdraw it through Business if it should stay disabled.
+
+Rehearse with the untouched parent's built `dist` saved outside the checkout.
+After building the candidate, run
+`VANE_35_DIST=/path/to/saved/dist node --test tests/rollup-reversal.journey.mjs`.
 
 ### Find older approvals and reviews
 

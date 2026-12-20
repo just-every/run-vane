@@ -17,13 +17,13 @@ async function nativeActor(env: Bindings, id: string): Promise<Actor | null> {
   return teamActor(env, { id: operator.id, role: operator.role, displayName: operator.displayName })
 }
 
-// Re-read the effective team/agency grant even for a saved approval. Tracking
-// writes also need read access. Each tool still checks its particular site.
+// Resolve the effective team/agency grant even for a saved approval. Each
+// additional scope requires read access. Tools check every site involved.
 export async function currentScopes(env: Bindings, { person, scopes }: Principal): Promise<string[]> {
   const actor = await nativeActor(env, person.id)
   if (!actor || actor.sites?.length === 0 || !scopes.includes('vane:read')) return []
   if (actor.access === 'owner' || actor.access === 'admin') return scopes
-  return scopes.filter(scope => scope !== 'vane:repair' && (scope !== 'vane:search' || actor.access === 'analyst'))
+  return scopes.filter(scope => scope !== 'vane:repair' && scope !== 'vane:rollup' && (scope !== 'vane:search' || actor.access === 'analyst'))
 }
 
 export async function doorActor(env: Bindings, person: Pick<Person, 'id'>): Promise<Actor> {

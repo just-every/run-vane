@@ -1,8 +1,8 @@
 {
-  "version": "0.1.35",
-  "previousVersion": "0.1.34",
-  "publicReleaseNotes": "Paired analysts can recheck one retained Google page or Bing path below the top 20 with the optional page argument to vane.search.pages. Missing evidence stays unknown.",
+  "version": "0.1.36",
+  "previousVersion": "0.1.35",
+  "publicReleaseNotes": "Owners and separately authorized paired site admins can save local reports across more than 20 sites. Paired managers can find saved views and compare combined totals. Every member must be accessible.",
   "migrations": [],
   "breaking": false,
-  "agentUpdateInstructions": "No migration or new grant. Require page in tools/list and verify the returned source and selection. Before reverting to v0.1.34 stop targeted calls, retries and schedules, reconcile holds and reviews, drain requests and pause affected agents. Keep targeted work stopped on .34 because it ignores page. Preserve all stores, bindings, migrations through 0133, authority, withdrawals, histories, queues, keys, cursors and ledgers. See docs/agents.md."
+  "agentUpdateInstructions": "No migration or automatic grant. Request vane:read and vane:rollup together. Refresh tools/list and reuse the original save request and key after a lost reply. Before returning to v0.1.35 stop submissions and retries, resolve affected holds and reviews, drain requests and pause agents. Keep stores, bindings, migrations through 0133, grants, enforcement, withdrawals, histories, queues, bodies, keys, cursors and ledgers. Keep paired roll-ups paused on .35. Check older browser membership and recheck access on return. See docs/agents.md."
 }

@@ -73,6 +73,13 @@ export function createInsightsService(env:Env,value:Site,now=clock(),range?:{fro
   const saved=range?.segment?await segment(env,value.id,range.segment):null,extra=adHoc.filter(f=>!saved?.filters.some(s=>s.dimension===f.dimension&&s.op===f.op&&s.value===f.value)),filters=[...(saved?.filters??[]),...extra];
   // CONV-006: revenue sums in the site's currency (a roll-up's first site's), converted only at owner-entered rates.
   const scoped=await rows<{id:string,name:string,config_json:string}>(env,'SELECT id,name,config_json FROM vane_sites WHERE id IN (SELECT value FROM json_each(?)) ORDER BY created_at',scope),currency=value.config.currency??'USD',converted=convertedSql(scoped.map(s=>({id:s.id,config:JSON.parse(s.config_json)})),currency),cents=(n:number)=>Math.round(n*10**minorDigits(currency))/10**minorDigits(currency);
+  // The entry breakdown uses both expressions in one statement. A roll-up
+  // with many source or exchange rules can exceed D1's 100 KB SQL limit
+  // even though its ordered IDs fit easily in a single bound JSON value.
+  if(members){
+   insist(scoped.length===members.length,'rollup_missing','Roll-up unavailable.',404)
+   insist(new TextEncoder().encode(sourceName+converted).length<=100_000,'rollup_size','Combined grouping and currency rules exceed the query limit. Choose fewer sites.',413)
+  }
   const bounds=custom?{from:range!.from!,to:range!.to!}:await preset(),start=Date.parse(bounds.from),end=Date.parse(bounds.to);
   insist(start<end&&end-start<=3660*86400000,'range','The end date must follow the start, within ten years.');
   const to=day(end),from=day(start),interval=intervalOf(range?.interval,from,to);

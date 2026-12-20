@@ -118,6 +118,45 @@
         "AGENT-001",
         "API-004"
       ]
+    },
+    {
+      "name": "vane.rollups.create",
+      "scope": "vane:rollup",
+      "readOnly": false,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "DASH-010",
+        "TEAM-001",
+        "API-004"
+      ]
+    },
+    {
+      "name": "vane.rollups.list",
+      "scope": "vane:rollup",
+      "readOnly": true,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "DASH-010",
+        "TEAM-001",
+        "API-004"
+      ]
+    },
+    {
+      "name": "vane.rollups.read",
+      "scope": "vane:rollup",
+      "readOnly": true,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "DASH-010",
+        "TEAM-001",
+        "API-004"
+      ]
     }
   ],
   "notTools": [
@@ -340,6 +379,67 @@
           }
         }
       ]
+    },
+    {
+      "id": "saveRollup",
+      "tool": "vane.rollups.create",
+      "args": {
+        "name": "Store and studio",
+        "site_ids": [
+          {
+            "$fixture": "site",
+            "pointer": "/other"
+          },
+          {
+            "$fixture": "site",
+            "pointer": "/id"
+          }
+        ]
+      },
+      "expect": [
+        {
+          "class": "standard",
+          "facts": {
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "listRollup",
+      "tool": "vane.rollups.list",
+      "args": {},
+      "expect": [
+        {
+          "class": "standard"
+        }
+      ]
+    },
+    {
+      "id": "readRollup",
+      "tool": "vane.rollups.read",
+      "args": {
+        "rollup_id": {
+          "$from": "saveRollup",
+          "pointer": "/rollup_id"
+        },
+        "from": {
+          "$fixture": "site",
+          "pointer": "/from"
+        },
+        "to": {
+          "$fixture": "site",
+          "pointer": "/to"
+        }
+      },
+      "expect": [
+        {
+          "class": "standard",
+          "facts": {
+            "measure": 1
+          }
+        }
+      ]
     }
   ],
   "witness": {
@@ -350,6 +450,11 @@
     "none": true
   },
   "verification": {
+    "replayAdmission": {
+      "prepare": [
+        "saveRollup"
+      ]
+    },
     "fixtures": {
       "module": "tests/agent-door/fixtures.mjs"
     },

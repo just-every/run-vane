@@ -1,3 +1,4 @@
+import { businessFence, type Recheck } from './business-fence'
 import type { JsonSchemaObject, ToolContext, ToolDefinition } from '../../modules/agent-door/index.ts'
 import { allow, inScope, insist, site, statement, type Actor, type Env, type Site } from '../core'
 import { investigateInstrumentation, verifyInstrumentationFix } from '../instrumentation'
@@ -9,7 +10,6 @@ import { localMidnight } from '../periods'
 import { doorActor } from './people'
 
 type Args=Record<string,unknown>
-export type Recheck=(ctx:ToolContext)=>Promise<boolean>
 const id={type:'string',minLength:1,maxLength:100}
 const date={type:'string',pattern:'^\\d{4}-\\d{2}-\\d{2}$'}
 function input(required:string[],options:Args={}):JsonSchemaObject {
@@ -28,25 +28,15 @@ async function access(env:Env,ctx:ToolContext,args:Args,read=false) {
 // to the running Business and policy sequence observed before the network reads.
 async function trackingFence(env:Env,ctx:ToolContext,actor:Actor,value:Site,recheck:Recheck) {
  const siteId=value.id,stamp=await agentHistoryStamp(env,siteId)
- const state=await env.DB.prepare(`SELECT b.rev,json_extract(s.envelope,'$.seq') AS seq
-  FROM bs_settings b,agent_door_state s WHERE b.singleton=1 AND s.id=1 AND b.stopped=0 AND s.local_paused=0
-  AND json_extract(s.envelope,'$.paused')=0`).first<{rev:number;seq:number}>()
- insist(state&&ctx.consent,'agents_paused','A running Business and current consent are required.',403)
+ const business=await businessFence(env,ctx)
  return async()=>{
   const current=await doorActor(env,ctx.person)
   inScope(current,siteId)
   insist(current.access===actor.access&&await recheck(ctx),'sponsor_unavailable','Authority changed during the check. Request fresh access.',403)
-  const active=`
-   EXISTS(SELECT 1 FROM agent_door_agents WHERE id=? AND sponsor=? AND revoked=0)
-   AND EXISTS(SELECT 1 FROM bs_settings WHERE singleton=1 AND stopped=0 AND rev=?)
-   AND EXISTS(SELECT 1 FROM agent_door_state WHERE id=1 AND local_paused=0
-    AND json_extract(envelope,'$.seq')=? AND json_extract(envelope,'$.paused')=0
-    AND json_extract(envelope,'$.exp')>unixepoch()
-    AND NOT EXISTS(SELECT 1 FROM json_each(envelope,'$.revoked.agents') WHERE value=?)
-    AND NOT EXISTS(SELECT 1 FROM json_each(envelope,'$.revoked.consents') WHERE value=?))
+  const active=`${business.active}
    AND EXISTS(SELECT 1 FROM vane_sites WHERE id=? AND version=?)
    AND (SELECT COUNT(*) FROM vane_deletions WHERE site_id=?)=?`
-  const params=[ctx.agent.id,actor.id,state.rev,state.seq,ctx.agent.id,ctx.consent,siteId,value.version,siteId,stamp]
+  const params=[...business.params,siteId,value.version,siteId,stamp]
   insist(await statement(env,'SELECT 1 WHERE '+active,...params).first(),'stale','Authority, settings or evidence changed. Recheck the site.',409)
   return statement(env,`INSERT INTO vane_guard(value) SELECT CASE WHEN ${active}
    AND EXISTS(SELECT 1 FROM oa_operators o WHERE o.id=? AND o.role=? AND o.status='active'

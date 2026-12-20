@@ -2,10 +2,12 @@ import type { AnswerEntry } from '../../modules/agent-door/index.ts'
 
 /** What to do after Vane's own refusals. The refusal's message (Vane's error text) says what was wrong. */
 const corrected = { message: 'Vane could not read this request.', next: 'Correct the argument as the message says (tools/list shows the inputSchema) and call again; use a new idempotency_key for corrected writes.' }
-const argumentCodes = ['funnels', 'period', 'range', 'compare', 'filter', 'segment', 'metrics', 'metric', 'dimension', 'imported', 'window', 'events', 'goal', 'interval', 'search_query','search_range','scan_limit','goal_not_configured','selector']
+const argumentCodes = ['funnels', 'period', 'range', 'compare', 'filter', 'segment', 'metrics', 'metric', 'dimension', 'imported', 'window', 'events', 'goal', 'interval', 'search_query','search_range','scan_limit','goal_not_configured','selector','name','sites']
 
 export const vaneAnswers: Record<string, AnswerEntry> = {
   ...Object.fromEntries(argumentCodes.map(code => [code, corrected])),
+  rollup_missing: { message: 'Roll-up unavailable.', next: 'Refresh vane.sites.list and vane.rollups.list. Check access to every site with the owner.' },
+  rollup_size: { message: 'Roll-up exceeds a storage or query limit.', next: 'Use a smaller report or date range. No partial result is available.' },
   search_property: { message: 'Search property unavailable.', next: 'Check the property and site origins with the owner. Compare only dates from one property.' },
   search_changed: { message: 'Site settings changed.', next: 'Refresh vane.sites.list and repeat the search comparison if still authorized.' },
   stale: { message: 'Tracking evidence or authority changed.', next: 'Read current settings and capture fresh evidence. Never replay an old change against a new version.' },
