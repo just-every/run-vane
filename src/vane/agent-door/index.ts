@@ -3,7 +3,7 @@ import { createAgentDoor, type AgentDoorOptions, type Trust } from '../../module
 import { createBusinessSettings } from '../../modules/business-settings/index.ts'
 import { runtimeBindings, type Bindings } from '../../auth.server'
 import { vaneAnswers } from './answers'
-import { vanePeople } from './people'
+import { currentScopes, vanePeople } from './people'
 import { vaneTools } from './tools'
 import { vaneTeam } from './team'
 
@@ -36,6 +36,7 @@ export async function agentResponse(request: Request, original: Bindings): Promi
   if (business) return business
   const options:AgentDoorOptions={ seed: 'vane', name: 'Vane', specialist: 'analytics analyst', instructions,
     db: env.DB, origin: env.AUTH_ORIGIN, trust: ring,
+    currentScopes: principal => currentScopes(env, principal),
     capabilities, people: vanePeople(env), tools: [], resources: [], notTools, answers: vaneAnswers }
   options.tools=vaneTools(env,async ctx=>{
     // Held actions run on the signed-in approver request under Base's saved admission.

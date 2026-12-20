@@ -28,17 +28,27 @@ export async function companyAgent(a, { signer }, { email = 'owner@example.test'
   const adopted = await a.post('/api/rer/agent-policy', { policy })
   if (!adopted.ok) throw new Error(`Policy adoption refused: HTTP ${adopted.status} ${await adopted.text()}`)
   let id = 0
-  // An agent acts for one sponsor: each person's agent is its own.
-  const door = (person, agentId) => async (name, args, claims = {}) => {
-    const context = { ...base, person, agentId }
-    const response = await a.request('/mcp', { method: 'POST', headers: { origin: a.origin, accept: 'application/json, text/event-stream', 'content-type': 'application/json',
-      'mcp-protocol-version': '2025-06-18', authorization: `Bearer ${await accessToken(context, claims)}` }, body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method: 'tools/call', params: { name, arguments: args } }) })
+  const rpc = async (token, method, params) => {
+    const response = await a.post('/mcp', { jsonrpc: '2.0', id: ++id, method, params }, '', {
+      accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-06-18', authorization: `Bearer ${token}` })
     const body = await response.json()
     if (body.error) return { isError: true, status: response.status, error: body.error.data?.code ?? body.error.message }
     const result = body.result
+    if (method === 'tools/list') return { cacheScope: result.cacheScope, names: result.tools.map(t => t.name).sort() }
     const approval = result._meta?.['com.runeditrun/approval'] ?? result._meta?.['com.runeditrun/error']?.approval
     if (approval) return { pending: approval.id }
     return result.isError ? { isError: true, error: result._meta?.['com.runeditrun/error']?.code ?? result.content?.[0]?.text, result } : result.structuredContent
+  }
+  const door = (person, agentId) => {
+    const issue = async claims => {
+      const token = await accessToken({ ...base, person, agentId }, claims)
+      const call = (name, args) => rpc(token, 'tools/call', { name, arguments: args })
+      call.list = () => rpc(token, 'tools/list', {})
+      return call
+    }
+    const call = async (name, args, claims) => (await issue(claims))(name, args)
+    call.issue = issue // Reuse exactly one bearer across changes to native access.
+    return call
   }
   const call = door({ sub, email }, base.agentId)
   call.as = address => door({ sub: members.find(member => member.email === address).id, email: address }, `company-agent-${randomUUID().slice(0, 8)}`)
@@ -49,6 +59,13 @@ export async function companyAgent(a, { signer }, { email = 'owner@example.test'
     if (!r.ok) throw new Error('Policy refused: ' + r.status)
   }
   call.revoke = () => call.policy(autonomousPolicy(), { revoked: { agents: [], consents: [base.consent] } })
+  call.retire = async ({ jti, exp }) => {
+    const iat = seconds()
+    const revocation = await signJws(signer.privateKey, signer.kid, 'rer-agent-access-revocation+jwt', {
+      iss: signer.issuer, aud: a.origin, installation_id: signer.installationId, business, token_id: jti, token_exp: exp, iat, exp: iat + 300 })
+    const r = await a.post('/api/rer/agent-access/revoke', { revocation })
+    if (!r.ok) throw new Error('Token retirement refused: ' + r.status)
+  }
   call.stop = async () => {
     const iat = seconds()
     const detached = await signJws(signer.privateKey, signer.kid, 'rer-business-settings+jwt', {

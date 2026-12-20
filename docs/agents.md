@@ -107,14 +107,43 @@ in `message`. The paired Business can retire one access token early with a
 signed command to `POST /api/rer/agent-access/revoke`; that token then answers
 `unauthenticated` while the agent's other tokens keep working.
 
+### Check current access and pending changes
+
+Request `vane:read` through `rer business call app.access` for this installation.
+Only the company can grant additional scopes.
+Use `tools/list` again after access changes. Treat the result as private to
+this grant. With all policy classes answered, read access lists five tools,
+including diagnosis and the owner-only brief. A site admin or owner with
+both `vane:read` and `vane:repair` also sees capture, repair and verification.
+Repair alone lists nothing. An explicitly empty site grant also lists nothing.
+Vane reads the sponsor's current team and agency access on each request.
+A missing scope gives HTTP 403 (`insufficient_scope`) even on a direct call.
+
+A listing still leaves site, owner and policy checks to the call. For example,
+a rule blocking live changes can leave repair visible but refuse the change.
+An unanswered live class hides repair. Pause hides all tools. Use
+`vane.sites.list` to check the sites available now.
+
+A Business bearer lasts at most 900 seconds. Vane never renews it. After
+expiry or individual token retirement, request fresh authorized access
+through Business with the same approved scopes. To recover a result, use
+the same agent and client, arguments and idempotency key. A fresh read-only
+bearer cannot recover a repair. Check the result before starting new work.
+
+A held change has its own decision deadline. Expiring or retiring the
+requesting bearer alone leaves the hold open. An authorized person may
+still approve it under the saved grant. At execution Vane rechecks current
+authority, policy, site and evidence. Losing repair access before approval
+refuses the change without applying it. Reject a pending request to cancel
+it. A signed policy revoking the consent or agent expires matching pending
+requests. Business Stop prevents Business calls and held execution across
+restart, even with a fresh bearer. It does not undo earlier changes.
+
 ### Diagnose and repair tracking
 
-Use `rer business call app.access` for this installation. Request `vane:read`
-for diagnostics. For repairs the company must also grant `vane:repair`.
-Follow the company's holds and renew short-lived access through Business with
-the same approved scopes. An agent cannot grant itself permission. A site
-analyst or viewer can read native arrivals and matched comparisons. Only an
-admin of the site or the owner can start a public crawl, save evidence or verify.
+Follow the company's holds. A site analyst or viewer can read native
+arrivals and matched comparisons. Only an admin of the site or the owner
+can start a public crawl, save evidence or verify.
 
 The following calls use MCP `tools/call` at the returned resource. Match the
 site ID to the exact origin from `vane.sites.list`. Use a different key for
@@ -184,6 +213,20 @@ history. If consent or other settings changed, capture fresh evidence and
 review the current rules. If the records expired, use a new version-bound
 settings proposal to restore just the intended selector. Before downgrading,
 resolve open requests and reverse unwanted changes. No schema rollback is needed.
+
+### Updating tool discovery
+
+This update needs no new migration or grant. Older installations should
+apply outstanding core migrations in order through `0133` before switching
+Workers. These include Business settings and people, the door and replay
+records (`0117`–`0121`), installer grants (`0131`) and access revocations
+(`0133`). Keep active token denials when restoring a backup.
+
+To reverse the discovery update, resolve pending work first. Restore the
+previous shared door, Vane adapter, copy record and edition lock together,
+then rebuild. Keep the database intact. The previous Worker can advertise
+tools outside the grant. If going further back to a Worker without token
+retirement, keep enforcement in place until all retired tokens have expired.
 
 ### Choose a growth action
 

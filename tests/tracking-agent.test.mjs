@@ -49,6 +49,33 @@ async function setup(t,team=false){
  return {a,site_id,other,call,admin,range,current,load,capture,state}
 }
 
+const denied={isError:true,status:403,error:'insufficient_scope'}
+const reads=['vane.growth.brief','vane.growth.preview','vane.sites.list','vane.stats.query','vane.tracking.diagnose']
+const repair='vane.tracking.repair'
+const allTools=[...reads,'vane.tracking.capture',repair,'vane.tracking.verify'].sort()
+const both={scope:'vane:read vane:repair'}
+
+function hold(approver='role:owner'){
+ const policy=autonomousPolicy()
+ policy.rules.push({id:'hold',class:'live',do:'approval',approver:[approver],wait:'PT1H'})
+ return policy
+}
+
+async function requestApproval(a,agent,args){
+ const {pending,error}=await agent(repair,args)
+ assert.ok(pending,error)
+ const path='/agents/api/approvals/'+pending
+ const {approval}=await (await a.request(path,{headers:{cookie:a.owner}})).json()
+ assert.equal(approval.state,'pending')
+ assert.match(JSON.stringify(approval.summary),/#join-now/)
+ return async(action='approve')=>{
+  const r=await a.post(path+'/'+action,{revision:approval.revision,summary_sha256:approval.summary_sha256},a.owner)
+  if(!r.ok)return {status:r.status,code:(await r.json()).code}
+  const {state,code}=(await r.json()).approval
+  return {state,code}
+ }
+}
+
 test('Scoped Business diagnosis, explicit repair authority, reviewed recovery across restart and exact reversal',async t=>{
  const {a,site_id,other,admin,call,current,range,load,capture}=await setup(t,true)
  assert.deepEqual((await admin('vane.sites.list',{})).sites.map(s=>s.id),[site_id])
@@ -58,7 +85,7 @@ test('Scoped Business diagnosis, explicit repair authority, reviewed recovery ac
  assert.equal(local.inspectedPages,0)
  assert.equal(local.pageviews.count,2)
  assert.equal(a.egress.length,before)
- assert.equal((await analyst('vane.tracking.capture',{...range,...key()})).error,'forbidden')
+ assert.deepEqual(await analyst('vane.tracking.capture',{...range,...key()}),denied)
  const read=await admin('vane.tracking.diagnose',range,{scope:'vane:read'})
  assert.equal(read.pageviews.count,2)
  assert.equal(read.goals[0].count,0)
@@ -68,24 +95,15 @@ test('Scoped Business diagnosis, explicit repair authority, reviewed recovery ac
  const broken=await capture(),args={site_id,run_id:broken.run_id,...key()}
  assert.equal((await capture()).problems.find(p=>p.kind==='missing-selector').replacement,'#join-now')
  assert.equal(broken.problems.find(p=>p.kind==='missing-selector').replacement,'#join-now')
- const repair='vane.tracking.repair'
  assert.equal((await admin(repair,args,{scope:'vane:read'})).status,403)
  assert.equal((await admin(repair,{...args,...key()})).error,'forbidden')
- const policy=autonomousPolicy()
- policy.rules.push({id:'hold',class:'live',do:'approval',approver:['role:owner'],wait:'PT1H'})
- await call.policy(policy)
- const decide=async(args,action)=>{
-  const {pending,error}=await admin(repair,args)
-  assert.ok(pending,error)
-  const path='/agents/api/approvals/'+pending
-  const {approval}=await (await a.request(path,{headers:{cookie:a.owner}})).json()
-  assert.match(JSON.stringify(approval.summary),/#join-now/)
-  assert.equal((await current()).version,1)
-  const r=await a.post(path+'/'+action,{revision:approval.revision,summary_sha256:approval.summary_sha256},a.owner)
-  assert.ok(r.ok,await r.text())
- }
- await decide({...args,...key()},'reject')
- await decide(args,'approve')
+ await call.policy(hold())
+ const reject=await requestApproval(a,admin,{...args,...key()})
+ assert.equal((await current()).version,1)
+ assert.deepEqual(await reject('reject'),{state:'rejected',code:null})
+ const approve=await requestApproval(a,admin,args)
+ assert.equal((await current()).version,1)
+ assert.deepEqual(await approve(),{state:'executed',code:null})
  const done=await admin(repair,args)
  assert.equal(done.state,'applied',done.error)
  await a.restart()
@@ -174,4 +192,128 @@ test('A Stop during a public recheck prevents an already admitted live change',a
  assert.equal(result.isError,true)
  assert.equal((await current()).version,1)
  assert.equal((await call('vane.sites.list',{})).status,401)
+})
+
+test('MCP discovery and held repair follow the same live site administrator grant',async t=>{
+ const {a,site_id,other,call,admin,range,current}=await setup(t,true)
+ const reader=await admin.issue({scope:'vane:read'}),repairOnly=await admin.issue({scope:'vane:repair'}),full=await admin.issue(both)
+ assert.deepEqual(await reader.list(),{cacheScope:'private',names:reads})
+ assert.deepEqual((await repairOnly.list()).names,[])
+ assert.deepEqual((await full.list()).names,allTools)
+ const capture=agent=>agent('vane.tracking.capture',{...range,...key()})
+ assert.deepEqual(await capture(call.as('analyst@example.test')),denied)
+ assert.deepEqual(await capture(reader),denied)
+ assert.deepEqual(await capture(repairOnly),denied)
+ assert.deepEqual(await repairOnly('vane.sites.list',{}),denied)
+ assert.deepEqual((await reader('vane.sites.list',{})).sites.map(s=>s.id),[site_id])
+ assert.equal((await full('vane.tracking.diagnose',{...range,site_id:other})).error,'forbidden')
+ const {run_id}=await capture(full)
+ assert.ok(run_id)
+ await call.policy({...autonomousPolicy(),rules:[{id:'standard',class:'standard',do:'autonomous'}]})
+ assert.deepEqual((await full.list()).names,allTools.filter(n=>n!==repair))
+ assert.equal((await full(repair,{site_id,run_id,...key()})).error,'policy_unset')
+ await call.policy(hold(),{paused:true})
+ assert.deepEqual((await full.list()).names,[])
+ assert.equal((await capture(full)).error,'agents_paused')
+ await call.policy(hold())
+ const reject=await requestApproval(a,full,{site_id,run_id,...key()})
+ assert.deepEqual(await reject('reject'),{state:'rejected',code:null})
+ const approve=await requestApproval(a,full,{site_id,run_id,...key()})
+ const operators=await (await a.request('/auth/operators',{headers:{cookie:a.owner}})).json()
+ const operatorId=(operators.operators??operators).find(p=>p.email==='admin@example.test').id
+ const changeRole=async role=>assert.equal((await a.post('/auth/operator/role',{operatorId,role},a.owner)).status,200)
+ await changeRole('member')
+ assert.deepEqual((await full.list()).names,reads)
+ assert.deepEqual(await capture(full),denied)
+ await a.restart()
+ await a.clock(start+day)
+ assert.deepEqual((await full.list()).names,reads)
+ const report=await full('vane.tracking.diagnose',range)
+ assert.equal(report.inspectedPages,0)
+ assert.equal(report.pageviews.count,2)
+ assert.equal(JSON.stringify(report).includes('private-body'),false)
+ assert.deepEqual(await approve(),{state:'refused',code:'insufficient_scope'})
+ assert.equal((await current()).version,1)
+ const grant=async id=>assert.equal((await a.form({operation:'team.grant',operatorId,role:'viewer',scope:'selected',['site_'+id]:'on'},a.owner)).status,303)
+ await grant(other)
+ assert.deepEqual((await full('vane.sites.list',{})).sites.map(s=>s.id),[other])
+ assert.equal((await full('vane.tracking.diagnose',range)).error,'forbidden')
+ await grant(site_id)
+ await changeRole('admin')
+ assert.deepEqual((await reader.list()).names,reads)
+ const cancel=await requestApproval(a,full,{site_id,run_id,...key()})
+ await call.revoke()
+ await a.restart()
+ assert.equal((await full.list()).status,401)
+ assert.equal((await full('vane.sites.list',{})).status,401)
+ assert.deepEqual(await cancel(),{status:409,code:'approval_expired'})
+ assert.equal((await current()).version,1)
+})
+
+test('A held repair survives bearer expiry and its reversal survives token retirement, with fresh access for replay',async t=>{
+ const {a,site_id,call,current,capture}=await setup(t)
+ const args={site_id,run_id:(await capture()).run_id,...key()}
+ await call.policy(hold())
+ // Admit near the end of the 900-second lifetime. The door uses real time.
+ const exp=Math.floor(Date.now()/1000)+4
+ const original=await call.issue({...both,iat:exp-900,exp})
+ const approve=await requestApproval(a,original,args)
+ await new Promise(resolve=>setTimeout(resolve,exp*1000-Date.now()+100))
+ assert.equal((await original.list()).status,401)
+ assert.deepEqual(await approve(),{state:'executed',code:null})
+ assert.equal((await original(repair,args)).status,401)
+ const iat=Math.floor(Date.now()/1000),claims={...both,iat,exp:iat+900,jti:crypto.randomUUID()}
+ const fresh=await call.issue(claims)
+ const done=await fresh(repair,args)
+ assert.equal(done.state,'applied')
+ const reverse={...args,rollback_fix_id:done.fix_id,...key()}
+ const undo=await requestApproval(a,fresh,reverse)
+ await call.retire(claims)
+ await a.restart()
+ await a.clock(start+day)
+ assert.equal((await fresh(repair,reverse)).status,401)
+ assert.deepEqual(await undo(),{state:'executed',code:null})
+ assert.deepEqual(await call(repair,reverse,{scope:'vane:read'}),denied)
+ assert.equal((await call(repair,reverse,both)).state,'rolled_back')
+ assert.equal((await current()).config.eventDefinitions[0].target,'#join')
+ assert.equal((await current()).version,3)
+})
+
+test('Business Stop persists through restart and prevents a sponsor from executing a held repair',async t=>{
+ const {a,site_id,call,current,capture}=await setup(t)
+ const args={site_id,run_id:(await capture()).run_id,...key()}
+ await call.policy(hold('sponsor'))
+ const agent=await call.issue(both)
+ const approve=await requestApproval(a,agent,args)
+ await call.stop()
+ await a.restart()
+ assert.equal((await agent.list()).status,401)
+ assert.equal((await call(repair,args,both)).status,401)
+ assert.deepEqual(await approve(),{state:'refused',code:'sponsor_unavailable'})
+ assert.equal((await current()).version,1)
+})
+
+test('Removing the last agency site withdraws discovery and calls until a site returns',async t=>{
+ const ring=await businessRing(),a=await installation({vars:ring.vars})
+ t.after(()=>a.close())
+ const siteId=await a.addSite(),email='viewer@client.example'
+ const change=async body=>assert.equal((await a.form(body,a.owner)).status,303)
+ await change({operation:'agency.client.create',name:'Synthetic client'})
+ const {clients}=await (await a.request('/api/vane/agency',{headers:{cookie:a.owner}})).json()
+ const clientId=clients[0].id
+ const assign=clientId=>change({operation:'agency.site.assign',siteId,clientId})
+ await assign(clientId)
+ await change({operation:'agency.invite',email,clientId})
+ await a.accept(email)
+ const owner=await companyAgent(a,ring,{team:[email]})
+ const agent=await owner.as(email).issue(both)
+ assert.deepEqual((await agent.list()).names,reads)
+ await assign('')
+ assert.deepEqual((await agent.list()).names,[])
+ assert.deepEqual(await agent('vane.sites.list',{}),denied)
+ await a.restart()
+ assert.deepEqual((await agent.list()).names,[])
+ await assign(clientId)
+ assert.deepEqual((await agent.list()).names,reads)
+ assert.deepEqual((await agent('vane.sites.list',{})).sites.map(s=>s.id),[siteId])
 })
