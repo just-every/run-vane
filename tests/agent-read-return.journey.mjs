@@ -1,0 +1,78 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createHash, randomUUID } from 'node:crypto'
+import { readFile, readdir } from 'node:fs/promises'
+import { join } from 'node:path'
+import { installation } from './harness.mjs'
+import { businessRing, companyAgent } from './agent-door/business.mjs'
+import { approvalId, decide, decision, ownerRead, policy, receipt, withheld } from './agent-door/decisions.mjs'
+
+test('Populated 0.1.42 retains read withdrawal, Pause, Stop and a completed mutation through isolated undo and matched return', async t => {
+  const parent = process.env.VANE_42_ROOT
+  assert.ok(parent, 'Set VANE_42_ROOT to the built 9b4c23c2 tree')
+  assert.equal(JSON.parse(await readFile(join(parent, 'package.json'))).version, '0.1.42')
+  const migrations = 'migrations/core'
+  const files = (await readdir(migrations)).sort()
+  assert.equal(files.at(-1), '0136_vane_management.sql')
+  assert.deepEqual((await readdir(join(parent, migrations))).sort(), files)
+  for (const name of files) assert.ok((await readFile(join(migrations, name))).equals(await readFile(join(parent, migrations, name))), name)
+  const ring = await businessRing(), app = await installation({ initialRoot: parent, vars: ring.vars })
+  t.after(() => app.close())
+  const site_id = await app.addSite({ name: 'Retained site' })
+  const company = await companyAgent(app, ring)
+  const scope = 'vane:read', claims = { scope, jti: randomUUID(), exp: Math.floor(Date.now()/1000) + 240 }
+  const original = await company.connect(claims), current = await company.connect({ scope })
+  const sites = 'vane.sites.list', brief = 'vane.growth.brief'
+  const args = { site_id, to: '2026-03-03', idempotency_key: randomUUID() }
+  const call = (client, name, requestState) => client.exchange('tools/call', { name, arguments: name === brief ? args : {}, requestState })
+  await company.policy(policy('approval'))
+  const approve = async name => {
+    const held = await withheld(call(original, name), 'approval_required', site_id)
+    assert.equal((await decide(app, approvalId(held))).state, 'executed')
+    return held
+  }
+  const read = await approve(sites), write = await approve(brief)
+  const result = (await call(original, brief)).body.result
+  assert.equal(result._meta[receipt].decision.id, write._meta[decision].id)
+  const stored = async () => {
+    const digest = createHash('sha256')
+    for (const table of ['bs_settings', 'agent_door_state', 'agent_door_approvals', 'agent_door_calls', 'agent_door_usage',
+      'agent_door_audit', 'agent_door_access_revocations', 'vane_agent_work', 'vane_sites', 'vane_security_management']) {
+      const rows = await app.inspectDb.prepare('SELECT * FROM ' + table + ' ORDER BY rowid').all()
+      digest.update(JSON.stringify(rows.results))
+    }
+    return digest.digest('hex')
+  }
+  const before = await stored()
+  await app.switchBuild('dist')
+  assert.equal(await stored(), before)
+  const reread = () => call(current, sites, read.requestState)
+  assert.equal((await reread()).body.result.structuredContent.sites[0].id, site_id)
+  await company.retire(claims)
+  await withheld(reread(), 'approval_authority_lost', 'Retained site')
+  const isolate = async () => {
+    const fingerprint = await stored()
+    await app.switchBuild(join(parent, 'dist'), { isolated: true })
+    assert.equal((await ownerRead(app, '/api/vane/sites'))[0].id, site_id)
+    for (const path of ['/mcp', '/agents/api/pause', '/api/rer/business-settings', '/api/rer/agent-policy',
+      '/api/rer/agent-access/revoke', '/agents/api/approvals/' + approvalId(read) + '/approve', '/app/action'])
+      assert.equal((await app.post(path, {}, app.owner)).status, 503)
+    await app.switchBuild('dist')
+    assert.equal(await stored(), fingerprint)
+  }
+  const pause = async paused => assert.equal((await app.post('/agents/api/pause', { paused }, app.owner)).status, 200)
+  await pause(true)
+  await isolate()
+  await withheld(call(current, brief), 'agents_paused', site_id)
+  await pause(false)
+  await withheld(call(original, sites), 'unauthenticated', site_id)
+  await withheld(reread(), 'approval_authority_lost', site_id)
+  const recovered = (await call(current, brief)).body.result
+  assert.deepEqual(recovered._meta[receipt], result._meta[receipt])
+  assert.deepEqual(recovered.structuredContent, result.structuredContent)
+  assert.equal(await app.inspectDb.prepare("SELECT count(*) n FROM vane_agent_work WHERE kind='brief'").first('n'), 1)
+  await company.stop()
+  await isolate()
+  await withheld(call(current, brief), 'unauthenticated', site_id)
+  assert.deepEqual(app.egress, [])
+})

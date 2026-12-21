@@ -378,6 +378,75 @@ review the current rules. If the records expired, use a new version-bound
 settings proposal to restore just the intended selector. Before downgrading,
 resolve open requests and reverse unwanted changes. No schema rollback is needed.
 
+### Paired reads on the 0.1.42 store
+
+Deliver signed settings to `POST /api/rer/business-settings` first, then the
+signed policy to `POST /api/rer/agent-policy`. Compare the issuer, canonical
+application origin, installation subject and Business in the applied settings
+and policy head. The settings signature expires for delivery. That deadline
+does not remove the applied document. A stale or mismatched delivery can
+return 409. Isolate the installation and reconcile both identities with its
+owner. Preserve the head, subject mapping, exclusions and Stop. Never edit
+signed claims. Deliver only an authorized, newer matching revision.
+
+**Worked calls.** On the disposable Worker, an owner added a site and
+recorded one page view on March 2. With a current sponsor and `vane:read`,
+send these MCP `tools/call` parameters in order. Substitute the visible site
+ID from the first result. Keep the short-lived bearer in memory.
+
+```json
+{"name":"vane.sites.list","arguments":{}}
+{"name":"vane.tracking.diagnose","arguments":{"site_id":"SITE","from":"2026-03-02","to":"2026-03-03","page_limit":2}}
+```
+
+With the synthetic admin or owner and two public fixture pages, the second
+call returns `pageviews.count` of 1 and `inspectedPages` of 2. Under approval,
+wait for the designated person to decide the request. Repeat the same
+parameters with the returned `requestState` alongside `arguments`. A fresh
+read requires both the original binding and the polling credential. A
+retired poller can be replaced within the same valid authorization. A
+retired original closes the read even for a fresh poller. Pause can close a
+hold permanently. Resume grants nothing. After withdrawal, obtain explicit
+new consent for new work. Stop blocks the Business even across restart.
+
+For `vane.growth.brief`, pass `site_id`, an explicit `to` and one
+`idempotency_key` for the authorized operation. Keep the arguments and key
+unchanged when checking completion. The creation receipt describes the
+original write. A distinct authorized lookup of a saved week reads current
+visible content. Likewise `vane.tracking.verify` can read an already verified
+fix. Both tools retain key conflict protection on reads. A changed branch
+fails closed. A historical mixed call without a recorded branch needs proof
+of an approved native commit to return the old effect. Leave ambiguous
+results closed and reconcile against the native record. Never change keys,
+raise a cap or replay a mutation to recover a reply.
+
+**Disclosure limits.** Checks bracket execution and run again after audit.
+Diagnosis also checks before each public fetch. A changed site grant can
+withhold an in-flight read even if another site remains accessible. A refusal
+can still reveal a decision ID, revision, class, reason and timing. Authorized
+history can retain counts, arguments, review links and prior results. A late
+refusal corrects the audit but can leave usage, an earlier observation of the
+audit or a review in place. Keep those stores private. Native classification
+can already have read data. The Worker cannot recall dispatched requests or
+previously returned bytes, observe undelivered changes, or make network
+delivery atomic with its last D1 check. A transient change between checks
+may go unseen. Public page checks use the registered origin without cookies
+or authorization. Large crawls can hit Worker limits sooner. Vane does not
+offer subscriptions or resource feeds.
+
+**Cutover and undo.** Follow the drain and external isolation steps below.
+Keep submissions, decisions, retries, jobs and delivery closed while old
+Workers drain. Check the ledger through 0136 and retain the installation,
+settings, private queues, erasures, usage and denials together. No migration
+or CLI move applies here. For undo, use the independently authenticated
+previous build only behind external isolation. The local rehearsal permitted
+only the native owner site GET and denied every other route. Never reopen
+the old door. If provenance or isolation is uncertain, stay closed. Return
+to the matching Worker and assets on the same store. Verify both identities,
+enforced withdrawals, Pause, Stop, native site visibility and original
+receipts before reopening authorized traffic. Do not rewind, backfill,
+requeue or widen access. Reconcile any controls held during isolation first.
+
 ### Upgrade or reverse the paired door
 
 Treat 0.1.38, rer 0.2.262, the Worker, assets, revocation route and schema

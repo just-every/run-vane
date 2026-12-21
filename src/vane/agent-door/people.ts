@@ -19,12 +19,20 @@ async function nativeActor(env: Bindings, id: string): Promise<Actor | null> {
 
 // Resolve the effective team/agency grant even for a saved approval. Each
 // additional scope requires read access. Tools check every site involved.
-export async function currentScopes(env: Bindings, { person, scopes, consent, source }: Principal): Promise<string[]> {
-  const actor = await nativeActor(env, person.id)
-  if (!actor || actor.sites?.length === 0 || !scopes.includes('vane:read')) return []
-  if (!consent || source !== 'business' || actor.access === 'viewer') scopes = scopes.filter(scope => scope !== 'vane:goals' && scope !== 'vane:funnels' && scope !== 'vane:annotations' && scope !== 'vane:manage')
-  if (actor.access === 'owner' || actor.access === 'admin') return scopes
-  return scopes.filter(scope => scope !== 'vane:repair' && scope !== 'vane:rollup' && (scope !== 'vane:search' || actor.access === 'analyst'))
+export function requestScopes(env: Bindings) {
+  // A selected site can disappear while the sponsor retains the same scopes
+  // on another site. Never carry this snapshot across Worker requests.
+  const grants = new Map<string, string>()
+  return async ({ person, scopes, consent, source }: Principal): Promise<string[]> => {
+    const actor = await nativeActor(env, person.id)
+    if (!actor || actor.sites?.length === 0 || !scopes.includes('vane:read')) return []
+    const grant = JSON.stringify([actor.role, actor.access, actor.sites && [...actor.sites].sort()])
+    if (grants.has(person.id) && grants.get(person.id) !== grant) return []
+    grants.set(person.id, grant)
+    if (!consent || source !== 'business' || actor.access === 'viewer') scopes = scopes.filter(scope => scope !== 'vane:goals' && scope !== 'vane:funnels' && scope !== 'vane:annotations' && scope !== 'vane:manage')
+    if (actor.access === 'owner' || actor.access === 'admin') return scopes
+    return scopes.filter(scope => scope !== 'vane:repair' && scope !== 'vane:rollup' && (scope !== 'vane:search' || actor.access === 'analyst'))
+  }
 }
 
 export async function doorActor(env: Bindings, person: Pick<Person, 'id'>): Promise<Actor> {
@@ -41,8 +49,7 @@ export function vanePeople(env: Bindings): PeopleAdapter {
     sponsor: async claims => project(await base.sponsor(claims)),
     businessRunningSql: base.businessRunningSql,
     businessMember: person => base.businessMember!(person),
-    // Only a positively running Business keeps Business authority: no settings row is a stop.
-    async businessStopped() { return !await env.DB.prepare('SELECT 1 FROM bs_settings WHERE singleton=1 AND stopped=0').first() },
+    businessStopped: base.businessStopped,
     // operatorAuth's session already applies Vane's SSO and second-step fence.
     async session(request) {
       const session = await operatorAuth(env).getSession(request)

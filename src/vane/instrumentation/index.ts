@@ -29,7 +29,7 @@ export async function instrumentationHistory(env:Env,actor:Actor,siteId:string) 
  ])
  return {measurements,github:await githubSetting(env,actor,siteId),githubDrafts:await githubDrafts(env,actor,siteId),runs:runs.map(r=>JSON.parse(r.report_json) as InstrumentationReport),fixes:fixes.map(({draft_json,...f})=>({...f,draft:JSON.parse(draft_json)}))}
 }
-export interface TrackingFence { check(): Promise<D1PreparedStatement>; write: import('../core').NativeBatch }
+export interface TrackingFence { beforeFetch?:()=>Promise<void>; check(): Promise<D1PreparedStatement>; write: import('../core').NativeBatch }
 export async function investigateInstrumentation(env:Env,actor:Actor,p:any,door?:{capture:boolean; fence:TrackingFence}):Promise<InstrumentationReport> {
  const siteId=String(p.siteId??'')
  allow(actor,door?(door.capture?'admin':'viewer'):'owner');inScope(actor,siteId)
@@ -40,7 +40,7 @@ export async function investigateInstrumentation(env:Env,actor:Actor,p:any,door?
  const history=crawl?(await scans(env,actor,value.id)).filter(s=>s.state==='complete'):[]
  const prior=history.map(s=>new Map(s.pages.filter(p=>p.native&&new URL(p.url).origin===value.origin).map(p=>[path(p.url),p.native])))
  const scriptUrls=crawl?await nativeScriptUrls(env,value):[]
- const current=crawl?await scan(env,actor,{siteId:value.id,pageLimit:p.pageLimit??50},html=>inspectPage(html,value,scriptUrls),!!door)
+ const current=crawl?await scan(env,actor,{siteId:value.id,pageLimit:p.pageLimit??50},html=>inspectPage(html,value,scriptUrls),!!door,door?.fence.beforeFetch)
   :{id:'',pages:[],state:'uninspected',refused:0,at:clock(),page_limit:0,fetched:0}
  let github:GitHubObservation|null=null,githubUnavailable=false
  if(!door)try{github=await readGitHubDiff(env,actor,value.id)}catch{githubUnavailable=true}
@@ -118,7 +118,7 @@ export async function prepareInstrumentationFix(env:Env,actor:Actor,p:any) {
  await atomic(env,actor,[agentCommitGuard(env,value,stamp),statement(env,'INSERT INTO vane_instrumentation_fixes(id,site_id,run_id,created_by,created_at,proposal_id,draft_json) VALUES(?,?,?,?,?,?,?)',id,value.id,run.id,actor.id,at,proposal.id,JSON.stringify({...run.draft,diffHash:sourceApproval?.diffHash,github:run.github,problems:run.problems,eventDefinitions})),...(run.github&&sourceApproval?[githubObservationGuard(env,value.id,run.github),prepareGitHubDraft(env,value.id,id,run.github)]:[]),auditStatement(env,actor.id,'agent.fix.prepare',value.id,`${id}: proposal ${proposal.id}; no outbound edit` )])
  return {id,proposalId:proposal.id,draft:run.draft,state:'awaiting-owner-approval'}
 }
-export async function verifyInstrumentationFix(env:Env,actor:Actor,p:any,door?:TrackingFence) {
+export async function verifyInstrumentationFix(env:Env,actor:Actor,p:any,door?:TrackingFence & {readExisting:boolean}) {
  const siteId=String(p.siteId??'')
  allow(actor,door?'admin':'owner');inScope(actor,siteId)
  const value=await site(env,siteId)
@@ -129,6 +129,7 @@ export async function verifyInstrumentationFix(env:Env,actor:Actor,p:any,door?:T
  const payload=JSON.parse(proposal.payload_json)
  insist(proposal.command==='site.configure'&&payload.siteId===value.id,'fix','The approval must match this site.',409)
  insist(payload.version+1===value.version,'stale','Settings changed after this approval. Investigate and prepare a fresh fix.',409)
+ if(door)insist((fix.verified_at!==null)===door.readExisting,'stale','The verification changed. Check the repair again.',409)
  if(fix.verified_at!==null)return {state:'verified',at:fix.verified_at}
  const stamp=await agentHistoryStamp(env,value.id)
  const draft=JSON.parse(fix.draft_json),scriptUrls=await nativeScriptUrls(env,value),current=await scan(env,actor,{siteId:value.id,pageLimit:500},html=>inspectPage(html,value,scriptUrls),!!door),missing:string[]=[]

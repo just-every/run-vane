@@ -4,7 +4,7 @@ import { createAgentDoor, type AgentDoorOptions, type Trust } from '../../module
 import { createBusinessSettings } from '../../modules/business-settings/index.ts'
 import { runtimeBindings, type Bindings } from '../../auth.server'
 import { vaneAnswers } from './answers'
-import { currentScopes, vanePeople } from './people'
+import { requestScopes, vanePeople } from './people'
 import { vaneTools } from './tools'
 import { vaneTeam } from './team'
 
@@ -37,7 +37,7 @@ export async function agentResponse(request: Request, original: Bindings): Promi
   if (business) return business
   const options:AgentDoorOptions={ seed: 'vane', name: 'Vane', specialist: 'analytics analyst', instructions,
     db: env.DB, origin: env.AUTH_ORIGIN, trust: ring,
-    currentScopes: principal => currentScopes(env, principal),
+    currentScopes: requestScopes(env),
     capabilities, people: vanePeople(env), tools: [], resources: [], notTools, answers: vaneAnswers,
     // The door resolves the native person on each request. Only the saved brief
     // requires ownership among the tools sharing vane:read (see agentSite).
