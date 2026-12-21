@@ -37,6 +37,8 @@ export interface ToolContext {
   readonly nativeProof?: Readonly<{ kind: string; reference: string }>
   readonly actor: { readonly agent: Readonly<PreparedBy['agent']>; readonly for: Readonly<PreparedBy['for']>; readonly label: string }
   readonly seed: string; readonly origin: string; readonly door: 'mcp' | 'embedded'
+  /** Request-local guard for a read that crosses network waits. */
+  readonly confirmRead?: () => Promise<void>
   /** During a saved Business mutation only. First write must affect exactly one row. */
   readonly approvalBatch?: (effect: D1PreparedStatement, dependents?: D1PreparedStatement[]) => Promise<D1Result[]>
   readonly approvers: readonly Readonly<{ id: string; name: string }>[]
@@ -61,6 +63,8 @@ export interface UndoContext {
   emit(type: string, uri: string, data?: Record<string, unknown>): void
 }
 export interface ToolDefinition {
+  /** Resolve a write-capable tool's existing-record branch before admission. */
+  readsExisting?(args: Record<string, unknown>, ctx: ToolContext): Promise<boolean>
   name: string; title: string; description: string; scope: string; readOnly: boolean
   /** Only invoke may call this tool; omitted keeps MCP discovery and calls. */
   exposure?: 'invoke'
@@ -135,6 +139,8 @@ export interface AgentDoorOptions {
 }
 export interface DecisionMeta { company_policy?: CompanyPolicyDecision; id: string; disposition: string; revision: number | null; classes: Array<{ class: string; facts: object; rule: string | null; do: string }> }
 export interface CallResult {
+  /** Internal branch of a keyed call. Never take this from caller arguments. */
+  mixedRead?: boolean
   outcome: 'done' | 'pending' | 'refused'; code?: string; result?: unknown; decision: DecisionMeta | null
   /** A refusal's words: what happened and what the agent can do next (`ToolRefusal` message, else the answers table). */
   message?: string; next?: string

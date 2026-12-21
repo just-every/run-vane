@@ -29,6 +29,52 @@ Read package-mode examples run-coaster `3cdb77f`, run-beam `9029728` and run-pie
 
 The exact published RER 0.2.17 package supplies bounded, nonblocking macOS listener ownership inspection. No local RER patches are applied.
 
+## Paired read authority (2026-12-21T08:41:29Z)
+
+The direct parent and isolated undo build is Vane 0.1.44 at
+`8ae3ebff1156f656e145c5cca60bdee754186ceb`. This ports only the changes
+from `3578e50b6d27f92f60730e54be61048e7cc8a485` to
+`991ac63d2ddb83537146cceebccbe662550b147f`. The release sibling changes
+only release metadata and the source lock. The port updates the undo
+fixture and documentation to that sibling and regenerates the lock.
+It preserves the corrected Stats selection, .43 investigation snapshots
+and DASH-009 ordering.
+
+Compared all 99 recorded files under `src/modules/agent-door` against
+`modules/agent-door` at `8f6d62fa569828ad87d1a920e490cfd1cd3a4f39`.
+The copied files matched. Base [#984](https://github.com/runeditrun/base/commit/1435e2eb2884e97153e736e4d038c153f3d0a8d8)
+supplies the eleven Worker files listed in its
+[adoption instructions](https://github.com/runeditrun/base/blob/1435e2eb2884e97153e736e4d038c153f3d0a8d8/modules/agent-door/ADOPTING.md#pairing-and-read-authority).
+Its pipeline needs the intervening `audit.ts` and receipt checks from
+`24e6ce5140a323c5caf5308c82c0aac4ebe01c6d`. They exclude only the proven
+mutation's own charge on receipt collection. Keep rer 0.2.262 and 0136.
+
+The copy record preserves the old documentation and conformance baselines
+where upstream changed them. The intervening sponsor and currency changes
+(`2b6e2bba` and `d5f06ba6`) touched tests, documentation or conformance
+in this module. Neither supplies a runtime import. No conformance code was refreshed. Against
+#984, Vane adapts `types.ts`, `pipeline.ts`, `approval-execution.ts` and
+`execution.ts` for mixed calls and a request-local check before network
+reads. The read hold uses a null mutation key for 0135 retirement and keeps
+the original claim key for conflict detection. No bearer is saved. Vane's
+people adapter still applies SSO, second step, native roles and site grants.
+See [operations and limits](docs/agents.md#paired-reads-on-the-stats-candidate).
+
+After a frozen install and build, run `node --test tests/agent-read-authority.test.mjs`.
+For the two-build journey set `VANE_STATS_ROOT` to the clean, separately built Stats candidate
+tree and run `node --test tests/agent-read-return.journey.mjs`. Recheck the
+copy record with the pinned package's edition CLI below. Its `--offline`
+mode checks local bytes only. To compare origins without network access,
+use the exact #984 checkout with all recorded revisions and blobs present.
+
+```sh
+GIT_ALLOW_PROTOCOL=file GIT_NO_LAZY_FETCH=1 node "$BASE_CHECKOUT/edition-authoring/cli.mjs" verify-base --base "$BASE_CHECKOUT"
+```
+
+At integration,
+reconcile concurrent changes to both native branches and the copy record,
+then regenerate the edition lock on the combined tree and rerun the journeys.
+
 ## Scoped Stats reads (2026-12-21T07:38:44Z)
 
 The candidate starts at `bb32fddf025ed975b83d37bc9e8245a34355d6e9` (.43).

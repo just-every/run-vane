@@ -15,15 +15,20 @@ async function body(response:Response) {
  try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>2_000_000)throw Error('Response exceeds scan capacity');parts.push(value)}}finally{await reader.cancel()}
  const bytes=new Uint8Array(size);let offset=0;for(const part of parts){bytes.set(part,offset);offset+=part.length}return new TextDecoder().decode(bytes);
 }
-export async function scan(env:Env,actor:Actor,input:{siteId:string,pageLimit:unknown},inspect?:(html:string)=>Promise<import('../instrumentation/page').NativePage>,transient=false):Promise<Scan> {
+export async function scan(env:Env,actor:Actor,input:{siteId:string,pageLimit:unknown},inspect?:(html:string)=>Promise<import('../instrumentation/page').NativePage>,transient=false,beforeFetch?:()=>Promise<void>):Promise<Scan> {
  allow(actor,'admin');inScope(actor,input.siteId);const current=await site(env,input.siteId),limit=Number(input.pageLimit);
  insist(Number.isInteger(limit)&&limit>=1&&limit<=500,'scan_limit','Choose a page limit from 1 to 500.');
  const result:Scan={id:uid(),site_id:current.id,actor_id:actor.id,at:clock(),page_limit:limit,fetched:0,refused:0,state:'running',pages:[]};
  if(!transient)await env.DB.prepare("INSERT INTO vane_cutover_scans(id,site_id,actor_id,at,page_limit,fetched,refused,state,findings_json) VALUES(?,?,?,?,?,0,0,'running','[]')").bind(result.id,current.id,actor.id,result.at,limit).run();
  const origin=new URL(current.origin).origin,valid=(raw:string,base=origin)=>{try{const u=new URL(raw,base);return u.origin===origin&&!u.username&&!u.password&&['http:','https:'].includes(u.protocol)?u:null}catch{return null}};
  let policy=robots('');
+ let denied: {cause:unknown}|undefined
  const load=async(url:URL,check=true):Promise<Response>=>{
   if(check&&!policy.allows(url))throw Error('Robots refusal');
+  // Network failures can yield partial coverage. An authority refusal
+  // ends the entire scan, even inside a best-effort page loop.
+  if(denied)throw denied.cause
+  try{await beforeFetch?.()}catch(cause){denied={cause};throw cause}
   // No browser cookies, authorization, body or redirect credentials are forwarded.
   const r=await fetch(url.href,{redirect:'manual',credentials:'omit',headers:{accept:'text/html, application/xml, text/plain','user-agent':'Vane'},signal:AbortSignal.timeout(10000)});
   if(r.status>=300&&r.status<400){await r.body?.cancel();throw Error('Redirect refused')}
@@ -49,6 +54,7 @@ export async function scan(env:Env,actor:Actor,input:{siteId:string,pageLimit:un
   }
   result.state='complete';
  } catch {result.refused++;result.state='failed'}
+ if(denied)throw denied.cause
  if(!transient)await env.DB.batch([env.DB.prepare('UPDATE vane_cutover_scans SET fetched=?,refused=?,state=?,findings_json=? WHERE id=?').bind(result.fetched,result.refused,result.state,JSON.stringify(result.pages),result.id),auditStatement(env,actor.id,'install.scan',current.id,`${result.id}: ${result.fetched} pages fetched, ${result.refused} refused`)]);
  return result;
 }

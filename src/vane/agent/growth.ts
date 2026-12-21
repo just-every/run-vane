@@ -13,7 +13,13 @@ import { nextDue } from '../email-reports'
 import { agentSite, draftPayload, workStatements } from './drafts'
 export const OPPORTUNITIES=['entry-exit','campaign','slow-page','funnel','search'] as const
 export async function dismissOpportunity(env:Env,actor:Actor,p:any){const value=await agentSite(env,actor,String(p.siteId??''));insist(OPPORTUNITIES.includes(p.type),'type','Choose an existing opportunity type.');await atomic(env,actor,[statement(env,'INSERT OR IGNORE INTO vane_agent_dismissals(site_id,type,actor,at) VALUES(?,?,?,?)',value.id,p.type,actor.id,clock()),auditStatement(env,actor.id,'agent.dismiss',value.id,p.type)]);return {dismissed:p.type}}
-export async function growthBrief(env:Env,actor:Actor,p:any,preview=false,write?:NativeBatch){
+const week="site_id=? AND kind='brief' AND from_day=? AND to_day=?"
+export async function hasGrowthBrief(env:Env,actor:Actor,siteId:string,end:unknown){
+ const value=await agentSite(env,actor,siteId)
+ const to=localDate(end??localDay(clock(),value.config.timeZone??'UTC'))
+ return !!await statement(env,`SELECT 1 FROM vane_agent_work WHERE ${week}`,siteId,day(Date.parse(to)-7*86400000),to).first()
+}
+export async function growthBrief(env:Env,actor:Actor,p:any,preview=false,write?:NativeBatch,readExisting?:boolean){
  const siteId=String(p.siteId??'')
  allow(actor,preview?'viewer':'owner');inScope(actor,siteId)
  const value=await site(env,siteId),now=clock(),timeZone=value.config.timeZone??'UTC'
@@ -21,13 +27,13 @@ export async function growthBrief(env:Env,actor:Actor,p:any,preview=false,write?
  insist(to<=localDay(now,timeZone),'range','Use an ended local week.')
  const stamp=await agentHistoryStamp(env,value.id)
  const dismissed=new Set((await rows<{type:string}>(env,'SELECT type FROM vane_agent_dismissals WHERE site_id=?',value.id)).map(r=>r.type))
- const week="site_id=? AND kind='brief' AND from_day=? AND to_day=?"
  const savedBrief=async()=>{
   const saved=(await rows<{id:string;payload_json:string}>(env,`SELECT id,payload_json FROM vane_agent_work WHERE ${week} ORDER BY at,id LIMIT 1`,value.id,from,to))[0]
   // The stored payload preserves dismissed drafts for history. Return only the visible brief.
   return saved?visibleBrief({...JSON.parse(saved.payload_json),id:saved.id,siteId:value.id},dismissed):undefined
  }
  const prior=preview?undefined:await savedBrief()
+ if(readExisting!==undefined)insist(!!prior===readExisting,'stale','The saved week changed. Check the brief again.',409)
  if(prior)return prior
  const r=await createInsightsService(env,value,now,{from,to,imported:'off'}).list(),candidates:Omit<GrowthOpportunity,'draftId'|'draft'>[]=[]
  const {channels,utmCampaigns}=r as typeof r & {channels:VisitRow[];utmCampaigns:VisitRow[]}
