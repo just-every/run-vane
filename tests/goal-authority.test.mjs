@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { installation } from './harness.mjs'
@@ -97,11 +98,20 @@ test('Review, audit and enforcement survive fresh access and restart without ano
   assert.ok(done.proposal_id, done.error)
   assert.deepEqual(await client.call(save, request), done)
   const { reviews } = await owner('/agents/api/reviews')
-  assert.equal(reviews.filter(r => r.tool === save && r.summary.items.some(i => i.includes('scroll'))).length, 1)
+  const hash = value => createHash('sha256').update(value).digest('hex')
+  const { idempotency_key, ...selection } = request
+  const fingerprint = hash(JSON.stringify([save, selection, null]))
+  assert.equal(reviews.filter(r => r.tool === save && r.summary.items.some(i => i.includes(fingerprint))).length, 1)
+  assert.ok(!JSON.stringify(reviews).includes(site_id))
+  const applied = (await owner('/api/vane/proposals')).find(p => p.id === done.proposal_id)
+  const payload = JSON.parse(applied.payload_json)
+  assert.equal(payload.siteId, site_id)
+  assert.deepEqual(payload.config.scrollGoals[request.goal], { path: request.rule.path, depth: request.rule.depth })
   const audit = await owner('/agents/api/audit')
   const actions = audit.rows.filter(r => r.tool === save && r.outcome === 'done')
   assert.equal(actions.length, 1)
-  assert.deepEqual(actions[0].resource, { kind: 'site', id: site_id })
+  assert.deepEqual(actions[0].resource, { kind: 'site', id: 'sha256:' + hash(site_id) })
+  assert.equal(actions[0].operation_id, payload.authority.operation)
   assert.equal(actions[0].classes[0].class, 'live')
   assert.ok(actions[0].scopes.includes('vane:goals'))
   assert.ok(audit.rows.some(r => r.replay_of === actions[0].id && r.outcome === 'replayed'))

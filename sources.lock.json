@@ -159,7 +159,7 @@
       "executable": false
     },
     "agent-surface.json": {
-      "sha256": "81e62afa13ea8f08548f09b528ecfb9813e9b1db08e0d89973a6040d72efaf7f",
+      "sha256": "c42cd2ba2346cba2fc29a44e9796ae03057c377f2f7bc8e8df1869a6f5c9d94f",
       "executable": false
     },
     "AGENTS.md": {
@@ -243,7 +243,7 @@
       "executable": false
     },
     "docs/agents.md": {
-      "sha256": "096494349c91e8d9e6a720ff3791a80dafafae9c2aa08482650a22467e0ac092",
+      "sha256": "e9598a0f5f4ebeea59b26b0de7ad484d3ea88abcf39cdd51f9c93360b257461b",
       "executable": false
     },
     "docs/approvals.md": {
@@ -255,7 +255,7 @@
       "executable": false
     },
     "docs/campaign-goals.md": {
-      "sha256": "e7f58dd7fb8fde872117225c82ec91f5b4608eb5f2c3099a51727346fc2c26f3",
+      "sha256": "755fa38343e9881afa7984257fba676b875861e02650a84f19b89882a94c472b",
       "executable": false
     },
     "docs/checkout-webhook.md": {
@@ -3787,7 +3787,7 @@
       "executable": false
     },
     "src/vane/agent-door/goals.ts": {
-      "sha256": "ffecbeed4e5f437170c1ded60f955d92e2741192c51d0f796f1e3b904ec30a3f",
+      "sha256": "3f53d37020ec807f968bac7864a40a3468afe26f85a5f167868c5480b83f9a19",
       "executable": false
     },
     "src/vane/agent-door/index.ts": {
@@ -3806,12 +3806,16 @@
       "sha256": "8eaa3ccc78edfc0d4a78605b1f09cde0ef81f2e3a3e1fa285d60f80331cd0b47",
       "executable": false
     },
+    "src/vane/agent-door/selection.ts": {
+      "sha256": "64b966aabf2376f112986c8e84745c2c4aab369de0ceba0254405aa5a4340b0c",
+      "executable": false
+    },
     "src/vane/agent-door/team.ts": {
       "sha256": "bbf818fff9446e2000db1ca9a3e43adc9eb7119d047a14b1a5be96c720b38fdf",
       "executable": false
     },
     "src/vane/agent-door/tools.ts": {
-      "sha256": "24f1ec1468061dec7eff57650185b37f193d39caac0c82b714e0b52adea91c25",
+      "sha256": "4c1cd235d14eaca62b89d89a04207fa19e0bc49893dc5f4e98e82bd824910ead",
       "executable": false
     },
     "src/vane/agent-door/tracking.ts": {
@@ -5139,7 +5143,7 @@
       "executable": false
     },
     "tests/agent-door/fixtures.mjs": {
-      "sha256": "241b44d90428e40c34b2b90e85d1f83beba7f62982bb5a524de2efc3f0030229",
+      "sha256": "6b5fe206b3b98b058f5d089adb2624226edc9c50afb9b10571ddb208b4d00454",
       "executable": false
     },
     "tests/agent-door/tracking-network.mjs": {
@@ -5307,7 +5311,7 @@
       "executable": false
     },
     "tests/goal-authority.test.mjs": {
-      "sha256": "7e96a9d03445ba756f01454cc8637fe5f64c5d73c2fda978d9038b5a96094f4d",
+      "sha256": "a7a943104e8fdad8a341beb13d17ca8f4e982b88b892fb7ee56aad5d8ebf53a3",
       "executable": false
     },
     "tests/goal-outcome.test.mjs": {

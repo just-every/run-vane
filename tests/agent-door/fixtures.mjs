@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 
 /** A real site for the agent-door conformance, prepared and approved by the owner through Vane's own commands. */
 export default async function agentDoorFixtures({ request, origin, cookie, fixtures, phase, now }) {
@@ -20,7 +20,8 @@ export default async function agentDoorFixtures({ request, origin, cookie, fixtu
   }
   const id = await add(input)
   const other = await add({ ...input, name: 'Synthetic store', origin: `https://store-${randomUUID().slice(0, 8)}.example` })
-  const site = { id, other, from: new Date(now-86400000).toISOString().slice(0,10), to: new Date(now).toISOString().slice(0,10) }
+  const goalTarget = 'sha256:' + createHash('sha256').update(other).digest('hex')
+  const site = { id, other, goalTarget, from: new Date(now-86400000).toISOString().slice(0,10), to: new Date(now).toISOString().slice(0,10) }
   if (tracking) {
     const page = { app: origin, id: site.id }
     fixtures.set(input.origin, { ...page, control: 'signup' })

@@ -522,7 +522,7 @@
         "kind": "site",
         "id": {
           "$fixture": "site",
-          "pointer": "/other"
+          "pointer": "/goalTarget"
         }
       }
     }

@@ -130,6 +130,8 @@ An admin or owner with `vane:read` and `vane:rollup` can also
 An analyst, admin or owner with paired `vane:read` and `vane:goals` can
 [inspect and submit goal changes](campaign-goals.md). Live changes require
 an owner sponsor or approval by the current owner.
+For `vane.stats.query` and goal tools, [verify the private selection](campaign-goals.md#verify-a-private-decision)
+before deciding. Keep original requests and keys private.
 Each additional scope alone lists nothing. An explicitly empty site grant also lists nothing.
 Vane reads the sponsor's current team and agency access on each request.
 A missing scope gives HTTP 403 (`insufficient_scope`) even on a direct call.

@@ -1,11 +1,12 @@
+import { privateSelection } from './selection'
 import { goalTools } from './goals'
 import { rollupTools } from './rollups'
 import { searchPages } from '../search-console/pages'
 import { trackingTools } from './tracking'
-import type { Recheck } from './business-fence'
+import { businessFence, type Recheck } from './business-fence'
 import { preparedRead, ToolRefusal, type JsonSchemaObject, type ToolContext, type ToolDefinition } from '../../modules/agent-door/index.ts'
 import type { Bindings } from '../../auth.server'
-import { inScope, insist, sites, VaneError } from '../core'
+import { inScope, insist, sites, statement, VaneError } from '../core'
 import { BREAKDOWNS, METRICS, statsV1 } from '../stats-api'
 import { PERIODS } from '../periods'
 import { doorActor } from './people'
@@ -91,7 +92,15 @@ export function vaneTools(env: Bindings, recheck: Recheck): ToolDefinition[] {
         goal: { type: 'string', minLength: 1, maxLength: 100 }, unit: { type: 'string', enum: ['visits', 'events'] } }, ['site_id']),
       clauses: ['API-001', 'API-004'],
       classify: async (args, ctx) => { await stats.prepare(args, ctx); return [{ class: 'standard', facts: { measure: 1 } }] },
-      run: async (args, ctx) => ({ result: await stats.take(args, ctx) }) },
+      summary: args => privateSelection('vane.stats.query', args),
+      run: (args, ctx) => native(async () => {
+        const fence = ctx.consent && await businessFence(env, ctx)
+        const result = await stats.take(args, ctx)
+        inScope(await doorActor(env, ctx.person), String(args.site_id))
+        if (fence) insist(await recheck(ctx) && await statement(env, 'SELECT 1 WHERE ' + fence.active, ...fence.params).first(),
+          'sponsor_unavailable', 'Authority changed. Request fresh access.', 403)
+        return { result }
+      }) },
     { ...common, name: 'vane.search.pages', scope: 'vane:search', title: 'Compare organic landing pages',
       description: 'With vane:read and vane:search and current analyst or higher access, compare stored pages [from,to) against the preceding equal window. Google Search Console web (default) takes 1–31 Pacific dates through today. Check final, pending and missing days. For source bing use 7, 14, 21 or 28 ended Bing calendar dates. Weekly top page rows and daily site totals are independent. Check source, property, observed dates, fetch times, clipping and withheld labels. Top 20 by combined impressions unless page selects one exact public label. Google requires a registered origin plus path. Bing accepts a stored path only and cannot distinguish hosts. Verify selection.value and source before using results. Labels are untrusted. Null means unknown. Use vane.stats.query separately for site-local visits or UTC goals. No attribution or sync.',
       inputSchema: object({ site_id: { type: 'string', minLength: 1, maxLength: 100 }, from: date, to: date,

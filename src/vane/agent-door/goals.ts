@@ -1,5 +1,6 @@
+import { privateSelection } from './selection'
 import type { JsonSchemaObject, ToolContext, ToolDefinition } from '../../modules/agent-door/index.ts'
-import { allow, inScope, insist, site, statement, type Env } from '../core'
+import { allow, digest, inScope, insist, site, statement, type Env } from '../core'
 import { applyGoal, goalChange, goalSettings } from '../goal-settings'
 import { businessFence, type Recheck } from './business-fence'
 import { doorActor } from './people'
@@ -43,6 +44,7 @@ export function goalTools(env: Env, recheck: Recheck, native: <T>(call: () => Pr
     ...base, name: 'vane.goals.list', title: 'Inspect site goals', readOnly: true, classes: ['standard'],
     description: 'With vane:read and vane:goals and site analyst access or higher, inspect current rules with revisions and UTC start times (null if unknown). Check origin, site_id and site_version before saving. Use the exact goal with vane.stats.query and UTC dates.',
     inputSchema: object({ site_id }),
+    summary: args => privateSelection('vane.goals.list', args),
     classify: (args, ctx) => native(async () => {
       await access(env, args, ctx)
       return [{ class: 'standard', facts: { measure: 1 } }]
@@ -62,7 +64,7 @@ export function goalTools(env: Env, recheck: Recheck, native: <T>(call: () => Pr
     inputSchema,
     target: (args, ctx) => native(async () => {
       const { value } = await access(env, args, ctx)
-      return { kind: 'site', id: value.id }
+      return { kind: 'site', id: 'sha256:' + await digest(value.id) }
     }),
     // Reauthorize receipt replay without requiring the already consumed version.
     classify: (args, ctx) => native(async () => {
@@ -71,12 +73,8 @@ export function goalTools(env: Env, recheck: Recheck, native: <T>(call: () => Pr
     }),
     summary: (args, ctx) => native(async () => {
       const { value } = await access(env, args, ctx)
-      const { goal, before, after } = goalChange(value, args)
-      return { target: { id: value.id, name: value.name }, items: [
-        value.origin + ' version ' + value.version + ' in ' + value.config.timeZone,
-        args.mode + ' ' + JSON.stringify(goal) + ' for future collection',
-        JSON.stringify(before) + ' → ' + JSON.stringify(after),
-      ] }
+      const { before } = goalChange(value, args)
+      return privateSelection('vane.goals.save', args, before)
     }),
     run: (args, ctx) => native(async () => {
       const fence = await businessFence(env, ctx)

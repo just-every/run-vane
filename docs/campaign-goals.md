@@ -50,7 +50,28 @@ access if needed. Check the returned `proposal_id`, `effective_at` and
 `site_version` against settings history. A replay returns the original
 receipt, which can predate the current rule. On conflict, inspect again
 and reconsider the change before using a fresh key. The Agents audit links
-the operation to its sponsor, policy and site.
+the operation to its sponsor, policy and site fingerprint. The native
+proposal retains the actual site and rule under site access controls.
+
+## Verify a private decision
+
+Goal and Stats decisions outlive site access. Give the authorized reviewer
+the exact request privately. Before approval, independently check the site,
+current rule, replacement and version. Match the selection in Agents to
+the lowercase SHA-256 of the UTF-8 bytes of the following JavaScript value.
+
+- For either read, use `JSON.stringify([toolName, args])`.
+- For a save, use `JSON.stringify(["vane.goals.save", args, before])`.
+  Use the previous `rule` from inspection for `before`, or `null` on creation.
+- Use only declared tool arguments in their original JSON order. Omit
+  `idempotency_key` from this calculation. Keep the original key for
+  recovery. The save target is `sha256:` followed by the lowercase
+  SHA-256 of the UTF-8 site ID without quotes.
+
+This selection check is separate from the approval's revision and
+`summary_sha256`. Never approve an unverified request. For an approved
+read, use its original arguments and `requestState` with a new RPC ID.
+Access and data are checked again.
 
 The rule applies site-wide to future collection, including other campaigns.
 A single star stays within a segment and two stars cross slashes. A scroll
@@ -117,6 +138,11 @@ using the latest version and a new key. This adds a revision. Use native
 Settings and owner review to remove a goal or restore a recovered rule with
 import-specific fields. Pause, Stop and withdrawal leave applied rules intact.
 Retiring a bearer alone leaves independently authorized holds open.
+
+Resolve Stats holds before upgrading or rolling back. The summary format
+changes and the other build can refuse an outstanding approval. Older
+records may contain plain arguments. Keep access to historical decisions
+restricted. While on the prior build, keep paired Stats work paused too.
 
 Before a code rollback stop submissions, retries and schedules. Reconcile
 receipts, holds and reviews, drain work and pause affected agents. Preserve
