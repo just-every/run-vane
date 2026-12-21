@@ -1,3 +1,4 @@
+import { withSnapshot } from './snapshot'
 import { agentHistoryStamp, agentCommitGuard } from '../agent-fence'
 import { allow, atomic, inScope, insist, rows, site, statement, uid, type Actor, type Env } from '../core'
 import { auditStatement } from '../audit'
@@ -39,9 +40,9 @@ async function comparableConsentHistory(env:Env,siteId:string,from:string,to:str
 }
 export async function movementHistory(env:Env,actor:Actor,siteId:string) {
  allow(actor,'owner');inScope(actor,siteId);await site(env,siteId)
- return (await rows<{report_json:string}>(env,'SELECT report_json FROM vane_movement_investigations WHERE site_id=? ORDER BY at DESC,rowid DESC LIMIT 10',siteId)).map(r=>JSON.parse(r.report_json) as MovementInvestigation)
+ return (await rows<{report_json:string;at:number}>(env,'SELECT report_json,at FROM vane_movement_investigations WHERE site_id=? ORDER BY at DESC,rowid DESC LIMIT 10',siteId)).map(r=>withSnapshot(JSON.parse(r.report_json),r.at))
 }
-export async function investigateMovement(env:Env,actor:Actor,p:any,attach?:(result:MovementInvestigation)=>D1PreparedStatement[]):Promise<MovementInvestigation> {
+export async function investigateMovement(env:Env,actor:Actor,p:any,attach?:(result:MovementInvestigation)=>D1PreparedStatement[]):Promise<ReturnType<typeof withSnapshot>> {
  allow(actor,'owner');const siteId=String(p.siteId??'');inScope(actor,siteId);const value=await site(env,siteId)
  insist(Object.keys(p).every(k=>['siteId','from','to','comparedFrom','comparedTo'].includes(k)),'fields','Choose a site and two date windows only.')
  const from=localDate(p.from),to=localDate(p.to),comparedFrom=localDate(p.comparedFrom),comparedTo=localDate(p.comparedTo),span=Date.parse(to)-Date.parse(from),beforeSpan=Date.parse(comparedTo)-Date.parse(comparedFrom)
@@ -109,7 +110,7 @@ export async function investigateMovement(env:Env,actor:Actor,p:any,attach?:(res
  if(slow.length)hypotheses.push({category:'page-behavior',title:'Some measured pages have slow largest contentful paint',score:20,confidence:'low',evidence:slow.slice(0,2).map(p=>cite(`p75 LCP on ${p.label}`,'milliseconds',p.lcp!,null,p.measured,null,base+'#pages','measured page loads')),disprove:'Measure the same pages and devices before and after a controlled speed improvement; no conversion change with comparable coverage would weaken the hypothesis.',limitation:'This is a current nearest-rank p75 over measured loads. No matched prior speed comparison or causal effect has been established.'})
  else unknown.push('No slow measured-page LCP signal was found; absence of performance samples is not evidence that all pages were fast.')
  if(uptime.complete&&priorUptime.complete&&rate(uptime.n,uptime.d)!==null&&uptime.n>priorUptime.n)hypotheses.push({category:'external-events',title:'Reported availability failures overlap this window',score:50,confidence:'low',evidence:[cite('Sender-reported failed / completed availability checks','failed checks',uptime.n,priorUptime.n,uptime.d,priorUptime.d,sourceLink,'completed availability checks'),accepted],disprove:'Compare independently timed outage coverage and unaffected locations. Traffic changing outside the failed-check intervals would weaken this explanation.',limitation:'Daily aggregate overlap does not establish that the failed checks prevented these visits.'})
- const notes=report.annotations.map(a=>({day:a.day,kind:a.kind,text:a.text,...(a.url?{url:a.url}:{}),...(a.kind==='launch'?{id:a.id}:{})})),external=notes.filter(a=>['incident','campaign','error-spike','maintenance'].includes(a.kind))
+ const notes=report.annotations.map(a=>({day:a.day,kind:a.kind,text:a.text,...(a.url?{url:a.url}:{}),...(a.kind==='launch'||a.kind==='note'?{id:a.id}:{})})),external=notes.filter(a=>['incident','campaign','error-spike','maintenance'].includes(a.kind))
  if(external.length)hypotheses.push({category:'external-events',title:'Dated incidents or campaign activity overlap this window',score:10,confidence:'low',evidence:external.map(a=>cite(`${a.day}: ${a.text}`,'dated annotations',1,null,days.length,null,a.url??base+'#notes','window days')),disprove:'Compare precise incident/send timing with unaffected pages and sources. No temporal match or an unaffected comparison group would weaken the hypothesis.',limitation:'Annotations report dated events. They do not establish the size or cause of a traffic change.'})
  if(!report.previousPageviews)unknown.push('The compared period has no accepted page load; a percentage traffic change cannot be established.')
  if(report.annotations.some(a=>a.kind==='settings'||a.kind==='definition'))unknown.push('Settings or metric definitions changed in the window; inspect the dated annotations before treating denominators as comparable.')
@@ -118,5 +119,5 @@ export async function investigateMovement(env:Env,actor:Actor,p:any,attach?:(res
  hypotheses.sort((a,b)=>b.score-a.score||a.title.localeCompare(b.title))
  const result:MovementInvestigation={id:uid(),siteId,at:clock(),nativeOnly:true,from,to,comparedFrom,comparedTo,timeZone:value.config.timeZone??'UTC',hypotheses,unknown:[...new Set(unknown)],annotations:notes,...(launches.checks.length?{launchChecks:launches.checks}:{}),context,sourceCoverage,statement:'These are ranked, falsifiable hypotheses from the cited observations. Correlation is not proof of causality. Missing coverage is unknown and is never ranked as a cause.'}
  await atomic(env,actor,[agentCommitGuard(env,value,stamp),statement(env,'INSERT INTO vane_movement_investigations(id,site_id,actor_id,at,from_day,to_day,compared_from,compared_to,report_json) VALUES(?,?,?,?,?,?,?,?,?)',result.id,siteId,actor.id,result.at,from,to,comparedFrom,comparedTo,JSON.stringify(result)),auditStatement(env,actor.id,'agent.movement',siteId,result.id),...(attach?.(result)??[])])
- return result
+ return withSnapshot(result)
 }

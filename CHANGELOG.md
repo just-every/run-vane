@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.43 — 2026-12-21
+
+Saved investigations show when evidence was captured and distinguish historical notes from current chart entries after corrections or retirement. Older notes without IDs stay unidentified.
+
+Keep rer 0.2.262 and migrations through 0136. No migration or new grant. Refresh tools/list and recheck current notes with vane.annotations.list. Only a current owner can rerun the investigation. To reverse, pause agents, reconcile reviews and holds, drain requests and switch only the Worker to .42. Retain storage and authority records. See docs/launch-notes.md.
+
 ## 0.1.42 — 2026-12-21
 
 A paired analyst can read every manual chart note they made for a sponsor, even when more than 100 share a site-local day. Each page checks current access and company policy.

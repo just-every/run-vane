@@ -14,7 +14,7 @@ export function annotationTools(env: Env, recheck: Recheck, native: <T>(fn: () =
   const base = { scope, clauses: ['DASH-009', 'TEAM-001', 'API-004'], untrusted: true, outputSchema: { type: 'object' } }
   return [{
     ...base, name: list, title: 'Inspect your manual chart notes', readOnly: true, classes: ['standard'],
-    description: 'With vane:read and vane:annotations and site analyst access, inspect your own notes over site-local dates from inclusive to exclusive (up to 366 days). In day then ID order, limit 1–100 (default 100). Repeat the same query with cursor set to next_cursor until null. Restart after changes or conflict. Check time_zone, origin, site_version, history_version and revision. Timing alone cannot establish attribution.',
+    description: 'With vane:read and vane:annotations and site analyst access, inspect your own current chart notes over site-local dates from inclusive to exclusive (up to 366 days). In day then ID order, limit 1–100 (default 100). Repeat the same query with cursor set to next_cursor until null. Restart after changes or conflict. Check time_zone, origin, site_version, history_version and revision. Saved investigations are historical snapshots. Ask a current owner to rerun. Timing alone cannot establish attribution.',
     inputSchema: object({ site_id, from: date, to: date,
       limit: { type: 'integer', minimum: 1, maximum: 100 },
       cursor: { type: 'string', minLength: 1, maxLength: 512 },
@@ -36,7 +36,7 @@ export function annotationTools(env: Env, recheck: Recheck, native: <T>(fn: () =
     }),
   }, {
     ...base, name: save, title: 'Create, replace or retire one manual chart note', readOnly: false, classes: ['live', 'destructive'],
-    description: 'With vane:read and vane:annotations and site analyst access, send origin, site_version and history_version from vane.annotations.list. Create with site-local day and plain text visible in native reports. Replace your note with annotation_id, revision, day and text. Retire with annotation_id and revision only under live and destructive policy. Retry identical arguments and idempotency_key. No links, traffic matching or automatic evidence.',
+    description: 'With vane:read and vane:annotations and site analyst access, send origin, site_version and history_version from vane.annotations.list. Create with site-local day and plain text visible in native reports. Replace your note with annotation_id, revision, day and text. Retire with annotation_id and revision only under live and destructive policy. Retry identical arguments and idempotency_key. Changes leave saved investigations unchanged. Recheck the current chart. No links, traffic matching or automatic evidence.',
     inputSchema: object({ site_id, origin: { type: 'string', minLength: 1, maxLength: 1024 },
       site_version: { type: 'integer', minimum: 1 }, history_version: { type: 'integer', minimum: 0 },
       mode: { type: 'string', enum: ['create', 'replace', 'retire'] },

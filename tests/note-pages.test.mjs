@@ -27,7 +27,9 @@ async function busyDay(t) {
 }
 
 test('DASH-009 continuation binds exact selection and principal, changes require a fresh scan', async t => {
-  const { app, company, analyst, sponsor, other, site, site_id, grant, ids, create, query, start, optIn, client, goal, rights } = await busyDay(t)
+  const { app, company, analyst, sponsor, other, site, site_id, grant, ids, create, query, start, form, optIn, client, goal, rights } = await busyDay(t)
+  // Select the intended agent before a second random ID can sort ahead of it in Team.
+  const selected = await form()
   const schema = (await analyst.rpc('tools/list')).tools.find(tool => tool.name === list).inputSchema
   assert.equal(schema.properties.limit.maximum, 100)
   assert.equal(schema.properties.cursor.type, 'string')
@@ -75,7 +77,8 @@ test('DASH-009 continuation binds exact selection and principal, changes require
   await expired(beforeDelete)
   assert.deepEqual((await analyst.call(list, query)).annotations.map(n => n.annotation_id), ids.slice(1, 3))
   const stale = await analyst.call(list, wider)
-  await optIn()
+  assert.equal(await optIn(), selected.agent)
+  assert.ok((await rights()).delegation_revision)
   assert.ok((await client.call(goalSave, goal((await rights()).delegation_revision))).proposal_id)
   await expired({ ...wider, cursor: stale.next_cursor })
   assert.deepEqual(app.egress, [])

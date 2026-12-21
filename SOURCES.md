@@ -29,6 +29,14 @@ Read package-mode examples run-coaster `3cdb77f`, run-beam `9029728` and run-pie
 
 The exact published RER 0.2.17 package supplies bounded, nonblocking macOS listener ownership inspection. No local RER patches are applied.
 
+## Saved investigation evidence (2026-12-21T06:19:36Z)
+
+Vane 0.1.43 starts at `9b4c23c2216e0d4d76b567a0836ff7eb8fe7d2b7`.
+It retains rer 0.2.262, Base copies and migrations through 0136.
+See the [manager guide](docs/launch-notes.md), `tests/movement-snapshot.test.mjs`
+and `tests/snapshot-reversal.journey.mjs` for the paired calls, owner report,
+erasure and retained .42 rehearsal.
+
 ## Chart note pagination (2026-12-21T05:30:37Z)
 
 Vane 0.1.42 starts at `dcef9e7dd287b6050e3d26153c9f27e0436b8486`.

@@ -9,6 +9,18 @@ const figure=(n:number|null)=>n===null?'unknown':count(n)
 function citation(c:Citation):string {
  return `<a href="${escape(c.href)}" rel="noreferrer nofollow">${escape(c.label)}</a>: ${figure(c.then)} → ${figure(c.now)} ${escape(c.unit)} (${figure(c.denominatorThen)} → ${figure(c.denominatorNow)} ${escape(c.denominatorUnit)}).`
 }
+function noteComparison(current: Annotation[]) {
+ const notes = new Map(current.filter(n => n.kind === 'note' && n.id).map(n => [n.id, n]))
+ return (saved: Annotation) => {
+  if (saved.kind !== 'note') return ''
+  if (!saved.id) return ' · No saved note ID. Identity unknown.'
+  const now = notes.get(saved.id)
+  if (!now) return ' · Absent from the current chart range. It may have moved or been retired.'
+  if (now.day === saved.day && now.text === saved.text) return ' · Same day and text on the current chart.'
+  return ` · Current chart: ${escape(now.day)} — ${escape(now.text)}`
+ }
+}
+
 export function movementPanel(data:ViewData):string {
  if(!data.site||data.actor.role!=='owner')return ''
  const r=data.report,today=localDay(clock(),data.site.config.timeZone??'UTC'),to=r.to<today?r.to:today,from=r.from<to?r.from:day(Date.parse(to)-7*86400000),length=Date.parse(to)-Date.parse(from),beforeTo=from,beforeFrom=day(Date.parse(from)-length)
@@ -19,8 +31,13 @@ export function movementPanel(data:ViewData):string {
  const launchPostsChanged=saved&&launchIds(saved.annotations)!==launchIds(r.annotations??[])
  if(launchPostsChanged)return `<div id="movement">${panel('Investigate the change',`<p>Launch posts in this window changed. Run the investigation again to update the evidence.</p>${form}`)}</div>`
  const latest=saved
+ const compareNote = noteComparison(latest ? r.annotations ?? [] : [])
+ const time = latest?.snapshot.capturedAt
+ const stamp = time ? `<time datetime="${time}">${time.replace('T', ' ').replace('Z', ' UTC')}</time>` : 'time unknown'
+ const snapshotHeader = `<h3>Saved investigation · ${stamp}</h3>
+  <p>Historical snapshot. Corrections and retirements do not update this evidence. Check <a href="#notes">current chart annotations</a> for these dates. As a current owner, use “Investigate why numbers moved” below to save a fresh investigation.</p>`
  const launchChecks=latest?.launchChecks?.length?`<h3>Launch posts without supporting traffic</h3><ul data-movement-launch-checks>${latest.launchChecks.map(check=>`<li>${citation(check.evidence)} ${escape(check.reason)}</li>`).join('')}</ul>`:''
- const result=latest?`<div data-movement-result="${escape(latest.id)}"><p>Native observations only · imported history excluded.</p><p>${escape(latest.statement)}</p>${latest.hypotheses.length?`<ol>${latest.hypotheses.map(h=>`<li data-movement-category="${escape(h.category)}"><h3>${escape(h.title)}</h3><p>Confidence: ${escape(h.confidence)} · ${escape(h.category.replaceAll('-',' '))}</p><ul>${h.evidence.map(c=>`<li>${citation(c)}</li>`).join('')}</ul><p><strong>What would disprove it:</strong> ${escape(h.disprove)}</p><p>${escape(h.limitation)}</p></li>`).join('')}</ol>`:'<p>No supported hypothesis was found. Missing coverage is not a cause.</p>'}${launchChecks}<h3>What is unknown</h3><ul data-movement-unknown>${latest.unknown.map(u=>`<li>${escape(u)}</li>`).join('')}</ul><h3>Annotations in this window</h3><ul data-movement-annotations>${latest.annotations.map(a=>`<li>${escape(a.day)} · ${escape(a.kind)}: ${escape(a.text)}${a.url?` <a href="${escape(a.url)}" rel="noreferrer nofollow">${a.kind==='launch'?'Open post':'Source'}</a>`:''}</li>`).join('')||'<li>No dated annotations in this window.</li>'}</ul>${latest.context.length?`<h3>Calendar context</h3><ul>${latest.context.map(c=>`<li>${escape(c.day)}: ${escape(c.label)}</li>`).join('')}</ul>`:''}</div>`:'<p>No saved investigation for these exact dates and comparison. Choose ended days below.</p>'
+ const result=latest?`<div data-movement-result="${escape(latest.id)}">${snapshotHeader}<p>Native observations only · imported history excluded.</p><p>${escape(latest.statement)}</p>${latest.hypotheses.length?`<ol>${latest.hypotheses.map(h=>`<li data-movement-category="${escape(h.category)}"><h3>${escape(h.title)}</h3><p>Confidence: ${escape(h.confidence)} · ${escape(h.category.replaceAll('-',' '))}</p><ul>${h.evidence.map(c=>`<li>${citation(c)}</li>`).join('')}</ul><p><strong>What would disprove it:</strong> ${escape(h.disprove)}</p><p>${escape(h.limitation)}</p></li>`).join('')}</ol>`:'<p>No supported hypothesis was found. Missing coverage is not a cause.</p>'}${launchChecks}<h3>What is unknown</h3><ul data-movement-unknown>${latest.unknown.map(u=>`<li>${escape(u)}</li>`).join('')}</ul><h3>Historical annotations · ${escape(latest.timeZone)}</h3><ul data-movement-annotations>${latest.annotations.map(a=>`<li>${escape(a.day)} · ${escape(a.kind)}: ${escape(a.text)}${compareNote(a)}${a.url?` <a href="${escape(a.url)}" rel="noreferrer nofollow">${a.kind==='launch'?'Open post':'Source'}</a>`:''}</li>`).join('')||'<li>No dated annotations in this window.</li>'}</ul>${latest.context.length?`<h3>Calendar context</h3><ul>${latest.context.map(c=>`<li>${escape(c.day)}: ${escape(c.label)}</li>`).join('')}</ul>`:''}</div>`:'<p>No saved investigation for these exact dates and comparison. Choose ended days below.</p>'
  return `<div id="movement">${panel('Investigate the change',`${result}${form}`)}</div>`
 }
 export function evidencePanel(data:ViewData):string {

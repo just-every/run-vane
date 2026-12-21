@@ -137,6 +137,8 @@ an owner sponsor or approval by the current owner.
 With paired `vane:read` and separate `vane:annotations`, a site analyst,
 admin or owner can [mark launch timing](launch-notes.md) under current policy.
 Changes are limited to the same agent and sponsor's manual notes.
+Check current entries against the chart. [Saved investigations](launch-notes.md#read-a-saved-investigation-after-a-correction)
+retain historical evidence. Ask a current owner to rerun for the same windows.
 On `vane.annotations.list` keep the site, dates and optional `limit` fixed.
 Pass each `next_cursor` as `cursor` until null. Restart after a conflict.
 For [saved signup funnels](signup-funnels.md) the same roles and owner

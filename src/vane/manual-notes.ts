@@ -68,7 +68,9 @@ export async function listNotes(env: Env, actor: Actor, site: Site, agent: strin
     next_cursor,
     from, to, annotations: await Promise.all(notes.map(async n => ({
       annotation_id: n.id, revision: await revision(n), day: n.day, text: n.text, kind: 'note',
-    }))), interpretation: 'Manual timing only. No attribution or verification.' }
+    }))),
+    interpretation: 'Current chart notes for this agent and sponsor only. Manual timing only. No attribution or verification. Saved investigations are historical snapshots. Check the chart and ask a current owner to rerun.',
+  }
 }
 
 export async function planNote(env: Env, actor: Actor, site: Site, agent: string, args: Args) {
@@ -116,5 +118,8 @@ export async function applyNote(env: Env, actor: Actor, site: Site, plan: Awaite
     statement(env, 'INSERT INTO vane_guard(value) VALUES(changes())'),
   ], [actor.role], write)
   // A write receipt survives correction and retirement. Never cache the text.
-  return { annotation_id: id, mode, revision: after ? await revision({ id, at, ...after }) : null }
+  return {
+    annotation_id: id, mode, revision: after ? await revision({ id, at, ...after }) : null,
+    interpretation: 'Chart change receipt only. Saved investigations retain historical evidence. Recheck vane.annotations.list and the current chart. Ask a current owner to rerun.',
+  }
 }

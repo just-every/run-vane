@@ -2,7 +2,7 @@ export interface ViewData {
   checkoutEnabled?:boolean
   checkoutKey?:string
   hosting?: Awaited<ReturnType<typeof import('../hosting').hostingUse>>
-  movement?:import('../movement').MovementInvestigation[]
+  movement?:Awaited<ReturnType<typeof import('../movement').movementHistory>>
   agentEvidence?:Awaited<ReturnType<typeof import('../movement/evidence').evidenceSetting>>
   agentEvidenceToken?:string
   instrumentation?:Awaited<ReturnType<typeof import('../instrumentation').instrumentationHistory>>

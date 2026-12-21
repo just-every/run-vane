@@ -109,6 +109,37 @@ previous date and text. Retirement removes the entry. Recreating a note is
 a new decision with a new ID. Stop if the site, deletion history or note
 changed. Refresh the list and reconcile. Erased dates are unavailable.
 
+## Read a saved investigation after a correction
+
+Suppose an owner investigated March 7–9 against March 4–6. The team then
+corrects **Spring launch** from March 7 to March 8 with the same text.
+For that correction use the March 7 entry's current revision and send
+`mode: "replace", day: "2026-03-08", text: "Spring launch"` with the
+selection above. Keep the original request for retries.
+
+1. Run `inspect()` again. Check the same ID now appears on March 8.
+   Open the site's report for March 7 through March 10 exclusive and check
+   **Notes and coverage → Annotations**. The chart includes other people's
+   entries that the paired list cannot read. A receipt only records a past
+   operation. Neither tool reads owner investigations.
+2. In **Investigate the change** the owner still sees March 7 in the
+   historical snapshot. Read the saved UTC instant separately from the
+   site-local days. For a note with an ID compare its current day and text.
+   An absent ID in today's range could mean retirement or a move outside
+   that range. Older evidence without a manual ID cannot establish identity,
+   even if the text is unique. Never infer a match from wording or dates.
+3. For fresh evidence a currently authorized owner selects the same site,
+   March 7 to March 10 and March 4 to March 7, both ends excluded, and
+   chooses **Investigate why numbers moved**. Check the new timestamp and
+   March 8 entry. After retirement a fresh result omits it. Neither change
+   triggers a run. Earlier results remain subject to retention and erasure.
+
+The owner's `GET /api/vane/movement?siteId=…` returns the latest ten saved
+reports. `POST /api/vane/movement` with `siteId`, `from`, `to`, `comparedFrom`
+and `comparedTo` explicitly creates another. Both expose `snapshot.capturedAt`
+in UTC (null if unknown). The report displays the latest matching pair
+among those ten. Changed launch posts still require a new investigation.
+
 ## Recover and verify decisions
 
 Privately check the exact request and previous note with the reviewer.
@@ -126,7 +157,26 @@ read returns current data. A refusal cannot settle a past effect. Check the
 native chart and audit before any new work. See [pending decisions](agents.md#check-current-access-and-pending-changes)
 for both pauses, Stop, withdrawal, bearer retirement and expiry.
 
-## Reverse to 0.1.41 and return
+## Reverse 0.1.43 to 0.1.42 and return
+
+Pause agents and schedules, reconcile holds, reviews and retries, and drain
+in-flight requests. Switch only the Worker to .42 with rer 0.2.262 and
+0136 intact. Keep storage, bindings, erasure journal, authority and denial
+records, queues, receipts and audit. On .42 treat every saved investigation
+as historical and check the chart separately. Do not rely on manual IDs
+in investigations saved there. Return the .43 Worker and check current
+access, stops, policy, Team delegation, original receipts, audit, site dates
+and retained history before resuming. Refresh discovery and restart scans.
+Never restore erased evidence.
+
+With the unchanged .42 build, package.json and migrations in a separate
+directory and .43 built here, run the synthetic rehearsal.
+
+```sh
+VANE_42_ROOT=/absolute/path/to/parent node --test tests/snapshot-reversal.journey.mjs
+```
+
+## Earlier pagination release — reverse 0.1.42 to 0.1.41 and return
 
 Keep rer 0.2.262 paired and migrations through 0136 intact. Stop submissions,
 retries and schedules, reconcile reviews and holds, drain requests and pause
