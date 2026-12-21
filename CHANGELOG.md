@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.45 — 2026-12-21
+
+The policy editor sends the original JSON. Vane rejects ambiguous limits and duplicate names in owner saves and signed policies. Delegated reads require matching installation settings and live authority through the final response check. Approved rereads check both credentials.
+
+Keep rer 0.2.262, migrations through 0136 and reporting off. Reload editors. Deliver matching signed settings before policy. Older clients can round before delivery. Hold affected approvals, actions and paid reads until reconciled against originals. Never convert, round, reissue or replay. Isolate affected reads and writes externally, including independent keys, even under Stop. Pause, reconcile and drain before switching. For undo, keep signed .44 and its assets isolated on retained data, authority and ledgers. See docs/agents.md.
+
 ## 0.1.44 — 2026-12-21
 
 Stats key readers can exclude imported pageviews and count visits that reached an exact goal. The read-only query_stats tool now refuses undeclared arguments instead of silently returning broader figures.

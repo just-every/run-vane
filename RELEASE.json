@@ -1,8 +1,8 @@
 {
-  "version": "0.1.44",
-  "previousVersion": "0.1.43",
-  "publicReleaseNotes": "Stats key readers can exclude imported pageviews and count visits that reached an exact goal. The read-only query_stats tool now refuses undeclared arguments instead of silently returning broader figures.",
+  "version": "0.1.45",
+  "previousVersion": "0.1.44",
+  "publicReleaseNotes": "The policy editor sends the original JSON. Vane rejects ambiguous limits and duplicate names in owner saves and signed policies. Delegated reads require matching installation settings and live authority through the final response check. Approved rereads check both credentials.",
   "migrations": [],
   "breaking": false,
-  "agentUpdateInstructions": "Keep rer 0.2.262, migrations through 0136 and reporting off. Refresh tools/list at /api/v1/mcp. Use imported: \"off\" and filters: [\"goal:is:signup\"]. Top-level goal is unsupported here. Do not score suspect earlier results. Recheck with Stats v1. For undo, isolate affected reads, pause agents, reconcile holds and drain requests. Switch only the Worker and assets to .43 on retained storage and authority. Keep affected MCP reads disabled on .43. See docs/agents.md."
+  "agentUpdateInstructions": "Keep rer 0.2.262, migrations through 0136 and reporting off. Reload editors. Deliver matching signed settings before policy. Older clients can round before delivery. Hold affected approvals, actions and paid reads until reconciled against originals. Never convert, round, reissue or replay. Isolate affected reads and writes externally, including independent keys, even under Stop. Pause, reconcile and drain before switching. For undo, keep signed .44 and its assets isolated on retained data, authority and ledgers. See docs/agents.md."
 }
