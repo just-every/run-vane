@@ -1,11 +1,11 @@
 import { site, statement, uid, VaneError, type Env } from '../core'
-import { prepareRawBatch, rawInsertManyStatements, rawNormalizeStatements, type RawRecord } from '../raw'
+import { prepareRawBatch, rawInsertManyStatements, rawNormalizeStatements } from '../raw'
 import { bulkOccurrences } from '../analytics/bulk'
 import { beginBulkVisits, finishBulkVisits } from '../analytics/visits/bulk'
 import { collectionContext, type PreparedPageview } from './context'
 import { existingPageviews } from './existing'
 import { IndexedCollectionError } from './error'
-import { pageviewRecord, goalRecords } from './records'
+import { pageviewRecord, pageGoalStatements } from './records'
 import { samePageview, type ValidatedPageview } from './validation'
 
 export interface PageviewResult { accepted: true; duplicate?: true; experiments?: Record<string, string>; status: 200 | 202 }
@@ -71,13 +71,7 @@ export async function admitPageviews(request: Request, env: Env, validated: Vali
   SELECT CASE WHEN changes()=(SELECT COUNT(*) FROM vane_collection_batch_admitted WHERE batch_id=?) THEN 1 ELSE 0 END`, batchId))
  statements.push(statement(env, 'DELETE FROM vane_collection_batch_contexts'))
  statements.push(...bulkOccurrences(env), ...finishBulkVisits(env))
- const goals = prepared.flatMap((plan, index) => goalRecords(pages[index]!, plan).map(record => ({ index, record })))
- if (goals.length) {
-  const columns = Object.keys(goals[0]!.record), values = goals.map(({ index, record }) => [...columns.map(column => record[column as keyof RawRecord] ?? null), index])
-  statements.push(statement(env, `INSERT OR IGNORE INTO vane_events(${columns.join(',')})
-   SELECT ${columns.map((_, i) => `json_extract(row.value,'$[${i}]')`).join(',')} FROM json_each(?) row
-   CROSS JOIN vane_collection_batch_admitted a ON a.batch_id=? AND a.record_index=json_extract(row.value,'$[${columns.length}]')`, JSON.stringify(values), batchId))
- }
+ statements.push(...pageGoalStatements(env, batchId, prepared, pages))
  const metadata = JSON.stringify(prepared.map((plan, index) => ({ index, site: plan.value.id, day: plan.today, dropped: plan.props.dropped })))
  // Visit each bounded input once, then seek its reserved key. Letting SQLite
  // put the scratch table first scans the complete JSON array for every row.

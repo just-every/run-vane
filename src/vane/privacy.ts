@@ -8,7 +8,7 @@ import { cleanExcludedCountries, cleanExcludedIps } from './traffic'
 import { cleanFunnels } from './funnels'
 import { cleanEventDefinitions } from './event-definitions'
 import { insist, type Config } from './core'
-import { goalMatches, goalPath } from './goals'
+import { goalMatches, goalPath, PAGE_SCROLL_LIMIT } from './goals'
 import { PUBLIC_REPORTS } from './public-reports'
 import { AUTO_EVENTS } from './auto-events'
 import { cleanRules } from './paths'
@@ -33,7 +33,8 @@ export function cleanConfig(input:any,defaultRetention?:RetentionChoice):Config 
  for(const [name,value] of [...lines,...scrollLines]){const scroll=String(value).match(/^(.*)@(\d{1,3})$/);names.push(String(name));if(scroll)scrollGoals[String(name)]={path:scroll[1]!,depth:Number(scroll[2])};else goals[String(name)]=String(value)}
  insist([paths,excludePaths].every(group=>group.length<=50&&group.every(p=>/^\/[A-Za-z0-9_\-/*.:]{0,119}$/.test(p))),'paths','List up to 50 paths or patterns such as /blog/** to include, and up to 50 to exclude, without queries.');
  insist(queryKeys.length<=10&&queryKeys.every(key=>/^[a-z][a-z0-9_-]{0,39}$/.test(key)&&!/^(utm_|ref$|source$|gclid$|fbclid$|msclkid$)/.test(key)),'query_keys','Name up to 10 other query parameters to keep, such as plan; UTM, ref and source are always kept.');
- insist(names.length<=20&&new Set(names).size===names.length&&names.every(name=>/^[a-z][a-z0-9-]{0,39}$/.test(name)&&name!=='pageview')&&[...Object.values(goals),...Object.values(scrollGoals).map(goal=>goal.path)].every(goal=>/^(?:[a-z0-9-]+(?:\.[a-z0-9-]+)+)?\/[a-z0-9_\-/*]{0,119}$/.test(goal)&&(paths.length===0||paths.some(allowed=>goalMatches(goalPath(goal),allowed))))&&Object.values(scrollGoals).every(goal=>goal.depth>=1&&goal.depth<=100),'goals','Use goal-name=/path or a pattern such as /thanks/* (one segment) or /blog/** (any depth) that matches an included path, or add @75 for a scroll depth, and prefix a hostname (blog.example.com/thanks) to count it on that hostname only; one per line.');
+ insist(names.length<=PAGE_SCROLL_LIMIT,'goals',`Use up to ${PAGE_SCROLL_LIMIT} page and scroll goals combined.`);
+ insist(new Set(names).size===names.length&&names.every(name=>/^[a-z][a-z0-9-]{0,39}$/.test(name)&&name!=='pageview')&&[...Object.values(goals),...Object.values(scrollGoals).map(goal=>goal.path)].every(goal=>/^(?:[a-z0-9-]+(?:\.[a-z0-9-]+)+)?\/[a-z0-9_\-/*]{0,119}$/.test(goal)&&(paths.length===0||paths.some(allowed=>goalMatches(goalPath(goal),allowed))))&&Object.values(scrollGoals).every(goal=>goal.depth>=1&&goal.depth<=100),'goals','Use goal-name=/path or a pattern such as /thanks/* (one segment) or /blog/** (any depth) that matches an included path, or add @75 for a scroll depth, and prefix a hostname (blog.example.com/thanks) to count it on that hostname only; one per line.');
  const customInput=typeof input.customGoals==='string'?JSON.parse(input.customGoals):input.customGoals??{},customGoals:NonNullable<Config['customGoals']>={};
  insist(customInput&&typeof customInput==='object'&&!Array.isArray(customInput)&&Object.keys(customInput).length<=30,'custom_goals','Define up to 30 custom-event goals.');
  for(const [name,raw] of Object.entries(customInput) as [string,any][]){

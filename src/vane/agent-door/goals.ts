@@ -1,3 +1,4 @@
+import { PAGE_SCROLL_LIMIT } from '../goals'
 import { goalChange, goalSettings } from '../goal-settings'
 import { object, type SettingTools } from './settings'
 
@@ -21,7 +22,7 @@ export const goals: SettingTools = {
   scope: 'vane:goals', clauses: ['CONV-001', 'CONV-002', 'TEAM-001', 'API-004'],
   list: 'vane.goals.list', save: 'vane.goals.save', service: 'Vane conversion goals',
   listTitle: 'Inspect site goals', saveTitle: 'Create or correct one site goal',
-  listDescription: 'With vane:read and vane:goals and site analyst access or higher, inspect current rules with revisions and UTC start times (null if unknown). Check origin, site_id and site_version before saving. Use the exact goal with vane.stats.query and UTC dates.',
+  listDescription: `With vane:read and vane:goals and site analyst access or higher, inspect current rules with revisions and UTC start times (null if unknown). Up to ${PAGE_SCROLL_LIMIT} page and scroll goals combined, plus 30 custom goals. Check origin, site_id and site_version before saving. Use the exact goal with vane.stats.query and UTC dates.`,
   saveDescription: 'With vane:read and vane:goals, an owner sponsor or owner-approved site analyst or admin can create or replace one exact goal from vane.goals.list. Send the current origin and site_version. Use a path or wildcard, scroll depth 1–100, or an existing event with optional property matches and currency only for revenue. Future collection only. Browser amounts are unconfirmed. Retry identical arguments and idempotency_key.',
   inputSchema, inspect: goalSettings, change: goalChange, conflict: 'goal_conflict',
 }
