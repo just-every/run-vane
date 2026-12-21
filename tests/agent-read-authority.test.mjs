@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { exactLimits } from './agent-door/policy-input.mjs'
 import assert from 'node:assert/strict'
 import { installation } from './harness.mjs'
 import { businessRing, companyAgent } from './agent-door/business.mjs'
@@ -51,6 +52,8 @@ test('Only matching signed settings and policy admit the installed Business, inc
   await company.settings()
   await company.policy(autonomousPolicy())
   await visible()
+  await exactLimits(t, app, signer)
+  await withheld(invoke(client, sites), 'policy_blocked', site_id, 'Private branch')
   assert.deepEqual(app.egress, [])
 })
 

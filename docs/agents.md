@@ -454,6 +454,63 @@ review the current rules. If the records expired, use a new version-bound
 settings proposal to restore just the intended selector. Before downgrading,
 resolve open requests and reverse unwanted changes. No schema rollback is needed.
 
+### Save exact policy limits
+
+Reload every open **Agents** page after switching the Worker and assets.
+For an unpaired installation, the owner can open **Edit policy document**
+on `/agents`. The editor checks JSON syntax and sends the textarea text
+inside `{"document":…}` to `PUT /agents/api/policy`. On a paired installation,
+use Business. Apply signed settings first as described below. Send the
+original compact signature in `{"policy":"<compact JWS>"}` to
+`POST /api/rer/agent-policy`. A delegated agent cannot override either
+owner authority or the company's limits.
+
+Here is a disposable local PUT body. It blocks all classes. Never replace
+a working policy with a test document.
+
+```json
+{"document":{"schema":"rer-agent-policy/1","catalogue":"rer-agent-classes/1","rules":[{"id":"limit","class":"money","seed":"vane","do":"blocked","max_per_day":{"amount":250e-1,"currency":"USD"}},{"id":"all","class":"*","do":"blocked"}],"spend":{"none":true}}}
+```
+
+An exact `250e-1` means 25 in the existing unit. Keep the seed on daily
+rules. The same exactness check applies to `max.amount`. Zero, one and
+exact `8589934592` remain valid inputs. This changes neither accounting
+nor the authority to spend. No conversion, rounding or new cap applies.
+
+In either document, try replacing the amount with `1e-400`,
+`1.0000000000000000001` or `8589934591.9999999`, or writing
+`"amou\u006et":24,"amount":25`. Older readers could see 0, 1,
+8589934592 or just the last member. Expect HTTP 400 with
+`policy_document_invalid` at `$.rules[0].max_per_day.amount` for the
+daily example, even with a valid signature over the delivery and a
+revision digest matching the rounded integer. No revision advances and
+no adoption receipt is issued. Check the local document and revision
+with owner GET on the same path. For successful Business delivery, compare
+`Rer-Adopted-Policy-Sha256` with SHA-256 of the entire original compact JWS
+and the owner's `GET /agents/api/policy/head` field `head.policy_sha256`.
+Keep the document, signatures and evidence private.
+
+**If provenance is uncertain**, hold affected approvals, actions and paid
+reads. An older tab, client or signer can lose digits or collapse names
+before delivery. Validate original source before display, hashing or
+serialization. A matching digest cannot recover lost digits or prove
+units. Reconcile the owner's source, unit, signed revision, applied head,
+usage and receipts before resuming. Never infer a replacement, convert,
+round, reissue or replay work.
+
+**Undo and return.** Drain workers and jobs under external isolation.
+Keep the previous matching build, assets and copy records together.
+The previous Worker at `6c836b95` can still accept ambiguous input.
+Keep both policy paths, editors, decisions, actions, paid reads, scheduled
+work and delivery closed outside the application. Pause alone cannot
+isolate old code. The local rehearsal allowed only authenticated site
+listing through test ingress. It cannot establish production isolation.
+Keep the same storage, erasures, history, withdrawals, usage, idempotency
+records and receipts. Return to the matched rebuilt Worker and assets,
+reload editors, check rejection and compare the applied head and receipts.
+Verify native access, pairing, holds, Pause and Stop before resuming only
+authorized work. Do not rewind storage or widen authority.
+
 ### Paired reads on the Stats candidate
 
 Deliver signed settings to `POST /api/rer/business-settings` first, then the

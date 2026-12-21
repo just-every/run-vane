@@ -4,16 +4,21 @@ import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFile, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
+import { refuseRoundedDelivery } from './agent-door/policy-input.mjs'
 import { installation } from './harness.mjs'
 import { businessRing, companyAgent } from './agent-door/business.mjs'
 import { approvalId, decide, decision, ownerRead, policy, receipt, withheld } from './agent-door/decisions.mjs'
 
 test('Populated .44 Stats candidate retains read withdrawal, Pause, Stop and a completed mutation through isolated undo and matched return', async t => {
-  const parent = process.env.VANE_STATS_ROOT
-  assert.ok(parent, 'Set VANE_STATS_ROOT to the built 8ae3ebff tree')
+  await retained(t, process.env.VANE_STATS_ROOT, '8ae3ebff1156f656e145c5cca60bdee754186ceb')
+  await retained(t, process.env.VANE_READ_ROOT, '6c836b954e829f3b61f17a288868ec2ac0aacd0c')
+})
+
+async function retained(t, parent, revision) {
+  assert.ok(parent, 'Set VANE_STATS_ROOT and VANE_READ_ROOT to the clean builds. Missing ' + revision)
   assert.equal(JSON.parse(await readFile(join(parent, 'package.json'))).version, '0.1.44')
   const git = (...args) => execFileSync('git', ['-C', parent, ...args], { encoding: 'utf8' }).trim()
-  assert.equal(git('rev-parse', 'HEAD'), '8ae3ebff1156f656e145c5cca60bdee754186ceb')
+  assert.equal(git('rev-parse', 'HEAD'), revision)
   assert.equal(git('status', '--porcelain'), '')
   const migrations = 'migrations/core'
   const files = (await readdir(migrations)).sort()
@@ -49,7 +54,7 @@ test('Populated .44 Stats candidate retains read withdrawal, Pause, Stop and a c
   assert.equal(result._meta[receipt].decision.id, write._meta[decision].id)
   const stored = async () => {
     const digest = createHash('sha256')
-    for (const table of ['bs_settings', 'agent_door_state', 'agent_door_approvals', 'agent_door_calls', 'agent_door_usage',
+    for (const table of ['bs_settings', 'agent_door_state', 'agent_door_events', 'agent_door_reviews', 'agent_door_approvals', 'agent_door_calls', 'agent_door_usage',
       'agent_door_audit', 'agent_door_access_revocations', 'vane_agent_work', 'vane_sites', 'vane_movement_investigations', 'vane_security_management']) {
       const rows = await app.inspectDb.prepare('SELECT * FROM ' + table + ' ORDER BY rowid').all()
       digest.update(JSON.stringify(rows.results))
@@ -65,12 +70,18 @@ test('Populated .44 Stats candidate retains read withdrawal, Pause, Stop and a c
   await withheld(reread(), 'approval_authority_lost', 'Retained site')
   const isolate = async () => {
     const fingerprint = await stored()
+    const evidence = await ownerRead(app, '/agents/api/policy/head')
+    assert.match(evidence.head.policy_sha256, /^[a-f0-9]{64}$/)
     await app.switchBuild(join(parent, 'dist'), { isolated: true })
     assert.equal((await ownerRead(app, '/api/vane/sites'))[0].id, site_id)
     for (const path of ['/mcp', '/agents/api/pause', '/api/rer/business-settings', '/api/rer/agent-policy',
       '/api/rer/agent-access/revoke', '/agents/api/approvals/' + approvalId(read) + '/approve', '/app/action'])
       assert.equal((await app.post(path, {}, app.owner)).status, 503)
+    assert.equal((await app.request('/agents', { headers: { cookie: app.owner } })).status, 503)
+    assert.equal((await app.request('/agents/api/policy', { method: 'PUT', headers: { cookie: app.owner } })).status, 503)
     await app.switchBuild('dist')
+    await refuseRoundedDelivery(app, ring.signer)
+    assert.deepEqual(await ownerRead(app, '/agents/api/policy/head'), evidence)
     assert.equal(await stored(), fingerprint)
     assert.deepEqual(await history(), saved)
   }
@@ -89,4 +100,4 @@ test('Populated .44 Stats candidate retains read withdrawal, Pause, Stop and a c
   await isolate()
   await withheld(call(current, brief), 'unauthenticated', site_id)
   assert.deepEqual(app.egress, [])
-})
+}

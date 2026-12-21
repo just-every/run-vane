@@ -29,6 +29,29 @@ Read package-mode examples run-coaster `3cdb77f`, run-beam `9029728` and run-pie
 
 The exact published RER 0.2.17 package supplies bounded, nonblocking macOS listener ownership inspection. No local RER patches are applied.
 
+## Exact policy intake (2026-12-21T09:09:55Z)
+
+Direct parent and isolated undo build
+`6c836b954e829f3b61f17a288868ec2ac0aacd0c` retains #984 on Vane 0.1.44.
+From public Base [#986](https://github.com/runeditrun/base/commit/a4296239a5b7a8d19e17061349beafafc770cedb)
+take only `modules/agent-door/{policy-input,policy-store,page-style}.ts`
+together, following [Preserve exact policy limits](https://github.com/runeditrun/base/blob/a4296239a5b7a8d19e17061349beafafc770cedb/modules/agent-door/ADOPTING.md#preserve-exact-policy-limits).
+Compared all 100 recorded origin files before adoption, 86 at
+`1435e2eb` and 14 at `8f6d62fa`. Only the four mixed-read adaptations
+below differed from their own origins. Keep those adaptations, pairing,
+the earlier documentation and conformance baselines, rer and schema 0136.
+
+See [operator steps](docs/agents.md#save-exact-policy-limits).
+After a frozen build run `node --test tests/agent-read-authority.test.mjs tests/agent-receipts.test.mjs`.
+The pairing journey uses `tests/agent-door/policy-input.mjs` to check
+raw PUT, browser PUT bytes and independently signed delivery on populated
+local Workers. It compares policy state, events, approvals, usage and
+receipts across refusals. Set `VANE_READ_ROOT` to the clean built parent
+and `VANE_STATS_ROOT` to the clean built `8ae3ebff` tree for
+`node --test tests/agent-read-return.journey.mjs`. Each run through
+isolation preserves its own store and checks the policy receipt and
+rejection on return. Use the origin check below with Base at #986.
+
 ## Paired read authority (2026-12-21T08:41:29Z)
 
 The direct parent and isolated undo build is Vane 0.1.44 at
@@ -61,11 +84,10 @@ people adapter still applies SSO, second step, native roles and site grants.
 See [operations and limits](docs/agents.md#paired-reads-on-the-stats-candidate).
 
 After a frozen install and build, run `node --test tests/agent-read-authority.test.mjs`.
-For the two-build journey set `VANE_STATS_ROOT` to the clean, separately built Stats candidate
-tree and run `node --test tests/agent-read-return.journey.mjs`. Recheck the
+For the retained journey use both clean builds as described above. Recheck the
 copy record with the pinned package's edition CLI below. Its `--offline`
 mode checks local bytes only. To compare origins without network access,
-use the exact #984 checkout with all recorded revisions and blobs present.
+use the exact #986 checkout with all recorded revisions and blobs present.
 
 ```sh
 GIT_ALLOW_PROTOCOL=file GIT_NO_LAZY_FETCH=1 node "$BASE_CHECKOUT/edition-authoring/cli.mjs" verify-base --base "$BASE_CHECKOUT"
