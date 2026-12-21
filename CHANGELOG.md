@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.44 — 2026-12-21
+
+Stats key readers can exclude imported pageviews and count visits that reached an exact goal. The read-only query_stats tool now refuses undeclared arguments instead of silently returning broader figures.
+
+Keep rer 0.2.262, migrations through 0136 and reporting off. Refresh tools/list at /api/v1/mcp. Use imported: "off" and filters: ["goal:is:signup"]. Top-level goal is unsupported here. Do not score suspect earlier results. Recheck with Stats v1. For undo, isolate affected reads, pause agents, reconcile holds and drain requests. Switch only the Worker and assets to .43 on retained storage and authority. Keep affected MCP reads disabled on .43. See docs/agents.md.
+
 ## 0.1.43 — 2026-12-21
 
 Saved investigations show when evidence was captured and distinguish historical notes from current chart entries after corrections or retirement. Older notes without IDs stay unidentified.
