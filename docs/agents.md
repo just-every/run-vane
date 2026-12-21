@@ -198,6 +198,80 @@ The selected site, question limits and provider availability are checked
 when you ask. `add_annotation` is absent and direct requests still return
 `grant_required`.
 
+### Check signup visits by source with a Stats key
+
+Use the existing site-scoped Stats key at `POST /api/v1/mcp`. Initialize,
+refresh `tools/list` and confirm that `query_stats` advertises `imported`
+with `on` and `off`. Call `list_sites` to check the ID, origin and time zone.
+Replace `SITE` below. The last date is exclusive in that site's time zone.
+Leave owner settings, public sharing and scheduled reporting alone.
+
+Keep Business access at `/mcp`. Its `vane.stats.query` accepts a top-level
+`goal` for a separate UTC outcome with coverage and status. Follow the
+company's scope, reviews and holds there. Never substitute a Stats key for
+a paused, stopped or withdrawn Business grant.
+
+```json
+{
+  "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+  "params": {
+    "name": "query_stats",
+    "arguments": {
+      "site_id": "SITE", "from": "2026-10-01", "to": "2026-10-06",
+      "metrics": ["visits", "pageviews"], "dimension": "source",
+      "imported": "off", "filters": ["goal:is:signup"]
+    }
+  }
+}
+```
+
+1. First omit `filters` to measure all native visits. Then send the example
+   with a fresh request ID for visits that reached the exact case-sensitive
+   goal. To restrict both reads to one source, include `source:is:second.example`
+   in both filter arrays. Filters combine with AND.
+2. Check HTTP and JSON-RPC success, `result.isError === false` and the
+   site, dates, `imported: false` and filters in `result.structuredContent`.
+   Read `results.visits` and the corresponding source rows. A matching visit
+   can contain several pageviews or goal events. Never infer a conversion
+   from ordinary traffic, or treat an unavailable goal as zero.
+3. Missing or mis-cased exact goals can return `goal_not_configured`.
+   Top-level `goal`, singular `filter` and other unknown arguments return
+   `unsupported_argument`. Withhold the affected figures and derived rates
+   on errors or mismatched echoes. Retry a lost read with the same arguments
+   and a new ID. Each attempt consumes quota. Respect `Retry-After` on 429.
+
+In the synthetic Worker journey (`tests/stats-mcp.test.mjs`), the native
+read gives two visits and two pageviews. Only the visit from `second.example`
+reached `signup`. Omit `imported` or use `"on"` on the unfiltered read and
+three imported pageviews raise the total to five. Source rows still show
+two native visits. Imported pageviews have no visits to attribute.
+The returned flag shows the inclusion setting. It cannot tell you how much
+history matched. Use the same dates, segment and source on both calls.
+If the segment has been deleted, refresh the selection with the owner.
+
+**Prior results and rollback**
+
+Do not score earlier results that relied on undeclared arguments or on
+`imported: "off"`. Hold any cached figures, rates and decisions derived
+from them. The unchanged .43 Worker silently ignored top-level `goal` and
+`imported: "off"`. Each request appeared successful with five pageviews.
+Recheck affected selections through [Stats v1](#count-visits-with-an-exact-goal-in-stats-v1)
+or the corrected tool. Keep unverified results unknown.
+
+To undo, stop affected readers and return to the retained .43 build
+(`bb32fddf025ed975b83d37bc9e8245a34355d6e9`) on the same store. Keep
+reporting off. No data restore, migration, key replacement or grant change
+is needed. Use Stats v1 during rollback. To return, restore the candidate,
+refresh discovery and compare the two reads above against Stats v1 before
+resuming scoring. Recheck access and any active holds.
+
+Run the rehearsal from the built candidate with the unchanged .43 checkout
+built separately. It uses one synthetic installation across all four steps.
+
+```sh
+VANE_43_ROOT=/absolute/path/to/parent node --test tests/stats-mcp-reversal.journey.mjs
+```
+
 ### Save and read a local roll-up
 
 Use the paired `/mcp` door. Ask the company for both `vane:read` and

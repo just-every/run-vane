@@ -28,14 +28,18 @@ async function busyDay(t) {
 
 test('DASH-009 continuation binds exact selection and principal, changes require a fresh scan', async t => {
   const { app, company, analyst, sponsor, other, site, site_id, grant, ids, create, query, start, form, optIn, client, goal, rights } = await busyDay(t)
-  // Select the intended agent before a second random ID can sort ahead of it in Team.
+  // Select the intended agent before other agents appear in Team.
   const selected = await form()
   const schema = (await analyst.rpc('tools/list')).tools.find(tool => tool.name === list).inputSchema
   assert.equal(schema.properties.limit.maximum, 100)
   assert.equal(schema.properties.cursor.type, 'string')
-  const sibling = await company.as('manager@example.test').connect({ scope })
+  const sibling = sub => company.as('manager@example.test').connect({
+    scope, act: { sub, name: 'Sibling', specialist: 'analytics analyst' },
+  })
+  const earlier = await sibling('aaa-sibling')
+  const later = await sibling('zzz-sibling')
   const owner = await company.connect({ scope })
-  for (const client of [sibling, owner]) assert.ok((await create(from, client)).annotation_id)
+  for (const client of [earlier, later, owner]) assert.ok((await create(from, client)).annotation_id)
   assert.ok((await create(to)).annotation_id)
   const first = await analyst.call(list, query)
   const next = { ...query, cursor: first.next_cursor }
@@ -46,7 +50,7 @@ test('DASH-009 continuation binds exact selection and principal, changes require
   assert.ok(!next.cursor.includes(site_id) && !next.cursor.includes(ids[1]))
   const expired = async (args, client = analyst) =>
     withheld(client.exchange('tools/call', { name: list, arguments: args }), 'annotation_conflict', text, ...ids)
-  for (const client of [sibling, owner, await sponsor.connect({ scope, consent: key() }),
+  for (const client of [earlier, later, owner, await sponsor.connect({ scope, consent: key() }),
     await sponsor.connect({ scope, client_id: 'other-client' })]) await expired(next, client)
   for (const extra of [{ from: '2026-02-28' }, { to: '2026-03-03' }, { limit: 1 }, { cursor: 'invalid' },
     { cursor: next.cursor + '.extra' }, { cursor: (next.cursor[0] === 'A' ? 'B' : 'A') + next.cursor.slice(1) }])
@@ -77,6 +81,9 @@ test('DASH-009 continuation binds exact selection and principal, changes require
   await expired(beforeDelete)
   assert.deepEqual((await analyst.call(list, query)).annotations.map(n => n.annotation_id), ids.slice(1, 3))
   const stale = await analyst.call(list, wider)
+  const team = await (await app.request('/app?section=team', { headers: { cookie: app.owner } })).text()
+  const agents = [...team.matchAll(/name="agent" value="([^"]+)"/g)].map(match => match[1])
+  assert.deepEqual(agents, ['aaa-sibling', selected.agent, 'zzz-sibling'])
   assert.equal(await optIn(), selected.agent)
   assert.ok((await rights()).delegation_revision)
   assert.ok((await client.call(goalSave, goal((await rights()).delegation_revision))).proposal_id)

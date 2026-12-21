@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { statsFixture } from './stats-mcp-fixture.mjs'
+
+test('API-004 Stats key distinguishes ordinary traffic, exact goal visits and imported history', async t => {
+ const { app, other, undo, request, rpc, range, query, read, refuse, rest } = await statsFixture(t)
+ const { tools } = await rpc('tools/list', {})
+ const schema = tools.find(tool => tool.name === 'query_stats').inputSchema
+ assert.equal(schema.additionalProperties, false)
+ assert.equal(Object.hasOwn(schema.properties, 'goal'), false)
+ assert.deepEqual(schema.properties.imported.enum, ['on', 'off'])
+ assert.match(schema.properties.filters.items.description, /goal:is:signup/)
+
+ const sources = report => report.breakdown.map(row => [row.value, row.visits, row.pageviews]).sort()
+ const ordinary = await read({})
+ assert.equal(ordinary.imported, true)
+ assert.deepEqual(ordinary.results, { visits: 2, pageviews: 5 })
+ assert.deepEqual(sources(ordinary), [['first.example', 1, 1], ['second.example', 1, 1]])
+ const native = await read({ imported: 'off' })
+ assert.equal(native.imported, false)
+ assert.deepEqual(native.results, { visits: 2, pageviews: 2 })
+ assert.deepEqual(sources(native), sources(ordinary))
+ assert.deepEqual(await read({ imported: 'on' }), ordinary)
+ const pages = async imported => (await read({ imported, dimension: 'page' })).breakdown.map(row => [row.value, row.pageviews]).sort()
+ assert.deepEqual(await pages('on'), [['/', 4], ['/thanks', 1]])
+ assert.deepEqual(await pages('off'), [['/', 1], ['/thanks', 1]])
+ const comparison = { from: '2026-10-05', compare: 'custom', compare_from: '2026-10-01', compare_to: '2026-10-02' }
+ assert.equal((await read(comparison)).previous.pageviews, 3)
+ assert.equal((await read({ ...comparison, imported: 'off' })).previous.pageviews, 0)
+
+ const exact = { imported: 'off', filters: ['goal:is:signup'] }
+ const converted = await read(exact)
+ assert.deepEqual(converted.filters, exact.filters)
+ assert.deepEqual(converted.results, { visits: 1, pageviews: 1 })
+ assert.deepEqual(sources(converted), [['second.example', 1, 1]])
+ assert.deepEqual(await rest({ ...range, ...exact }), converted)
+ assert.deepEqual(await rest({ ...range, imported: 'off' }), native)
+ const first = await read({ ...exact, filters: [...exact.filters, 'source:is:first.example'] })
+ assert.equal(first.results.visits, 0)
+ await app.clock(Date.parse('2026-10-05T12:00:30Z'))
+ await refuse({ site_id: other, goal: 'signup' }, 'forbidden')
+ await refuse({ filters: ['goal:is:Signup'] }, 'goal_not_configured')
+ await refuse({ site_id: other, filters: ['goal:is:Signup'] }, 'forbidden')
+ for (const args of [{ goal: 'signup' }, { ...exact, goal: 'missing' }, { filter: 'goal:is:signup' },
+  { source: 'first.example' }, { constructor: true }, { ['__proto__']: {} }]) await refuse(args, 'unsupported_argument')
+ for (const args of [{ compare_from: '2026-02-30' }, { imported: false }, { imported: 'no' }, { imported: '' }, { filters: 'goal:is:signup' },
+  { filters: [null] }, { metrics: 'visits' }, { metrics: ['visits,pageviews'] }, { dimension: ['source'] }])
+  await refuse(args, 'invalid_arguments')
+
+ // Simulate losing a read response. A retry still consumes quota, and changes no traffic.
+ await app.clock(Date.parse('2026-10-05T12:01Z'))
+ await query(exact)
+ assert.deepEqual(await read(exact), converted)
+ assert.deepEqual(await read({}), ordinary)
+ for (let i = 3; i < 30; i++) await refuse({ goal: 'signup' }, 'unsupported_argument')
+ const limited = await request('tools/call', { name: 'query_stats', arguments: range })
+ assert.equal(limited.status, 429)
+ assert.ok(Number(limited.headers.get('retry-after')) > 0)
+ await app.clock(Date.parse('2026-10-05T12:02Z'))
+ assert.equal((await undo()).complete, true)
+ assert.deepEqual((await read({})).results, native.results)
+ assert.deepEqual(await read(exact), converted)
+ const page = await (await app.request('/app?section=api', { headers: { cookie: app.owner } })).text()
+ const id = page.match(/value="apikey.revoke"><input type="hidden" name="id" value="([^"]+)"/)[1]
+ assert.equal((await app.form({ operation: 'apikey.revoke', id }, app.owner)).status, 303)
+ assert.equal((await request('tools/call', { name: 'query_stats', arguments: range })).status, 401)
+ assert.deepEqual(app.egress, [])
+})
+
+test('API-004 keeps Stats presets, comparisons, saved segments and the full metric and dimension lists', async t => {
+ const { app, site_id, rpc, read, refuse, rest } = await statsFixture(t)
+ const tools = (await rpc('tools/list')).tools
+ const { properties } = tools.find(tool => tool.name === 'query_stats').inputSchema
+ const spec = await (await app.request('/api/v1/openapi.json')).json()
+ const options = spec.paths['/api/v1/stats'].get.parameters
+ for (const field of ['period', 'compare', 'dimension', 'imported']) {
+  assert.deepEqual(properties[field].enum, options.find(p => p.name === field).schema.enum)
+ }
+ const metrics = ['visitors', 'visits', 'pageviews', 'bounce_rate', 'visit_duration', 'views_per_visit', 'conversion_rate']
+ assert.deepEqual(properties.metrics.items.enum, metrics)
+ const saved = await app.form({ operation: 'segment.save', siteId: site_id, name: 'Converted', filters: 'goal:is:signup' }, app.owner)
+ assert.equal(saved.status, 303)
+ const segment = new URL(saved.headers.get('location'), app.origin).searchParams.get('segment')
+ assert.ok(segment)
+ const args = { site_id, period: '7d', segment, metrics, filters: ['source:is:second.example'], dimension: 'channel', imported: 'off' }
+ // Exercise the preset without the explicit dates used in the other journey.
+ for (const compare of ['year', 'previous']) {
+  const selection = { ...args, compare }
+  const answer = await read({ ...selection, from: undefined, to: undefined })
+  assert.deepEqual(answer, await rest(selection))
+  assert.equal(answer.results.visits, 1)
+  assert.equal(answer.compare.mode, compare)
+ }
+ assert.equal((await app.form({ operation: 'segment.delete', id: segment }, app.owner)).status, 303)
+ await refuse({ segment }, 'segment')
+ assert.deepEqual(app.egress, [])
+})

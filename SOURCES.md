@@ -29,6 +29,20 @@ Read package-mode examples run-coaster `3cdb77f`, run-beam `9029728` and run-pie
 
 The exact published RER 0.2.17 package supplies bounded, nonblocking macOS listener ownership inspection. No local RER patches are applied.
 
+## Scoped Stats reads (2026-12-21T07:38:44Z)
+
+The candidate starts at `bb32fddf025ed975b83d37bc9e8245a34355d6e9` (.43).
+It takes the Stats MCP adapter from `57401ef7ac22c3d78b6f1382c381556681ea348d`.
+Both revisions have parent `9b4c23c2216e0d4d76b567a0836ff7eb8fe7d2b7`.
+The topic's note-pages test could delegate to the first agent in Team
+instead of the intended one. The .43 fixture selects the agent first.
+`tests/note-pages.test.mjs` now checks with siblings sorted on both sides.
+
+See the [manager guide](docs/agents.md#check-signup-visits-by-source-with-a-stats-key),
+`tests/stats-mcp.test.mjs` and `tests/stats-mcp-reversal.journey.mjs` for
+the built Worker calls, REST and paired checks, and retained .43 rollback
+and return. The candidate keeps rer 0.2.262 and migrations through 0136.
+
 ## Saved investigation evidence (2026-12-21T06:19:36Z)
 
 Vane 0.1.43 starts at `9b4c23c2216e0d4d76b567a0836ff7eb8fe7d2b7`.

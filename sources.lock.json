@@ -243,7 +243,7 @@
       "executable": false
     },
     "docs/agents.md": {
-      "sha256": "deee0da538aac0aacabd040555e70a5c2df9a2c7567dd4be74d905097eae79c0",
+      "sha256": "e88a496d068598c5ad23dad74699bb47b42892506466247546dbb4b2ac11e206",
       "executable": false
     },
     "docs/approvals.md": {
@@ -1199,7 +1199,7 @@
       "executable": false
     },
     "README.md": {
-      "sha256": "8445c4a93a3f948f750a5acfa751a8912bca9a242a0aff57a40021f415f80818",
+      "sha256": "46d1e7345cd20db389f1daa919e84e6c259c654f9d270ff332220ec7df60e4ed",
       "executable": false
     },
     "RELEASE.json": {
@@ -1455,7 +1455,7 @@
       "executable": false
     },
     "SOURCES.md": {
-      "sha256": "b74280d731615979ef6382db3a4e73bede4fc116754b275681e47385c2c6ff25",
+      "sha256": "3a34b78239254616a4905306407b4e9879f476c4c02c7fbc39ce77ed3789d5ca",
       "executable": false
     },
     "src/auth.server.ts": {
@@ -4475,7 +4475,7 @@
       "executable": false
     },
     "src/vane/mcp.ts": {
-      "sha256": "53e49acdbe7ab725b7399dd0b298879a86ae9be7b8817bcd6199febcf479db07",
+      "sha256": "5e44bc311fed42e897fd00f1fa905cbfe7d88b92466dd460b67049cb29c080f0",
       "executable": false
     },
     "src/vane/methodology.ts": {
@@ -5563,7 +5563,7 @@
       "executable": false
     },
     "tests/note-pages.test.mjs": {
-      "sha256": "d96439c91c57dc211bf89b74d08428dbb5f0af52443af82236eee53011ebe80b",
+      "sha256": "191e176d7f719b48fff614db6b4031013eb79a265f826cf1c7bdbe31aa07d820",
       "executable": false
     },
     "tests/owner-mail-proof.mjs": {
@@ -5664,6 +5664,18 @@
     },
     "tests/stats-goals.test.mjs": {
       "sha256": "d7e670f3368200d522addbef74490ee00cd6fe59908aab229b54baaf89454b68",
+      "executable": false
+    },
+    "tests/stats-mcp-fixture.mjs": {
+      "sha256": "bd33b09dabea44581c874ce5b3d008110c5ca431408fdbe6a43424ebc1c13f32",
+      "executable": false
+    },
+    "tests/stats-mcp-reversal.journey.mjs": {
+      "sha256": "7f6af56b4f061b4ea19990b81bbf6985db9ac4a49f14f44e8d0107ba4743275b",
+      "executable": false
+    },
+    "tests/stats-mcp.test.mjs": {
+      "sha256": "b043ffe4515ce23f11fe33de4a3798961e2f624aedc534ff644f78c6cb9d2d8c",
       "executable": false
     },
     "tests/tracking-agent.test.mjs": {
