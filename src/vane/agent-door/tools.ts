@@ -15,7 +15,7 @@ import { inScope, insist, sites, statement, VaneError } from '../core'
 import { BREAKDOWNS, METRICS, statsV1 } from '../stats-api'
 import { PERIODS } from '../periods'
 import { doorActor } from './people'
-import { growthBrief } from '../agent/growth'
+import { growthBrief, hasGrowthBrief } from '../agent/growth'
 import { agentSite } from '../agent/drafts'
 import { queryPurchaseValue } from './purchase-value'
 import { queryFunnel } from './funnel'
@@ -132,14 +132,15 @@ export function vaneTools(env: Bindings, recheck: Recheck): ToolDefinition[] {
       run: async (args, ctx) => ({ result: await native(async () => growthBrief(env, await doorActor(env, ctx.person), { siteId: args.site_id, to: args.to }, true)) }) },
     // AGENT-006 through the door: the owner's own weekly brief, produced as the owner's Settings and the weekly job produce it.
     { ...common, readOnly: false, name: 'vane.growth.brief', title: 'Read the weekly growth brief',
+      readsExisting: (args, ctx) => native(async () => hasGrowthBrief(env, await doorActor(env, ctx.person), String(args.site_id), args.to)),
       description: 'The growth brief the owner reads in Settings for one site: up to five supported opportunities (entry and exit pages, campaigns, slow pages, funnels, search), each with its figures and report link, or the shortfall of evidence. It covers the seven ended local days before `to` (default: today). The first call for a week saves that brief with a local change draft per opportunity for the owner to review; later calls return the saved one. Nothing is sent and nothing on the site changes. The sponsor must be the owner.',
       inputSchema: object({ site_id: { type: 'string', minLength: 1, maxLength: 100 }, to: date }, ['site_id']),
       clauses: ['AGENT-006', 'API-004'],
       summary: async (args, ctx) => {
         const value = await native(async () => agentSite(env, await doorActor(env, ctx.person), String(args.site_id)))
-        return { target: { id: value.id, name: value.name }, items: ['Save this week\'s growth brief and a local change draft per opportunity', `Week ending ${typeof args.to === 'string' ? args.to : 'today'}`] }
+        return { target: { id: value.id, name: value.name }, items: [ctx.idempotencyKey === null ? 'Read the existing weekly brief' : 'Save this week\'s growth brief and a local change draft per opportunity', `Week ending ${typeof args.to === 'string' ? args.to : 'today'}`] }
       },
       classify: async (args, ctx) => { await native(async () => agentSite(env, await doorActor(env, ctx.person), String(args.site_id))); return [{ class: 'standard', facts: { measure: 1 } }] },
-      run: async (args, ctx) => ({ result: await native(async () => growthBrief(env, await doorActor(env, ctx.person), { siteId: args.site_id, ...(typeof args.to === 'string' ? { to: args.to } : {}) }, false, agentWrite(ctx))) }) },
+      run: async (args, ctx) => ({ result: await native(async () => growthBrief(env, await doorActor(env, ctx.person), { siteId: args.site_id, ...(typeof args.to === 'string' ? { to: args.to } : {}) }, false, agentWrite(ctx), ctx.idempotencyKey === null)) }) },
   ]
 }

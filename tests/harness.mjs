@@ -5,7 +5,7 @@ import { createRequire } from 'node:module'
 import { randomBytes } from 'node:crypto'
 import assert from 'node:assert/strict'
 const require=createRequire(import.meta.url),{unstable_splitSqlQuery:split}=require('wrangler')
-export async function installation({initialRoot='.',setup=true,vars:extra={},origin='http://127.0.0.1:8787',meter=false}={}) {
+export async function installation({initialRoot='.',setup=true,vars:extra={},origin='http://127.0.0.1:8787',meter=false,afterAudit}={}) {
  const build=async dist=>{
   const root=resolve(dist,'server'),config=JSON.parse(await readFile(join(root,'wrangler.json'),'utf8'))
   const paths=await readdir(root,{recursive:true})
@@ -17,19 +17,26 @@ export async function installation({initialRoot='.',setup=true,vars:extra={},ori
  const application={name:'app',...await build(resolve(initialRoot,'dist'))}
  const {modules,modulesRoot:root}=application
  // Optional observation of real D1 results for the hosting measurement; no data or answers are replaced.
- if(meter)modules.unshift({type:'ESModule',path:join(root,'hosting-meter.mjs'),contents:`
+ if(afterAudit)application.serviceBindings={AUDIT_OBSERVER:async()=>{await afterAudit();return new Response(null)}}
+ if(meter||afterAudit)modules.unshift({type:'ESModule',path:join(root,'hosting-meter.mjs'),contents:`
  import app from './index.js'; export * from './index.js';
  let usage={requests:0,rowsRead:0,rowsWritten:0,elapsedMs:0};
  const record=result=>{usage.rowsRead+=result.meta?.rows_read??0;usage.rowsWritten+=result.meta?.rows_written??0;return result};
  export default {...app,async fetch(request,env,ctx){
   if(new URL(request.url).pathname==='/__test/hosting-usage'){const result={...usage};if(request.method==='POST')usage={requests:0,rowsRead:0,rowsWritten:0,elapsedMs:0};return Response.json(result)}
-  const originals=new WeakMap(),wrap=statement=>{const wrapped={
-   bind:(...args)=>wrap(statement.bind(...args)),
-   all:async(...args)=>record(await statement.all(...args)),run:async(...args)=>record(await statement.run(...args)),
+  const originals=new WeakMap(),wrap=(statement,sql)=>{const wrapped={
+   bind:(...args)=>wrap(statement.bind(...args),sql),
+   all:async(...args)=>record(await statement.all(...args)),run:async(...args)=>{
+    const result=record(await statement.run(...args))
+    // Synchronize with the network edge only after D1 persisted the audit.
+    if(env.AUDIT_OBSERVER&&sql.startsWith('INSERT INTO agent_door_audit(')&&sql.includes('ON CONFLICT(id)'))
+     await env.AUDIT_OBSERVER.fetch('https://audit.invalid/')
+    return result
+   },
    first:async column=>{const result=record(await statement.all()),row=result.results[0];return row?(column===undefined?row:row[column]):null},
    raw:(...args)=>statement.raw(...args)
   };originals.set(wrapped,statement);return wrapped};
-  const db={prepare:sql=>wrap(env.DB.prepare(sql)),batch:async statements=>(await env.DB.batch(statements.map(s=>originals.get(s)??s))).map(record)};
+  const db={prepare:sql=>wrap(env.DB.prepare(sql),sql),batch:async statements=>(await env.DB.batch(statements.map(s=>originals.get(s)??s))).map(record)};
   const start=performance.now();usage.requests++;try{return await app.fetch(request,{...env,DB:db},ctx)}finally{usage.elapsedMs+=performance.now()-start}
  }};`})
  const vars={AUTH_LOCAL:'true',AUTH_ORIGIN:origin,OWNER_EMAIL:'owner@example.test',SESSION_SECRET:randomBytes(32).toString('hex'),SETUP_TOKEN:randomBytes(32).toString('hex'),RER_DEV_KEY:randomBytes(32).toString('hex'),MAIL_PROVIDER:'resend',MAIL_API_KEY:'test-only-network-edge',MAIL_FROM:'auth@localhost.test',...extra}
@@ -40,7 +47,8 @@ export async function installation({initialRoot='.',setup=true,vars:extra={},ori
  Object.assign(application,{outboundService:mailEdge,bindings:vars,d1Databases:{DB:'test-vane'}})
  // Reload only the built application. Keep D1, bindings, network boundary and native sessions.
  const edge={isolated:false}
- const restart=async()=>{
+ const restart=async({installationId}={})=>{
+  if(installationId)vars.RER_OWNER_CLAIM_INSTALLATION_ID=installationId
   await worker.restart()
   db=await mf.getD1Database('DB','app')
  }

@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { installation, browse } from './vane-helpers.mjs'
 import { businessRing, companyAgent } from './agent-door/business.mjs'
+import { decide } from './agent-door/decisions.mjs'
 import { autonomousPolicy } from '../src/modules/agent-door/conformance/crypto.mjs'
 
 const origin='https://fern.example', day=86400000, start=Date.parse('2026-03-02T12:00Z')
@@ -359,4 +360,29 @@ test('Removing the last agency site withdraws discovery and calls until a site r
  await assign(clientId)
  assert.deepEqual((await agent.list()).names,reads)
  assert.deepEqual((await agent('vane.sites.list',{})).sites.map(s=>s.id),[siteId])
+})
+
+test('A verified fix is read again under both credentials without a second verification write', async t => {
+ const {a,site_id,call,capture,load}=await setup(t)
+ const applied=await call(repair,{site_id,run_id:(await capture()).run_id,...key()},both)
+ assert.equal(applied.state,'applied')
+ await load(applied.at+1000,true)
+ const name='vane.tracking.verify',args={site_id,fix_id:applied.fix_id,...key()}
+ const done=await call(name,args,both)
+ assert.equal(done.state,'verified')
+ assert.ok(done.annotationId)
+ const before=a.egress.length
+ const policy=autonomousPolicy()
+ policy.rules.push({id:'inspect',class:'standard',do:'approval',approver:['role:owner'],wait:'PT1H'})
+ await call.policy(policy)
+ const claims={...both,jti:crypto.randomUUID(),exp:Math.floor(Date.now()/1000)+300}
+ const lookup={...args,...key()}
+ const held=await call(name,lookup,claims)
+ assert.ok(held.pending)
+ assert.equal((await decide(a,held.pending)).state,'executed')
+ assert.deepEqual(await call(name,lookup,both),{state:'verified',at:done.at})
+ await call.retire(claims)
+ assert.equal((await call(name,lookup,both)).error,'approval_authority_lost')
+ assert.equal(a.egress.length,before)
+ assert.equal(await a.inspectDb.prepare('SELECT count(*) n FROM vane_annotations WHERE id=?').bind(done.annotationId).first('n'),1)
 })

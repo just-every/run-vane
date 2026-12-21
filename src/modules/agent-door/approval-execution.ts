@@ -23,7 +23,7 @@ export async function executeApproval(rt: Runtime, id: string, saved: SavedAppro
   const row = newAudit(rt, saved.principal, saved.tool, saved.door, null)
   row.decision_id = saved.decision_id
   row.operation_id = saved.principal.operationId ?? saved.decision_id
-  row.idempotency_key = saved.key
+  row.idempotency_key = saved.key ?? saved.claimKey ?? null
   if (saved.tool === 'resources/read') row.resource = String(saved.args.uri)
   else row.resource = saved.summary.nativeTarget ?? null
   let result = { ...saved.result }, locked = false, effects: Effect[] = [], evidence = saved.evidence
@@ -32,7 +32,8 @@ export async function executeApproval(rt: Runtime, id: string, saved: SavedAppro
   const approvers: Array<{ id: string; name: string }> = []
   try {
     let principal = await livePrincipal(rt, savedPrincipal({ ...saved.principal, operationId: saved.principal.operationId ?? saved.decision_id, idempotencyKey: saved.key }, saved.door)), state = await policyState(rt)
-    const tool = savedTool(rt, saved.tool, saved.args), scopes = principal?.scopes ?? []
+    const definition = savedTool(rt, saved.tool, saved.args), scopes = principal?.scopes ?? []
+    const tool = definition?.readsExisting && saved.key === null ? { ...definition, readOnly: true } : definition
     if (tool?.authority === 'none') row.authority = 'none'
     const refusal = policyRefusal(rt, state, tool?.classes)
     if (saved.principal.consent && state.revoked.consents.includes(saved.principal.consent)) result = { ...result, outcome: 'refused', code: 'consent_revoked' }
@@ -142,7 +143,7 @@ export async function executeApproval(rt: Runtime, id: string, saved: SavedAppro
   // Keep the recorded outcome durable before attempting the final audit write.
   await rt.options.db.batch([
     rt.options.db.prepare(`UPDATE agent_door_approvals SET state=?,result=${stored.sql} WHERE id=? AND state='executing' AND json_extract(saved,'$.tombstone') IS NULL`).bind(state, stored.value, id),
-    ...(saved.key === null ? [] : [rt.options.db.prepare(`UPDATE agent_door_calls SET state=?,outcome=${stored.sql},expires_at=coalesce(expires_at,?) WHERE agent=? AND key=? AND decision_id=?`)
+    ...((saved.claimKey ?? saved.key) === null ? [] : [rt.options.db.prepare(`UPDATE agent_door_calls SET state=?,outcome=${stored.sql},expires_at=coalesce(expires_at,?) WHERE agent=? AND key=? AND decision_id=?`)
       .bind(uncertain ? 'uncertain' : result.outcome, stored.value, rt.now() + REPLAY_WINDOW_MS, saved.principal.agent.id, saved.claimKey ?? saved.key, saved.decision_id)]),
   ])
   if (row.outcome === 'running') row.outcome = result.outcome

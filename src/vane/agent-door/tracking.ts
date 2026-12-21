@@ -47,7 +47,11 @@ async function trackingFence(env:Env,ctx:ToolContext,actor:Actor,value:Site,rech
       AND NOT EXISTS(SELECT 1 FROM json_each(g.site_ids) WHERE value=?)))))
    THEN 1 ELSE 0 END`,...params,actor.id,actor.role,siteId)
  }
- return {check:fence,write:agentWrite(ctx)}
+ const beforeFetch=ctx.confirmRead && (async()=>{
+  await fence()
+  await ctx.confirmRead!()
+ })
+ return {check:fence,write:agentWrite(ctx),beforeFetch}
 }
 
 export function trackingTools(env:Env,recheck:Recheck,native:<T>(fn:()=>Promise<T>)=>Promise<T>):ToolDefinition[] {
@@ -125,15 +129,19 @@ export function trackingTools(env:Env,recheck:Recheck,native:<T>(fn:()=>Promise<
   })
  },{
   ...base,name:'vane.tracking.verify',title:'Verify a tracking repair',
+  readsExisting:async(args,ctx)=>native(async()=>{
+   const {value}=await access(env,ctx,args)
+   return !!await statement(env,'SELECT 1 FROM vane_instrumentation_fixes WHERE site_id=? AND id=? AND verified_at IS NOT NULL',value.id,args.fix_id).first()
+  }),
   description:'With vane:read and vane:repair recheck deployed pages and fresh accepted payloads on a new load. Save a verification annotation once. Retry missing evidence with a new idempotency_key.',
   inputSchema:input(['fix_id'],{fix_id:id}),
   summary:async(args,ctx)=>native(async()=>{
    const {value}=await access(env,ctx,args)
-   return {target:{id:value.id,name:value.name},items:['Verify repair '+args.fix_id+' and annotate confirmed recovery']}
+   return {target:{id:value.id,name:value.name},items:[ctx.idempotencyKey===null?'Read verified repair '+args.fix_id:'Verify repair '+args.fix_id+' and annotate confirmed recovery']}
   }),
   run:async(args,ctx)=>native(async()=>{
    const {actor,value}=await access(env,ctx,args)
-   return {result:await verifyInstrumentationFix(env,actor,{siteId:value.id,fixId:args.fix_id},await trackingFence(env,ctx,actor,value,recheck))}
+   return {result:await verifyInstrumentationFix(env,actor,{siteId:value.id,fixId:args.fix_id},{...await trackingFence(env,ctx,actor,value,recheck),readExisting:ctx.idempotencyKey===null})}
   })
  }]
 }
