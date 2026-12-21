@@ -43,6 +43,9 @@
 .docs-table th, .docs-table td { padding: 11px 14px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 .docs-table th { background: #f6f8fc; color: var(--ink); font-weight: 650; }
 .docs-table tr:last-child td { border-bottom: 0; }
+/* Keep MCP names intact in the company tool reference. */
+#company-agents + p + .docs-table td:first-child code { white-space: nowrap; }
+#company-agents + p + .docs-table td:nth-child(2) { min-width: 13em; }
 .docs-pager { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 28px; }
 .docs-pager a { display: grid; gap: 4px; padding: 18px 22px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--ink); text-decoration: none; font-weight: 600; }
 .docs-pager a:hover { box-shadow: var(--chip-shadow); }
