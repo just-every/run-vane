@@ -3,8 +3,10 @@
 An owner can let one company agent maintain conversion definitions on one
 site. Choose goals, funnels or both. The sponsor keeps their existing role.
 A site grant alone still leaves an analyst or admin, including a site admin,
-needing the current owner's approval for each paired save. An owner sponsor
-can already save under company policy. Native proposals still go to the owner.
+needing the current owner's approval for paired goal creation, replacement
+and funnel saves. An owner sponsor can already make those changes under
+company policy. Paired goal retirement requires separate delegation.
+Native proposals still go to the owner.
 
 ## Set up one agent
 
@@ -15,7 +17,9 @@ can already save under company policy. Native proposals still go to the owner.
 2. As owner, open **Team** and expand **Delegate** beside that person. Match
    the agent ID with the company's records. Check the exact origin. Choose
    one site and tick **Create and replace goals**, **Create, replace and
-   retire funnels**, or both. Select **Delegate selected changes**.
+   retire funnels**, or both. To let the agent retire a goal as well,
+   tick **Also retire goals** alongside **Create and replace goals**.
+   Select **Delegate selected changes**.
 3. Check the existing Business policy with the company. These saves still
    use the **live** class. A company can keep owner approval for live work
    generally and use a more specific rule for seed `vane` and this agent ID.
@@ -81,9 +85,73 @@ the goal because one visited the confirmation page before the second step.
 Inspect again before correcting one name with `replace`. Current funnel
 steps apply to retained activity. To retire a funnel send its name and
 `mode: "retire"` with a fresh target and omit steps and unit. To undo, save
-the previous definition against the latest version. Use native owner review
-to remove a goal. See [campaign goals](campaign-goals.md) and
+the previous definition against the latest version. For goal retirement
+follow the separate steps below. See [campaign goals](campaign-goals.md) and
 [signup funnels](signup-funnels.md) for validation and decision checks.
+
+## Free a goal slot after a campaign
+
+Only the owner enables retirement in Team. Existing grants, including
+both goals and funnels together, leave it off. To opt in, reconcile pending
+work, end the old delegation and select the required permissions again.
+Funnel authority stays independent. The owner's Settings and Approvals
+route remains available. An owner sponsor, a live approval or an old
+`goals` right alone cannot authorize paired retirement.
+
+Request `vane:read vane:goals vane:manage` at the paired resource. Check
+`tools/list` for `retire` on `vane.goals.save`. Treat missing or false
+`retire_goals` as disabled. Suppose all 50 page and scroll slots are full
+and the brief names the first revision of a finished campaign on the
+selected origin. Check the rule before freeing its slot.
+
+```js
+const site = { site_id }
+const auth = await call("vane.management.inspect", site)
+const view = await call("vane.goals.list", site)
+const prior = view.goals.find(g => g.goal === "spring")
+if (!auth.goals || !auth.retire_goals || !auth.delegation_revision ||
+    view.goals.some(g => g.goal === "summer") ||
+    auth.site_id !== site_id || view.site_id !== site_id ||
+    auth.origin !== expectedOrigin || view.origin !== expectedOrigin ||
+    prior?.revision !== 1 || prior.rule.kind !== "page" ||
+    prior.rule.path !== "/spring/done") throw Error("Check campaign and authority")
+const request = { site_id, origin: view.origin, site_version: view.site_version,
+  mode: "retire", goal: prior.goal, delegation_revision: auth.delegation_revision,
+  idempotency_key: crypto.randomUUID() }
+const ended = await call("vane.goals.save", request)
+const refreshed = await call("vane.goals.list", site)
+if (ended.rule !== null || refreshed.site_id !== site_id ||
+    refreshed.origin !== expectedOrigin || refreshed.site_version !== ended.site_version ||
+    refreshed.goals.some(g => ["spring", "summer"].includes(g.goal)))
+  throw Error("Reconcile settings")
+const next = await call("vane.management.inspect", site)
+if (!next.goals || next.site_id !== site_id || next.origin !== expectedOrigin ||
+    next.delegation_revision !== auth.delegation_revision) throw Error("Recheck grant")
+const replacement = await call("vane.goals.save", { ...request,
+  site_version: refreshed.site_version, mode: "create", goal: "summer",
+  rule: { kind: "page", path: "/summer/done" }, idempotency_key: crypto.randomUUID() })
+const spring = await call("vane.stats.query", { site_id, goal: "spring",
+  from: "2026-03-01", to: "2026-04-01" })
+```
+
+Omit the rule for retirement. A funnel step or experiment using the goal
+blocks the change. Check with the owner and handle dependencies separately
+under their own authority. Never cascade. Each save has its own live
+decision, receipt and effective time. On a hold or refusal stop and
+reconcile before continuing. Check the proposal in Approvals and
+`agent.goal.retire` in Audit. Retry lost replies exactly as described below.
+
+Page and scroll goals share 50 active slots. Custom goals have their own limit of
+30. Retirement stops future matches and leaves retained results in place.
+For a dated rule, check UTC `definition.revision`, `since`, `until` and
+`coverage.counted`. The current revision is null while retired. A gap has
+no figure. Recreating the same name starts another revision, even with the
+same rule. A spanning window measures the latest overlapping revision only.
+Ordinary Stats filters still use site-local dates and the stored goal name.
+Prefer distinct names for separate campaigns. Undated transferred rules
+cannot establish a historical interval. To reverse a retirement, inspect
+again and create the prior rule with a free slot and fresh key. Use owner
+Settings for import-specific fields. This cannot backfill the gap.
 
 ## End delegation and reconcile work
 
@@ -111,7 +179,13 @@ or [funnel](signup-funnels.md#verify-and-recover-a-decision) procedure,
 including the delegation revision in the arguments. Preserve the original
 argument order. Decision summaries omit the site, paths and names.
 
-## Upgrade, reverse to 0.1.40 and return
+## Return to a prior build
+
+For the combined retirement and capacity change, follow the
+[isolated 0.1.44 procedure](goal-capacity.md#reverse-and-return).
+Keep all older writers blocked, including native settings forms.
+
+### Upgrade, reverse to 0.1.40 and return
 
 Keep rer 0.2.262 paired. Drain requests and retries and reconcile reviews
 and pending decisions. Pause affected agents. Back up and apply

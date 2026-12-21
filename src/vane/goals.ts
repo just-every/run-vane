@@ -1,3 +1,7 @@
+// A 1,000-page collection batch can also match 30 recovered custom goals.
+// See docs/goal-capacity.md for the measured cost of 80,000 goal writes.
+export const PAGE_SCROLL_LIMIT = 50
+
 // CONV-001: a goal path is exact (/thanks) or a wildcard pattern with Plausible's meaning, so imported
 // Plausible goals (IMPORT-008) behave identically: * matches within one path segment and ** across /.
 // /thanks/* matches /thanks/pro but not /thanks/pro/annual; /thanks** matches /thanks and everything below it.

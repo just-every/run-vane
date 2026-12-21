@@ -13,12 +13,12 @@ export async function goalSettings(env: Env, value: Site) {
   return { site_id: value.id, origin: value.origin, site_version: value.version, time_zone: config.timeZone ?? 'UTC', goals }
 }
 
-// Replace one named rule, even across kinds. Never accept a settings document
+// Change one named rule, even across kinds. Never accept a settings document
 // or replay an older proposal over more recent instrumentation.
 export function goalChange(value: Site, input: Record<string, unknown>) {
   insist(value.version === input.site_version && value.origin === input.origin,
     'goal_conflict', 'Check the site origin and current version.', 409)
-  const goal = String(input.goal), rule = input.rule as Rule
+  const goal = String(input.goal), rule = input.rule as Rule | undefined
   insist(goal !== '__proto__' && goal.trim() === goal, 'goals', 'Use an exact native goal name.')
   const before = goalRule(value.config, goal)
   insist((input.mode === 'create') === !before, 'goal_conflict', 'Check the exact goal name and create or replace mode.', 409)
@@ -26,6 +26,16 @@ export function goalChange(value: Site, input: Record<string, unknown>) {
   delete goals[goal]
   delete scrollGoals[goal]
   delete customGoals[goal]
+  if (input.mode === 'retire') {
+    insist(rule === undefined && before, 'goals', 'Retire an existing goal by name only.')
+    const config: Config = { ...value.config, goals, scrollGoals, customGoals }
+    if (!value.config.scrollGoals) delete config.scrollGoals
+    if (!Object.keys(customGoals).length) delete config.customGoals
+    // Native validation rejects dangling funnel steps and experiments.
+    proposedSite({ name: value.name, origin: value.origin, config }, value)
+    return { goal, before, after: null, config }
+  }
+  insist(rule, 'goals', 'Supply a rule to create or replace a goal.')
   if (rule.kind === 'page') goals[goal] = rule.path
   else if (rule.kind === 'scroll') scrollGoals[goal] = { path: rule.path, depth: rule.depth }
   else {

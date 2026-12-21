@@ -1,5 +1,7 @@
 # Set and measure a campaign goal
 
+See [Add goal 21](goal-capacity.md) for capacity, delegated saves, measurement and rollback.
+
 Use the paired Business resource ending in `/mcp`. Request `vane:read` and
 `vane:goals` together with `rer business call app.access` for this installation.
 Keep the short-lived bearer in memory. No existing scope gains this power.
@@ -7,7 +9,8 @@ The Stats-key endpoint at `/api/v1/mcp` remains read-only.
 
 Refresh `tools/list` on connection and after a change in authority. Look for
 `vane.goals.list` (standard read) and `vane.goals.save` (live write).
-An owner-sponsored manager can work under standing company authority.
+An owner-sponsored manager can create or replace under standing company
+authority. Paired retirement always needs explicit Team delegation.
 Review records the change for follow-up. Approval holds it until the
 authorized decision. By default a site analyst or admin needs the current owner's
 approval through the company hold. An autonomous or review-only policy
@@ -138,10 +141,15 @@ can have null revisions. See [goal outcomes](agents.md#read-a-goals-outcome).
 ## Reverse and return
 
 To correct a mistake, inspect again and replace with the prior definition
-using the latest version and a new key. This adds a revision. Use native
+using the latest version and a new key. This adds a revision. For [delegated retirement](delegation.md#free-a-goal-slot-after-a-campaign)
+check `retire_goals` and send `mode: "retire"` without a rule. Use native
 Settings and owner review to remove a goal or restore a recovered rule with
 import-specific fields. Pause, Stop and withdrawal leave applied rules intact.
-The original bearer bounds a Business hold. Retirement closes it.
+The original bearer bounds a Business hold. Retiring that bearer closes the hold.
+For the current change use [isolated rollback and return](goal-capacity.md#reverse-and-return).
+
+### Earlier paired door rehearsal
+
 Follow [the paired door procedure](agents.md#upgrade-or-reverse-the-paired-door)
 for 0.1.38, including external isolation of older histories even under Stop.
 

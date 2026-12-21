@@ -50,16 +50,19 @@ export async function fixture(t, { admin = false, initialRoot } = {}) {
   const client = await sponsor.connect({ scope })
   const team = async () => (await app.request('/app?section=team', { headers: { cookie: app.owner } })).text()
   let selectedAgent
-  const form = async () => {
+  const form = async (agent = selectedAgent) => {
     const forms = (await team()).match(/<form [^>]*>[\s\S]*?<\/form>/g)
     const candidate = forms.find(f => f.includes('value="team.management"') &&
-      (!selectedAgent || f.includes('name="agent" value="' + selectedAgent + '"')))
+      (!agent || f.includes('name="agent" value="' + agent + '"')))
     assert.ok(candidate, 'owner can manage this agent from Team')
     const fields = Object.fromEntries(Array.from(candidate.matchAll(/type="hidden" name="([^"]+)" value="([^"]*)"/g), m => [m[1],m[2]]))
     assert.equal(fields.operatorId, operatorId)
-    selectedAgent = fields.agent
+    selectedAgent ??= fields.agent
     return fields
   }
+  // Bind the intended agent before a sibling with the same sponsor can
+  // sort ahead of it in Team. Older starting builds may lack this form.
+  if (!initialRoot) await form()
   const optIn = async (rights = { goals: 'on', funnels: 'on' }) => {
     const fields = await form()
     assert.equal(fields.mode, 'delegate')
