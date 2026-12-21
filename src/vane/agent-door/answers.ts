@@ -7,7 +7,7 @@ const argumentCodes = ['day', 'note', 'funnels', 'period', 'range', 'compare', '
 export const vaneAnswers: Record<string, AnswerEntry> = {
   ...Object.fromEntries(argumentCodes.map(code => [code, corrected])),
   forbidden: { message: 'The sponsor lacks current access.', next: 'Check current role and site access. Ask the owner to reconcile any unresolved action.' },
-  annotation_conflict: { message: 'Note or site changed.', next: 'Refresh vane.annotations.list. Check the site, date and current revision before a new decision.' },
+  annotation_conflict: { message: 'Note selection is invalid or has changed.', next: 'Restart vane.annotations.list without a cursor. Check the site, date and current revision before a new decision.' },
   funnel_conflict: { message: 'Funnel or site changed.', next: 'Refresh vane.funnels.list and check origin, site_version, mode and exact name. Reconcile the original effect before proposing a correction.' },
   goal_conflict: { message: 'Goal or site changed.', next: 'Refresh vane.goals.list and check origin, site_version, mode and exact goal. Check the original effect with the owner before proposing a correction.' },
   rollup_missing: { message: 'Roll-up unavailable.', next: 'Refresh vane.sites.list and vane.rollups.list. Check access to every site with the owner.' },

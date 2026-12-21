@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.42 — 2026-12-21
+
+A paired analyst can read every manual chart note they made for a sponsor, even when more than 100 share a site-local day. Each page checks current access and company policy.
+
+Keep rer 0.2.262 and migrations through 0136. No migration or new grant. Refresh tools/list. Repeat vane.annotations.list with the same arguments and next_cursor as cursor until null. Restart after changes. For reversal pause agents, reconcile reviews and holds, drain requests and switch only the Worker to .41. Retain storage and authority records. Suspend busy-day scans until return and check access and receipts before resuming. See docs/launch-notes.md.
+
 ## 0.1.41 — 2026-12-21
 
 Owners can delegate goal and funnel changes separately to one company agent on one site in Team. Existing grants keep their approval requirements. Company reviews, holds and blocks still apply.

@@ -2,8 +2,9 @@ import { agentCommitGuard, agentHistoryStamp } from './agent-fence'
 import { localDate, noteInsert, plainText } from './annotations'
 import { auditStatement } from './audit'
 import { clock } from './clock'
-import { atomic, digest, insist, rows, statement, uid, type Actor, type Env, type NativeBatch, type Site } from './core'
+import { atomic, digest, insist, statement, uid, VaneError, type Actor, type Env, type NativeBatch, type Site } from './core'
 import { siteGuard } from './delegated-settings'
+import { seal, unseal } from './sealed'
 
 type Args = Record<string, unknown>
 type Note = { id: string, day: string, text: string, at: number }
@@ -23,15 +24,48 @@ function date(input: unknown) {
   return localDate(input)
 }
 
-export async function listNotes(env: Env, actor: Actor, site: Site, agent: string, args: Args) {
+const purpose = 'vane.annotations.list.v1'
+type Position = { day: string, id: string, change: string | null }
+async function resume(env: Env, bound: string, cursor: unknown): Promise<Position> {
+  try {
+    if (typeof cursor === 'string' && cursor.length <= 512) {
+      const parts = cursor.split('.')
+      if (parts.length === 2 && parts.every(part => btoa(atob(part)) === part))
+        return JSON.parse(await unseal(env, purpose, bound, cursor))
+    }
+  } catch { /* Never distinguish malformed, foreign and obsolete selections. */ }
+  throw new VaneError(conflict, message, 409)
+}
+
+export async function listNotes(env: Env, actor: Actor, site: Site, agent: string, args: Args,
+  principal: { sponsor: string, client?: string, consent?: string }) {
   const from = date(args.from), to = date(args.to)
   insist(from < to && Date.parse(to) - Date.parse(from) <= 366 * 86400000, 'range', 'Choose up to 366 days.')
+  const limit = args.limit === undefined ? 100 : args.limit
+  insist(typeof limit === 'number' && Number.isInteger(limit) && limit >= 1 && limit <= 100, 'range', 'Choose 1 to 100 notes.')
   const history_version = await agentHistoryStamp(env, site.id)
-  const notes = await rows<Note>(env, `SELECT id,day,text,at FROM vane_annotations WHERE ${manual} AND ${retained}
-    AND day>=? AND day<? ORDER BY day,id LIMIT 101`, site.id, actor.id, await prefix(site, actor, agent), site.id, from, to)
-  insist(notes.length <= 100, 'range', 'Narrow the date range.')
+  const ownerPrefix = await prefix(site, actor, agent)
+  const bound = JSON.stringify([principal, ownerPrefix, site.id, site.version, history_version, from, to, args.limit])
+  const after = args.cursor === undefined ? null : await resume(env, bound, args.cursor)
+  // Every delegated change and native removal commits its audit row with the note.
+  // Read the latest such ID and the page in one snapshot, even when clocks tie.
+  const [changes, page] = await env.DB.batch<{ id: string }>([
+    statement(env, `SELECT id FROM vane_audit WHERE subject=? AND
+      (action GLOB 'agent.annotation.*' OR action='annotation.delete')
+      AND instr(detail,?)>0 ORDER BY rowid DESC LIMIT 1`, site.id, ownerPrefix),
+    statement(env, `SELECT id,day,text,at FROM vane_annotations WHERE ${manual} AND ${retained}
+      AND day>=? AND day<? AND (day,id)>(?,?) ORDER BY day,id LIMIT ?`,
+      site.id, actor.id, ownerPrefix, site.id, from, to, after?.day ?? from, after?.id ?? '', limit + 1),
+  ])
+  const change = changes!.results[0]?.id ?? null
+  insist(!after || after.change === change, conflict, message, 409)
+  const notes = page!.results.slice(0, limit) as Note[]
+  const last = notes.at(-1)
+  const next_cursor = last && page!.results.length > limit
+    ? await seal(env, purpose, bound, JSON.stringify({ day: last.day, id: last.id, change })) : null
   insist(history_version === await agentHistoryStamp(env, site.id), conflict, message, 409)
   return { history_version, site_id: site.id, origin: site.origin, site_version: site.version, time_zone: site.config.timeZone ?? 'UTC',
+    next_cursor,
     from, to, annotations: await Promise.all(notes.map(async n => ({
       annotation_id: n.id, revision: await revision(n), day: n.day, text: n.text, kind: 'note',
     }))), interpretation: 'Manual timing only. No attribution or verification.' }

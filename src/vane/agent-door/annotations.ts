@@ -14,8 +14,11 @@ export function annotationTools(env: Env, recheck: Recheck, native: <T>(fn: () =
   const base = { scope, clauses: ['DASH-009', 'TEAM-001', 'API-004'], untrusted: true, outputSchema: { type: 'object' } }
   return [{
     ...base, name: list, title: 'Inspect your manual chart notes', readOnly: true, classes: ['standard'],
-    description: 'With vane:read and vane:annotations and site analyst access, inspect your own notes over site-local dates from inclusive to exclusive (up to 366 days, 100 notes). Check time_zone, origin, site_version, history_version and revision. Timing alone cannot establish attribution.',
-    inputSchema: object({ site_id, from: date, to: date }),
+    description: 'With vane:read and vane:annotations and site analyst access, inspect your own notes over site-local dates from inclusive to exclusive (up to 366 days). In day then ID order, limit 1–100 (default 100). Repeat the same query with cursor set to next_cursor until null. Restart after changes or conflict. Check time_zone, origin, site_version, history_version and revision. Timing alone cannot establish attribution.',
+    inputSchema: object({ site_id, from: date, to: date,
+      limit: { type: 'integer', minimum: 1, maximum: 100 },
+      cursor: { type: 'string', minLength: 1, maxLength: 512 },
+    }, ['site_id', 'from', 'to']),
     summary: args => privateSelection(list, args),
     classify: (args, ctx) => native(async () => {
       await access(env, args, ctx, scope)
@@ -24,7 +27,8 @@ export function annotationTools(env: Env, recheck: Recheck, native: <T>(fn: () =
     run: (args, ctx) => native(async () => {
       const fence = await businessFence(env, ctx)
       const { actor, value } = await access(env, args, ctx, scope)
-      const result = await listNotes(env, actor, value, ctx.agent.id, args)
+      const result = await listNotes(env, actor, value, ctx.agent.id, args,
+        { sponsor: ctx.person.id, client: ctx.clientId, consent: ctx.consent })
       const fresh = await access(env, args, ctx, scope)
       insist(fresh.value.version === value.version, 'annotation_conflict', 'Site changed.', 409)
       await requireCurrent(env, recheck, ctx, fence)
