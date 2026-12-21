@@ -5,7 +5,7 @@ import { createRequire } from 'node:module'
 import { randomBytes } from 'node:crypto'
 import assert from 'node:assert/strict'
 const require=createRequire(import.meta.url),{unstable_splitSqlQuery:split}=require('wrangler')
-export async function installation({setup=true,vars:extra={},origin='http://127.0.0.1:8787',meter=false}={}) {
+export async function installation({initialRoot='.',setup=true,vars:extra={},origin='http://127.0.0.1:8787',meter=false}={}) {
  const build=async dist=>{
   const root=resolve(dist,'server'),config=JSON.parse(await readFile(join(root,'wrangler.json'),'utf8'))
   const paths=await readdir(root,{recursive:true})
@@ -14,7 +14,7 @@ export async function installation({setup=true,vars:extra={},origin='http://127.
   return {modules,modulesRoot:root,compatibilityDate:config.compatibility_date,compatibilityFlags:config.compatibility_flags,
     assets:{directory:resolve(dist,'client'),binding:'ASSETS',routerConfig:{has_user_worker:true,invoke_user_worker_ahead_of_assets:true}}}
  }
- const application={name:'app',...await build('dist')}
+ const application={name:'app',...await build(resolve(initialRoot,'dist'))}
  const {modules,modulesRoot:root}=application
  // Optional observation of real D1 results for the hosting measurement; no data or answers are replaced.
  if(meter)modules.unshift({type:'ESModule',path:join(root,'hosting-meter.mjs'),contents:`
@@ -39,17 +39,26 @@ export async function installation({setup=true,vars:extra={},origin='http://127.
  const mailEdge=async request=>{egress.push(request.url);const site=fixtureSites[new URL(request.url).origin];if(site)return site(request);if(new URL(request.url).hostname!=='api.resend.com')throw new Error('Unexpected test egress');sentMail.push(await request.json());return Response.json({id:crypto.randomUUID()})}
  Object.assign(application,{outboundService:mailEdge,bindings:vars,d1Databases:{DB:'test-vane'}})
  // Reload only the built application. Keep D1, bindings, network boundary and native sessions.
- const switchBuild=async dist=>{
-  Object.assign(application,await build(dist))
+ const edge={isolated:false}
+ const restart=async()=>{
   await worker.restart()
+  db=await mf.getD1Database('DB','app')
  }
- const worker=localWorker({host:'127.0.0.1',port:0,cf:false,workers:[{name:'ingress',modules:true,script:`export default {fetch(request,env){const url=new URL(request.headers.get('x-original-url')),headers=new Headers(request.headers);headers.delete('x-original-url');headers.set('host',url.host);return env.APP.fetch(new Request(url,{method:request.method,headers,redirect:'manual',cf:request.cf,...(!['GET','HEAD'].includes(request.method)?{body:request.body}:{})}))}}`,serviceBindings:{APP:'app'}},application]}),mf=worker.mf
+ const switchBuild=async (dist,{isolated=false}={})=>{
+  edge.isolated=isolated
+  Object.assign(application,await build(dist))
+  await restart()
+ }
+ const worker=localWorker({host:'127.0.0.1',port:0,cf:false,workers:[{name:'ingress',modules:true,bindings:edge,script:`export default {fetch(request,env){const url=new URL(request.headers.get('x-original-url')),headers=new Headers(request.headers);if(env.isolated&&(request.method!=='GET'||url.pathname!=='/api/vane/sites'))return new Response(null,{status:503});
+ headers.delete('x-original-url');headers.set('host',url.host);return env.APP.fetch(new Request(url,{method:request.method,headers,redirect:'manual',cf:request.cf,...(!['GET','HEAD'].includes(request.method)?{body:request.body}:{})}))}}`,serviceBindings:{APP:'app'}},application]}),mf=worker.mf
+ let db
  try {
  await worker.ready()
- const db=await worker.step('opening the D1 database',()=>mf.getD1Database('DB','app'))
+ db=await worker.step('opening the D1 database',()=>mf.getD1Database('DB','app'))
  // One batch per migration file, as D1 applies a file: a statement per round trip took minutes on a busy computer.
- const files=(await readdir('migrations/core')).filter(p=>p.endsWith('.sql')).sort()
- for(const [n,file] of files.entries()){const statements=split(await readFile(join('migrations/core',file),'utf8'));if(statements.length)await worker.step(`applying migrations/core/${file} (${n+1} of ${files.length})`,()=>db.batch(statements.map(sql=>db.prepare(sql))))}
+ const directory=resolve(initialRoot,'migrations/core')
+ const files=(await readdir(directory)).filter(p=>p.endsWith('.sql')).sort()
+ for(const [n,file] of files.entries()){const statements=split(await readFile(join(directory,file),'utf8'));if(statements.length)await worker.step(`applying migrations/core/${file} (${n+1} of ${files.length})`,()=>db.batch(statements.map(sql=>db.prepare(sql))))}
  // Workerd reads its CF blob header as UTF-8. Keep the fixture wire ASCII so
  // Node's Latin-1 HTTP headers cannot corrupt non-ASCII platform place names.
  const request=(path,options={})=>{const {cf,...init}=options;return mf.dispatchFetch(origin+path,{redirect:'manual',...init,headers:{'x-original-url':origin+path,...options.headers,...(cf===undefined?{}:{'MF-CF-Blob':JSON.stringify(cf).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'))})}})}
@@ -108,6 +117,6 @@ export async function installation({setup=true,vars:extra={},origin='http://127.
    await mf.dispose()
   }
  })()
- return {restart:worker.restart,switchBuild,inspectDb:db,dump,scheduled,clock,origin,cookieOf,request,post,form,owner,invite,accept,sentMail,egress,fixtureSites,addSite,event,collect,archive,beforeClose:run=>cleanup.push(run),close}
+ return {restart,switchBuild,get inspectDb(){return db},dump,scheduled,clock,origin,cookieOf,request,post,form,owner,invite,accept,sentMail,egress,fixtureSites,addSite,event,collect,archive,beforeClose:run=>cleanup.push(run),close}
  } catch(error) {throw await worker.failure(error)}
 }

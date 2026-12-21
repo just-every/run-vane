@@ -1,3 +1,5 @@
+import { vaneAnswers } from './answers'
+import { agentWrite } from './write'
 import { privateSelection } from './selection'
 import { goalTools } from './goals'
 import { rollupTools } from './rollups'
@@ -23,7 +25,11 @@ export const scopes = ['vane:read','vane:repair','vane:search','vane:rollup','va
 async function native<T>(call: () => Promise<T>): Promise<T> {
   try { return await call() }
   catch (error) {
-    if (error instanceof VaneError) throw new ToolRefusal(error.code, error.message, { status: error.status })
+    if (error instanceof VaneError) {
+      const answer = Object.hasOwn(vaneAnswers, error.code) && vaneAnswers[error.code]
+      const message = answer && typeof answer !== 'function' ? answer.message : 'Vane refused this request.'
+      throw new ToolRefusal(error.code, message, { status: error.status })
+    }
     throw error
   }
 }
@@ -128,6 +134,6 @@ export function vaneTools(env: Bindings, recheck: Recheck): ToolDefinition[] {
         return { target: { id: value.id, name: value.name }, items: ['Save this week\'s growth brief and a local change draft per opportunity', `Week ending ${typeof args.to === 'string' ? args.to : 'today'}`] }
       },
       classify: async (args, ctx) => { await native(async () => agentSite(env, await doorActor(env, ctx.person), String(args.site_id))); return [{ class: 'standard', facts: { measure: 1 } }] },
-      run: async (args, ctx) => ({ result: await native(async () => growthBrief(env, await doorActor(env, ctx.person), { siteId: args.site_id, ...(typeof args.to === 'string' ? { to: args.to } : {}) })) }) },
+      run: async (args, ctx) => ({ result: await native(async () => growthBrief(env, await doorActor(env, ctx.person), { siteId: args.site_id, ...(typeof args.to === 'string' ? { to: args.to } : {}) }, false, agentWrite(ctx))) }) },
   ]
 }

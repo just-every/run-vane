@@ -2,7 +2,7 @@ import { visibleBrief, type GrowthOpportunity } from './brief-view'
 import { report as searchReport } from '../search-console/report'
 import { agentCommitGuard, agentHistoryStamp } from '../agent-fence'
 import { readEmailCampaigns } from '../analytics/visits/read'
-import { allow, inScope, site, atomic, day, uid, insist, rows, statement, type Actor, type Env } from '../core'
+import { allow, inScope, site, atomic, day, uid, insist, rows, statement, type Actor, type Env, type NativeBatch } from '../core'
 import { clock } from '../clock'
 import { auditStatement } from '../audit'
 import { localDate } from '../annotations'
@@ -13,7 +13,7 @@ import { nextDue } from '../email-reports'
 import { agentSite, draftPayload, workStatements } from './drafts'
 export const OPPORTUNITIES=['entry-exit','campaign','slow-page','funnel','search'] as const
 export async function dismissOpportunity(env:Env,actor:Actor,p:any){const value=await agentSite(env,actor,String(p.siteId??''));insist(OPPORTUNITIES.includes(p.type),'type','Choose an existing opportunity type.');await atomic(env,actor,[statement(env,'INSERT OR IGNORE INTO vane_agent_dismissals(site_id,type,actor,at) VALUES(?,?,?,?)',value.id,p.type,actor.id,clock()),auditStatement(env,actor.id,'agent.dismiss',value.id,p.type)]);return {dismissed:p.type}}
-export async function growthBrief(env:Env,actor:Actor,p:any,preview=false){
+export async function growthBrief(env:Env,actor:Actor,p:any,preview=false,write?:NativeBatch){
  const siteId=String(p.siteId??'')
  allow(actor,preview?'viewer':'owner');inScope(actor,siteId)
  const value=await site(env,siteId),now=clock(),timeZone=value.config.timeZone??'UTC'
@@ -74,10 +74,12 @@ export async function growthBrief(env:Env,actor:Actor,p:any,preview=false){
  const id=uid(),payload={from,to,opportunities,coverage,shortfall}
  // Commit the brief and all its drafts together. A competing run can only read the winner's saved week.
  try{
-  await atomic(env,actor,[agentCommitGuard(env,value,stamp),
-   statement(env,`INSERT INTO vane_guard(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM vane_agent_work WHERE ${week}) THEN 0 ELSE 1 END`,value.id,from,to),
-   ...drafts,...workStatements(env,actor,{siteId:value.id,kind:'brief',from,to,payload},id)])
+  const brief=workStatements(env,actor,{siteId:value.id,kind:'brief',from,to,payload},id)
+  await atomic(env,actor,[brief[0]!,agentCommitGuard(env,value,stamp),
+   statement(env,`INSERT INTO vane_guard(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM vane_agent_work WHERE ${week} AND id<>?) THEN 0 ELSE 1 END`,value.id,from,to,id),
+   ...drafts,...brief.slice(1)],['owner'],write)
  }catch(error){
+  if(write)throw error
   const saved=await savedBrief()
   if(saved)return saved
   throw error

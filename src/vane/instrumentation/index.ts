@@ -29,7 +29,7 @@ export async function instrumentationHistory(env:Env,actor:Actor,siteId:string) 
  ])
  return {measurements,github:await githubSetting(env,actor,siteId),githubDrafts:await githubDrafts(env,actor,siteId),runs:runs.map(r=>JSON.parse(r.report_json) as InstrumentationReport),fixes:fixes.map(({draft_json,...f})=>({...f,draft:JSON.parse(draft_json)}))}
 }
-export type TrackingFence = () => Promise<D1PreparedStatement>
+export interface TrackingFence { check(): Promise<D1PreparedStatement>; write: import('../core').NativeBatch }
 export async function investigateInstrumentation(env:Env,actor:Actor,p:any,door?:{capture:boolean; fence:TrackingFence}):Promise<InstrumentationReport> {
  const siteId=String(p.siteId??'')
  allow(actor,door?(door.capture?'admin':'viewer'):'owner');inScope(actor,siteId)
@@ -89,9 +89,9 @@ export async function investigateInstrumentation(env:Env,actor:Actor,p:any,door?
  const capture:D1PreparedStatement[]=[]
  if(door){
   const pages=current.pages.map(page=>({...page,url:value.origin+path(page.url)}))
-  capture.push(await door.fence(),statement(env,'INSERT INTO vane_cutover_scans(id,site_id,actor_id,at,page_limit,fetched,refused,state,findings_json) VALUES(?,?,?,?,?,?,?,?,?)',current.id,value.id,actor.id,current.at,current.page_limit,current.fetched,current.refused,current.state,JSON.stringify(pages)))
+  capture.push(statement(env,'INSERT INTO vane_cutover_scans(id,site_id,actor_id,at,page_limit,fetched,refused,state,findings_json) VALUES(?,?,?,?,?,?,?,?,?)',current.id,value.id,actor.id,current.at,current.page_limit,current.fetched,current.refused,current.state,JSON.stringify(pages)),await door.fence.check())
  }
- await atomic(env,actor,[...capture,agentCommitGuard(env,value,stamp),...(github?[githubObservationGuard(env,value.id,github),rememberGitHubHead(env,value.id,github)]:[]),statement(env,'INSERT INTO vane_instrumentation_runs(id,site_id,actor_id,at,scan_id,from_day,to_day,report_json) VALUES(?,?,?,?,?,?,?,?)',result.id,value.id,actor.id,result.at,current.id,from,to,JSON.stringify(result)),auditStatement(env,actor.id,'agent.instrumentation',value.id,result.id)],door?['owner','admin']:['owner'])
+ await atomic(env,actor,[...capture,agentCommitGuard(env,value,stamp),...(github?[githubObservationGuard(env,value.id,github),rememberGitHubHead(env,value.id,github)]:[]),statement(env,'INSERT INTO vane_instrumentation_runs(id,site_id,actor_id,at,scan_id,from_day,to_day,report_json) VALUES(?,?,?,?,?,?,?,?)',result.id,value.id,actor.id,result.at,current.id,from,to,JSON.stringify(result)),auditStatement(env,actor.id,'agent.instrumentation',value.id,result.id)],door?['owner','admin']:['owner'],door?.fence.write)
  return result
 }
 export async function runOf(env:Env,siteId:string,id:string):Promise<InstrumentationReport> {
@@ -151,14 +151,14 @@ export async function verifyInstrumentationFix(env:Env,actor:Actor,p:any,door?:T
  }
  if(current.state!=='complete')missing.push('The verification scan failed.')
  const verification=auditStatement(env,actor.id,'agent.fix.verify',value.id,`${fix.id}: ${missing.length?'not verified':'payload and page evidence observed'}`)
- const guards=[...(door?[await door()]:[]),agentCommitGuard(env,value,stamp),verification]
+ const guards=[verification,...(door?[await door.check()]:[]),agentCommitGuard(env,value,stamp)]
  const roles=door?['owner','admin']:['owner']
  const evidence=door?{}:{scanId:current.id}
  if(missing.length){
-  await atomic(env,actor,guards,roles)
+  await atomic(env,actor,guards,roles,door?.write)
   return {state:'unverified',missing,...evidence}
  }
  const at=clock(),annotationId='instrumentation:'+fix.id,pr=(await rows<{pr_url:string}>(env,"SELECT pr_url FROM vane_instrumentation_prs WHERE fix_id=? AND state='published'",fix.id))[0]
- await atomic(env,actor,[...guards,statement(env,'INSERT INTO vane_guard(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM vane_instrumentation_fixes WHERE id=? AND verified_at IS NULL) THEN 1 ELSE 0 END',fix.id),statement(env,'UPDATE vane_instrumentation_fixes SET verified_at=? WHERE id=? AND verified_at IS NULL',at,fix.id),statement(env,"INSERT OR IGNORE INTO vane_annotations(id,site_id,day,kind,text,url,author,at) VALUES(?,?,?,'settings',?,?,?,?)",annotationId,value.id,localDay(at,value.config.timeZone??'UTC'),`Instrumentation fix verified: ${draft.changes.length} page/selector changes; approved settings, deployed page and new accepted payloads checked.`,pr?.pr_url??null,actor.id,at)],roles)
+ await atomic(env,actor,[...guards,statement(env,'INSERT INTO vane_guard(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM vane_instrumentation_fixes WHERE id=? AND verified_at IS NULL) THEN 1 ELSE 0 END',fix.id),statement(env,'UPDATE vane_instrumentation_fixes SET verified_at=? WHERE id=? AND verified_at IS NULL',at,fix.id),statement(env,'INSERT INTO vane_guard(value) VALUES(changes())'),statement(env,"INSERT OR IGNORE INTO vane_annotations(id,site_id,day,kind,text,url,author,at) VALUES(?,?,?,'settings',?,?,?,?)",annotationId,value.id,localDay(at,value.config.timeZone??'UTC'),`Instrumentation fix verified: ${draft.changes.length} page/selector changes; approved settings, deployed page and new accepted payloads checked.`,pr?.pr_url??null,actor.id,at)],roles,door?.write)
  return {state:'verified',at,...evidence,annotationId}
 }

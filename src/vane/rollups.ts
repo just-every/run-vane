@@ -1,4 +1,4 @@
-import { atomic, insist, role, rows, statement, uid, VaneError, type Actor, type Env, type Site } from './core'
+import { atomic, insist, role, rows, statement, uid, VaneError, type Actor, type Env, type Site, type NativeBatch } from './core'
 import { auditStatement } from './audit'
 import { clock } from './clock'
 import { createInsightsService } from './reports'
@@ -57,7 +57,7 @@ export async function rollupInput(env:Env,actor:Actor,label:unknown,ids:unknown)
  return {name,siteIds,count}
 }
 
-type Delegation={guard:D1PreparedStatement;operationId:string}
+type Delegation={guard:D1PreparedStatement;operationId:string;write:NativeBatch}
 export async function saveRollup(env:Env,actor:Actor,input:Awaited<ReturnType<typeof rollupInput>>,delegation?:Delegation) {
  const {name,siteIds,count}=input,id=uid()
  const roles=delegation?['owner','admin']:['owner']
@@ -74,10 +74,10 @@ export async function saveRollup(env:Env,actor:Actor,input:Awaited<ReturnType<ty
       AND NOT EXISTS(SELECT 1 FROM vane_scim_users WHERE operator_id=o.id))))))
   THEN 1 ELSE 0 END`,siteIds,count,actor.id,actor.role)
  await atomic(env,actor,[
-  ...(delegation?[delegation.guard]:[]),members,
   statement(env,'INSERT INTO vane_rollups(id,name,site_ids,created_by,created_at) VALUES(?,?,?,?,?)',id,name,siteIds,actor.id,clock()),
+  ...(delegation?[delegation.guard]:[]),members,
   auditStatement(env,actor.id,'rollup.create',id,delegation?`Agent operation ${delegation.operationId}, ${count} sites`:`${name}: ${count} sites`)
- ],roles)
+ ],roles,delegation?.write)
  return id
 }
 

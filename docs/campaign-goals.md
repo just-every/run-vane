@@ -137,7 +137,11 @@ To correct a mistake, inspect again and replace with the prior definition
 using the latest version and a new key. This adds a revision. Use native
 Settings and owner review to remove a goal or restore a recovered rule with
 import-specific fields. Pause, Stop and withdrawal leave applied rules intact.
-Retiring a bearer alone leaves independently authorized holds open.
+The original bearer bounds a Business hold. Retirement closes it.
+Follow [the paired door procedure](agents.md#upgrade-or-reverse-the-paired-door)
+for 0.1.38, including external isolation of older histories even under Stop.
+
+### Earlier 0.1.37 to 0.1.36 rehearsal
 
 Resolve Stats holds before upgrading or rolling back. The summary format
 changes and the other build can refuse an outstanding approval. Older

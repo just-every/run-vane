@@ -1,3 +1,4 @@
+import { agentWrite } from './write'
 import type { JsonSchemaObject, ToolContext, ToolDefinition } from '../../modules/agent-door/index.ts'
 import { allow, digest, insist, statement, type Env } from '../core'
 import { rollup, rollupInput, rollupReport, saveRollup, visibleRollups } from '../rollups'
@@ -54,7 +55,7 @@ export function rollupTools(env: Env, recheck: Recheck, native: <T>(fn: () => Pr
         AND NOT EXISTS(SELECT 1 FROM vane_security_policy WHERE singleton=1 AND (require_sso=1 OR
           (require_second=1 AND NOT EXISTS(SELECT 1 FROM vane_totp_credentials WHERE operator_id=?))))
         THEN 1 ELSE 0 END`, ...fence.params, actor.id)
-      const rollup_id = await saveRollup(env, actor, input, { guard, operationId: ctx.operationId })
+      const rollup_id = await saveRollup(env, actor, input, { guard, operationId: ctx.operationId, write: agentWrite(ctx) })
       return { result: { rollup_id } }
     }),
   }, {

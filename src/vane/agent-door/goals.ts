@@ -1,3 +1,4 @@
+import { agentWrite } from './write'
 import { privateSelection } from './selection'
 import type { JsonSchemaObject, ToolContext, ToolDefinition } from '../../modules/agent-door/index.ts'
 import { allow, digest, inScope, insist, site, statement, type Env } from '../core'
@@ -94,7 +95,7 @@ export function goalTools(env: Env, recheck: Recheck, native: <T>(call: () => Pr
         AND NOT EXISTS(SELECT 1 FROM vane_security_policy WHERE singleton=1 AND (require_sso=1 OR
           (require_second=1 AND NOT EXISTS(SELECT 1 FROM vane_totp_credentials WHERE operator_id=?))))
         THEN 1 ELSE 0 END`, ...fence.params, ctx.operationId, actor.id)
-      return { result: await applyGoal(env, actor, value, change, { owner, agent: ctx.agent.id, operation: ctx.operationId, approvers }, guard) }
+      return { result: await applyGoal(env, actor, value, change, { owner, agent: ctx.agent.id, operation: ctx.operationId, approvers }, guard, agentWrite(ctx)) }
     }),
   }]
 }

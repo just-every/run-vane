@@ -39,6 +39,7 @@ export function vanePeople(env: Bindings): PeopleAdapter {
   return {
     person: async id => project(await base.person(id)),
     sponsor: async claims => project(await base.sponsor(claims)),
+    businessRunningSql: base.businessRunningSql,
     businessMember: person => base.businessMember!(person),
     // Only a positively running Business keeps Business authority: no settings row is a stop.
     async businessStopped() { return !await env.DB.prepare('SELECT 1 FROM bs_settings WHERE singleton=1 AND stopped=0').first() },

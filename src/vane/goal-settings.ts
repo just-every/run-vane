@@ -1,7 +1,7 @@
 import { auditStatement } from './audit'
 import { clock } from './clock'
 import { configurationUpdate, proposedSite } from './commands'
-import { allow, atomic, inScope, insist, statement, uid, type Actor, type Config, type Env, type Site } from './core'
+import { allow, atomic, inScope, insist, statement, uid, type Actor, type Config, type Env, type Site, type NativeBatch } from './core'
 import { goalHistory, goalRule, ruleRevisions, type Rule } from './goal-outcome'
 
 export async function goalSettings(env: Env, value: Site) {
@@ -50,7 +50,7 @@ export function goalChange(value: Site, input: Record<string, unknown>) {
 type Authority = { agent: string, operation: string, owner: string, approvers: string[] }
 
 export async function applyGoal(env: Env, actor: Actor, value: Site, change: ReturnType<typeof goalChange>,
-  authority: Authority, guard: D1PreparedStatement) {
+  authority: Authority, guard: D1PreparedStatement, write: NativeBatch) {
   allow(actor, 'analyst')
   inScope(actor, value.id)
   const { goal, config, after } = change, at = clock(), id = uid()
@@ -60,6 +60,9 @@ export async function applyGoal(env: Env, actor: Actor, value: Site, change: Ret
   // The company decision and native approvals are distinct. Autonomous work
   // has no human approver. The settings timeline and audits commit together.
   await atomic(env, actor, [
+    statement(env, `INSERT INTO vane_proposals(id,command,payload_json,state,prepared_by,created_at,approved_by,approved_at)
+      VALUES(?,'site.configure',?,'approved',?,?,?,?)`, id, JSON.stringify(payload), preparer, at,
+      authority.approvers.includes(authority.owner) ? authority.owner : authority.approvers[0] ?? null, at),
     guard,
     statement(env, `INSERT INTO vane_guard(value) SELECT CASE WHEN
       EXISTS(SELECT 1 FROM vane_sites WHERE id=? AND version=? AND origin=?)
@@ -72,13 +75,11 @@ export async function applyGoal(env: Env, actor: Actor, value: Site, change: Ret
             OR (o.role='admin' AND NOT EXISTS(SELECT 1 FROM vane_grants WHERE operator_id=o.id)
               AND NOT EXISTS(SELECT 1 FROM vane_scim_users WHERE operator_id=o.id))))))
       THEN 1 ELSE 0 END`, value.id, value.version, value.origin, authority.owner, actor.id, actor.role, value.id),
-    statement(env, `INSERT INTO vane_proposals(id,command,payload_json,state,prepared_by,created_at,approved_by,approved_at)
-      VALUES(?,'site.configure',?,'approved',?,?,?,?)`, id, JSON.stringify(payload), preparer, at,
-      authority.approvers.includes(authority.owner) ? authority.owner : authority.approvers[0] ?? null, at),
     configurationUpdate(env, value, payload, at),
+    statement(env, 'INSERT INTO vane_guard(value) VALUES(changes())'),
     auditStatement(env, preparer, 'agent.goal.save', value.id, JSON.stringify({ proposal: id, ...payload.authority })),
     auditStatement(env, preparer, 'settings.change', value.id, 'version ' + value.version + ' to ' + (value.version + 1)),
-  ], [actor.role])
+  ], [actor.role], write)
   return { site_id: value.id, origin: value.origin, site_version: value.version + 1, goal, rule: after,
     proposal_id: id, effective_at: new Date(at).toISOString() }
 }

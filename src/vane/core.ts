@@ -26,5 +26,13 @@ export async function sites(env:Env) { return (await rows<any>(env,'SELECT s.*,N
 export function siteOrigin(value:Site,request:Request):string { const origin=request.headers.get('origin')??''; insist([value.origin,...(value.config.origins??[])].includes(origin),'origin','Origin is not registered for this site.',403); return origin }
 export const statement=(env:Env,sql:string,...values:any[])=>env.DB.prepare(sql).bind(...values)
 export function actorGuard(env:Env,actor:Actor,roles=['owner']) { return statement(env,`INSERT INTO vane_guard(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM oa_operators WHERE id=? AND status='active' AND role IN (${roles.map(()=>'?').join(',')})) THEN 1 ELSE 0 END`,actor.id,...roles) }
-export async function atomic(env:Env,actor:Actor,statements:D1PreparedStatement[],roles=['owner']) { role(actor,roles); return env.DB.batch([statement(env,'DELETE FROM vane_guard'),actorGuard(env,actor,roles),...statements,statement(env,'DELETE FROM vane_guard')]) }
+export type NativeBatch = (effect: D1PreparedStatement, dependents: D1PreparedStatement[]) => Promise<D1Result[]>
+// For delegated writes the first statement is a single native insert. Its
+// guards and all dependent effects must succeed in the same D1 transaction.
+export async function atomic(env:Env,actor:Actor,statements:D1PreparedStatement[],roles=['owner'],write?:NativeBatch) {
+ role(actor,roles)
+ const clear=statement(env,'DELETE FROM vane_guard'),guard=actorGuard(env,actor,roles)
+ if(write) return write(statements[0]!,[clear,guard,...statements.slice(1),clear])
+ return env.DB.batch([clear,guard,...statements,clear])
+}
 export async function digest(value:string) { return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))),b=>b.toString(16).padStart(2,'0')).join('') }

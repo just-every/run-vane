@@ -33,11 +33,16 @@ export async function companyAgent(a, { signer }, { email = 'owner@example.test'
     // Reuse one signed credential across discovery, calls and native role changes.
     const connect = async (claims = {}) => {
       const bearer = await accessToken({ ...base, person, agentId }, claims)
-      const rpc = async (method, params = {}) => {
+      const exchange = async (method, params = {}, version = '2025-06-18') => {
+        const modern = version === '2026-07-28'
+        if (modern) params = { ...params, _meta: { 'io.modelcontextprotocol/protocolVersion': version } }
         const response = await a.request('/mcp', { method: 'POST', headers: { origin: a.origin, accept: 'application/json, text/event-stream', 'content-type': 'application/json',
-          'mcp-protocol-version': '2025-06-18', authorization: `Bearer ${bearer}` }, body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params }) })
-        const body = await response.json()
-        if (body.error) return { isError: true, status: response.status, error: body.error.data?.code ?? body.error.message }
+          'mcp-protocol-version': version, ...(modern ? { 'mcp-method': method, 'mcp-name': params.name } : {}), authorization: `Bearer ${bearer}` }, body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params }) })
+        return { status: response.status, body: await response.json() }
+      }
+      const rpc = async (method, params) => {
+        const { status, body } = await exchange(method, params)
+        if (body.error) return { isError: true, status, error: body.error.data?.code ?? body.error.message }
         return body.result
       }
       const call = async (name, args) => {
@@ -47,7 +52,7 @@ export async function companyAgent(a, { signer }, { email = 'owner@example.test'
         if (approval) return { pending: approval.id }
         return result.isError ? { isError: true, error: result._meta?.['com.runeditrun/error']?.code ?? result.content?.[0]?.text, result } : result.structuredContent
       }
-      return { rpc, call }
+      return { rpc, call, exchange }
     }
     const call = async (name, args, claims) => (await connect(claims)).call(name, args)
     const issue = async claims => {

@@ -1,3 +1,4 @@
+import { agentWrite } from './write'
 import { businessFence, type Recheck } from './business-fence'
 import type { JsonSchemaObject, ToolContext, ToolDefinition } from '../../modules/agent-door/index.ts'
 import { allow, inScope, insist, site, statement, type Actor, type Env, type Site } from '../core'
@@ -29,7 +30,7 @@ async function access(env:Env,ctx:ToolContext,args:Args,read=false) {
 async function trackingFence(env:Env,ctx:ToolContext,actor:Actor,value:Site,recheck:Recheck) {
  const siteId=value.id,stamp=await agentHistoryStamp(env,siteId)
  const business=await businessFence(env,ctx)
- return async()=>{
+ const fence=async()=>{
   const current=await doorActor(env,ctx.person)
   inScope(current,siteId)
   insist(current.access===actor.access&&await recheck(ctx),'sponsor_unavailable','Authority changed during the check. Request fresh access.',403)
@@ -46,6 +47,7 @@ async function trackingFence(env:Env,ctx:ToolContext,actor:Actor,value:Site,rech
       AND NOT EXISTS(SELECT 1 FROM json_each(g.site_ids) WHERE value=?)))))
    THEN 1 ELSE 0 END`,...params,actor.id,actor.role,siteId)
  }
+ return {check:fence,write:agentWrite(ctx)}
 }
 
 export function trackingTools(env:Env,recheck:Recheck,native:<T>(fn:()=>Promise<T>)=>Promise<T>):ToolDefinition[] {
@@ -74,7 +76,7 @@ export function trackingTools(env:Env,recheck:Recheck,native:<T>(fn:()=>Promise<
    if(args.fix_id||args.compared_from||args.compared_to){
     insist(args.fix_id&&args.compared_from&&args.compared_to&&!args.page_limit,'range','Supply fix_id and both comparison dates. Omit page_limit for measurement.')
     const measurement=await comparison(env,actor,{siteId:value.id,fixId:args.fix_id,from:args.from,to:args.to,comparedFrom:args.compared_from,comparedTo:args.compared_to})
-    await fence()
+    await fence.check()
     return {result:measurement}
    }
    const history=await goalHistory(env,value),zone=value.config.timeZone??'UTC'
@@ -88,7 +90,7 @@ export function trackingTools(env:Env,recheck:Recheck,native:<T>(fn:()=>Promise<
     return {name:g.name,count:count(g.count,report.pageviews.count,report.from,report.to),
      previous:count(g.previous,report.pageviews.previous,report.comparedFrom,report.comparedTo)}
    })
-   if(!capture)await fence()
+   if(!capture)await fence.check()
    const {id,scanId,problems,...detail}=report
    const observed=report.pageviews.count>0,previous=report.pageviews.previous>0
    return {result:{...detail,...capture?{run_id:id,scan_id:scanId}:{},consent:value.config.consent,time_zone:value.config.timeZone??'UTC',

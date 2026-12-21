@@ -55,20 +55,22 @@ export async function commitSelector(env:Env,actor:Actor,value:Site,plan:Awaited
     'stale','The deployed page no longer supports this repair. Check the script and capture fresh evidence.',409)
   }
  }
- const guard=await fence(),at=clock(),proposalId=uid(),fixId=rollback||uid()
+ const guard=await fence.check(),at=clock(),proposalId=uid(),fixId=rollback||uid()
  const payload={siteId:value.id,version:value.version,name:value.name,origin:value.origin,config,authority,fixId,rollback:!!rollback}
  const changes=problems.map(p=>({page:p.page,before:change.name+': '+change.before,after:change.name+': '+change.after}))
  const draft={...run.draft,changes,manual:[],problems,eventDefinitions:config.eventDefinitions,selectorRepair:change,appliedVersion:value.version+1}
  // Keep the same dated settings history used by Stats, retention and native verification.
  // Autonomous execution has no human approver. Record the decision separately from the sponsor.
- await atomic(env,actor,[guard,agentCommitGuard(env,value,stamp),
+ await atomic(env,actor,[
+  statement(env,"INSERT INTO vane_proposals(id,command,payload_json,state,prepared_by,created_at,approved_by,approved_at) VALUES(?,'site.configure',?,'approved',?,?,?,?)",proposalId,JSON.stringify(payload),actor.id,at,authority.approvers[0]??null,at),
+  guard,agentCommitGuard(env,value,stamp),
   statement(env,"INSERT INTO vane_guard(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM oa_operators WHERE id=? AND role='owner' AND status='active') THEN 1 ELSE 0 END",authority.owner),
   statement(env,'INSERT INTO vane_guard(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM vane_instrumentation_runs WHERE id=? AND site_id=?) THEN 1 ELSE 0 END',run.id,value.id),
-  statement(env,"INSERT INTO vane_proposals(id,command,payload_json,state,prepared_by,created_at,approved_by,approved_at) VALUES(?,'site.configure',?,'approved',?,?,?,?)",proposalId,JSON.stringify(payload),actor.id,at,authority.approvers[0]??null,at),
   statement(env,'UPDATE vane_sites SET config_json=?,version=version+1 WHERE id=? AND version=?',JSON.stringify(config),value.id,value.version),
+  statement(env,'INSERT INTO vane_guard(value) VALUES(changes())'),
   ...rollback?[]:[statement(env,'INSERT INTO vane_instrumentation_fixes(id,site_id,run_id,created_by,created_at,proposal_id,draft_json) VALUES(?,?,?,?,?,?,?)',fixId,value.id,run.id,actor.id,at,proposalId,JSON.stringify(draft))],
   auditStatement(env,actor.id,rollback?'agent.fix.rollback':'agent.fix.apply',value.id,JSON.stringify({fixId,proposalId,...authority})),
   auditStatement(env,actor.id,'settings.change',value.id,'version '+value.version+' to '+(value.version+1))
- ],['owner','admin'])
+ ],['owner','admin'],fence.write)
  return {state:rollback?'rolled_back':'applied',fix_id:fixId,run_id:run.id,site_version:value.version+1,at,proposal_id:proposalId}
 }

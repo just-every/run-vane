@@ -257,24 +257,33 @@ test('MCP discovery and held repair follow the same live site administrator gran
  await a.restart()
  assert.equal((await full.list()).status,401)
  assert.equal((await full('vane.sites.list',{})).status,401)
- assert.deepEqual(await cancel(),{status:409,code:'approval_expired'})
+ assert.deepEqual(await cancel(),{state:'refused',code:'approval_authority_lost'})
  assert.equal((await current()).version,1)
 })
 
-test('A held repair survives bearer expiry and its reversal survives token retirement, with fresh access for replay',async t=>{
+test('A held repair expires with the submitting bearer and a fresh bearer cannot revive it',async t=>{
  const {a,site_id,call,current,capture}=await setup(t)
  const args={site_id,run_id:(await capture()).run_id,...key()}
  await call.policy(hold())
- // Admit near the end of the 900-second lifetime. The door uses real time.
  const exp=Math.floor(Date.now()/1000)+4
  const original=await call.issue({...both,iat:exp-900,exp})
  const approve=await requestApproval(a,original,args)
  await new Promise(resolve=>setTimeout(resolve,exp*1000-Date.now()+100))
  assert.equal((await original.list()).status,401)
- assert.deepEqual(await approve(),{state:'executed',code:null})
+ assert.deepEqual(await approve(),{status:409,code:'approval_expired'})
  assert.equal((await original(repair,args)).status,401)
+ assert.equal((await call(repair,args,both)).error,'approval_expired')
+ assert.equal((await current()).version,1)
+})
+
+test('Retirement closes a held reversal but preserves the completed repair for an authorized retry',async t=>{
+ const {a,site_id,call,current,capture}=await setup(t)
+ const args={site_id,run_id:(await capture()).run_id,...key()}
+ await call.policy(hold())
  const iat=Math.floor(Date.now()/1000),claims={...both,iat,exp:iat+900,jti:crypto.randomUUID()}
  const fresh=await call.issue(claims)
+ const approve=await requestApproval(a,fresh,args)
+ assert.deepEqual(await approve(),{state:'executed',code:null})
  const done=await fresh(repair,args)
  assert.equal(done.state,'applied')
  const reverse={...args,rollback_fix_id:done.fix_id,...key()}
@@ -283,11 +292,34 @@ test('A held repair survives bearer expiry and its reversal survives token retir
  await a.restart()
  await a.clock(start+day)
  assert.equal((await fresh(repair,reverse)).status,401)
- assert.deepEqual(await undo(),{state:'executed',code:null})
+ assert.deepEqual(await undo(),{state:'refused',code:'approval_authority_lost'})
  assert.deepEqual(await call(repair,reverse,{scope:'vane:read'}),denied)
- assert.equal((await call(repair,reverse,both)).state,'rolled_back')
+ assert.equal((await call(repair,reverse,both)).error,'approval_authority_lost')
+ assert.deepEqual(await call(repair,args,both),done)
+ assert.equal((await current()).version,2)
+ assert.equal((await current()).config.eventDefinitions[0].target,'#join, #join-now')
+ // The owner verifies the effect and authorizes a separate reversal.
+ const authorized={...reverse,...key()}
+ const decide=await requestApproval(a,await call.issue(both),authorized)
+ assert.deepEqual(await decide(),{state:'executed',code:null})
+ assert.equal((await call(repair,authorized,both)).state,'rolled_back')
  assert.equal((await current()).config.eventDefinitions[0].target,'#join')
  assert.equal((await current()).version,3)
+ assert.equal((await call(repair,reverse,both)).error,'approval_authority_lost')
+})
+
+test('Retiring the original bearer during an approved crawl rolls back the native batch',async t=>{
+ const {a,site_id,call,state,capture,current}=await setup(t)
+ const args={site_id,run_id:(await capture()).run_id,...key()}
+ await call.policy(hold())
+ const claims={...both,jti:crypto.randomUUID(),exp:Math.floor(Date.now()/1000)+300}
+ const approve=await requestApproval(a,await call.issue(claims),args)
+ state.beforePage=()=>call.retire(claims)
+ assert.deepEqual(await approve(),{state:'refused',code:'approval_authority_lost'})
+ assert.equal((await current()).version,1)
+ assert.equal((await call(repair,args,both)).error,'approval_authority_lost')
+ for(const table of ['vane_instrumentation_fixes', "vane_proposals WHERE command='site.configure'", "vane_audit WHERE action='agent.fix.apply'"])
+  assert.equal(await a.inspectDb.prepare('SELECT count(*) n FROM '+table).first('n'),0)
 })
 
 test('Business Stop persists through restart and prevents a sponsor from executing a held repair',async t=>{

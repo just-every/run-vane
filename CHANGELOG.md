@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.38 — 2026-12-21
+
+Approved retries now distinguish the original receipt from today's decision. Approved reads return only currently accessible data. Pending and refused calls withhold report values and receipts. Business holds end with the original authority.
+
+Drain writers and reconcile both queues before upgrading. Apply 0134 then 0135 once after 0133 and switch the Worker, revocation handler and rer 0.2.262 together. Unbound holds close and interrupted work may be uncertain. Never recreate authority or repeat effects. For reversal keep the migrated store, withdrawals and erasure history. Isolate the old door and private histories externally even under Stop. Correct forward if isolation or compatibility fails. See docs/agents.md.
+
 ## 0.1.37 — 2026-12-20
 
 A paired manager can inspect, create and correct one site goal under separate delegation. Compare campaign conversions by the rule in effect, including its counting unit and coverage. Existing grants stay unchanged.

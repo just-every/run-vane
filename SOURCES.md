@@ -29,6 +29,38 @@ Read package-mode examples run-coaster `3cdb77f`, run-beam `9029728` and run-pie
 
 The exact published RER 0.2.17 package supplies bounded, nonblocking macOS listener ownership inspection. No local RER patches are applied.
 
+## Paired approval receipts (2026-12-21T00:47:35Z)
+
+Vane 0.1.38 starts at `dd3fbcfeac1a7fca9eec1af18b58cdb04b12cac5`.
+The exact rer pin moves from 0.2.223 to 0.2.262. The npm tarball SHA-256 is
+`152e875591ad7f33c04b2039752db351be82cf5014455c72f97c05a2f8386f35`.
+Public Base tag `rer-v0.2.262` peels to
+`8f6d62fa569828ad87d1a920e490cfd1cd3a4f39`. The dependency change is
+limited to rer. Base's pin tool also proposed Vite and Babel changes,
+which are outside this adoption.
+
+`src/server.ts` calls `src/vane/agent-door/index.ts`. It uses the Worker
+copy in `src/modules/agent-door` (previously `3964f76b`) and the sibling
+`agent-access-revocation/index.ts` and `schema.sql` (previously `95f0b7ac`).
+All three records now use the peeled commit. Upstream `execution.ts`
+honors explicit read summaries, retiring the local patch. Vane still
+supplies the goal, Stats and roll-up fingerprints, native checks and safe
+refusal text. Base projects decisions in `wire.ts` and `transport.ts` and
+projects approval events on delivery in `events.ts`. Vane keeps event
+discovery and subscriptions disabled. The replay alias SQL in 0120 was
+rechecked unchanged. The only new migrations copy Base 0051 and 0052 in
+order. See [the cutover](docs/agents.md#upgrade-or-reverse-the-paired-door).
+
+The installed package's `cli/lifecycle.mjs` runs `cli/agent-door.mjs`
+with its own conformance modules, Vane's `agent-surface.json` and
+`tests/agent-door/fixtures.mjs` against the built app. Run it directly
+after a frozen install and build with
+`node node_modules/@runeditrun/rer/cli/agent-door.mjs .`.
+Use the edition CLI in `scripts/edition-authoring` for the source lock
+and `node node_modules/@runeditrun/rer/edition-authoring/cli.mjs verify-base --offline`
+for Base copies. The older embedded copy checker still reports the three
+acknowledged onboarding and owner-claim adaptations described below.
+
 ## Delegated campaign goals (2026-12-20T23:29:04Z)
 
 Vane 0.1.37 starts at `9f7b512afb25fd6ae66054eac9624f623fb75d6a`.

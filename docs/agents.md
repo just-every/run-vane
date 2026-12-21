@@ -107,12 +107,11 @@ questions (`AGENT-007`) stay on the dashboard and the key-authenticated
 `/api/v1/mcp`, because the door's audit would keep the question text that Vane
 promises not to store.
 
-A refused or held call answers `{code, message, next, ...fields}`: what happened
-and the call, field or person that moves it on. An unknown site id answers
-`site_missing` with next "call `vane.sites.list`"; a refused argument names it
-in `message`. The paired Business can retire one access token early with a
-signed command to `POST /api/rer/agent-access/revoke`; that token then answers
-`unauthenticated` while the agent's other tokens keep working.
+Read the refusal's `code`, `message` and `next`. Native validation can
+withhold selection details. Check `tools/list` for the argument schema and
+`vane.sites.list` for the intended origin. Never switch sites to get a result.
+The paired Business can retire one bearer with a signed command to
+`POST /api/rer/agent-access/revoke`. Other bearers retain their own limits.
 
 ### Check current access and pending changes
 
@@ -141,20 +140,32 @@ a rule blocking live changes can leave repair visible but refuse the change.
 An unanswered live class hides repair. Pause hides all tools. Use
 `vane.sites.list` to check the sites available now.
 
-A Business bearer lasts at most 900 seconds. Vane never renews it. After
-expiry or individual token retirement, request fresh authorized access
-through Business with the same approved scopes. To recover a result, use
-the same agent and client, arguments and idempotency key. A fresh read-only
-bearer cannot recover a repair. Check the result before starting new work.
+A Business bearer lasts at most 900 seconds. Approval can start the action
+immediately. A hold ends at the earlier of its deadline and the original
+bearer's expiry. Retirement, withdrawal, Pause or Stop can close it sooner.
+A new bearer cannot renew it. Current sponsor, scope, policy, approval
+evidence and native site access still apply at execution.
 
-A held change has its own decision deadline. Expiring or retiring the
-requesting bearer alone leaves the hold open. An authorized person may
-still approve it under the saved grant. At execution Vane rechecks current
-authority, policy, site and evidence. Losing repair access before approval
-refuses the change without applying it. Reject a pending request to cancel
-it. A signed policy revoking the consent or agent expires matching pending
-requests. Business Stop prevents Business calls and held execution across
-restart, even with a fresh bearer. It does not undo earlier changes.
+On a pending reply, show the approval link and wait. Keep the original
+arguments private. Use a new RPC ID for an authorized status check.
+
+- For a read, send the returned `requestState` alongside `arguments`.
+  Keep the same agent, sponsor, consent and saved scopes. A successful
+  retry reads again. If the sponsor now sees four sites instead of three,
+  the current count can be four while the approval receipt still records
+  three. The original authority and deadline must remain valid.
+- For a completed write, retain the original `idempotency_key` in
+  `arguments`. The same agent and client can recover the saved effect
+  under current authority within the replay window, including with fresh
+  authorized access. The site may have advanced since that write.
+- On success read `_meta["com.runeditrun/decision"]` for this call and
+  `_meta["com.runeditrun/receipt"].decision` for the original approval.
+  Compare the approval ID, revision and native evidence. Recovery does
+  not apply or count the change again. On pending or refusal, class facts
+  are empty when a decision is present. There is no report or receipt.
+  A refusal cannot establish what happened earlier. Never change a key,
+  widen policy or repeat work to find out.
+
 Neither MCP endpoint offers list-change subscriptions. Re-list after
 reconnecting or changing policy, grants or roles. A stale client can
 offer an unavailable tool or miss one that has become available.
@@ -350,13 +361,66 @@ review the current rules. If the records expired, use a new version-bound
 settings proposal to restore just the intended selector. Before downgrading,
 resolve open requests and reverse unwanted changes. No schema rollback is needed.
 
-### Updating tool discovery
+### Upgrade or reverse the paired door
 
-This update needs no new migration or grant. Older installations should
-apply outstanding core migrations in order through `0133` before switching
-Workers. These include Business settings and people, the door and replay
-records (`0117`–`0121`), installer grants (`0131`) and access revocations
-(`0133`). Keep active token denials when restoring a backup.
+Treat 0.1.38, rer 0.2.262, the Worker, assets, revocation route and schema
+as one change. This procedure also governs the historical rollback notes
+in this guide. No upgrade creates a grant.
+
+1. Stop submissions, retries, scheduled producers and delivery. Reconcile
+   both queues through their last links, including open reviews. Match
+   decisions and original operations to site versions, proposals, fixes,
+   reports, drafts and audit. Resolve or reject holds while authorized.
+   For an emergency isolate first. Drain all requests, approval runners,
+   jobs and old writers. Freeze writes and take a consistent private
+   backup with the source, bindings and migration ledger.
+2. Confirm the original migrations through 0133, including Business settings
+   and people, replay custody and retirement (0117–0121), installer grants
+   (0131) and token denials (0133). Check `PRAGMA table_info(agent_door_reviews)`.
+   On .37 without `version`, apply `0134_agent_review_version.sql`
+   once, then `0135_agent_saved_authority.sql` once. Never run the delta
+   over a fresh schema already containing those changes. Investigate a
+   mismatched ledger before continuing. Existing review marks start at
+   version zero. Discard snapshots and verify each subsequent mark advances.
+3. Unbound pending Business approvals close with `approval_unbound`.
+   An interrupted execution can be `uncertain`. Leave it closed and check
+   the native effect independently. Never fabricate a binding, requeue
+   a request, revive a claim or replay a delivery. Old approved reads
+   without their original authority cannot return saved values. Preserve
+   completed receipts, pending reviews and the original private queues.
+4. Keep private histories restricted to their authorized audience.
+   Older summaries may contain plain arguments even after site access
+   changes. Inventory those rows privately. Keep affected history routes
+   isolated where the original audience can no longer see those values.
+   Do not rewrite the queues. The Vane history export excludes door tables.
+   Treat the installation backup as sensitive. Retain later erasures,
+   denials through expiry, withdrawals and every outstanding restriction.
+
+**Code reversal.** Drain again. Outside the old Worker, deny access by
+default on every ingress and internal route, including direct origins,
+previews and service bindings. Block MCP, discovery, Agents pages and APIs,
+approval and review links, audit, events, relay, policy and Business routes.
+Disable background writers and delivery. Permit only independently checked
+native paths. Keep this isolation even under Pause or Stop. People may
+still reach old history, and an older Worker can expose facts or ignore
+saved authority. Do not acknowledge a withdrawal without enforcement.
+If continuous isolation, denial custody or schema compatibility cannot be
+guaranteed, stay closed and correct forward.
+
+Keep the same stores, settings, grants, consent, migrations through 0135,
+original bodies, keys, cursors, ledgers and histories. Never rewind schema
+or restore over newer decisions. Reversal leaves completed effects intact.
+On return check the matched build and denial enforcement before reopening.
+Verify Stop, Pause, current sponsorship, site access, versions, private
+summaries and receipts. Reconcile pending decisions and resume only authorized
+work from saved positions. Keep any unresolved work isolated.
+
+Rehearse with a disposable built .37 tree at `dd3fbcfe` and this build.
+Run `VANE_37_ROOT=/absolute/path/to/tree node --test tests/agent-return.journey.mjs`.
+The test starts from the original migrations, upgrades one local D1 store,
+restricts the prior build at ingress and checks return under Pause and Stop.
+
+### Updating tool discovery
 
 Before returning to v0.1.31, stop new submissions and retries. Quiesce
 scheduled producers and delivery separately. Let in-flight work settle.

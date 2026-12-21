@@ -37,6 +37,7 @@ import { clock, clockResponse } from './vane/clock'
 import { vaneResponse } from './vane/routes'
 import { apiDoor } from './vane/api-door'
 import { agentResponse } from './vane/agent-door/index'
+import { expireAgentAuthority } from './vane/agent-door/maintenance'
 import { annotationDoor } from './vane/annotation-door'
 import { githubReleaseDoor } from './vane/github-releases'
 import { rejectedResponse } from './base/rejected-response'
@@ -132,6 +133,7 @@ export default withDemo(withFirstRun<Bindings, ExportedHandler<Bindings>>({
     const sourceResult=Promise.allSettled([sourceSync,syncBing(runtimeBindings(env),clock())]);
     try {
     await expireSalts(runtimeBindings(env), clock())
+    await expireAgentAuthority(runtimeBindings(env).DB)
     await expireKept(runtimeBindings(env), clock())
     await runExports(runtimeBindings(env), clock())
     // API-003: queue ended minutes' goal conversions and send due webhook deliveries.
