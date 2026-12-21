@@ -2,11 +2,12 @@ import type { AnswerEntry } from '../../modules/agent-door/index.ts'
 
 /** What to do after Vane's own refusals. Native validation text can contain private selections. */
 const corrected = { message: 'Vane could not read this request.', next: 'Check the arguments against tools/list. Reconcile any earlier change with the owner before starting a new action.' }
-const argumentCodes = ['funnels', 'period', 'range', 'compare', 'filter', 'segment', 'metrics', 'metric', 'dimension', 'imported', 'window', 'events', 'goal', 'interval', 'search_query','search_range','scan_limit','goal_not_configured','selector','name','sites','goals','custom_goals','props','personal']
+const argumentCodes = ['day', 'note', 'funnels', 'period', 'range', 'compare', 'filter', 'segment', 'metrics', 'metric', 'dimension', 'imported', 'window', 'events', 'goal', 'interval', 'search_query','search_range','scan_limit','goal_not_configured','selector','name','sites','goals','custom_goals','props','personal']
 
 export const vaneAnswers: Record<string, AnswerEntry> = {
   ...Object.fromEntries(argumentCodes.map(code => [code, corrected])),
   forbidden: { message: 'The sponsor lacks current access.', next: 'Check current role and site access. Ask the owner to reconcile any unresolved action.' },
+  annotation_conflict: { message: 'Note or site changed.', next: 'Refresh vane.annotations.list. Check the site, date and current revision before a new decision.' },
   funnel_conflict: { message: 'Funnel or site changed.', next: 'Refresh vane.funnels.list and check origin, site_version, mode and exact name. Reconcile the original effect before proposing a correction.' },
   goal_conflict: { message: 'Goal or site changed.', next: 'Refresh vane.goals.list and check origin, site_version, mode and exact goal. Check the original effect with the owner before proposing a correction.' },
   rollup_missing: { message: 'Roll-up unavailable.', next: 'Refresh vane.sites.list and vane.rollups.list. Check access to every site with the owner.' },

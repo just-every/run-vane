@@ -51,11 +51,14 @@ export function plainText(value:unknown,max:number,code:string,message:string):s
  return text;
 }
 export const localDate=(value:unknown)=>{const d=String(value??'');insist(/^\d{4}-\d{2}-\d{2}$/.test(d)&&utcDay(Date.parse(d))===d,'day','Choose a valid date.');return d}
+export function noteInsert(env:Env,id:string,siteId:string,day:string,text:string,author:string,at:number) {
+ return statement(env,"INSERT INTO vane_annotations(id,site_id,day,kind,text,url,author,at) VALUES(?,?,?,'note',?,NULL,?,?)",id,siteId,day,text,author,at)
+}
 // A note: any signed-in owner, administrator or member adds one (ct 06:25Z; TEAM-001 viewers too, ct 11:47Z); its author or the owner deletes it.
 export async function addNote(env:Env,actor:Actor,input:any) {
  allow(actor,'viewer');
  const value=await site(env,String(input.siteId)),day=localDate(input.day),text=plainText(input.text,280,'note','Write a note of up to 280 characters, as plain text.'),id=uid();
- await env.DB.batch([statement(env,"INSERT INTO vane_annotations(id,site_id,day,kind,text,url,author,at) VALUES(?,?,?,'note',?,NULL,?,?)",id,value.id,day,text,actor.id,clock()),auditStatement(env,actor.id,'annotation.add',value.id,`note ${id} on ${day}`)]);
+ await env.DB.batch([noteInsert(env,id,value.id,day,text,actor.id,clock()),auditStatement(env,actor.id,'annotation.add',value.id,`note ${id} on ${day}`)]);
  return value.id;
 }
 export async function addLaunch(env:Env,actor:Actor,input:any) {

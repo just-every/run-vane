@@ -85,6 +85,8 @@ of every call and revoking an agent.
 
 | Tool | What it does | Class | Clauses |
 | --- | --- | --- | --- |
+| [`vane.annotations.list`](launch-notes.md) | Check your manual notes over site-local dates | standard | DASH-009, TEAM-001, API-004 |
+| [`vane.annotations.save`](launch-notes.md) | Create, correct or retire one note | live, also destructive for retirement | DASH-009, TEAM-001, API-004 |
 | [`vane.funnels.list`](signup-funnels.md) | Inspect ordered steps, units and site version | standard | CONV-005, TEAM-001, API-004 |
 | [`vane.funnels.save`](signup-funnels.md) | Create, replace or retire one named funnel | live | CONV-005, TEAM-001, API-004 |
 | [`vane.goals.list`](campaign-goals.md) | Inspect one site's rules, revision dates and settings version | standard | CONV-001, CONV-002, TEAM-001, API-004 |
@@ -131,6 +133,9 @@ An admin or owner with `vane:read` and `vane:rollup` can also
 An analyst, admin or owner with paired `vane:read` and `vane:goals` can
 [inspect and submit goal changes](campaign-goals.md). Live changes require
 an owner sponsor or approval by the current owner.
+With paired `vane:read` and separate `vane:annotations`, a site analyst,
+admin or owner can [mark launch timing](launch-notes.md) under current policy.
+Changes are limited to the same agent and sponsor's manual notes.
 For [saved signup funnels](signup-funnels.md) the same roles and owner
 checks apply with paired `vane:read` and separate `vane:funnels`.
 Check the [private funnel selection](signup-funnels.md#verify-and-recover-a-decision).

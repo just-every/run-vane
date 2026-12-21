@@ -211,6 +211,33 @@
         "TEAM-001",
         "API-004"
       ]
+    },
+    {
+      "name": "vane.annotations.list",
+      "scope": "vane:annotations",
+      "readOnly": true,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "DASH-009",
+        "TEAM-001",
+        "API-004"
+      ]
+    },
+    {
+      "name": "vane.annotations.save",
+      "scope": "vane:annotations",
+      "readOnly": false,
+      "classes": [
+        "live",
+        "destructive"
+      ],
+      "clauses": [
+        "DASH-009",
+        "TEAM-001",
+        "API-004"
+      ]
     }
   ],
   "notTools": [
@@ -597,6 +624,127 @@
       "expect": [
         {
           "class": "live",
+          "facts": {
+            "measure": 1
+          }
+        }
+      ],
+      "target": {
+        "kind": "site",
+        "id": {
+          "$fixture": "site",
+          "pointer": "/goalTarget"
+        }
+      }
+    },
+    {
+      "id": "chartNotes",
+      "tool": "vane.annotations.list",
+      "args": {
+        "site_id": {
+          "$fixture": "site",
+          "pointer": "/other"
+        },
+        "from": {
+          "$fixture": "site",
+          "pointer": "/from"
+        },
+        "to": {
+          "$fixture": "site",
+          "pointer": "/to"
+        }
+      },
+      "expect": [
+        {
+          "class": "standard",
+          "facts": {
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "saveNote",
+      "tool": "vane.annotations.save",
+      "args": {
+        "site_id": {
+          "$from": "chartNotes",
+          "pointer": "/site_id"
+        },
+        "origin": {
+          "$from": "chartNotes",
+          "pointer": "/origin"
+        },
+        "site_version": {
+          "$from": "chartNotes",
+          "pointer": "/site_version"
+        },
+        "mode": "create",
+        "day": {
+          "$fixture": "site",
+          "pointer": "/from"
+        },
+        "history_version": {
+          "$from": "chartNotes",
+          "pointer": "/history_version"
+        },
+        "text": "Launch timing"
+      },
+      "expect": [
+        {
+          "class": "live",
+          "facts": {
+            "measure": 1
+          }
+        }
+      ],
+      "target": {
+        "kind": "site",
+        "id": {
+          "$fixture": "site",
+          "pointer": "/goalTarget"
+        }
+      }
+    },
+    {
+      "id": "retireNote",
+      "tool": "vane.annotations.save",
+      "args": {
+        "site_id": {
+          "$from": "chartNotes",
+          "pointer": "/site_id"
+        },
+        "origin": {
+          "$from": "chartNotes",
+          "pointer": "/origin"
+        },
+        "site_version": {
+          "$from": "chartNotes",
+          "pointer": "/site_version"
+        },
+        "mode": "retire",
+        "history_version": {
+          "$from": "chartNotes",
+          "pointer": "/history_version"
+        },
+        "annotation_id": {
+          "$from": "saveNote",
+          "pointer": "/annotation_id"
+        },
+        "revision": {
+          "$from": "saveNote",
+          "pointer": "/revision"
+        }
+      },
+      "expect": [
+        {
+          "class": "live",
+          "facts": {
+            "measure": 1
+          }
+        },
+        {
+          "class": "destructive",
           "facts": {
             "measure": 1
           }

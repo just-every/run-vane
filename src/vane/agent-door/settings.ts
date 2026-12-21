@@ -25,9 +25,9 @@ export interface SettingTools {
   conflict: string
 }
 
-async function access(env: Env, args: Args, ctx: ToolContext, scope: string) {
+export async function access(env: Env, args: Args, ctx: ToolContext, scope: string) {
   insist(ctx.consent && ctx.scopes.includes('vane:read') && ctx.scopes.includes(scope),
-    'insufficient_scope', 'Request read and settings access together through Business.', 403)
+    'insufficient_scope', 'Request read and the tool scope together through Business.', 403)
   const actor = await doorActor(env, ctx.person)
   allow(actor, 'analyst')
   inScope(actor, String(args.site_id))
@@ -37,10 +37,6 @@ async function access(env: Env, args: Args, ctx: ToolContext, scope: string) {
 export function settingTools(spec: SettingTools, env: Env, recheck: Recheck, native: <T>(call: () => Promise<T>) => Promise<T>): ToolDefinition[] {
   const base = { scope: spec.scope, clauses: spec.clauses,
     untrusted: true, outputSchema: { type: 'object' } }
-  const current = async (ctx: ToolContext, fence: Awaited<ReturnType<typeof businessFence>>) => {
-    insist(await recheck(ctx) && await statement(env, 'SELECT 1 WHERE ' + fence.active, ...fence.params).first(),
-      'sponsor_unavailable', 'Authority changed. Request fresh access.', 403)
-  }
   return [{
     ...base, name: spec.list, title: spec.listTitle, readOnly: true, classes: ['standard'],
     description: spec.listDescription,
@@ -56,7 +52,7 @@ export function settingTools(spec: SettingTools, env: Env, recheck: Recheck, nat
       const result = await spec.inspect(env, value)
       const fresh = await access(env, args, ctx, spec.scope)
       insist(fresh.value.version === value.version, spec.conflict, 'Settings changed during the read.', 409)
-      await current(ctx, fence)
+      await requireCurrent(env, recheck, ctx, fence)
       return { result }
     }),
   }, {
@@ -86,16 +82,25 @@ export function settingTools(spec: SettingTools, env: Env, recheck: Recheck, nat
         "SELECT id FROM oa_operators WHERE role='owner' AND status='active' AND id IN (SELECT value FROM json_each(?))",
         JSON.stringify(approvers)).first<string>('id')
       insist(owner, 'forbidden', 'Site analysts and administrators need approval by the current owner.', 403)
-      await current(ctx, fence)
-      // The policy can change between admission and the first await in run.
-      // Bind the transaction to the revision from the original decision too.
-      const guard = statement(env, `INSERT INTO vane_guard(value) SELECT CASE WHEN ${fence.active}
-        AND EXISTS(SELECT 1 FROM agent_door_audit a JOIN agent_door_state s ON s.id=1
-          WHERE a.id=? AND json_extract(a.row,'$.revision')=json_extract(s.envelope,'$.revision'))
-        AND NOT EXISTS(SELECT 1 FROM vane_security_policy WHERE singleton=1 AND (require_sso=1 OR
-          (require_second=1 AND NOT EXISTS(SELECT 1 FROM vane_totp_credentials WHERE operator_id=?))))
-        THEN 1 ELSE 0 END`, ...fence.params, ctx.operationId, actor.id)
+      await requireCurrent(env, recheck, ctx, fence)
+      const guard = policyGuard(env, ctx, fence)
       return { result: await applySetting(env, actor, value, change, { owner, agent: ctx.agent.id, operation: ctx.operationId, approvers }, guard, agentWrite(ctx)) }
     }),
   }]
+}
+
+export async function requireCurrent(env: Env, recheck: Recheck, ctx: ToolContext, fence: Awaited<ReturnType<typeof businessFence>>) {
+  insist(await recheck(ctx) && await statement(env, 'SELECT 1 WHERE ' + fence.active, ...fence.params).first(),
+    'sponsor_unavailable', 'Authority changed. Request fresh access.', 403)
+}
+
+export function policyGuard(env: Env, ctx: ToolContext, fence: Awaited<ReturnType<typeof businessFence>>) {
+  // The policy can change between admission and the first await in run.
+  // Bind the transaction to the revision from the original decision too.
+  return statement(env, `INSERT INTO vane_guard(value) SELECT CASE WHEN ${fence.active}
+    AND EXISTS(SELECT 1 FROM agent_door_audit a JOIN agent_door_state s ON s.id=1
+      WHERE a.id=? AND json_extract(a.row,'$.revision')=json_extract(s.envelope,'$.revision'))
+    AND NOT EXISTS(SELECT 1 FROM vane_security_policy WHERE singleton=1 AND (require_sso=1 OR
+      (require_second=1 AND NOT EXISTS(SELECT 1 FROM vane_totp_credentials WHERE operator_id=?))))
+    THEN 1 ELSE 0 END`, ...fence.params, ctx.operationId, ctx.person.id)
 }

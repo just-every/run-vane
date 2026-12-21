@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.40 — 2026-12-21
+
+A paired analyst can mark a launch on the native traffic chart, check its site-local date and correct or retire their own note. Timing alone cannot establish attribution. Existing permissions stay unchanged.
+
+No migration. Keep rer 0.2.262 paired. Request vane:read and vane:annotations together. Refresh tools/list and check origin, site_version, history_version and note revision. Before reversing to 0.1.39 drain writes and retries, reconcile reviews and holds and pause affected agents. Keep the stores, bindings, migrations through 0135, erasure journal, authority records, requests, keys, queues and ledgers. Reconcile native notes before erasure on .39. Check denials, discovery, history and receipts on return. See docs/launch-notes.md.
+
 ## 0.1.39 — 2026-12-21
 
 A paired analyst can inspect, create, revise and retire a saved signup funnel under separate delegation. Compare saved and inline steps by device and campaign with coverage warnings. Existing permissions stay unchanged.

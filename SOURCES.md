@@ -29,6 +29,14 @@ Read package-mode examples run-coaster `3cdb77f`, run-beam `9029728` and run-pie
 
 The exact published RER 0.2.17 package supplies bounded, nonblocking macOS listener ownership inspection. No local RER patches are applied.
 
+## Manual chart notes (2026-12-21T04:01:38Z)
+
+Vane 0.1.40 starts at `412537c4acb3848efd47692b85fe1f3e4daa987c`.
+It retains rer 0.2.262, the paired Base copies and migrations through 0135.
+See the [manager guide](docs/launch-notes.md), the built Worker journeys
+in `tests/manager-annotations.test.mjs` and the retained .39 reversal in
+`tests/annotations-reversal.journey.mjs`.
+
 ## Saved signup funnels (2026-12-21T02:22:15Z)
 
 Vane 0.1.39 starts at `2ad26e565ab635b6af6ead8ac8bc58668fb1878b`.

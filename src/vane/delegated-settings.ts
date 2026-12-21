@@ -25,17 +25,7 @@ export async function applySetting(env: Env, actor: Actor, value: Site, change: 
       VALUES(?,'site.configure',?,'approved',?,?,?,?)`, id, JSON.stringify(payload), preparer, at,
       authority.approvers.includes(authority.owner) ? authority.owner : authority.approvers[0] ?? null, at),
     guard,
-    statement(env, `INSERT INTO vane_guard(value) SELECT CASE WHEN
-      EXISTS(SELECT 1 FROM vane_sites WHERE id=? AND version=? AND origin=?)
-      AND EXISTS(SELECT 1 FROM oa_operators WHERE id=? AND role='owner' AND status='active')
-      AND EXISTS(SELECT 1 FROM oa_operators o WHERE o.id=? AND o.role=? AND (
-        o.role='owner' OR (
-          NOT EXISTS(SELECT 1 FROM vane_agency_members WHERE operator_id=o.id)
-          AND (EXISTS(SELECT 1 FROM vane_grants g WHERE g.operator_id=o.id AND (o.role='admin' OR g.role='analyst')
-            AND (g.site_ids IS NULL OR EXISTS(SELECT 1 FROM json_each(g.site_ids) WHERE value=?)))
-            OR (o.role='admin' AND NOT EXISTS(SELECT 1 FROM vane_grants WHERE operator_id=o.id)
-              AND NOT EXISTS(SELECT 1 FROM vane_scim_users WHERE operator_id=o.id))))))
-      THEN 1 ELSE 0 END`, value.id, value.version, value.origin, authority.owner, actor.id, actor.role, value.id),
+    siteGuard(env, actor, value, authority.owner),
     configurationUpdate(env, value, payload, at),
     statement(env, 'INSERT INTO vane_guard(value) VALUES(changes())'),
     auditStatement(env, preparer, action, value.id, JSON.stringify({ proposal: id, ...payload.authority })),
@@ -43,4 +33,18 @@ export async function applySetting(env: Env, actor: Actor, value: Site, change: 
   ], [actor.role], write)
   return { site_id: value.id, origin: value.origin, site_version: value.version + 1, ...('goal' in change ? { goal: change.goal, rule: change.after } : subject),
     proposal_id: id, effective_at: new Date(at).toISOString() }
+}
+
+export function siteGuard(env: Env, actor: Actor, value: Site, owner: string | null) {
+  return statement(env, `INSERT INTO vane_guard(value) SELECT CASE WHEN
+      EXISTS(SELECT 1 FROM vane_sites WHERE id=? AND version=? AND origin=?)
+      AND (? IS NULL OR EXISTS(SELECT 1 FROM oa_operators WHERE id=? AND role='owner' AND status='active'))
+      AND EXISTS(SELECT 1 FROM oa_operators o WHERE o.id=? AND o.role=? AND (
+        o.role='owner' OR (
+          NOT EXISTS(SELECT 1 FROM vane_agency_members WHERE operator_id=o.id)
+          AND (EXISTS(SELECT 1 FROM vane_grants g WHERE g.operator_id=o.id AND (o.role='admin' OR g.role='analyst')
+            AND (g.site_ids IS NULL OR EXISTS(SELECT 1 FROM json_each(g.site_ids) WHERE value=?)))
+            OR (o.role='admin' AND NOT EXISTS(SELECT 1 FROM vane_grants WHERE operator_id=o.id)
+              AND NOT EXISTS(SELECT 1 FROM vane_scim_users WHERE operator_id=o.id))))))
+      THEN 1 ELSE 0 END`, value.id, value.version, value.origin, owner, owner, actor.id, actor.role, value.id)
 }

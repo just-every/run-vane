@@ -82,6 +82,7 @@ export async function decide(env:Env,actor:Actor,id:string,approve:boolean) {
     ...await deletionFence(env),
     {sql:"INSERT INTO vane_guard(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM vane_proposals WHERE id=? AND state='pending') THEN 1 ELSE 0 END",params:[id]},
     {sql:'INSERT INTO vane_guard(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM vane_sites WHERE id=? AND version=?) THEN 1 ELSE 0 END',params:[current.id,payload.version]},
+    {sql:"DELETE FROM vane_annotations WHERE site_id=? AND kind='note' AND id GLOB 'manual:*'",params:[current.id]},
     {sql:'DELETE FROM vane_events WHERE site_id=?',params:[current.id]},
     {sql:'DELETE FROM vane_signals WHERE site_id=?',params:[current.id]},
     {sql:'DELETE FROM vane_exclusions WHERE site_id=?',params:[current.id]},
