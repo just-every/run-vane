@@ -1,8 +1,8 @@
 {
-  "version": "0.1.45",
-  "previousVersion": "0.1.44",
-  "publicReleaseNotes": "The policy editor sends the original JSON. Vane rejects ambiguous limits and duplicate names in owner saves and signed policies. Delegated reads require matching installation settings and live authority through the final response check. Approved rereads check both credentials.",
+  "version": "0.1.46",
+  "previousVersion": "0.1.45",
+  "publicReleaseNotes": "Each site can now track 50 active page and scroll goals combined, plus 30 custom goals. Owners can separately allow an agent to retire goals in Team. Existing grants keep their limits. Dated outcomes distinguish retired campaigns from later uses of the same name.",
   "migrations": [],
   "breaking": false,
-  "agentUpdateInstructions": "Keep rer 0.2.262, migrations through 0136 and reporting off. Reload editors. Deliver matching signed settings before policy. Older clients can round before delivery. Hold affected approvals, actions and paid reads until reconciled against originals. Never convert, round, reissue or replay. Isolate affected reads and writes externally, including independent keys, even under Stop. Pause, reconcile and drain before switching. For undo, keep signed .44 and its assets isolated on retained data, authority and ledgers. See docs/agents.md."
+  "agentUpdateInstructions": "Keep rer 0.2.262, migrations through 0136 and reporting off. Reload editors. Check retire_goals with vane.management.inspect. Hold affected approvals, actions and paid reads. Isolate affected reads and writes externally through Stop, undo and return, including independent keys and histories. Pause, drain and reconcile privately. Keep signed .45 and matching assets isolated on retained stores and controls. Older settings writes can lose rules. See docs/goal-capacity.md."
 }

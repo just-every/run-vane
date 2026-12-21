@@ -1,4 +1,4 @@
-import { management } from '../management'
+import { canRetire, management } from '../management'
 import { agentWrite } from './write'
 import { privateSelection } from './selection'
 import type { JsonSchemaObject, ToolContext, ToolDefinition } from '../../modules/agent-door/index.ts'
@@ -50,7 +50,7 @@ export function inspectManagement(env: Env, recheck: Recheck, native: <T>(call: 
   return {
     name, scope, title: 'Check delegated measurement rights', readOnly: true, classes: ['standard'],
     clauses: ['TEAM-001', 'API-004'], untrusted: true, outputSchema: { type: 'object' },
-    description: 'With vane:read and vane:manage, check your own standing rights for one site. Also request vane:goals or vane:funnels. Only use delegation_revision for the indicated saves. The owner grants and ends delegation in Team. Company live policy still applies.',
+    description: 'With vane:read and vane:manage, check your own standing rights for one site. Also request vane:goals or vane:funnels. Check retire_goals separately from goals. Only use delegation_revision for the indicated saves. The owner grants and ends delegation in Team. Company live policy still applies.',
     inputSchema: object({ site_id: { type: 'string', minLength: 1, maxLength: 100 } }),
     summary: args => privateSelection(name, args),
     classify: (args, ctx) => native(async () => {
@@ -66,7 +66,7 @@ export function inspectManagement(env: Env, recheck: Recheck, native: <T>(call: 
       const fresh = await access(env, args, ctx, scope)
       insist(fresh.value.origin === value.origin, 'stale', 'Check the current site.', 409)
       await requireCurrent(env, recheck, ctx, fence)
-      return { result: { site_id: value.id, origin: value.origin, goals, funnels,
+      return { result: { site_id: value.id, origin: value.origin, goals, funnels, retire_goals: goals && !!current && canRetire(current.grant),
         delegation_revision: current && (goals || funnels) ? current.revision : null } }
     }),
   }
@@ -75,10 +75,12 @@ export function inspectManagement(env: Env, recheck: Recheck, native: <T>(call: 
 export function settingTools(spec: SettingTools, env: Env, recheck: Recheck, native: <T>(call: () => Promise<T>) => Promise<T>): ToolDefinition[] {
   async function saveAccess(args: Args, ctx: ToolContext) {
     const { actor, value } = await access(env, args, ctx, spec.scope)
+    const retire = spec.scope === 'vane:goals' && args.mode === 'retire'
+    insist(!retire || args.delegation_revision !== undefined, 'forbidden', 'Goal retirement requires explicit delegation.', 403)
     if (args.delegation_revision === undefined) return { actor, value }
     const current = await delegation(env, ctx, value.id)
     insist(current && current.revision === args.delegation_revision &&
-      (spec.scope === 'vane:goals' ? current.grant.goals : current.grant.funnels),
+      (retire ? canRetire(current.grant) : spec.scope === 'vane:goals' ? current.grant.goals : current.grant.funnels),
       'forbidden', 'Check current delegation for this site.', 403)
     return { actor, value, grant: current.grant }
   }

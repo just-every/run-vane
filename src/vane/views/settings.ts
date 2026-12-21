@@ -1,3 +1,4 @@
+import { PAGE_SCROLL_LIMIT } from '../goals'
 import { checkoutPath } from '../checkout-webhook'
 import { growthPanel } from './growth'
 import { evidencePanel } from './movement'
@@ -55,7 +56,7 @@ export function configForm(site?: any): string {
     ${operation(site ? 'config.prepare' : 'site.prepare', site?.id)}${hidden('customGoals',JSON.stringify(config.customGoals??{}))}${hidden('propertyNames',(config.propertyNames??[]).join('\n'))}${hidden('propertySources',JSON.stringify(config.propertySources??{}))}
     <div class="vane-form-grid">${field('Site name', 'name', site?.name, `${site ? 'required ' : ''}maxlength="120" autocomplete="organization"${site ? '' : ' placeholder="Defaults to the domain"'}`)}${field('Website', 'origin', site?.origin, 'required placeholder="example.com" autocapitalize="off" spellcheck="false" aria-describedby="origin-help"')}${categorySelect(config.siteCategory)}</div>
     <p class="vane-help" id="origin-help">The website’s domain, such as example.com or https://example.com.${site ? '' : ' Its www address counts too.'}</p>
-    ${textarea('Goals', 'goals', goals, 'Optional, one per line: contact=/contact counts a visit to /contact (or /contact/) as a contact conversion. A pattern such as /thanks/* or /blog/** covers many pages, and deep-read=/journal@75 counts reaching 75% of the page. No extra code is needed.')}
+    ${textarea('Goals', 'goals', goals, `Up to ${PAGE_SCROLL_LIMIT} page and scroll goals combined, one per line: contact=/contact counts a visit to /contact (or /contact/) as a contact conversion. A pattern such as /thanks/* or /blog/** covers many pages, and deep-read=/journal@75 counts reaching 75% of the page. No extra code is needed.`)}
     <div class="vane-collection-options"><label>Consent<select name="consent" aria-label="Consent"><option value="required"${config.consent !== 'not-required' ? ' selected' : ''}>Consent required</option><option value="not-required"${config.consent === 'not-required' ? ' selected' : ''}>Consent not required</option></select></label></div>
     <p class="vane-help">Consent required counts nothing until your page sets <code>window.vaneConsent = true</code> before the script runs. If your site has no consent banner, choose Consent not required, or its visits will not be counted.</p>
     <details class="vane-advanced"${site ? " open" : ""}><summary>More settings (optional): currency, paths, funnels, privacy, public page</summary>
@@ -110,7 +111,7 @@ export function sitesPage(data: ViewData): string {
 function analystForm(site: any): string {
   const config = site.config ?? {}
   const goals = [...Object.entries(config.goals ?? {}).map(([name, path]) => `${name}=${path}`), ...Object.entries(config.scrollGoals ?? {}).map(([name, goal]: [string, any]) => `${name}=${goal.path}@${goal.depth}`)].join('\n')
-  return `<form action="/app/action" method="post" class="vane-config-form">${operation('config.prepare', site.id)}${textarea('Goals', 'goals', goals, 'One goal per line, such as signup=/thanks, or deep-read=/journal@75 for scroll depth.')}${textarea('Funnels', 'funnels', (config.funnels ?? []).map((f: any) => `${f.name}${f.crossVisit?'@visitor':''}=${f.steps.join(' > ')}`).join('\n'), 'One funnel per line: name=/pricing > /signup > goal:signup.')}${textarea('No-code events', 'eventDefinitions', (config.eventDefinitions ?? []).map((d: any) => `${d.name} = ${d.kind} ${d.target}`).join('\n'), 'One per line: book-demo = click #book-demo, or submit, visible or pageview.')}<button type="submit">Prepare for approval</button></form>`
+  return `<form action="/app/action" method="post" class="vane-config-form">${operation('config.prepare', site.id)}${textarea('Goals', 'goals', goals, `Up to ${PAGE_SCROLL_LIMIT} page and scroll goals combined, one per line, such as signup=/thanks, or deep-read=/journal@75 for scroll depth.`)}${textarea('Funnels', 'funnels', (config.funnels ?? []).map((f: any) => `${f.name}${f.crossVisit?'@visitor':''}=${f.steps.join(' > ')}`).join('\n'), 'One funnel per line: name=/pricing > /signup > goal:signup.')}${textarea('No-code events', 'eventDefinitions', (config.eventDefinitions ?? []).map((d: any) => `${d.name} = ${d.kind} ${d.target}`).join('\n'), 'One per line: book-demo = click #book-demo, or submit, visible or pageview.')}<button type="submit">Prepare for approval</button></form>`
 }
 
 function checkoutSettings(data: ViewData): string {

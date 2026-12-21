@@ -71,7 +71,6 @@ export async function goalOutcome(env: Env, args: { site_id: string, goal: strin
   const dimension = args.dimension as GoalDimension | undefined
   const rule = goalRule(value.config, name)
   const head = { site_id: value.id, goal: name, filters: filters.map(encodeFilter), ...(dimension ? { dimension } : {}), window: { from: iso(from), to: iso(to), time_zone: 'UTC', end: 'exclusive' }, as_of: iso(now) }
-  if (!rule) return { ...head, status: 'no_source' as Status, value: null, reasons: [{ code: 'goal_not_configured', detail: `This site has no goal named ${JSON.stringify(name)}. Configured goals: ${[...Object.keys(value.config.goals ?? {}), ...Object.keys(value.config.scrollGoals ?? {}), ...Object.keys(value.config.customGoals ?? {})].join(', ') || 'none'}. Approve one in Settings (a page path, or an event name the product sends once per completed outcome through the Events API) to start counting.` }] }
   const describe = (rule: Rule) => {
     const unit: GoalUnit = (args.unit as GoalUnit | undefined) ?? (rule.kind === 'event' ? 'events' : 'visits')
     return { rule, unit, counts: unit === 'visits'
@@ -93,9 +92,17 @@ export async function goalOutcome(env: Env, args: { site_id: string, goal: strin
     const revisions = ruleRevisions(history, name, rule)
     const inWindow = revisions?.filter(r => r.since < to && (r.until === null || r.until > from)) ?? null
     const counted = inWindow?.at(-1) ?? null
+    // A retired name may have a dated result, or an inactive gap before reuse.
+    // Never describe that gap using the next campaign's rule.
+    if (!counted && revisions?.some(r => r.until !== null && r.until <= from))
+      return { ...head, status: 'no_source' as Status, value: null, reasons: [
+        { code: 'rule_inactive', detail: 'No revision of this goal was active during the selected window.' },
+      ] }
+    const measured = counted?.rule ?? rule
+    if (!measured) return { ...head, status: 'no_source' as Status, value: null, reasons: [{ code: 'goal_not_configured', detail: `This site has no goal named ${JSON.stringify(name)}. Configured goals: ${[...Object.keys(value.config.goals ?? {}), ...Object.keys(value.config.scrollGoals ?? {}), ...Object.keys(value.config.customGoals ?? {})].join(', ') || 'none'}. Approve one in Settings (a page path, or an event name the product sends once per completed outcome through the Events API) to start counting.` }] }
     // A correction can change the kind. Default units follow the measured revision.
-    const definition = describe(counted?.rule ?? rule), { unit } = definition
-    const ruled = { ...definition, revision: revisions ? counted?.revision ?? null : null, current_revision: revisions?.at(-1)?.revision ?? null,
+    const definition = describe(measured), { unit } = definition
+    const ruled = { ...definition, revision: revisions ? counted?.revision ?? null : null, current_revision: rule ? revisions?.at(-1)?.revision ?? null : null,
       since: counted ? iso(counted.since) : null, until: counted?.until ? iso(counted.until) : null }
     if (inWindow && !counted) return { ...head, status: 'no_source' as Status, value: null, definition: ruled, reasons: [{ code: 'rule_after_window', detail: `No revision of this goal was in effect during the window; it took effect ${iso(revisions!.at(-1)!.since)}.` }] }
     const firstDay = first[0]?.day ?? null
@@ -125,6 +132,6 @@ export async function goalOutcome(env: Env, args: { site_id: string, goal: strin
   } catch (error) {
     // A read that did not finish is reported as such, never as a number.
     console.error('goal outcome read failed', error)
-    return { ...head, status: 'read_failed' as Status, value: null, definition: describe(rule), reasons: [{ code: 'read_failed', detail: 'The read did not complete; no figure is given. Try again; if it persists, the installation\'s logs name the failure.' }] }
+    return { ...head, status: 'read_failed' as Status, value: null, ...(rule && { definition: describe(rule) }), reasons: [{ code: 'read_failed', detail: 'The read did not complete; no figure is given. Try again; if it persists, the installation\'s logs name the failure.' }] }
   }
 }

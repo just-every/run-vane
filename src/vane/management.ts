@@ -2,6 +2,13 @@ import type { Session } from '../modules/operator-auth/index.mjs'
 import { auditStatement } from './audit'
 import { atomic, insist, role, rows, statement, uid, type Actor, type Env } from './core'
 
+// 0136 stores an opaque owner-issued revision. A tagged UUID adds a right
+// only to a new goal grant. Old Workers issue bare UUIDs on every regrant.
+const retirementPrefix = 'goal-retire:'
+export function canRetire(grant: { goals: number | null, revision: string }) {
+  return grant.goals === 1 && grant.revision.startsWith(retirementPrefix)
+}
+
 interface Manager {
   agent: string
   sponsor: string
@@ -56,6 +63,8 @@ export async function setManagement(env: Env, actor: Actor, session: Session, in
     return
   }
   const goals = Number(input.goals === 'on'), funnels = Number(input.funnels === 'on')
+  const retireGoals = input.retireGoals === 'on'
+  insist(!retireGoals || goals, 'management', 'Select create and replace goals to also allow retirement.')
   insist((goals || funnels) && typeof input.site === 'string', 'management', 'Choose a site and at least one permission.')
   // Match the exact origin shown on the form, including at commit time.
   const target = await statement(env, 'SELECT id FROM vane_sites WHERE json_array(id,origin)=?', input.site).first<string>('id')
@@ -67,7 +76,7 @@ export async function setManagement(env: Env, actor: Actor, session: Session, in
   insist(Number.isSafeInteger(grantedAt), 'stale', 'Refresh Team and check site access.', 409)
   const params = [agent, operatorId, grantedAt, target, target, input.site]
   insist(await statement(env, allowed, ...params).first(), 'forbidden', 'Check current agent, sponsor and site access.', 403)
-  const next = uid()
+  const next = (retireGoals ? retirementPrefix : '') + uid()
   await atomic(env, actor, [ownerSession,
     statement(env, `INSERT INTO vane_security_management(agent,sponsor,owner,site_id,revision,active,goals,funnels)
       SELECT ?,?,?,?,?,1,?,? WHERE EXISTS(${allowed})
@@ -75,7 +84,7 @@ export async function setManagement(env: Env, actor: Actor, session: Session, in
       ON CONFLICT(agent) DO UPDATE SET sponsor=excluded.sponsor,owner=excluded.owner,site_id=excluded.site_id,
         revision=excluded.revision,active=1,goals=excluded.goals,funnels=excluded.funnels WHERE active=0`,
       agent, operatorId, actor.id, target, next, goals, funnels, ...params, agent, revision), changed,
-    auditStatement(env, actor.id, 'team.delegate', target, JSON.stringify({ agent, sponsor: operatorId, revision: next, goals, funnels }))])
+    auditStatement(env, actor.id, 'team.delegate', target, JSON.stringify({ agent, sponsor: operatorId, revision: next, goals, funnels, retireGoals }))])
 }
 
 const currentManagement = `FROM vane_security_management m
@@ -89,7 +98,8 @@ export async function management(env: Env, agent: string, sponsor: string, site:
     agent, sponsor, site).first<{ owner: string, revision: string, goals: number, funnels: number }>()
 }
 
-export function managementGuard(env: Env, agent: string, sponsor: string, site: string, revision: string, goal: boolean) {
+export function managementGuard(env: Env, agent: string, sponsor: string, site: string, revision: string, right: 'goals' | 'funnels' | 'retireGoals') {
   return statement(env, `INSERT INTO vane_guard(value) SELECT EXISTS(SELECT 1 ${currentManagement}
-    AND m.revision=? AND ${goal ? 'm.goals' : 'm.funnels'}=1)`, agent, sponsor, site, revision)
+    AND m.revision=? AND ${right === 'funnels' ? 'm.funnels' : 'm.goals'}=1
+    ${right === 'retireGoals' ? `AND m.revision GLOB '${retirementPrefix}*'` : ''})`, agent, sponsor, site, revision)
 }

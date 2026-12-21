@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.46 — 2026-12-21
+
+Each site can now track 50 active page and scroll goals combined, plus 30 custom goals. Owners can separately allow an agent to retire goals in Team. Existing grants keep their limits. Dated outcomes distinguish retired campaigns from later uses of the same name.
+
+Keep rer 0.2.262, migrations through 0136 and reporting off. Reload editors. Check retire_goals with vane.management.inspect. Hold affected approvals, actions and paid reads. Isolate affected reads and writes externally through Stop, undo and return, including independent keys and histories. Pause, drain and reconcile privately. Keep signed .45 and matching assets isolated on retained stores and controls. Older settings writes can lose rules. See docs/goal-capacity.md.
+
 ## 0.1.45 — 2026-12-21
 
 The policy editor sends the original JSON. Vane rejects ambiguous limits and duplicate names in owner saves and signed policies. Delegated reads require matching installation settings and live authority through the final response check. Approved rereads check both credentials.

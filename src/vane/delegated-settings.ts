@@ -2,7 +2,7 @@ import { managementGuard } from './management'
 import { auditStatement } from './audit'
 import { clock } from './clock'
 import { configurationUpdate } from './commands'
-import { allow, atomic, inScope, statement, uid, type Actor, type Env, type Site, type NativeBatch } from './core'
+import { allow, atomic, inScope, insist, statement, uid, type Actor, type Env, type Site, type NativeBatch } from './core'
 import type { goalChange } from './goal-settings'
 import type { funnelChange } from './funnel-settings'
 
@@ -15,8 +15,11 @@ export async function applySetting(env: Env, actor: Actor, value: Site, change: 
   inScope(actor, value.id)
   const { config } = change, at = clock(), id = uid()
   const preparer = 'agent:' + authority.agent
-  const subject = 'goal' in change ? { goal: change.goal } : { funnel: change.funnel, before: change.before, after: change.after }
-  const action = 'goal' in change ? 'agent.goal.save' : change.after ? 'agent.funnel.save' : 'agent.funnel.retire'
+  const delta = { before: change.before, after: change.after }
+  const subject = 'goal' in change ? { goal: change.goal, ...(!change.after && delta) } : { funnel: change.funnel, ...delta }
+  const action = `agent.${'goal' in change ? 'goal' : 'funnel'}.${change.after ? 'save' : 'retire'}`
+  const right = 'funnel' in change ? 'funnels' : change.after ? 'goals' : 'retireGoals'
+  insist(right !== 'retireGoals' || authority.delegation, 'forbidden', 'Goal retirement requires delegation.', 403)
   const payload = { siteId: value.id, version: value.version, name: value.name, origin: value.origin,
     config, ...subject, authority: { ...authority, sponsor: actor.id } }
   // The company decision and native approvals are distinct. Autonomous work
@@ -27,7 +30,7 @@ export async function applySetting(env: Env, actor: Actor, value: Site, change: 
       authority.approvers.includes(authority.owner) ? authority.owner : authority.approvers[0] ?? null, at),
     guard,
     siteGuard(env, actor, value, authority.owner),
-    ...(authority.delegation ? [managementGuard(env, authority.agent, actor.id, value.id, authority.delegation, 'goal' in change)] : []),
+    ...(authority.delegation ? [managementGuard(env, authority.agent, actor.id, value.id, authority.delegation, right)] : []),
     configurationUpdate(env, value, payload, at),
     statement(env, 'INSERT INTO vane_guard(value) VALUES(changes())'),
     auditStatement(env, preparer, action, value.id, JSON.stringify({ proposal: id, ...payload.authority })),
