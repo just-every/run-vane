@@ -5567,7 +5567,7 @@
       "executable": false
     },
     "tests/search-pages.test.mjs": {
-      "sha256": "e8bc658b14985d3140ea11eb0d40e34eee35156177f9965578d91b5f77b4e520",
+      "sha256": "0c051380906545f5c16e511cdf98a938f670db0b61b0877da78daf61c08e680d",
       "executable": false
     },
     "tests/search-reversal.journey.mjs": {

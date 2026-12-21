@@ -95,7 +95,10 @@ test('A paired analyst compares retained Pacific page observations through the b
   assert.equal(report.previous.to, first)
   assert.deepEqual(report.current.overall, { clicks:80, impressions:2000, ctr:0.04, position:5 })
   assert.equal(report.withheld, true)
-  assert.doesNotMatch(JSON.stringify(report), /private|hidden|fragment|123456789|999/)
+  // The generated site UUID can contain the withheld metric marker 999.
+  const { site_id: reportedSite, ...contents } = report
+  assert.equal(reportedSite, site_id)
+  assert.doesNotMatch(JSON.stringify(contents), /private|hidden|fragment|123456789|999/)
   const [guide, pricing, former] = report.pages
   assert.equal(report.selection, undefined)
   assert.deepEqual((await read({ page })).pages, [guide])
