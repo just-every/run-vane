@@ -170,7 +170,7 @@ Owners can select `report.generated` for scheduled email and chat reports. Each 
 
 ### Assistants (MCP)
 
-Point an MCP client at `POST <installation>/api/v1/mcp` with the header `Authorization: Bearer <Stats API key>`. Its `list_sites` and `query_stats` tools read the key's sites and answer exactly as `/api/v1/stats`; write tools are refused until agent grants exist.
+Point an MCP client at `POST <installation>/api/v1/mcp` with the header `Authorization: Bearer <Stats API key>`. Use `list_sites` to confirm access. The read-only `query_stats` tool returns the native Stats answer. See [signup visits by source](docs/agents.md#check-signup-visits-by-source-with-a-stats-key) for exact goal filters and excluding imported history.
 
 ## Commands and roles
 

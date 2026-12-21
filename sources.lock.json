@@ -243,7 +243,7 @@
       "executable": false
     },
     "docs/agents.md": {
-      "sha256": "799977612e36377b80f87613d378510c52415af50a8b7292925dd42c5c0c2a85",
+      "sha256": "32bb04f17cfb3cc42faaeb3840efceb533bff624fea7c3b37ea32cec06926954",
       "executable": false
     },
     "docs/approvals.md": {
@@ -1199,7 +1199,7 @@
       "executable": false
     },
     "README.md": {
-      "sha256": "8445c4a93a3f948f750a5acfa751a8912bca9a242a0aff57a40021f415f80818",
+      "sha256": "46d1e7345cd20db389f1daa919e84e6c259c654f9d270ff332220ec7df60e4ed",
       "executable": false
     },
     "RELEASE.json": {
@@ -4475,7 +4475,7 @@
       "executable": false
     },
     "src/vane/mcp.ts": {
-      "sha256": "53e49acdbe7ab725b7399dd0b298879a86ae9be7b8817bcd6199febcf479db07",
+      "sha256": "5e44bc311fed42e897fd00f1fa905cbfe7d88b92466dd460b67049cb29c080f0",
       "executable": false
     },
     "src/vane/methodology.ts": {
@@ -5652,6 +5652,10 @@
     },
     "tests/stats-goals.test.mjs": {
       "sha256": "d7e670f3368200d522addbef74490ee00cd6fe59908aab229b54baaf89454b68",
+      "executable": false
+    },
+    "tests/stats-mcp.test.mjs": {
+      "sha256": "8985be6d5cb29e9f1105e914bdc9851f82340997e1e869dca9ce8907d0ad91eb",
       "executable": false
     },
     "tests/tracking-agent.test.mjs": {

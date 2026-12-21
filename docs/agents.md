@@ -196,6 +196,60 @@ The selected site, question limits and provider availability are checked
 when you ask. `add_annotation` is absent and direct requests still return
 `grant_required`.
 
+### Check signup visits by source with a Stats key
+
+Use the read-only key at `POST /api/v1/mcp`. Keep Business credentials and
+delegation at the separate paired endpoint. Refresh `tools/list` and confirm
+that `query_stats` advertises `imported` with `on` and `off`. Call `list_sites`
+to check the ID, origin and time zone. Replace `SITE` below. The last date is
+exclusive in that site's time zone.
+
+```json
+{
+  "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+  "params": {
+    "name": "query_stats",
+    "arguments": {
+      "site_id": "SITE", "from": "2026-10-01", "to": "2026-10-06",
+      "metrics": ["visits", "pageviews"], "dimension": "source",
+      "imported": "off", "filters": ["goal:is:signup"]
+    }
+  }
+}
+```
+
+1. First omit `filters` to measure all native visits. Then send the example
+   with a fresh request ID for visits that reached the exact case-sensitive
+   goal. To restrict both reads to one source, include `source:is:second.example`
+   in both filter arrays. Filters combine with AND.
+2. Check HTTP and JSON-RPC success, `result.isError === false` and the
+   site, dates, `imported: false` and filters in `result.structuredContent`.
+   Read `results.visits` and the corresponding source rows. A matching visit
+   can contain several pageviews or goal events. Never infer a conversion
+   from ordinary traffic, or treat an unavailable goal as zero.
+3. Missing or mis-cased exact goals can return `goal_not_configured`.
+   Top-level `goal`, singular `filter` and other unknown arguments return
+   `unsupported_argument`. Withhold the affected figures and derived rates
+   on errors or mismatched echoes. Retry a lost read with the same arguments
+   and a new ID. Each attempt consumes quota. Respect `Retry-After` on 429.
+
+In the synthetic Worker journey (`tests/stats-mcp.test.mjs`), the native
+read gives two visits and two pageviews. Only the visit from `second.example`
+reached `signup`. Omit `imported` or use `"on"` on the unfiltered read and
+three imported pageviews raise the total to five. Source rows still show
+two native visits. Imported pageviews have no visits to attribute.
+The returned flag shows the inclusion setting, not how much history matched.
+
+**Rollback** · Checked 2026-12-21T07:06:08Z against Vane 0.1.42
+(`9b4c23c2216e0d4d76b567a0836ff7eb8fe7d2b7`). Revert this change and
+rebuild to return to that revision's behavior. No migration or grant change
+is needed. That Worker silently ignored both top-level `goal` and
+`imported: "off"`, returning the ordinary five pageviews in each case.
+Pause scoring affected responses, including cached ones. Use the
+[Stats v1 exact goal reads](#count-visits-with-an-exact-goal-in-stats-v1)
+or rerun after restoring the fix and refreshing discovery. Keep affected
+results unknown until verified.
+
 ### Save and read a local roll-up
 
 Use the paired `/mcp` door. Ask the company for both `vane:read` and
