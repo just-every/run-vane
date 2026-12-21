@@ -6,7 +6,7 @@ const path = { type: 'string', minLength: 1, maxLength: 1024 }
 const label = { type: 'string', minLength: 1, maxLength: 60 }
 const inputSchema = object({
   site_id, origin: { type: 'string', minLength: 1, maxLength: 1024 }, site_version: { type: 'integer', minimum: 1 },
-  mode: { type: 'string', enum: ['create', 'replace'] }, goal: label,
+  mode: { type: 'string', enum: ['create', 'replace', 'retire'] }, goal: label,
   rule: { oneOf: [
     object({ kind: { const: 'page' }, path }),
     object({ kind: { const: 'scroll' }, path, depth: { type: 'integer', minimum: 1, maximum: 100 } }),
@@ -15,13 +15,13 @@ const inputSchema = object({
       props: { type: 'object', maxProperties: 30, additionalProperties: { type: 'string', minLength: 1, maxLength: 100 } },
     }, ['kind', 'event', 'revenue']),
   ] },
-})
+}, ['site_id', 'origin', 'site_version', 'mode', 'goal'])
 
 export const goals: SettingTools = {
   scope: 'vane:goals', clauses: ['CONV-001', 'CONV-002', 'TEAM-001', 'API-004'],
   list: 'vane.goals.list', save: 'vane.goals.save', service: 'Vane conversion goals',
-  listTitle: 'Inspect site goals', saveTitle: 'Create or correct one site goal',
+  listTitle: 'Inspect site goals', saveTitle: 'Create, correct or retire one site goal',
   listDescription: 'With vane:read and vane:goals and site analyst access or higher, inspect current rules with revisions and UTC start times (null if unknown). Check origin, site_id and site_version before saving. Use the exact goal with vane.stats.query and UTC dates.',
-  saveDescription: 'With vane:read and vane:goals, an owner sponsor or owner-approved site analyst or admin can create or replace one exact goal from vane.goals.list. Send the current origin and site_version. Use a path or wildcard, scroll depth 1–100, or an existing event with optional property matches and currency only for revenue. Future collection only. Browser amounts are unconfirmed. Retry identical arguments and idempotency_key.',
+  saveDescription: 'With vane:read and vane:goals, an owner sponsor or owner-approved site analyst or admin can create or replace one exact goal from vane.goals.list. Send the current origin and site_version. Retire by exact name without rule only with vane:manage, retire_goals and delegation_revision from vane.management.inspect. Resolve dependent funnels or experiments separately. For create or replace supply rule. Use a path or wildcard, scroll depth 1–100, or an existing event with optional property matches and currency only for revenue. Future collection only. Browser amounts are unconfirmed. Retry identical arguments and idempotency_key.',
   inputSchema, inspect: goalSettings, change: goalChange, conflict: 'goal_conflict',
 }

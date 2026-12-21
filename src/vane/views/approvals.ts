@@ -53,7 +53,7 @@ function values(data: ViewData, proposal: any): string {
   const evidence=(parsed.definitionEvidence??[]).map((d:any)=>`<h4>Call-site evidence for ${escape(d.name)}</h4>${d.callSites.map((c:any)=>`<p>${escape(c.kind)} on ${escape(c.url)} · ${escape(new Date(c.at).toISOString())}</p><pre class="vane-code"><code>${escape(c.rewrite)}</code></pre>`).join('')}`).join('');
   const source=parsed.instrumentationApproval?`<h4>Approved source diff</h4><p>Script-only edit in ${escape(parsed.instrumentationApproval.files.join(', '))}. Any diff change voids this approval.</p><pre class="vane-code"><code>SHA-256: ${escape(parsed.instrumentationApproval.diffHash)}</code></pre>`:''
   if (parsed.authority?.operation && (parsed.fixId || parsed.goal || parsed.funnel)) {
-    if (parsed.goal) rows.push(['Goal change', parsed.goal])
+    if (parsed.goal) rows.push([parsed.after === null ? 'Goal retirement' : 'Goal change', parsed.goal])
     else if (parsed.funnel) rows.push([parsed.after ? 'Funnel change' : 'Funnel retirement', parsed.funnel])
     else rows.push(['Tracking change', parsed.rollback ? 'Selector rollback' : 'Selector repair'])
     rows.push(

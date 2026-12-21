@@ -60,6 +60,9 @@ export async function fixture(t, { admin = false, initialRoot } = {}) {
     selectedAgent = fields.agent
     return fields
   }
+  // Bind the intended agent before a sibling with the same sponsor can
+  // sort ahead of it in Team. Older starting builds may lack this form.
+  if (!initialRoot) await form()
   const optIn = async (rights = { goals: 'on', funnels: 'on' }) => {
     const fields = await form()
     assert.equal(fields.mode, 'delegate')

@@ -138,7 +138,8 @@ can have null revisions. See [goal outcomes](agents.md#read-a-goals-outcome).
 ## Reverse and return
 
 To correct a mistake, inspect again and replace with the prior definition
-using the latest version and a new key. This adds a revision. Use native
+using the latest version and a new key. This adds a revision. For [delegated retirement](delegation.md#free-a-goal-slot-after-a-campaign)
+check `retire_goals` and send `mode: "retire"` without a rule. Use native
 Settings and owner review to remove a goal or restore a recovered rule with
 import-specific fields. Pause, Stop and withdrawal leave applied rules intact.
 The original bearer bounds a Business hold. Retirement closes it.

@@ -14,7 +14,7 @@ test('Team delegates one site. A scoped admin saves a goal and ordered funnel, r
   assert.deepEqual(await names(await sponsor.connect({ scope: 'vane:manage' })), [])
   assert.ok((await names(client)).includes(inspect))
   assert.match((await client.rpc('initialize')).instructions, /vane:manage.*vane.management.inspect/)
-  assert.deepEqual(await rights(), { site_id, origin, goals: false, funnels: false, delegation_revision: null })
+  assert.deepEqual(await rights(), { site_id, origin, goals: false, funnels: false, retire_goals: false, delegation_revision: null })
   const untouched = goal()
   assert.equal((await client.call(goalSave, untouched)).error, 'forbidden')
   assert.equal((await client.call(funnelSave, { ...funnel(undefined, site_version), steps: ['/offer','/start'] })).error, 'forbidden')

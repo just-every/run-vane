@@ -90,7 +90,7 @@ of every call and revoking an agent.
 | [`vane.funnels.list`](signup-funnels.md) | Inspect ordered steps, units and site version | standard | CONV-005, TEAM-001, API-004 |
 | [`vane.funnels.save`](signup-funnels.md) | Create, replace or retire one named funnel | live | CONV-005, TEAM-001, API-004 |
 | [`vane.goals.list`](campaign-goals.md) | Inspect one site's rules, revision dates and settings version | standard | CONV-001, CONV-002, TEAM-001, API-004 |
-| [`vane.goals.save`](campaign-goals.md) | Create or replace one goal for future collection | live | CONV-001, CONV-002, TEAM-001, API-004 |
+| [`vane.goals.save`](campaign-goals.md) | Create or replace one goal, or retire it with explicit delegation | live | CONV-001, CONV-002, TEAM-001, API-004 |
 | [`vane.management.inspect`](delegation.md) | Check this agent’s delegated goal and funnel rights on one site | standard | TEAM-001, API-004 |
 | [`vane.rollups.create`](#save-and-read-a-local-roll-up) | Save an ordered local multi-site report under separate delegation | standard | DASH-010, TEAM-001, API-004 |
 | `vane.rollups.list` | Find accessible reports, including owner-created views | standard | DASH-010, TEAM-001, API-004 |
@@ -144,7 +144,9 @@ checks apply with paired `vane:read` and separate `vane:funnels`.
 For [ongoing goal or funnel management](delegation.md), the owner can
 opt in one agent on one site in Team. Request additional `vane:manage`.
 Check `vane.management.inspect` and include the current `delegation_revision`
-on each authorized save. Live policy still applies.
+on each authorized save. Goal retirement requires the separate
+[`retire_goals` right](delegation.md#free-a-goal-slot-after-a-campaign).
+Live policy still applies.
 Check the [private funnel selection](signup-funnels.md#verify-and-recover-a-decision).
 For `vane.stats.query` and goal tools, [verify the private selection](campaign-goals.md#verify-a-private-decision)
 before deciding. Keep original requests and keys private.

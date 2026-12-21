@@ -1,3 +1,4 @@
+import { canRetire } from '../management'
 import { escape, field, hidden, operation, panel } from './html'
 import type { ViewData } from './types'
 
@@ -19,13 +20,15 @@ function delegation(data: ViewData, person: NonNullable<ViewData['people']>[numb
   return (data.management ?? []).filter(m => m.sponsor === person.id).map(m => {
     const fields = operation('team.management') + hidden('operatorId', person.id) + hidden('agent', m.agent) +
       hidden('revision', m.revision) + hidden('mode', m.active ? 'revoke' : 'delegate')
-    const rights = [m.goals && 'Goals', m.funnels && 'Funnels'].filter(Boolean).join(' and ')
+    const rights = [m.goals && 'Create and replace goals', canRetire(m) && 'Goal retirement', m.funnels && 'Funnels'].filter(Boolean).join(', ')
+    const hint = m.goals && !canRetire(m) ? '<p>Goal retirement is off. To enable it, end delegation and select it in a new grant.</p>' : ''
     const origin = sites.find(site => site.id === m.site_id)?.origin
     const controls = m.active
-      ? `<p>${rights} on ${escape(origin ?? 'unavailable site')}</p><button type="submit">End delegation</button>`
+      ? `<p>${rights} on ${escape(origin ?? 'unavailable site')}</p>${hint}<button type="submit">End delegation</button>`
       : `${hidden('grantedAt', m.granted_at)}<label>Site<select name="site" required><option value="">Choose one site</option>${sites.map(site =>
           `<option value="${escape(JSON.stringify([site.id, site.origin]))}">${escape(site.name)} (${escape(site.origin)})</option>`).join('')}</select></label>
         <label><input type="checkbox" name="goals"> Create and replace goals</label>
+        <label><input type="checkbox" name="retireGoals"> Also retire goals (requires create and replace goals)</label>
         <label><input type="checkbox" name="funnels"> Create, replace and retire funnels</label>
         <button type="submit">Delegate selected changes</button>`
     return `<details><summary>${m.active ? 'Delegated' : 'Delegate'} · ${escape(m.name)}</summary>
