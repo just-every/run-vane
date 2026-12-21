@@ -780,7 +780,8 @@
       "origins": [
         "https://autonomous.tracking.example",
         "https://held.tracking.example",
-        "https://blocked-live.tracking.example"
+        "https://blocked-live.tracking.example",
+        "https://blocked-destructive.tracking.example"
       ]
     }
   }

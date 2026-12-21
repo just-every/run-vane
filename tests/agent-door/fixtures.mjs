@@ -7,7 +7,8 @@ export default async function agentDoorFixtures({ request, origin, cookie, fixtu
   const setup = await send('/setup', { headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ confirm: 'yes' }).toString() })
   await setup.body?.cancel()
   if (setup.status !== 303) throw new Error(`Native first-run setup refused (HTTP ${setup.status})`)
-  const tracking = ['autonomous', 'held', 'blocked:live'].includes(phase)
+  // Each blocked class replays the full journey, including capture, repair and verification.
+  const tracking = ['autonomous', 'held', 'blocked:live', 'blocked:destructive'].includes(phase)
   const input = { eventDefinitions: [{ name: 'Signup', kind: 'click', target: '#signup' }], name: 'Synthetic site', origin: tracking ? `https://${phase.replace(':','-')}.tracking.example` : `https://synthetic-vane-${randomUUID().slice(0, 8)}.example`, paths: ['/'], goals: {}, consent: 'not-required', sampleRate: 100, retentionDays: 90 }
   const add = async input => {
     const proposed = await send('/api/vane/commands', { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ command: 'site.create', input }) })

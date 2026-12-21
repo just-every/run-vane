@@ -159,7 +159,7 @@
       "executable": false
     },
     "agent-surface.json": {
-      "sha256": "4dd8a8481a819fbd732c15382dd05d36be7df0654c5fdab98487a4bc64324f9e",
+      "sha256": "8db379b8737087583b26b4fa6156afc33a70dfc35c4c6d498d40e82b8c06d1ac",
       "executable": false
     },
     "AGENTS.md": {
@@ -1447,7 +1447,7 @@
       "executable": false
     },
     "SOURCES.md": {
-      "sha256": "39ea2f8b352344c3ef893ea443b62052c961c840c46b9cee97a96cf45068835d",
+      "sha256": "befa20f56a6c3f24634a9f7965bd62cca59b10ff7785fb83e264e85da6fe2cfa",
       "executable": false
     },
     "src/auth.server.ts": {
@@ -5219,7 +5219,7 @@
       "executable": false
     },
     "tests/agent-door/fixtures.mjs": {
-      "sha256": "6b5fe206b3b98b058f5d089adb2624226edc9c50afb9b10571ddb208b4d00454",
+      "sha256": "0a22b74ac9d498681be6765ea9edf339c3ae3d4d9aa4b866b597003acfb5725f",
       "executable": false
     },
     "tests/agent-door/tracking-network.mjs": {
@@ -5243,7 +5243,7 @@
       "executable": false
     },
     "tests/annotations-reversal.journey.mjs": {
-      "sha256": "e8b888cb0a194270c3f1f389ffb946097993cc5bb0597bfc58c85f6d410c0f7b",
+      "sha256": "ee5dfd5e34bd26c269d910021b0c1514214bae13d65f4cba8af16e19b6cda207",
       "executable": false
     },
     "tests/apps-script.mjs": {
@@ -5507,7 +5507,7 @@
       "executable": false
     },
     "tests/manager-annotations.test.mjs": {
-      "sha256": "010720ad5fbabf88b00c49fa731e44335c8fa691a04cbf24491a8c744d9b5452",
+      "sha256": "8dbc5a205bcf6466004dbf4f179b51a13f5b21839f346b8f7737712e4d636df0",
       "executable": false
     },
     "tests/manager-funnels.test.mjs": {

@@ -50,6 +50,7 @@ test('0.1.39 → candidate → retained 0.1.39 → candidate preserves one launc
   const inspect = () => manager.call(list, range)
   const { origin, site_version, history_version } = await inspect()
   const request = { site_id, origin, site_version, history_version, day, mode: 'create', text: 'Launch timing', idempotency_key: crypto.randomUUID() }
+  assert.equal((await previous.call(list, range)).error, 'insufficient_scope')
   assert.equal((await previous.call(save, request)).error, 'insufficient_scope')
   await company.policy(policy('approval','live'), { revoked })
   const pending = await manager.call(save, request)

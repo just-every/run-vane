@@ -88,6 +88,10 @@ test('DASH-009 a paired analyst marks site midnight once and revises only their 
   assert.deepEqual((await stats()).results, before.results)
   for (const read of [await stats(), await analyst.call('vane.growth.preview', { site_id, to }), await analyst.call('vane.sites.list', {})])
     for (const value of [text, annotation_id]) assert.ok(!JSON.stringify(read).includes(value))
+  const mixed = await sponsor.connect({ scope: scope + ' vane:funnels vane:repair' })
+  assert.deepEqual(await inspect(mixed), await inspect())
+  assert.ok((await mixed.call('vane.funnels.list', { site_id })).funnels)
+  assert.equal((await mixed.call('vane.tracking.repair', { site_id, run_id: key(), idempotency_key: key() })).error, 'insufficient_scope')
   assert.deepEqual((await inspect(sibling)).annotations, [])
   const retire = { ...site, mode: 'retire', annotation_id, revision, idempotency_key: key() }
   assert.equal((await sibling.call(save, retire)).error, 'annotation_conflict')
@@ -166,8 +170,16 @@ test('Holds, current policy, erasure and revocation fence manual notes and prese
   const records = await native()
   assert.deepEqual(records.map(n => n.kind).sort(), ['deploy','note'])
   assert.deepEqual((await client.call(list, range)).annotations, [])
+  const attempts = await Promise.all([client.call(save, create), client.call(save, create)])
   const saved = await client.call(save, create)
   assert.ok(saved.annotation_id, saved.error)
+  assert.ok(attempts.some(result => result.annotation_id === saved.annotation_id))
+  for (const result of attempts) {
+    if (result.isError) assert.equal(result.error, 'call_in_progress')
+    else assert.deepEqual(result, saved)
+  }
+  assert.deepEqual((await native()).filter(n => n.text === text).map(n => n.id), [saved.annotation_id])
+  assert.equal((await ownerRead(app, '/api/vane/audit')).filter(row => row.action === 'agent.annotation.create').length, 1)
   assert.equal((await client.call(save, { ...create, text: 'Another launch' })).error, 'idempotency_conflict')
   const retire = () => ({ ...site, mode: 'retire', annotation_id: saved.annotation_id, revision: saved.revision, idempotency_key: key() })
   for (const record of records) assert.equal((await client.call(save, { ...retire(), annotation_id: record.id })).error, 'annotation_conflict')

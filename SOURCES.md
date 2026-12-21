@@ -37,6 +37,12 @@ See the [manager guide](docs/launch-notes.md), the built Worker journeys
 in `tests/manager-annotations.test.mjs` and the retained .39 reversal in
 `tests/annotations-reversal.journey.mjs`.
 
+On 2026-12-21T04:19:04Z the conformance fixture gained a separate synthetic
+origin for the destructive policy run. That run replays tracking repair
+before note retirement. It needs the same healthy `#signup` baseline and
+renamed `#join` control as the live policy run. Only outbound HTTP is
+simulated. Vane captures the change and applies the repair through the door.
+
 ## Saved signup funnels (2026-12-21T02:22:15Z)
 
 Vane 0.1.39 starts at `2ad26e565ab635b6af6ead8ac8bc58668fb1878b`.
