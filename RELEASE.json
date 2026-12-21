@@ -1,11 +1,8 @@
 {
-  "version": "0.1.38",
-  "previousVersion": "0.1.37",
-  "publicReleaseNotes": "Approved retries now distinguish the original receipt from today's decision. Approved reads return only currently accessible data. Pending and refused calls withhold report values and receipts. Business holds end with the original authority.",
-  "migrations": [
-    "migrations/core/0134_agent_review_version.sql",
-    "migrations/core/0135_agent_saved_authority.sql"
-  ],
-  "breaking": true,
-  "agentUpdateInstructions": "Drain writers and reconcile both queues before upgrading. Apply 0134 then 0135 once after 0133 and switch the Worker, revocation handler and rer 0.2.262 together. Unbound holds close and interrupted work may be uncertain. Never recreate authority or repeat effects. For reversal keep the migrated store, withdrawals and erasure history. Isolate the old door and private histories externally even under Stop. Correct forward if isolation or compatibility fails. See docs/agents.md."
+  "version": "0.1.39",
+  "previousVersion": "0.1.38",
+  "publicReleaseNotes": "A paired analyst can inspect, create, revise and retire a saved signup funnel under separate delegation. Compare saved and inline steps by device and campaign with coverage warnings. Existing permissions stay unchanged.",
+  "migrations": [],
+  "breaking": false,
+  "agentUpdateInstructions": "No migration. Keep rer 0.2.262 paired. Request vane:read and vane:funnels together. Refresh tools/list and verify the exact origin and site version. Before reverting to v0.1.38 stop funnel changes, schedules and retries, reconcile holds and reviews, drain requests and pause affected agents. Keep the same stores, bindings, migrations through 0135, grants, withdrawals, retirements, histories, queues, original requests, keys, cursors and ledgers. Resume only after checking discovery, policy, settings and receipts on return. See docs/signup-funnels.md."
 }

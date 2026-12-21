@@ -85,6 +85,8 @@ of every call and revoking an agent.
 
 | Tool | What it does | Class | Clauses |
 | --- | --- | --- | --- |
+| [`vane.funnels.list`](signup-funnels.md) | Inspect ordered steps, units and site version | standard | CONV-005, TEAM-001, API-004 |
+| [`vane.funnels.save`](signup-funnels.md) | Create, replace or retire one named funnel | live | CONV-005, TEAM-001, API-004 |
 | [`vane.goals.list`](campaign-goals.md) | Inspect one site's rules, revision dates and settings version | standard | CONV-001, CONV-002, TEAM-001, API-004 |
 | [`vane.goals.save`](campaign-goals.md) | Create or replace one goal for future collection | live | CONV-001, CONV-002, TEAM-001, API-004 |
 | [`vane.rollups.create`](#save-and-read-a-local-roll-up) | Save an ordered local multi-site report under separate delegation | standard | DASH-010, TEAM-001, API-004 |
@@ -129,6 +131,9 @@ An admin or owner with `vane:read` and `vane:rollup` can also
 An analyst, admin or owner with paired `vane:read` and `vane:goals` can
 [inspect and submit goal changes](campaign-goals.md). Live changes require
 an owner sponsor or approval by the current owner.
+For [saved signup funnels](signup-funnels.md) the same roles and owner
+checks apply with paired `vane:read` and separate `vane:funnels`.
+Check the [private funnel selection](signup-funnels.md#verify-and-recover-a-decision).
 For `vane.stats.query` and goal tools, [verify the private selection](campaign-goals.md#verify-a-private-decision)
 before deciding. Keep original requests and keys private.
 Each additional scope alone lists nothing. An explicitly empty site grant also lists nothing.

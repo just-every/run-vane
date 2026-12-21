@@ -171,6 +171,10 @@ For the [paired Business door](https://github.com/runeditrun/agent-harness/blob/
 For organic page comparisons only, request additional `vane:search` permission
 with a site analyst, admin or owner sponsor. See [Google Pacific dates](docs/agents.md#choose-a-landing-page-for-organic-search)
 and [Bing source weeks](docs/agents.md#compare-bing-landing-pages).
+For [saved funnels](docs/signup-funnels.md), request separate `vane:funnels`
+with `vane:read`. Inspect origin and version before changing one name.
+Analysts and admins need owner approval. Compare saved and inline steps
+over site-local dates and qualify incomplete coverage.
 For [campaign goals](docs/campaign-goals.md), request additional `vane:goals`
 on the paired door. Inspect the exact site before each new change. Use an
 owner sponsor for standing live authority. Analysts and admins need owner approval.

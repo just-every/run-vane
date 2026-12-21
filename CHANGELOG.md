@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.39 — 2026-12-21
+
+A paired analyst can inspect, create, revise and retire a saved signup funnel under separate delegation. Compare saved and inline steps by device and campaign with coverage warnings. Existing permissions stay unchanged.
+
+No migration. Keep rer 0.2.262 paired. Request vane:read and vane:funnels together. Refresh tools/list and verify the exact origin and site version. Before reverting to v0.1.38 stop funnel changes, schedules and retries, reconcile holds and reviews, drain requests and pause affected agents. Keep the same stores, bindings, migrations through 0135, grants, withdrawals, retirements, histories, queues, original requests, keys, cursors and ledgers. Resume only after checking discovery, policy, settings and receipts on return. See docs/signup-funnels.md.
+
 ## 0.1.38 — 2026-12-21
 
 Approved retries now distinguish the original receipt from today's decision. Approved reads return only currently accessible data. Pending and refused calls withhold report values and receipts. Business holds end with the original authority.

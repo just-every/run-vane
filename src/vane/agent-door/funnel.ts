@@ -1,4 +1,5 @@
-import { insist, site, type Env } from '../core'
+import { trackingOutagesFor } from '../tracking-outages'
+import { insist, rows, site, type Env } from '../core'
 import { clock } from '../clock'
 import { entryFilters, entryWhere } from '../acquisition'
 import { visitTimeout } from '../definitions'
@@ -29,12 +30,34 @@ export async function queryFunnel(env: Env, args: Record<string, unknown>) {
     const sequences = await funnelLoads(env, scope, from, to, 'vane_events', cross, entry)
     return sequences.map(loads => loads.filter(l => l.at >= start && l.at < end && l.at <= now))
   }
-  const [visits, linked] = await Promise.all([read(false), read(true)])
+  // Site-wide evidence qualifies both saved and inline counts. Missing or
+  // untimed visits cannot establish a zero for an individual entry filter.
+  const [visits, linked, outages, [coverage]] = await Promise.all([
+    read(false), read(true), trackingOutagesFor(env, scope, start, end),
+    rows<{ first_day: string | null, erased: string | null, excluded: number, unlinked: number, sampled: number }>(env, `SELECT
+      (SELECT MIN(day) FROM vane_admission WHERE site_id=?1) AS first_day,
+      (SELECT MAX(before_day) FROM vane_deletions WHERE site_id=?1) AS erased,
+      EXISTS(SELECT 1 FROM vane_exclusions WHERE site_id=?1 AND day>=?2 AND day<?3) AS excluded,
+      MAX(visitor IS NULL OR at IS NULL) AS unlinked, MAX(sample_rate<100) AS sampled
+      FROM vane_events WHERE site_id=?1 AND day>=?2 AND day<?3 AND kind='pageview'`, value.id, from, to),
+  ])
+  const reasons: string[] = []
+  if (!coverage.first_day) reasons.push('collection_not_started')
+  else if (coverage.first_day > from) reasons.push('collection_started')
+  if (coverage.erased && coverage.erased > from) reasons.push('history_erased')
+  if (now < end) reasons.push('window_open')
+  if (outages.length) reasons.push('tracking_outage')
+  if (coverage.unlinked) reasons.push('visit_unlinked')
+  if (coverage.excluded) reasons.push('exclusions')
+  if (coverage.sampled || config.sampleRate < 100) reasons.push('sampled')
+  if (config.consent === 'required') reasons.push('consent_required')
+  const hasSource = visits.some(sequence => sequence.length) || linked.some(sequence => sequence.length)
   return {
-    site_id: value.id, dimension: 'funnel', filters: filters.map(encodeFilter),
+    site_id: value.id, status: !hasSource ? 'no_source' : reasons.length ? 'partial' : 'recorded',
+    reasons, dimension: 'funnel', filters: filters.map(encodeFilter),
     window: { from, to, time_zone: zone, end: 'exclusive', open: now < end }, as_of: new Date(now).toISOString(),
     current_timeout_minutes: visitTimeout(config), consented_visitors_enabled: !!config.consentedVisitors,
-    definition: 'Entry path, device and acquisition filters use the first page of the visit containing step one. Step one counts entrants. Each later count includes only entrants reaching that step in order within the range, once per unit. Subtract adjacent counts for drop-off and divide by the earlier count for its rate. Visits end at local midnight or after inactivity. Only explicit consent links visits. Counts reflect recorded steps under the rules at collection.',
+    definition: 'Entry path, device and acquisition filters use the first page of the visit containing step one. Step one counts entrants. Each later count includes only entrants reaching that step in order within the range, once per unit. Subtract adjacent counts for drop-off and divide by the earlier count for its rate. Visits end at local midnight or after inactivity. Only explicit consent links visits. Current steps apply to retained activity. Goal matches reflect the rules at collection. Site coverage is never guaranteed. Withhold rates without entrants and figures for no_source or disabled linking.',
     funnels: funnels.map(f => {
       const { reached } = walk(f, f.crossVisit ? linked : visits)
       return { name: f.name, unit: f.crossVisit ? 'consented_visitors' : 'visits',

@@ -185,6 +185,32 @@
         "TEAM-001",
         "API-004"
       ]
+    },
+    {
+      "name": "vane.funnels.list",
+      "scope": "vane:funnels",
+      "readOnly": true,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "CONV-005",
+        "TEAM-001",
+        "API-004"
+      ]
+    },
+    {
+      "name": "vane.funnels.save",
+      "scope": "vane:funnels",
+      "readOnly": false,
+      "classes": [
+        "live"
+      ],
+      "clauses": [
+        "CONV-005",
+        "TEAM-001",
+        "API-004"
+      ]
     }
   ],
   "notTools": [
@@ -509,6 +535,64 @@
           "kind": "page",
           "path": "/"
         }
+      },
+      "expect": [
+        {
+          "class": "live",
+          "facts": {
+            "measure": 1
+          }
+        }
+      ],
+      "target": {
+        "kind": "site",
+        "id": {
+          "$fixture": "site",
+          "pointer": "/goalTarget"
+        }
+      }
+    },
+    {
+      "id": "funnelSettings",
+      "tool": "vane.funnels.list",
+      "args": {
+        "site_id": {
+          "$fixture": "site",
+          "pointer": "/other"
+        }
+      },
+      "expect": [
+        {
+          "class": "standard",
+          "facts": {
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "saveFunnel",
+      "tool": "vane.funnels.save",
+      "args": {
+        "site_id": {
+          "$from": "funnelSettings",
+          "pointer": "/site_id"
+        },
+        "origin": {
+          "$from": "funnelSettings",
+          "pointer": "/origin"
+        },
+        "site_version": {
+          "$from": "funnelSettings",
+          "pointer": "/site_version"
+        },
+        "mode": "create",
+        "name": "signup",
+        "unit": "visits",
+        "steps": [
+          "/",
+          "event:Signup"
+        ]
       },
       "expect": [
         {

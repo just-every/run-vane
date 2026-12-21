@@ -7,6 +7,7 @@ const argumentCodes = ['funnels', 'period', 'range', 'compare', 'filter', 'segme
 export const vaneAnswers: Record<string, AnswerEntry> = {
   ...Object.fromEntries(argumentCodes.map(code => [code, corrected])),
   forbidden: { message: 'The sponsor lacks current access.', next: 'Check current role and site access. Ask the owner to reconcile any unresolved action.' },
+  funnel_conflict: { message: 'Funnel or site changed.', next: 'Refresh vane.funnels.list and check origin, site_version, mode and exact name. Reconcile the original effect before proposing a correction.' },
   goal_conflict: { message: 'Goal or site changed.', next: 'Refresh vane.goals.list and check origin, site_version, mode and exact goal. Check the original effect with the owner before proposing a correction.' },
   rollup_missing: { message: 'Roll-up unavailable.', next: 'Refresh vane.sites.list and vane.rollups.list. Check access to every site with the owner.' },
   rollup_size: { message: 'Roll-up exceeds a storage or query limit.', next: 'Use a smaller report or date range. No partial result is available.' },

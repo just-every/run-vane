@@ -29,6 +29,15 @@ Read package-mode examples run-coaster `3cdb77f`, run-beam `9029728` and run-pie
 
 The exact published RER 0.2.17 package supplies bounded, nonblocking macOS listener ownership inspection. No local RER patches are applied.
 
+## Saved signup funnels (2026-12-21T02:22:15Z)
+
+Vane 0.1.39 starts at `2ad26e565ab635b6af6ead8ac8bc58668fb1878b`.
+It retains rer 0.2.262, the paired Base copies and migrations through
+0135 unchanged. Goals and funnels share Vane's delegated settings transaction.
+The [manager guide](docs/signup-funnels.md) covers reporting and the
+retained reversal in `tests/funnels-reversal.journey.mjs`. See also
+`tests/manager-funnels.test.mjs` and `tests/funnel-authority.test.mjs`.
+
 ## Paired approval receipts (2026-12-21T00:47:35Z)
 
 Vane 0.1.38 starts at `dd3fbcfeac1a7fca9eec1af18b58cdb04b12cac5`.
