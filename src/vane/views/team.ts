@@ -13,13 +13,34 @@ function roles(owner: boolean, current = 'viewer'): string {
   return `<label>Role<select name="role" required>${[...(owner ? ['admin'] : []), 'analyst', 'viewer'].map(role => `<option value="${role}"${role === current ? ' selected' : ''}>${role[0]!.toUpperCase() + role.slice(1)}</option>`).join('')}</select></label>`
 }
 
+function delegation(data: ViewData, person: NonNullable<ViewData['people']>[number]) {
+  if (data.actor.access !== 'owner') return ''
+  const sites = data.sites.filter(site => !person.sites || person.sites.includes(site.id))
+  return (data.management ?? []).filter(m => m.sponsor === person.id).map(m => {
+    const fields = operation('team.management') + hidden('operatorId', person.id) + hidden('agent', m.agent) +
+      hidden('revision', m.revision) + hidden('mode', m.active ? 'revoke' : 'delegate')
+    const rights = [m.goals && 'Goals', m.funnels && 'Funnels'].filter(Boolean).join(' and ')
+    const origin = sites.find(site => site.id === m.site_id)?.origin
+    const controls = m.active
+      ? `<p>${rights} on ${escape(origin ?? 'unavailable site')}</p><button type="submit">End delegation</button>`
+      : `${hidden('grantedAt', m.granted_at)}<label>Site<select name="site" required><option value="">Choose one site</option>${sites.map(site =>
+          `<option value="${escape(JSON.stringify([site.id, site.origin]))}">${escape(site.name)} (${escape(site.origin)})</option>`).join('')}</select></label>
+        <label><input type="checkbox" name="goals"> Create and replace goals</label>
+        <label><input type="checkbox" name="funnels"> Create, replace and retire funnels</label>
+        <button type="submit">Delegate selected changes</button>`
+    return `<details><summary>${m.active ? 'Delegated' : 'Delegate'} · ${escape(m.name)}</summary>
+      <form action="/app/action" method="post">${fields}<p>Agent <code>${escape(m.agent)}</code></p>
+      <p>Allow ongoing saves without a separate owner decision when company policy permits. Changing team access ends delegation.</p>${controls}</form></details>`
+  }).join('')
+}
+
 export function teamPage(data: ViewData): string {
   const owner = data.actor.access === 'owner', people = data.people ?? []
   const rows = people.map(person => {
     const sites = person.sites ? person.sites.map(id => data.sites.find(site => site.id === id)?.name ?? id).join(', ') || 'No sites' : 'Every site'
     const manage = person.access !== 'owner' && person.id !== data.actor.id && (owner || person.access !== 'admin')
     const change = manage ? `<details><summary>Change access</summary><form action="/app/action" method="post">${operation('team.grant')}${hidden('operatorId', person.id)}${person.access === 'admin' ? '' : roles(false, person.access)}${scope(data, person)}<button type="submit" class="vane-secondary">Save access</button></form><form action="/app/action" method="post">${operation('team.remove')}${hidden('operatorId', person.id)}<button type="submit" class="vane-secondary">Remove from the team</button></form></details>` : ''
-    return `<tr data-person="${escape(person.email)}"><td>${escape(person.name)}<br><span class="vane-help">${escape(person.email)}</span></td><td><span class="vane-badge">${escape(person.access)}</span>${person.status === 'invited' ? ' invited' : ''}</td><td>${escape(sites)}</td><td>${change}</td></tr>`
+    return `<tr data-person="${escape(person.email)}"><td>${escape(person.name)}<br><span class="vane-help">${escape(person.email)}</span></td><td><span class="vane-badge">${escape(person.access)}</span>${person.status === 'invited' ? ' invited' : ''}</td><td>${escape(sites)}</td><td>${change}${delegation(data, person)}</td></tr>`
   }).join('')
   const table = `<div class="vane-table-scroll" role="region" aria-label="Team" tabindex="0"><table><caption class="vane-sr-only">Team members, their roles and sites</caption><thead><tr><th scope="col">Person</th><th scope="col">Role</th><th scope="col">Sites</th><th scope="col">Manage</th></tr></thead><tbody>${rows}</tbody></table></div>`
   const invite = `<form action="/app/action" method="post">${operation('team.invite')}${field('Email address', 'email', '', 'type="email" required maxlength="254" autocomplete="off"')}${field('Name', 'displayName', '', 'maxlength="80"')}${roles(owner)}<p class="vane-help">${ROLE_HELP}</p>${scope(data)}<button type="submit">Send invitation</button></form>`

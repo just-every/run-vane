@@ -159,6 +159,18 @@
       ]
     },
     {
+      "name": "vane.management.inspect",
+      "scope": "vane:manage",
+      "readOnly": true,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "TEAM-001",
+        "API-004"
+      ]
+    },
+    {
       "name": "vane.goals.list",
       "scope": "vane:goals",
       "readOnly": true,
@@ -511,6 +523,24 @@
         "to": {
           "$fixture": "site",
           "pointer": "/to"
+        }
+      },
+      "expect": [
+        {
+          "class": "standard",
+          "facts": {
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "inspectManagement",
+      "tool": "vane.management.inspect",
+      "args": {
+        "site_id": {
+          "$fixture": "site",
+          "pointer": "/other"
         }
       },
       "expect": [

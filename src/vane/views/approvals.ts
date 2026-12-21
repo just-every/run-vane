@@ -52,8 +52,11 @@ function values(data: ViewData, proposal: any): string {
   const list = (pairs: [string, string][]) => `<dl>${pairs.map(([k, v]) => `<dt>${escape(k)}</dt><dd>${escape(v)}</dd>`).join('')}</dl>`
   const evidence=(parsed.definitionEvidence??[]).map((d:any)=>`<h4>Call-site evidence for ${escape(d.name)}</h4>${d.callSites.map((c:any)=>`<p>${escape(c.kind)} on ${escape(c.url)} · ${escape(new Date(c.at).toISOString())}</p><pre class="vane-code"><code>${escape(c.rewrite)}</code></pre>`).join('')}`).join('');
   const source=parsed.instrumentationApproval?`<h4>Approved source diff</h4><p>Script-only edit in ${escape(parsed.instrumentationApproval.files.join(', '))}. Any diff change voids this approval.</p><pre class="vane-code"><code>SHA-256: ${escape(parsed.instrumentationApproval.diffHash)}</code></pre>`:''
-  if (parsed.authority?.operation && (parsed.fixId || parsed.goal)) {
-    rows.push(parsed.goal ? ['Goal change', parsed.goal] : ['Tracking change', parsed.rollback ? 'Selector rollback' : 'Selector repair'],
+  if (parsed.authority?.operation && (parsed.fixId || parsed.goal || parsed.funnel)) {
+    if (parsed.goal) rows.push(['Goal change', parsed.goal])
+    else if (parsed.funnel) rows.push([parsed.after ? 'Funnel change' : 'Funnel retirement', parsed.funnel])
+    else rows.push(['Tracking change', parsed.rollback ? 'Selector rollback' : 'Selector repair'])
+    rows.push(
       ['Company decision', proposal.approved_by ? 'Approved by a person' : 'Delegated under company policy'],
       ['Agent operation', parsed.authority.operation])
   }
@@ -64,7 +67,7 @@ function values(data: ViewData, proposal: any): string {
 export function approvalsPage(data: ViewData): string {
   const proposals = data.proposals ?? []
   if (!proposals.length) return panel('Approvals', '<p class="vane-empty">No proposed changes to review.</p>')
-  return panel('Approvals', `<p>Review the full values of pending proposals before approving. Applied selector and goal changes show the company decision in their settings history.</p><div class="vane-proposals">${proposals.map(proposal => {
+  return panel('Approvals', `<p>Review the full values of pending proposals before approving. Applied selector, goal and funnel changes show the company decision in their settings history.</p><div class="vane-proposals">${proposals.map(proposal => {
     const pending = proposal.state === 'pending' || proposal.state === 'prepared'
     const erase = String(proposal.command).includes('erase') || proposal.command === 'site.delete'
     const person = (name: unknown) => escape(name ?? 'Someone no longer on the team')

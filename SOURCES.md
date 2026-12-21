@@ -29,6 +29,15 @@ Read package-mode examples run-coaster `3cdb77f`, run-beam `9029728` and run-pie
 
 The exact published RER 0.2.17 package supplies bounded, nonblocking macOS listener ownership inspection. No local RER patches are applied.
 
+## One-site measurement delegation (2026-12-21T04:51:35Z)
+
+Vane 0.1.41 starts at `43fff3d19103a3ac555f8021c07708536dcb21a3`.
+The paired rer 0.2.262 and Base copies are unchanged. Migration 0136 adds
+installation-only authority after 0135. The [manager guide](docs/delegation.md)
+covers the Team setting, Business scopes and retained rollback. See
+`tests/manager-delegation.test.mjs` and `tests/management-reversal.journey.mjs`
+for the built Worker calls and the .40 store rehearsal.
+
 ## Manual chart notes (2026-12-21T04:01:38Z)
 
 Vane 0.1.40 starts at `412537c4acb3848efd47692b85fe1f3e4daa987c`.

@@ -11,11 +11,15 @@ authority. Look for `vane.funnels.list` (standard) and `vane.funnels.save`
 (live). Existing read, goal, roll-up, search and repair grants give no
 funnel management rights. The Stats-key door at `/api/v1/mcp` stays read-only.
 
-A site analyst or administrator needs the current owner's approval through
+By default a site analyst or administrator needs the current owner's approval through
 a company hold. Review alone cannot authorize their write. An owner sponsor
 can use standing authority when policy allows it. Review records an applied
 change for follow-up. Viewers and agency clients cannot manage funnels.
 Check the selected site even if discovery lists the tool.
+
+For [ongoing management on one site](delegation.md), the owner can delegate
+specific changes in Team. This also requires `vane:manage` and the current
+`delegation_revision` from `vane.management.inspect`. Company policy still applies.
 
 ## Inspect and try the question
 

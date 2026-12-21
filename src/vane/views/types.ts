@@ -24,6 +24,7 @@ export interface ViewData {
   apiToken?: string
   pushKey?: string
   pushSubscriptions?: import('../push').PushSubscription[]
+  management?: Awaited<ReturnType<typeof import('../management').managers>>
   people?: { id: string; email: string; name: string; status: string; access: string; sites: string[] | null }[]
   origin: string
   sites: any[]

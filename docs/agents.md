@@ -91,6 +91,7 @@ of every call and revoking an agent.
 | [`vane.funnels.save`](signup-funnels.md) | Create, replace or retire one named funnel | live | CONV-005, TEAM-001, API-004 |
 | [`vane.goals.list`](campaign-goals.md) | Inspect one site's rules, revision dates and settings version | standard | CONV-001, CONV-002, TEAM-001, API-004 |
 | [`vane.goals.save`](campaign-goals.md) | Create or replace one goal for future collection | live | CONV-001, CONV-002, TEAM-001, API-004 |
+| [`vane.management.inspect`](delegation.md) | Check this agent’s delegated goal and funnel rights on one site | standard | TEAM-001, API-004 |
 | [`vane.rollups.create`](#save-and-read-a-local-roll-up) | Save an ordered local multi-site report under separate delegation | standard | DASH-010, TEAM-001, API-004 |
 | `vane.rollups.list` | Find accessible reports, including owner-created views | standard | DASH-010, TEAM-001, API-004 |
 | `vane.rollups.read` | Compare aggregate totals across all members of one saved view | standard | DASH-010, TEAM-001, API-004 |
@@ -131,13 +132,17 @@ An analyst, admin or owner with both `vane:read` and `vane:search` also sees
 An admin or owner with `vane:read` and `vane:rollup` can also
 [save and read a local roll-up](#save-and-read-a-local-roll-up).
 An analyst, admin or owner with paired `vane:read` and `vane:goals` can
-[inspect and submit goal changes](campaign-goals.md). Live changes require
+[inspect and submit goal changes](campaign-goals.md). By default live changes require
 an owner sponsor or approval by the current owner.
 With paired `vane:read` and separate `vane:annotations`, a site analyst,
 admin or owner can [mark launch timing](launch-notes.md) under current policy.
 Changes are limited to the same agent and sponsor's manual notes.
 For [saved signup funnels](signup-funnels.md) the same roles and owner
 checks apply with paired `vane:read` and separate `vane:funnels`.
+For [ongoing goal or funnel management](delegation.md), the owner can
+opt in one agent on one site in Team. Request additional `vane:manage`.
+Check `vane.management.inspect` and include the current `delegation_revision`
+on each authorized save. Live policy still applies.
 Check the [private funnel selection](signup-funnels.md#verify-and-recover-a-decision).
 For `vane.stats.query` and goal tools, [verify the private selection](campaign-goals.md#verify-a-private-decision)
 before deciding. Keep original requests and keys private.

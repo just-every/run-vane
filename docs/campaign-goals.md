@@ -9,11 +9,15 @@ Refresh `tools/list` on connection and after a change in authority. Look for
 `vane.goals.list` (standard read) and `vane.goals.save` (live write).
 An owner-sponsored manager can work under standing company authority.
 Review records the change for follow-up. Approval holds it until the
-authorized decision. A site analyst or admin needs the current owner's
+authorized decision. By default a site analyst or admin needs the current owner's
 approval through the company hold. An autonomous or review-only policy
 cannot turn their native preparation rights into approval rights.
 Viewers and agency clients cannot manage goals. A listed tool still checks
 the selected site and policy on each call.
+
+For [ongoing management on one site](delegation.md), the owner can delegate
+specific changes in Team. This also requires `vane:manage` and the current
+`delegation_revision` from `vane.management.inspect`. Company policy still applies.
 
 ## Choose the site and create one rule
 

@@ -176,11 +176,15 @@ For [manual launch notes](docs/launch-notes.md), request separate
 revision. Keep launch timing separate from traffic attribution.
 For [saved funnels](docs/signup-funnels.md), request separate `vane:funnels`
 with `vane:read`. Inspect origin and version before changing one name.
-Analysts and admins need owner approval. Compare saved and inline steps
+By default analysts and admins need owner approval. Compare saved and inline steps
 over site-local dates and qualify incomplete coverage.
 For [campaign goals](docs/campaign-goals.md), request additional `vane:goals`
 on the paired door. Inspect the exact site before each new change. Use an
-owner sponsor for standing live authority. Analysts and admins need owner approval.
+owner sponsor for standing live authority or check [Team delegation](docs/delegation.md).
+Analysts and admins otherwise need owner approval. For delegated goal or
+funnel saves also request `vane:manage`, confirm `vane.management.inspect`
+for the exact site and include the returned `delegation_revision`.
+Respect company reviews and holds. Only the owner changes delegation in Team.
 For [local roll-ups](docs/agents.md#save-and-read-a-local-roll-up), request
 additional `vane:rollup` with a current admin or owner for every site.
 Request additional `vane:repair` permission only for tracking writes. Follow

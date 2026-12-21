@@ -1,3 +1,4 @@
+import { managementGuard } from './management'
 import { auditStatement } from './audit'
 import { clock } from './clock'
 import { configurationUpdate } from './commands'
@@ -6,7 +7,7 @@ import type { goalChange } from './goal-settings'
 import type { funnelChange } from './funnel-settings'
 
 export type SettingChange = ReturnType<typeof goalChange | typeof funnelChange>
-type Authority = { agent: string, operation: string, owner: string, approvers: string[] }
+type Authority = { agent: string, operation: string, owner: string, delegation?: string, approvers: string[] }
 
 export async function applySetting(env: Env, actor: Actor, value: Site, change: SettingChange,
   authority: Authority, guard: D1PreparedStatement, write: NativeBatch) {
@@ -26,6 +27,7 @@ export async function applySetting(env: Env, actor: Actor, value: Site, change: 
       authority.approvers.includes(authority.owner) ? authority.owner : authority.approvers[0] ?? null, at),
     guard,
     siteGuard(env, actor, value, authority.owner),
+    ...(authority.delegation ? [managementGuard(env, authority.agent, actor.id, value.id, authority.delegation, 'goal' in change)] : []),
     configurationUpdate(env, value, payload, at),
     statement(env, 'INSERT INTO vane_guard(value) VALUES(changes())'),
     auditStatement(env, preparer, action, value.id, JSON.stringify({ proposal: id, ...payload.authority })),

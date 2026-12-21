@@ -4,7 +4,7 @@ import { agentWrite } from './write'
 import { privateSelection } from './selection'
 import { goals } from './goals'
 import { funnels } from './funnels'
-import { settingTools } from './settings'
+import { inspectManagement, settingTools } from './settings'
 import { rollupTools } from './rollups'
 import { searchPages } from '../search-console/pages'
 import { trackingTools } from './tracking'
@@ -23,7 +23,7 @@ import { goalOutcome } from '../goal-outcome'
 
 const date = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' }
 const object = (properties: Record<string, unknown>, required: string[] = []): JsonSchemaObject => ({ type: 'object', properties, required, additionalProperties: false } as JsonSchemaObject)
-export const scopes = ['vane:read','vane:repair','vane:search','vane:rollup','vane:goals','vane:funnels','vane:annotations'] as const
+export const scopes = ['vane:read','vane:repair','vane:search','vane:rollup','vane:goals','vane:funnels','vane:annotations','vane:manage'] as const
 
 async function native<T>(call: () => Promise<T>): Promise<T> {
   try { return await call() }
@@ -83,6 +83,7 @@ export function vaneTools(env: Bindings, recheck: Recheck): ToolDefinition[] {
   const common = { scope: 'vane:read', readOnly: true, classes: ['standard'] as ['standard'], outputSchema: { type: 'object' }, untrusted: true }
   return [
     ...trackingTools(env,recheck,native),
+    inspectManagement(env,recheck,native),
     ...settingTools(goals,env,recheck,native),
     ...annotationTools(env,recheck,native),
     ...settingTools(funnels,env,recheck,native),

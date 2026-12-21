@@ -2,6 +2,7 @@ export const docsPages = [
   { slug: 'getting-started', title: 'Your first website', section: 'Start', source: 'docs/getting-started.md', summary: 'Run Vane, add your website, install the script and read your first report.' },
   { slug: 'adapt-vane', title: 'Adapt Vane to your business', section: 'Start', source: 'docs/adapt-vane.md', summary: 'Set your installation identity, categorize websites and choose a starting retention window.' },
   { slug: 'collection', title: 'Collection and coverage', section: 'Use Vane', source: 'docs/collection.md', summary: 'What the script sends, consent, sampling and the limits behind the counts.' },
+  { slug: 'delegation', title: 'Delegate goals and funnels', section: 'Use Vane', source: 'docs/delegation.md', summary: 'Let one agent manage conversion definitions on one site, check the counts and end delegation in Team.' },
   { slug: 'campaign-goals', title: 'Set and measure a campaign goal', section: 'Use Vane', source: 'docs/campaign-goals.md', summary: 'Use the paired Business tools to create a page goal, correct the rule and measure campaign conversions.' },
   { slug: 'launch-notes', title: 'Mark a launch on the traffic chart', section: 'Use Vane', source: 'docs/launch-notes.md', summary: 'Check site-local timing, recover a decision and correct or retire your own chart note.' },
   { slug: 'signup-funnels', title: 'Save a signup funnel', section: 'Use Vane', source: 'docs/signup-funnels.md', summary: 'Check an ordered signup path by device and campaign, save it for reuse and revise it under owner authority.' },

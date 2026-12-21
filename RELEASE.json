@@ -1,8 +1,10 @@
 {
-  "version": "0.1.40",
-  "previousVersion": "0.1.39",
-  "publicReleaseNotes": "A paired analyst can mark a launch on the native traffic chart, check its site-local date and correct or retire their own note. Timing alone cannot establish attribution. Existing permissions stay unchanged.",
-  "migrations": [],
+  "version": "0.1.41",
+  "previousVersion": "0.1.40",
+  "publicReleaseNotes": "Owners can delegate goal and funnel changes separately to one company agent on one site in Team. Existing grants keep their approval requirements. Company reviews, holds and blocks still apply.",
+  "migrations": [
+    "migrations/core/0136_vane_management.sql"
+  ],
   "breaking": false,
-  "agentUpdateInstructions": "No migration. Keep rer 0.2.262 paired. Request vane:read and vane:annotations together. Refresh tools/list and check origin, site_version, history_version and note revision. Before reversing to 0.1.39 drain writes and retries, reconcile reviews and holds and pause affected agents. Keep the stores, bindings, migrations through 0135, erasure journal, authority records, requests, keys, queues and ledgers. Reconcile native notes before erasure on .39. Check denials, discovery, history and receipts on return. See docs/launch-notes.md."
+  "agentUpdateInstructions": "Keep rer 0.2.262 paired. Drain writes and resolve holds before applying 0136 once after 0135. For delegated changes request vane:manage with vane:read and vane:goals or vane:funnels. Refresh tools/list and check vane.management.inspect. Before returning to 0.1.40 reconcile reviews and retries, pause agents and drain requests. Retain the migrated store, bindings, erasure journal, denials, queues, audit and original requests and keys. Keep delegated work paused until access, policy, counts and receipts are checked on return. See docs/delegation.md."
 }
