@@ -162,10 +162,12 @@ export async function parallelRun(env:Env,actor:Actor,input:unknown):Promise<Par
   if(entry)used.add(id)
   return {day:d,metric,...(label===undefined?{}:{label}),vane,plausible,percent,material,status:vane===null||plausible===null?'unmeasured':!material?'within threshold':entry?'owner evidence':'unmeasured',...(entry?{evidence:entry}:{})}
  }
+ // With no goal in Vane and no conversion at the source there is nothing to compare, and nothing to attribute.
+ const goalTotal=(d:string,vane:number|null,plausible:number)=>vane===null&&native.notMeasured.conversions&&!plausible?[]:[compare(d,'goalConversions',vane,plausible)]
  const days=native.series.map(bucket=>{
   const d=bucket.key,summary=source[0]!.find(r=>r.day===d),goals=source[2]!.filter(r=>r.day===d),sources=source[1]!.filter(r=>r.day===d)
   const pairs=(metric:'sourceVisitors'|'goalConversions',a:{label:string,n:number}[],b:Aggregate[])=>[...new Set([...a.map(r=>r.label),...b.map(r=>r.label!)])].map(label=>compare(d,metric,Number(a.find(r=>r.label===label)?.n??0),b.find(r=>r.label===label)?.metrics[0]??0,label)).sort((a,b)=>(b.plausible??0)-(a.plausible??0)||(b.vane??0)-(a.vane??0)||a.label!.localeCompare(b.label!))
-  return {day:d,metrics:[compare(d,'visitors',bucket.visitors,summary?.metrics[0]??0),compare(d,'visits',bucket.visits,summary?.metrics[1]??0),compare(d,'pageviews',bucket.pageviews,summary?.metrics[2]??0),compare(d,'bounceRate',bucket.bounceRate,summary?.metrics[3]??null),compare(d,'goalConversions',bucket.conversions,goals.reduce((sum,r)=>sum+Number(r.metrics[0]),0))],sources:pairs('sourceVisitors',nativeSources.filter(r=>r.day===d),sources),goals:pairs('goalConversions',nativeGoals.filter(r=>r.day===d),goals)}
+  return {day:d,metrics:[compare(d,'visitors',bucket.visitors,summary?.metrics[0]??0),compare(d,'visits',bucket.visits,summary?.metrics[1]??0),compare(d,'pageviews',bucket.pageviews,summary?.metrics[2]??0),compare(d,'bounceRate',bucket.bounceRate,summary?.metrics[3]??null),...goalTotal(d,bucket.conversions,goals.reduce((sum,r)=>sum+Number(r.metrics[0]),0))],sources:pairs('sourceVisitors',nativeSources.filter(r=>r.day===d),sources),goals:pairs('goalConversions',nativeGoals.filter(r=>r.day===d),goals)}
  })
  insist(used.size===evidence.size,'parallel_evidence','An evidence entry does not match a material difference in this report.')
  const unresolved=days.flatMap(d=>[...d.metrics,...d.sources,...d.goals]).filter(r=>r.status==='unmeasured').length

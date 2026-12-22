@@ -96,7 +96,8 @@ test('An agent sees what nobody measures as unknown, and learns that its goal ad
   const call = await companyAgent(a, ring), scope = 'vane:read vane:goals', html = text => `<html><head><title>${text}</title></head><body>${text}</body></html>`
   a.fixtureSites[origin] = async request => {
     const { pathname } = new URL(request.url)
-    return pathname === '/robots.txt' ? new Response('No', { status: 404 }) : new Response(html(state.own && pathname === '/thanks' ? 'We got it' : 'Fern'))
+    // The shared page uses the goal's own word, which must not make the goal's address look like a page of its own.
+    return pathname === '/robots.txt' ? new Response('No', { status: 404 }) : new Response(html(state.own && pathname === '/thanks' ? 'We got it' : 'Fern says thanks'))
   }
   assert.equal((await a.collect(a.event(site_id))).status, 202)
   const query = (dimension, metrics) => call('vane.stats.query', { site_id, from: today(), to: tomorrow(), dimension, metrics }, { scope })

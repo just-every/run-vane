@@ -10,13 +10,20 @@ export interface GoalAddress { path: string; looks_like: ('home page' | 'invente
 const LIMIT = 10
 const slug = () => 'vane-check-' + crypto.randomUUID().slice(0, 8)
 
-// What a person would tell two pages apart by: the title and text, and the scripts that draw the rest. A counter, a date
-// or the address itself, repeated in the text, is no difference.
-function looks(html: string, path: string) {
+// What a person would tell two pages apart by: the title and text, and the scripts that draw the rest.
+function looks(html: string) {
   const scripts = [...html.matchAll(/<script\b[^>]*?\ssrc\s*=\s*["']?([^"'\s>]+)/gi)].map(m => m[1])
   const text = html.replace(/<!--[\s\S]*?-->/g, ' ').replace(/<(script|style|template)\b[\s\S]*?<\/\1\s*>/gi, ' ').replace(/<[^>]*>/g, ' ')
-  const own = path === '/' ? text : text.replaceAll(path, ' ').replaceAll(path.slice(1), ' ')
-  return JSON.stringify([own.replace(/\d+/g, '0').replace(/\s+/g, ' ').trim(), scripts])
+  return { text, scripts: JSON.stringify(scripts) }
+}
+type Look = ReturnType<typeof looks>
+
+// A counter, a date or an address repeated in the text is no difference. Both addresses leave both texts, so a word
+// that one page only happens to share with the other's address cannot tell them apart.
+function alike(a: Look, b: Look, paths: string[]) {
+  const names = paths.flatMap(path => path === '/' ? [] : [path, path.slice(1)]).sort((x, y) => y.length - x.length)
+  const plain = ({ text }: Look) => names.reduce((rest, name) => rest.replaceAll(name, ' '), text).replace(/\d+/g, '0').replace(/\s+/g, ' ').trim()
+  return a.scripts === b.scripts && plain(a) === plain(b)
 }
 
 /** Compare each goal's own address with the home page and with an address nobody made. Many sites answer every address
@@ -44,7 +51,7 @@ export async function goalAddresses(value: Pick<Site, 'origin'> & { config: Conf
     }
     return { ok: r.ok, status: r.status, html: await body(r) }
   }
-  type Page = { ok: boolean; status: number; look: string } | { why: string }
+  type Page = { ok: boolean; status: number; path: string; look: Look } | { why: string }
   let policy: ReturnType<typeof robots> | undefined, closed = ''
   await beforeFetch?.()
   try {
@@ -57,7 +64,7 @@ export async function goalAddresses(value: Pick<Site, 'origin'> & { config: Conf
     if (!policy.allows(new URL(path, origin))) return { why: 'is closed to crawlers by robots.txt' }
     try {
       const { ok, status, html } = await load(path)
-      return { ok, status, look: looks(html, path) }
+      return { ok, status, path, look: looks(html) }
     } catch (e) { return { why: reason(e) } }
   }
   await beforeFetch?.()
@@ -66,7 +73,7 @@ export async function goalAddresses(value: Pick<Site, 'origin'> & { config: Conf
     const page = pages[index]!, answer = (): Omit<GoalAddress, 'path'> => {
       if ('why' in page) return { looks_like: null, detail: `${path} ${page.why}.` }
       if (!page.ok) return { looks_like: null, detail: `${path} answered HTTP ${page.status}, so nobody may be able to reach this goal.` }
-      const same = (other: Page | undefined) => !!other && 'look' in other && other.look === page.look
+      const same = (other: Page | undefined) => !!other && 'look' in other && alike(other.look, page.look, [path, other.path])
       const looks_like: ('home page' | 'invented address')[] = [...(path !== '/' && same(home) ? ['home page' as const] : []), ...(same(invented) ? ['invented address' as const] : [])]
       if (looks_like.length) return { looks_like, detail: `${path} answers with the same page as ${looks_like.map(l => l === 'home page' ? 'the home page' : 'an address made up for this check').join(' and ')}. So it may not exist, and the goal counts anybody who opens it. A site that draws its pages in the browser looks the same here: open ${path} once yourself. If it is not a page only a finished step reaches, use an event goal.` }
       const unread = [['The home page', path === '/' ? undefined : home], ['An address made up for this check', invented]].flatMap(([label, other]) => other && typeof other === 'object' && 'why' in other ? [`${label} ${other.why}`] : [])
