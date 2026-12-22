@@ -537,3 +537,79 @@ test('vane.stats.query reconciles two entry creatives with later refunds, missin
  assert.ok(erased.reasons.includes('history_erased'))
  assert.deepEqual([erased.results.visits, erased.results.purchase_value, erased.breakdown, erased.unattributed], [null,null,[],undefined])
 })
+
+test('subscription renewals are credited to the first order campaign with their refunds, or say why not', async t => {
+ const ring = await businessRing(), app = await installation({vars: ring.vars})
+ t.after(() => app.close())
+ await app.clock(at('2026-09-01'))
+ const id = await app.addSite({paths:[], timeZone:'UTC', retentionDays:90})
+ const call = await companyAgent(app, ring), key = await enable(app, id)
+ const deliver = async (order, status = 202) => {
+  const response = await send(app, id, key, order)
+  await expectStatus(response, status)
+  return response.json()
+ }
+ const subscribe = async (day, campaign, seen = true) => {
+  await app.clock(at(day))
+  const page = app.event(id, {campaign, path:'/offer'}), order = purchase(crypto.randomUUID(), 2000, {orderDay:day})
+  await expectStatus(await app.collect(page), 202)
+  if (seen) await expectStatus(await app.post('/api/vane/custom', {siteId:id, page:page.id, id:crypto.randomUUID(), name:'Purchase', orderId:order.orderId, consent:'not-required'}, '', {origin:'https://fern.example'}), 202)
+  await deliver(order)
+  return order.orderId
+ }
+ const renew = (day, renewalOf, extra) => purchase(crypto.randomUUID(), 2000, {orderDay:day, ...(renewalOf && {renewalOf}), ...extra})
+ const early = await subscribe('2026-09-02', 'early')
+ const stays = await subscribe('2026-10-20', 'stays'), blocked = await subscribe('2026-10-21', 'blocked', false)
+ await subscribe('2026-10-22', 'leaves')
+ await app.clock(at('2026-11-20'))
+ const first = renew('2026-11-20', stays)
+ // A refund can arrive before its renewal, and neither needs a browser event.
+ await deliver({...first, type:'refund', amountMinor:500, renewalOf:undefined})
+ assert.deepEqual(await deliver(first), {accepted:true, renewal:{matched:true}})
+ await deliver(first)
+ await deliver({...first, renewalOf:undefined})
+ await deliver({...first, renewalOf:blocked}, 409)
+ await deliver({...first, renewalOf:first.orderId}, 400)
+ await deliver({...first, customerId:'cus_synthetic'}, 400)
+ assert.equal((await deliver(renew('2026-11-20', blocked))).renewal.reason, 'original_without_receipt')
+ const unknown = crypto.randomUUID()
+ assert.equal((await deliver(renew('2026-11-20', unknown))).renewal.reason, 'original_unknown')
+ assert.equal((await deliver(renew('2026-11-20', early))).renewal.matched, true)
+ // An older sender recorded this one without a link. Naming the previous renewal still finds the first order.
+ const second = renew('2026-11-24')
+ await app.clock(at(DAY))
+ assert.deepEqual(await deliver(second), {accepted:true})
+ assert.equal((await deliver({...second, renewalOf:first.orderId})).renewal.matched, true)
+
+ const read = (extra, from = '2026-11-01') => call('vane.stats.query', {site_id:id, from, to:'2026-11-25', metrics:['visits','purchase_value'], ...extra})
+ const usd = (orders, refunds = 0) => [{currency:'USD', orders, gross:orders * 20, refunds, net:orders * 20 - refunds}]
+ const report = await read({dimension:'utm_campaign'})
+ const row = campaign => report.breakdown.find(r => r.value === campaign)
+ assert.deepEqual([row('stays').renewals, row('stays').renewed_orders, row('stays').first_value, row('stays').renewal_value], [2, 1, null, usd(2, 5)])
+ assert.equal(row('leaves'), undefined)
+ assert.deepEqual([report.results.renewals, report.results.confirmed, report.results.server_only, report.results.outside_window], [5, 0, 0, 0])
+ assert.deepEqual(report.renewals_unattributed.map(r => [r.reason, r.renewals]).sort(), [['original_unknown',1], ['original_without_receipt',1]])
+ assert.ok(report.reasons.includes('renewal_unattributed'))
+ const all = await read({dimension:'utm_campaign'}, '2026-10-01'), both = all.breakdown.find(r => r.value === 'stays')
+ assert.deepEqual([both.first_value, both.renewal_value, both.purchase_value, both.confirmed], [usd(1), usd(2, 5), usd(3, 5), 1])
+ assert.equal([...all.breakdown, all.unattributed].reduce((n, part) => n + (part.purchase_value?.[0].net ?? 0), 0), all.results.purchase_value[0].net)
+ const only = await read({filters:['utm_campaign:is:stays']})
+ assert.deepEqual([only.results.renewal_value, only.renewals_unattributed], [usd(2, 5), undefined])
+
+ const summary = async (filter = '') => (await (await app.request(`/api/vane/summary?siteId=${id}&from=2026-11-01&to=2026-11-25${filter}`, {headers:{cookie:app.owner}})).json()).checkoutOrders
+ const dashboard = await summary()
+ assert.deepEqual(dashboard.totals, {browserReported:0, confirmed:0, unconfirmed:0, serverOnly:0}, 'a renewal is no divergence')
+ assert.deepEqual([dashboard.revenue, dashboard.renewals.orders, dashboard.renewals.uncredited], [[{currency:'USD', gross:100, refunds:5, net:95}], 5, 2])
+ assert.deepEqual((await summary('&filter=utm_campaign:is:stays')).renewals.sources, [{source:'search.example', currency:'USD', renewals:2, net:35}])
+ const view = await (await app.request(`/app/sites/${id}?section=report&from=2026-11-01&to=2026-11-25`, {headers:{cookie:app.owner}})).text()
+ assert.match(view, /data-checkout-renewals.*Not credited/s)
+
+ // Past the limit the first order earns no credit, whether or not retention has been applied yet.
+ await app.clock(at('2026-12-10'))
+ const late = async () => (await read({dimension:'utm_campaign'})).renewals_unattributed.map(r => [r.reason, r.renewals]).sort()
+ assert.deepEqual(await late(), [['original_outside_retention',1], ['original_unknown',1], ['original_without_receipt',1]])
+ await expectStatus(await app.form({operation:'history.retention', siteId:id}, app.owner), 303)
+ assert.deepEqual(await late(), [['original_unknown_or_erased',2], ['original_without_receipt',1]])
+ const stored = JSON.stringify(await app.dump())
+ for (const value of [stays, blocked, unknown, first.orderId, 'cus_synthetic']) assert.ok(!stored.includes(value), 'only digests are stored')
+})

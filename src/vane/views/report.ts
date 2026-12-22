@@ -1,3 +1,4 @@
+import { REMOVED_TAG } from '../exclusions'
 import { movementPanel } from './movement'
 import { proxyCoverage } from './proxy-coverage'
 import { consentedPanel } from './consented'
@@ -85,7 +86,7 @@ export const REPORT_GROUPS = [['pages', 'Pages', 'pages'], ['sources', 'Sources'
 
 function checkoutPanel(report: CheckoutComparison | null): string {
   if (!report) return ''
-  const {checkoutCounts, checkoutRevenue, checkoutSources} = checkoutTables(report)
+  const {checkoutCounts, checkoutRevenue, checkoutSources, checkoutRenewals} = checkoutTables(report)
   const table = (label: string, headings: string[], cells: string, attribute: string) =>
     `<div class="vane-table-scroll" role="region" aria-label="${label}" tabindex="0"><table ${attribute}><caption class="vane-sr-only">${label}</caption><thead><tr>${headings.map(name => `<th scope="col">${name}</th>`).join('')}</tr></thead><tbody>${cells}</tbody></table></div>`
   const number = (value: string) => `<td class="vane-number">${value}</td>`
@@ -98,11 +99,14 @@ function checkoutPanel(report: CheckoutComparison | null): string {
     checkoutRevenue.map(row => `<tr><th scope="row">${escape(row.currency)}</th>${[row.gross, row.refunds, row.net, row.previousNet].map(amount => number(money(amount, row.currency))).join('')}${number(changeText(row.net, row.previousNet, amount => money(amount, row.currency)))}</tr>`).join(''), 'data-checkout-revenue') : ''
   const attributed = checkoutSources.length ? table('Matched orders by source', ['Source', 'Currency', 'Confirmed orders', 'Compared orders', 'Order change', 'Net revenue', 'Compared net'],
     checkoutSources.map(row => `<tr><th scope="row">${escape(row.source)}</th><td>${escape(row.currency)}</td>${number(count(row.orders))}${number(count(row.previousOrders))}${change(row.orders, row.previousOrders)}${number(money(row.net, row.currency))}${number(money(row.previousNet, row.currency))}</tr>`).join(''), 'data-checkout-sources') : ''
-  return panel('Confirmed orders and refunds', `${counts}${amounts}${attributed}<p class="vane-help">Browser-reported orders include confirmed matches and unconfirmed purchases. Net revenue covers confirmed and server-only orders, after refunds, in each checkout currency. Server-only orders have no browser source and appear in the whole-site report. Comparisons use whole order days.</p>`)
+  const repeats = checkoutRenewals.length ? table('Renewals by source', ['Source of the first order', 'Currency', 'Renewals', 'Compared renewals', 'Net revenue', 'Compared net'],
+    checkoutRenewals.map(row => `<tr><th scope="row">${row.source === null ? 'Not credited' : escape(row.source)}</th><td>${escape(row.currency)}</td>${number(count(row.renewals))}${number(count(row.previousRenewals))}${number(money(row.net, row.currency))}${number(money(row.previousNet, row.currency))}</tr>`).join(''), 'data-checkout-renewals')
+    + '<p class="vane-help">Checkout revenue includes renewals. The order counts leave them out. A renewal is credited to the source of its first order. It is not credited when that order is unknown, erased or was never seen in a browser.</p>' : ''
+  return panel('Confirmed orders and refunds', `${counts}${amounts}${attributed}${repeats}<p class="vane-help">Browser-reported orders include confirmed matches and unconfirmed purchases. Net revenue covers confirmed and server-only orders, after refunds, in each checkout currency. Server-only orders have no browser source and appear in the whole-site report. Comparisons use whole order days.</p>`)
 }
 
 function hasActivity(report: NonNullable<ViewData['report']>): boolean {
-  return Boolean(Number(report.pageviews) || Number(report.goals) || report.importedReports?.length || report.checkoutOrders?.totals.serverOnly)
+  return Boolean(Number(report.pageviews) || Number(report.goals) || report.importedReports?.length || report.checkoutOrders?.totals.serverOnly || report.checkoutOrders?.renewals)
 }
 
 export function showsInstallHint(data: ViewData): boolean {
@@ -207,7 +211,7 @@ function coverageShares(report: any): string {
   const seen = Number(report.pageviews) || 0
   const share = (n: number) => `${count(n)} of ${count(n + seen)} page loads that reached Vane (${(n + seen ? (n / (n + seen)) * 100 : 0).toFixed(1)}%)`
   // CONV-002: dropped property values are counted as values, not page loads.
-  const rows = (report.exclusions ?? []).map((row: any) => `<dt>${escape(reasons[row.reason] ?? row.reason)}</dt><dd>${row.reason === 'dropped-property' ? `${count(row.count)} property values that looked like a phone or account number or a web address were dropped; their events were kept.` : `${share(Number(row.count))}, not collected.`}</dd>`).join('')
+  const rows = (report.exclusions ?? []).map((row: any) => `<dt>${escape(reasons[row.reason] ?? row.reason)}</dt><dd>${row.reason === 'dropped-property' ? `${count(row.count)} property values that looked like a phone or account number or a web address were dropped; their events were kept.` : row.reason.startsWith(REMOVED_TAG) ? `${count(row.count)} page loads carried a value that looked like an email address, a phone or account number or a web address. The value was removed and the page load kept, without that tag.` : `${share(Number(row.count))}, not collected.`}</dd>`).join('')
   const deleted = (report.deletedHistory ?? []).map((row: any) => `<dt>Deleted history</dt><dd>Events before ${escape(row.beforeDay)} were erased (${escape(row.reason)}), so earlier days in this range are incomplete.</dd>`).join('')
   const imported = Number(report.imported) || 0
   return `${proxyCoverage(report.transport)}${rows}${imported ? `<dt>Imported share</dt><dd>${count(imported)} of ${count(seen + Number(report.goals || 0))} counted events are imported, ${count(report.unknownCoverage)} of them with unknown consent and sampling.</dd>` : ''}${deleted}<dt>Totals</dt><dd>Partial. Blocked scripts are not measured until a Cloudflare zone comparison is connected.</dd>`

@@ -1,4 +1,4 @@
-import { insist, site, siteOrigin, statement, VaneError, type Env } from './core'
+import { insist, rows, site, siteOrigin, statement, VaneError, type Env } from './core'
 import { localDay } from './visitors'
 import { clock } from './clock'
 import type { TrafficReason } from './traffic'
@@ -8,6 +8,14 @@ import type { TrafficReason } from './traffic'
 // excluded-path: collection counts each page load it refuses because the site excludes that path.
 // COLLECT-003 adds the traffic reasons: excluded IP, excluded country, bot, data-centre and referrer spam.
 // collection-error (ALERT-002): page loads refused as malformed, from an unregistered origin or conflicting.
+// removed-tag:FIELD: admitted page loads whose UTM or ref value looked personal, so the value was removed and the load kept.
+export const REMOVED_TAG = 'removed-tag:'
+/** Page loads over site-local days whose tag of this field was removed. Null when none was counted: loads collected before
+ * Vane counted them, or before the days kept here, leave no trace. Counts cover the site, whatever a report filters. */
+export async function removedTags(env:Env,siteId:string,field:string,from:string,to:string) {
+ const [row]=await rows<{n:number|null}>(env,'SELECT SUM(count) AS n FROM vane_exclusions WHERE site_id=? AND day>=? AND day<? AND reason=?',siteId,from,to,REMOVED_TAG+field)
+ return {page_loads:row?.n??null}
+}
 export const MAX_DAILY_EXCLUSION_COUNT = 100000
 export const countExclusion=(env:Env,siteId:string,day:string,reason:'consent-declined'|'excluded-path'|'own-browser'|'collection-error'|TrafficReason)=>statement(env,'INSERT INTO vane_exclusions(site_id,day,reason,count) VALUES(?,?,?,1) ON CONFLICT(site_id,day,reason) DO UPDATE SET count=count+1 WHERE count<?',siteId,day,reason,MAX_DAILY_EXCLUSION_COUNT)
 // COLLECT-003: own-browser, one empty count for each page load of a browser the owner opted out with vane_ignore.

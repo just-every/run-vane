@@ -256,7 +256,9 @@ test('a company agent compares checkout steps and goal visits by landing page wi
   const filters = ['utm_content:is:hero']
   assert.equal((await query({ ...goal, filters })).error, 'filter')
   assert.equal((await query({ dimension: 'funnel', steps, filters })).error, 'filter')
-  assert.equal((await query({ ...goal, dimension: 'utm_content' })).error, 'dimension')
+  const refused = await query({ ...goal, dimension: 'browser' })
+  assert.equal(refused.error, 'dimension')
+  assert.match(refused.result.content[0].text, /With goal use source, .*utm_content, entry_page/)
   for (const filter of ['entry:contains:guide', 'entry:is:/guide*', 'entry:is://fern.example', 'entry:is:/guide?q=x',
     'entry:is:/guide#top', 'entry:is:/orders/123456', 'entry:is:/user%40example.test']) {
     assert.equal((await query({ ...goal, filters: [filter] })).error, 'filter')
@@ -288,4 +290,40 @@ test('goal and funnel entry filters accept the stored result of the first matchi
   for (const path of ['/promo/red', '/landing/other', '/orders/123456', '/landing/sale?q=x']) {
     assert.equal((await query({ goal: 'signup', filters: ['entry:is:' + path] })).error, 'filter')
   }
+})
+
+test('agent tag rows and untagged visits add up to the total, dates and hexadecimal labels stay and phone numbers go', async t => {
+  const ring = await businessRing(), a = await installation({ vars: ring.vars })
+  t.after(() => a.close())
+  await a.clock(at('2026-12-01T12:00Z'))
+  const site_id = await a.addSite({ paths: [], timeZone: 'UTC', goals: { signup: '/welcome' } })
+  const kept = ['41234567', 'week-2026-12-07', '4123456789ab'], removed = ['+41 79 123 45 67', '555-123-4567', '+4141234567', 'jo@example.test']
+  for (const [i, content] of [...kept, ...removed, undefined].entries()) {
+    for (const [j, path] of (i % 2 ? ['/offer'] : ['/offer', '/welcome']).entries()) {
+      await a.clock(at('2026-12-07T01:00Z') + i * 7200000 + j * 60000)
+      const event = a.event(site_id, { path, campaign: j ? 'none' : 'week-2026-12-07', utm: j || !content ? undefined : { content } })
+      assert.equal((await a.collect(event)).status, 202)
+      if (i === 3) assert.equal((await a.collect(event)).status, 200)
+    }
+  }
+  await a.clock(at('2026-12-09T12:00Z'))
+  const call = await companyAgent(a, ring)
+  const query = args => call('vane.stats.query', { site_id, from: '2026-12-07', to: '2026-12-08', ...args })
+  const stats = await query({ dimension: 'utm_content', metrics: ['visits'] })
+  assert.deepEqual(stats.breakdown.map(row => row.value).sort(), [...kept].sort())
+  assert.deepEqual([stats.results.visits, stats.untagged.visits, stats.removed_tags.page_loads], [8, 5, 4])
+  assert.equal(stats.breakdown.reduce((n, row) => n + row.visits, stats.untagged.visits), stats.results.visits)
+  assert.deepEqual(stats.coverage.excluded, [], 'a removed tag loses no page load')
+  const campaigns = await query({ dimension: 'utm_campaign', metrics: ['visits'] })
+  assert.deepEqual([campaigns.untagged.visits, campaigns.removed_tags.page_loads], [0, null])
+  const goal = await query({ goal: 'signup', dimension: 'utm_content' })
+  assert.deepEqual([goal.numerator, goal.denominator, goal.removed_tags.page_loads], [4, 8, 4])
+  assert.deepEqual(goal.breakdown.map(row => row.value).sort(), [...kept, null].sort())
+  for (const part of ['numerator', 'denominator']) assert.equal(goal.breakdown.reduce((n, row) => n + row[part], 0), goal[part])
+  const value = await query({ dimension: 'utm_content', metrics: ['visits', 'purchase_value'] })
+  assert.deepEqual(new Set(value.breakdown.map(row => row.value)), new Set([...kept, null]))
+  const page = await (await a.request(`/app/sites/${site_id}?section=report&from=2026-12-07&to=2026-12-08`, { headers: { cookie: a.owner } })).text()
+  assert.match(page, /Removed utm_content tags<\/dt><dd>4 page loads/)
+  const stored = JSON.stringify(await a.dump())
+  for (const personal of removed) assert.ok(!stored.includes(personal), 'a removed value is not stored')
 })

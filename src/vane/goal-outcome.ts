@@ -1,5 +1,6 @@
 import { insist, rows, site, type Config, type Env, type Site } from './core'
 import { clock } from './clock'
+import { removedTags } from './exclusions'
 import { localMidnight } from './periods'
 import { goalCounts, type GoalDimension } from './goal-counts'
 import { acquisitionFields, entryFilters } from './acquisition'
@@ -66,8 +67,8 @@ export async function goalOutcome(env: Env, args: { site_id: string, goal: strin
   const value = await site(env, args.site_id), name = args.goal, { from, to } = windowOf(args), now = clock()
   insist(args.unit === undefined || args.unit === 'visits' || args.unit === 'events', 'unit', 'Count visits or events.')
   const filters = entryFilters(value, args.filters)
-  insist(args.dimension === undefined || args.dimension === 'consentedAttribution' || args.dimension === 'entry_page' || acquisitionFields.some(d => d === args.dimension),
-    'dimension', 'With goal use source, utm_campaign, utm_source, utm_medium, entry_page or consentedAttribution. Filter entry paths with entry:is:/offer and devices with device:is:mobile.')
+  insist(args.dimension === undefined || args.dimension === 'consentedAttribution' || args.dimension === 'entry_page' || args.dimension === 'utm_content' || acquisitionFields.some(d => d === args.dimension),
+    'dimension', 'With goal use source, utm_campaign, utm_source, utm_medium, utm_content, entry_page or consentedAttribution. Filter entry paths with entry:is:/offer and devices with device:is:mobile.')
   const dimension = args.dimension as GoalDimension | undefined
   const rule = goalRule(value.config, name)
   const head = { site_id: value.id, goal: name, filters: filters.map(encodeFilter), ...(dimension ? { dimension } : {}), window: { from: iso(from), to: iso(to), time_zone: 'UTC', end: 'exclusive' }, as_of: iso(now) }
@@ -128,6 +129,8 @@ export async function goalOutcome(env: Env, args: { site_id: string, goal: strin
     const c = await goalCounts(env, value, name, { start, end, from, to }, filters, dimension, unit)
     if (c.untimed) reasons.push({ code: 'imported_untimed', detail: `${c.untimed} imported conversion(s) on these days carry no time and cannot be placed in a UTC window; they are not counted.` })
     if ((unit === 'visits' || filters.length) && c.unlinked) reasons.push({ code: 'visit_unlinked', detail: `${c.unlinked} conversion(s) are not linked to a visit and are excluded from visit counts and filtered outcomes.` })
+    // Counted by site-local day, so it can differ from the UTC window at its edges.
+    const removed = dimension?.startsWith('utm_') ? await removedTags(env, value.id, dimension, date(from), date(to)) : null
     const count = c.numerator, recordedDay = recorded[0]?.day ?? null
     // An untouched goal and an unwired one both count zero. Only a recorded match tells them apart.
     if (!recordedDay) reasons.push({ code: 'goal_never_recorded', detail: measured.kind === 'event'
@@ -137,7 +140,7 @@ export async function goalOutcome(env: Env, args: { site_id: string, goal: strin
     return { ...head, status: (reasons.length ? 'partial' : 'complete') as Status, value: count, definition: ruled,
       coverage: { counted: { from: iso(start), to: iso(Math.max(start, end)) }, first_collected_day: firstDay, first_recorded_day: recordedDay, sample_rate: value.config.sampleRate, consent: value.config.consent, tracking_outages: outages.map(o => ({ from: iso(o.start_at), to: iso(o.end_at) })) },
       numerator: count, denominator: c.denominator, rate: c.rate, by_source: c.by_source,
-      ...(c.breakdown ? { breakdown: c.breakdown } : {}), ...(c.attribution ? { attribution: c.attribution } : {}), reasons }
+      ...(c.breakdown ? { breakdown: c.breakdown } : {}), ...(removed ? { removed_tags: removed } : {}), ...(c.attribution ? { attribution: c.attribution } : {}), reasons }
   } catch (error) {
     // A read that did not finish is reported as such, never as a number.
     console.error('goal outcome read failed', error)

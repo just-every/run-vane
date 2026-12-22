@@ -915,6 +915,14 @@ recorded nothing here). `recorded` describes observed traffic only. Check
 `compare.status` too. A previous period before collection is null, so there
 is no growth to report. The Stats API and dashboard still show such counts as 0.
 
+With a UTM dimension, `untagged.visits` counts visits without that tag, so the
+rows and `untagged` add up to `results.visits`. `removed_tags.page_loads` says how
+many page loads carried a tag that looked like an email address, phone number or
+web address, so that Vane removed it. It covers the whole site, whatever the
+filters. Null means none was counted, which includes page loads from before Vane
+counted them. Goal and purchase reads show untagged visits in the `value: null`
+row and carry the same `removed_tags`, counted by site-local day.
+
 ### Choose a growth action
 
 1. Call `vane.sites.list` and match the site's origin. If `awaitingFirstEvent` is
@@ -981,6 +989,15 @@ that sum with `all.results`. A campaign filter already excludes unlinked cash.
 - `confirmed` counts matched payments. `server_only` counts payments without
   a browser receipt. Unlinked amounts appear in the unfiltered total and
   its `unattributed` subset only. Never add that subset to the total.
+- `first_value` and `renewal_value` split `purchase_value`. Never add them
+  to it. A [renewal](checkout-webhook.md#send-subscription-renewals) counts
+  on its own day under the labels of the subscription's first order.
+  `renewals` counts those payments and `renewed_orders` the first orders that
+  renewed in the range, so two renewals of one subscription are 2 and 1.
+  `confirmed` and `server_only` leave renewals out. `first_value` includes any
+  renewal the checkout sent without `renewalOf`.
+- `renewals_unattributed` lists renewals with no campaign, each with a `reason`
+  and `detail`. Their money is in `results` and `unattributed`.
 - `unconfirmed_value` lists browser amounts without matching payments.
   Keep these separate from checkout totals. `unconfirmed` includes purchases
   with `missing_value` and those `with_items`. Both are excluded from the
@@ -1032,7 +1049,9 @@ Call `vane.stats.query` with `site_id`, `goal` and `from`/`to` as UTC dates
   window) and `rate`. Page and scroll goals count distinct visits. Event goals
   count each event ID once. `unit: "visits"` or `"events"` overrides this.
 - `by_source` groups the numerator by the first page of the visit, using
-  the site's source names. An event rate is actions per visit. Two signups
+  the site's source names. For rows per tag, set `dimension` to `source`,
+  `utm_campaign`, `utm_content`, `utm_source`, `utm_medium` or `entry_page`.
+  An event rate is actions per visit. Two signups
   in one visit count twice as events and once with `unit: "visits"`.
 
 A sponsor who may not open the site gets the `forbidden` refusal, with no

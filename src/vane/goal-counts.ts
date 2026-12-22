@@ -9,7 +9,7 @@ import type { GoalUnit } from './goal-outcome'
 
 const DAY = 86400000
 const date = (at: number) => new Date(at).toISOString().slice(0, 10)
-export type GoalDimension = Acquisition | 'entry_page' | 'consentedAttribution'
+export type GoalDimension = Acquisition | 'utm_content' | 'entry_page' | 'consentedAttribution'
 const pageToken = `CASE WHEN typeof(go.token)='blob' THEN substr(go.token,1,16) ELSE substr(go.token,1,length(s.site_id)+37) END`
 // Every occurrence of one goal (or of page loads) whose local day can fall in the window, with its instant, traffic
 // source and the visit its page load belongs to. Imported history has no instant (at IS NULL).
@@ -32,7 +32,7 @@ const visits = `WITH goals AS (${occurrences('goal')}), pages AS (${occurrences(
     SELECT visit,SUM(hit) AS events,1-MIN(hit) AS base FROM members GROUP BY visit
   ), entries AS (
     SELECT m.*,f.site,?1 AS site_id,f.started AS at,h.consented_visitor,
-      ${(['path','source','campaign','utm_source','utm_medium','device'] as const).map(key => `${dimension(key, 'h')} AS ${key}`).join(',')}
+      ${(['path','source','campaign','utm_source','utm_medium','utm_content','device'] as const).map(key => `${dimension(key, 'h')} AS ${key}`).join(',')}
     FROM counts m LEFT JOIN vane_visit_facts f ON f.visit=m.visit
     LEFT JOIN vane_raw_occurrences e ON e.raw_id=f.first_raw
     LEFT JOIN vane_raw_groups g ON g.group_id=e.group_id
@@ -63,7 +63,7 @@ export async function goalCounts(env: Env, value: Site, name: string, window: {s
   const cohort = `${visits}, eligible AS (SELECT * FROM entries a WHERE ${filters.length ? 'a.visit IS NOT NULL AND' : ''} ${where.sql})`
   const args = [...bounds, start, end, ...where.params]
   const attribution = field === 'consentedAttribution'
-  const column = field === 'utm_campaign' ? "NULLIF(campaign,'none')" : field === 'entry_page' ? 'path' : field === 'utm_medium' || field === 'utm_source' ? field : 'NULL'
+  const column = field === 'utm_campaign' ? "NULLIF(campaign,'none')" : field === 'entry_page' ? 'path' : field === 'utm_medium' || field === 'utm_source' || field === 'utm_content' ? field : 'NULL'
   const group = `${cohort} SELECT ${sourceNameSql(value.config.sourceRules, 'source')} AS label,${column} AS tag,
     SUM(events) AS events,SUM(base) AS base,SUM(events>0 AND visit IS NOT NULL) AS converted
     FROM eligible GROUP BY label,tag ORDER BY label,tag`

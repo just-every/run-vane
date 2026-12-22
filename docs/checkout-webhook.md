@@ -40,15 +40,41 @@ await sendCheckoutEvent({ ...order, type: 'refund', amountMinor: 2000 })
 
 Use the original order's date in the Vane site's time zone and the original currency in both messages. Amounts are whole minor units, such as cents for USD or yen for JPY. For each refund, send the **total refunded so far** for that order. For example, send `3000` after another $10.00 is refunded on the order above. You can resend a delivery safely. A refund received before payment is applied when the purchase arrives. Vane returns HTTP 409 for conflicting order dates, currencies or purchase amounts, or refunds above the purchase amount.
 
+## Send subscription renewals
+
+Give each renewal its own new random order ID. In `renewalOf`, name the order ID you sent with the subscription's first payment. Keep that first ID beside the subscription in your own system. Vane refuses customer and subscription IDs.
+
+```js
+const renewal = { orderId: renewalOrderId, orderDay: '2027-01-01', currency: 'USD' }
+await sendCheckoutEvent({ ...renewal, type: 'purchase', amountMinor: 7500, renewalOf: orderId })
+await sendCheckoutEvent({ ...renewal, type: 'refund', amountMinor: 7500 })
+```
+
+The renewal counts on its own day and is credited to the campaign of the first order. A refund names the renewal's own `orderId` and lowers the renewal amount. It may omit `renewalOf`. A renewal needs no browser event. If you already sent one without `renewalOf`, send the same purchase again with it to add the link.
+
+The answer to a delivery with `renewalOf` says whether the first order can be credited: `"renewal": {"matched": true}`, or `matched: false` with a `reason` and `detail`. The payment is recorded either way.
+
+| Reason | Meaning |
+| --- | --- |
+| `original_unknown` | No order or browser purchase with that ID has arrived. Check the ID. The credit appears if it arrives later. |
+| `original_unknown_or_erased` | The same, on a site where history was erased. Vane cannot tell an erased ID from an unknown one. |
+| `original_outside_retention` | The first purchase is older than the site keeps history. |
+| `original_without_receipt` | The first payment arrived, but its browser purchase did not, so its campaign was never known. |
+| `original_is_renewal` | The ID belongs to a renewal that arrived after this one. Send this renewal again. |
+
+Choose a retention period longer than the renewals you want to credit. With 90 days, a monthly plan loses its campaign after the third month. A renewal keeps the first order it was given. Naming a different one returns HTTP 409.
+
 ## Read the report
 
 Open **Goals → Confirmed orders and refunds** in the site report. Confirmed means the browser purchase matched a checkout payment for the same site. Unconfirmed means Vane saw a browser purchase and has no matching payment. Server-only means the checkout reported a payment but Vane saw no matching browser purchase. The panel shows net revenue after refunds by checkout currency. Paid orders and their refunds appear under the original order date.
 
 For each order ID, Vane uses the first retained browser purchase on that site to assign a source and apply traffic filters. A receipt after midnight can confirm the previous day's payment. Opening the receipt again from a different campaign does not move the credit. An unconfirmed order counts once on its first browser purchase date. Server-only payments appear in unfiltered totals and have no campaign.
 
+Renewals have their own table, **Renewals by source**. They are part of checkout revenue and left out of the four order counts and the divergence alert. Agents read first and repeat money by campaign with [`vane.stats.query`](agents.md#compare-recorded-purchase-value-with-visits).
+
 Checkout comparisons use whole order days. Download order counts, revenue and matched orders by source from **Notes and coverage → Download tables as CSV**.
 
-Vane stores a site-scoped digest of the order ID alongside the currency, date and amounts. The webhook refuses extra fields and discards the original ID and request body.
+Vane stores a site-scoped digest of the order ID alongside the currency, date and amounts. For a renewal it also stores the digest of the first order ID, which links the payments of one subscription to each other and to nobody by name. The webhook refuses extra fields and discards the original ID and request body.
 
 Under **Settings → Traffic alerts**, choose **Tracking health: browser and checkout orders diverge** to receive an alert when a daily check finds an unconfirmed or server-only order. The alert includes the four order counts. It sends again after a daily check finds that orders match and a later check finds another gap.
 
