@@ -85,8 +85,10 @@ test('A paired analyst compares retained Pacific page observations through the b
   const report = await read()
   assert.deepEqual(await read({ source: 'google' }), report)
   assert.equal((await read({ source: 'all' })).error, 'invalid_arguments')
-  // Base drops undeclared arguments before classification. Stats options cannot affect this read.
-  assert.deepEqual(await read({ goal:'signup', metrics:['visits'] }), report)
+  // Stats options cannot affect this read, and the answer says it left them out.
+  const { _notice, ...unaffected } = await read({ goal:'signup', metrics:['visits'] })
+  assert.deepEqual(unaffected, report)
+  assert.match(_notice, /does not take goal, metrics/)
   assert.equal(report.timeZone, 'America/Los_Angeles')
   assert.equal(report.property, origin + '/')
   assert.equal(report.connection, 'disconnected')

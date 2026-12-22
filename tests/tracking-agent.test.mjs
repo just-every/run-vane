@@ -398,7 +398,7 @@ test('A campaign page outside the sitemap that loses its tag is found and named'
   return lost.has(path)?new Response('<h1>Offer</h1>'):inner(req)
  }
  let at=start+10000
- for(const [path,loads] of [['/offer',6],['/account',5],['/ended',5],['/draft',4],['/members',9],['/invite/x7Kp9Q',8]])for(let n=0;n<loads;n++){
+ for(const [path,loads] of [['/offer',6],['/account',5],['/ended',5],['/draft',4],['/members',9],['/invite/x7Kp9Q',8],['/join/ref-x7Kp9Q',7],['/join/kqzwpf12',6]])for(let n=0;n<loads;n++){
   await a.clock(at+=1000)
   assert.equal((await a.collect(a.event(site_id,{path}))).status,202)
  }
@@ -410,9 +410,9 @@ test('A campaign page outside the sitemap that loses its tag is found and named'
  assert.deepEqual(kinds(healthy),[['unreachable-page','/ended'],['unreachable-page','/members']])
  // Nothing is asked twice, and an address that may hold somebody's own code is only counted.
  assert.equal(asked.filter(p=>p==='/members').length,1)
- assert.equal(asked.some(p=>p.startsWith('/invite')),false)
- assert.match(healthy.unknown.join(' '),/1 more counted path\(s\) .* were not requested/)
- assert.equal(JSON.stringify(healthy).includes('x7Kp9Q'),false)
+ assert.equal(asked.some(p=>/^\/(invite|join)/.test(p)),false)
+ assert.match(healthy.unknown.join(' '),/3 more counted path\(s\) .* were not requested/)
+ assert.doesNotMatch(JSON.stringify(healthy),/x7Kp9Q|kqzwpf12/)
  // A page that needs a sign-in is unverified, not broken. A rarely opened one is never requested.
  assert.match(healthy.unknown.join(' '),/1 page\(s\) that Vane counted in the last 28 days were not inspected, busiest first: \/account\./)
  assert.equal(asked.includes('/draft'),false)
