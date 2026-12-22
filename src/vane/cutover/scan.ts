@@ -18,7 +18,9 @@ export async function scans(env:Env,actor:Actor,siteId:string):Promise<Scan[]> {
  allow(actor,'viewer');inScope(actor,siteId);
  return (await rows<any>(env,'SELECT * FROM vane_cutover_scans WHERE site_id=? ORDER BY at DESC,id LIMIT 20',siteId)).map(({findings_json,...scan})=>({...scan,pages:JSON.parse(findings_json)}));
 }
-const locations=(xml:string)=>[...xml.matchAll(/<loc\b[^>]*>\s*(?:<!\[CDATA\[([\s\S]*?)\]\]>|([^<]*))\s*<\/loc>/gi)].map(m=>(m[1]??m[2]??'').trim().replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'"));
+// One pass, so what an escaped ampersand stands before is never decoded a second time.
+const entities={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'"};
+const locations=(xml:string)=>[...xml.matchAll(/<loc\b[^>]*>\s*(?:<!\[CDATA\[([\s\S]*?)\]\]>|([^<]*))\s*<\/loc>/gi)].map(m=>(m[1]??m[2]??'').trim().replace(/&(amp|lt|gt|quot|apos);/g,(_,name:keyof typeof entities)=>entities[name]));
 export async function body(response:Response) {
  const reader=response.body?.getReader();if(!reader)return '';const parts:Uint8Array[]=[];let size=0;
  try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>2_000_000)throw new Unread('is larger than this check reads');parts.push(value)}}finally{await reader.cancel()}
