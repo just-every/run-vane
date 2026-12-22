@@ -33,9 +33,9 @@ export function targetAdapter(applyingJobId?:string):D1TargetAdapter {
     const {table}=definition(kind)
     // The requested IDs drive primary-key probes; never scan the site's
     // complete native history as the import grows into millions of rows.
-    // Anonymous event fields have fixed small bounds. Report JSON can be
-    // much larger, so retain the scalar read's one-row response bound there.
-    const values=[...ids],rowsPerRead=kind==='analytics-event'?1000:1
+    // Anonymous event fields have fixed small bounds. A report row with many
+    // labels and definitions is larger, so read fewer of those at once.
+    const values=[...ids],rowsPerRead=kind==='analytics-event'?1000:50
     for(let start=0;start<values.length;start+=rowsPerRead)for(const chunk of jsonChunks(values.slice(start,start+rowsPerRead))){
      const result=await db.prepare(`SELECT e.*,r.revision FROM json_each(?) wanted CROSS JOIN ${table} e ON e.id=wanted.value AND e.site_id=? LEFT JOIN vane_import_revisions r ON r.event_id=e.id`).bind(chunk,destination).all<Stored>()
      for(const value of result.results)found.set(JSON.stringify([kind,value.id]),row(value,kind))

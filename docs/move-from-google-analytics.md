@@ -40,16 +40,16 @@ Signed-in owners can also read a property directly under **History → Connect G
 
 ## Bring the history in
 
-1. Call `vane.history.preview` with the file's text as `document` and `ga4` holding `property`, `time_zone` and `currency`. Nothing is saved. A request holds 1 MB and an import about 9,000 rows. About 1,000 rows per file runs fastest. For a later top-up send only the new days: rows the site already holds are checked one by one, and `held_rows` says which days to send.
+1. Call `vane.history.preview` with the file's text as `document` and `ga4` holding `property`, `time_zone` and `currency`. Nothing is saved. `document` holds 3,000,000 characters and an import about 9,000 rows. About 1,000 rows per file runs fastest: three years of daily totals, or a quarter of a breakdown. For a later top-up send only the new days: rows the site already holds are checked one by one, and `held_rows` says which days to send.
 2. Compare `reports[].totals` with the same dates in Google Analytics. Read `left_out`: duplicate rows, totals rows, repeated columns and labels that looked personal. If it has `retention`, tell the owner how many rows would be erased and let them choose before you apply. Users of several channels or days are added up in these totals, so they come out higher than Google's own total.
 3. If headings are in another language, send `ga4.columns`, such as `{"Sessões": "sessions"}`. Use `"skip"` for a column you do not need. If that leaves several rows with the same date and labels, the file is refused: export it again without that column.
-4. Call `vane.history.apply` with the same arguments and the `fingerprint`. Use the first day Vane counts as `cutover` for every file.
-5. While `complete` is false, call again with only `site_id`, `job_id` and `fingerprint`, and a new `idempotency_key` each time. One call saves about 100 rows.
+4. Call `vane.history.apply` with the same arguments and the `fingerprint`. Use the first day Vane counts as `cutover` for every file. If a person must approve the start, the call can hold 1.8 MB. Vane drops the file and the call's details once the call has run, is refused or expires.
+5. While `complete` is false, call again with only `site_id`, `job_id` and `fingerprint`, and a new `idempotency_key` each time. One call works for about 10 to 20 seconds and saves up to about 1,000 rows, fewer from a long file. `apply_calls` in the preview says how many calls to expect.
 6. Read the figures back with `vane.history.read` and compare them once more.
 
 Finish every import before you save goals. A settings change stops an unfinished import, and you then have to preview the file again. Nothing already saved is lost or counted twice. If the change makes Vane keep a label it withheld before, or the other way round, the file is refused with `import_labels_changed` until you undo the earlier import.
 
-Sending the same file again adds nothing. `vane.history.undo` removes one import, finished or not, and keeps its journal. The same file can then come back. Undo also takes several calls. If two files held the same days, undoing one takes those days from both. The other import then shows `rows_no_longer_held`: preview and apply its file again.
+Sending the same file again adds nothing. `vane.history.undo` removes one import, finished or not, and keeps its journal. The same file can then come back. Undo can take several calls too, so call again while `complete` is false. If two files held the same days, undoing one takes those days from both. The other import then shows `rows_no_longer_held`: preview and apply its file again.
 
 If a call's answer is lost, send the same call with the same `idempotency_key`. You can also read the job's `rows_done` with `vane.history.read` and go on from there. Neither adds a row twice.
 

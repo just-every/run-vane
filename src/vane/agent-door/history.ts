@@ -21,12 +21,15 @@ const scope = 'vane:history', READ = 'vane.history.read', PREVIEW = 'vane.histor
 const date = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' }, id = { type: 'string', minLength: 1, maxLength: 100 }
 const fingerprint = { type: 'string', pattern: '^[a-f0-9]{64}$' }
 const source = {
-  document: { type: 'string', minLength: 1, maxLength: 1000000 }, cutover: date,
+  // Reading 3 million characters takes no more memory than an import of 5,000 short rows, up to 100 of a Worker's 128 MB.
+  document: { type: 'string', minLength: 1, maxLength: 3000000 }, cutover: date,
   ga4: object({ property: { type: 'string', pattern: '^properties/[1-9]\\d*$' }, time_zone: { type: 'string', minLength: 1, maxLength: 64 }, currency: { type: 'string', pattern: '^[A-Z]{3}$' },
     columns: { type: 'object', maxProperties: 40, additionalProperties: { type: 'string', maxLength: 60 } } }, ['property', 'time_zone']),
 }
 // D1 statements the door, its policy and its audit spend beside the import in one request.
-const RESERVE = 150, ROWS_PER_CALL = 85
+const RESERVE = 150
+/** About how many new rows one call saves. Every batch checks the whole import again, so a long file saves fewer. */
+const rowsPerCall = (total: number) => Math.min(1000, 3000000 / total)
 
 const next: Record<string, string> = {
   GA4_CSV_NEEDS_PROPERTY: 'Send ga4 with property, time_zone and currency beside document. Ask the owner for GA4 Admin > Property details if you do not have them.',
@@ -99,8 +102,8 @@ function describe(value: Site, review: Awaited<ReturnType<typeof reviewed>>) {
     ...(overlap.length ? { days_vane_also_collected: { count: overlap.length, first: overlap[0], last: overlap.at(-1), detail: 'Reports show Vane alone on these days. The imported rows stay for vane.history.read side_by_side.' } } : {}),
     ...keeping(value, [...result.aggregates.map(r => r.day), ...result.normalized.map(r => r.day)]),
     ...(held === total ? { next: 'Every row is already held. There is nothing to apply.' }
-      : { ...repeated(review), apply_calls: Math.max(1, Math.ceil((total - held) / ROWS_PER_CALL) + repeat.calls), next: 'Check reports[].totals against the same period in the old product, then send the same document, details and fingerprint to vane.history.apply. Imports before goals: a settings change stops an unfinished import.'
-        + (total > 1500 ? ' Each call reads the whole file again, so files of about 1,000 rows (a year of daily rows, a quarter of a breakdown) finish sooner in the same number of calls.' : '') }),
+      : { ...repeated(review), apply_calls: Math.ceil((total - held) / rowsPerCall(total)) + repeat.calls, next: 'Check reports[].totals against the same period in the old product, then send the same document, details and fingerprint to vane.history.apply. Imports before goals: a settings change stops an unfinished import.'
+        + (total > 1500 ? ' Every step checks the whole file again, so files of about 1,000 rows (three years of daily rows, a quarter of a breakdown) finish sooner in about as many calls.' : '') }),
   }
 }
 
@@ -148,14 +151,14 @@ export function historyTools(env: Env, recheck: Recheck, native: <T>(fn: () => P
     }),
   }, {
     ...base, name: PREVIEW, title: 'Check a history file before importing it', readOnly: true, classes: ['standard'],
-    description: 'With vane:read and vane:history for an owner, read one exported file and report its rows, days, totals, what was left out and a fingerprint. Nothing is saved. document is the file\'s text (under 1 MB; split a larger export by dates). For a Google Analytics 4 CSV add ga4 with property (properties/123), time_zone and currency from GA4 Admin > Property details. Vane reads dated rows from Explore and from sheets filled by Google\'s Reports Builder add-on. For headings in another language send ga4.columns, such as {"Sessões":"sessions"}, or "skip". Other sources need no ga4. cutover is the first local day Vane speaks for (default: the day after the last row). Guide: https://github.com/just-every/run-vane/blob/main/docs/move-from-google-analytics.md.',
+    description: 'With vane:read and vane:history for an owner, read one exported file and report its rows, days, totals, what was left out and a fingerprint. Nothing is saved. document is the file\'s text (at most 3,000,000 characters and about 9,000 rows; files of about 1,000 rows run fastest, so split a larger export by dates). For a Google Analytics 4 CSV add ga4 with property (properties/123), time_zone and currency from GA4 Admin > Property details. Vane reads dated rows from Explore and from sheets filled by Google\'s Reports Builder add-on. For headings in another language send ga4.columns, such as {"Sessões":"sessions"}, or "skip". Other sources need no ga4. cutover is the first local day Vane speaks for (default: the day after the last row). Guide: https://github.com/just-every/run-vane/blob/main/docs/move-from-google-analytics.md.',
     inputSchema: object({ site_id: id, ...source }, ['site_id', 'document']),
     summary: args => privateSelection(PREVIEW, args),
     classify: (args, ctx) => native(async () => { await owner(args, ctx); return [{ class: 'standard', facts: { measure: 1 } }] }),
     run: (args, ctx) => read(args, ctx, async ({ actor, value }) => describe(value, await reviewed(env, actor, value.id, args))),
   }, {
     ...base, name: APPLY, title: 'Import reviewed history', readOnly: false, classes: ['standard', 'live'],
-    description: 'With vane:read and vane:history for an owner. Start with the same document, ga4 and cutover you previewed plus its fingerprint. If the preview has retention, first tell the owner how many rows it would erase and let them choose. One call saves about 100 rows. While complete is false, call again with only site_id, job_id and fingerprint and a new idempotency_key. The start follows live policy; continuing an import that was already started, by you or by the owner in Vane, is everyday work. Rows already held are never added twice. Imported rows stay marked as the old product\'s. Undo with vane.history.undo.',
+    description: 'With vane:read and vane:history for an owner. Start with the same document, ga4 and cutover you previewed plus its fingerprint. If the preview has retention, first tell the owner how many rows it would erase and let them choose. One call saves up to about 1,000 rows and can take 20 seconds; apply_calls in the preview says how many calls to expect. A start that waits for a person\'s approval can hold 1.8 MB. While complete is false, call again with only site_id, job_id and fingerprint and a new idempotency_key. The start follows live policy; continuing an import that was already started, by you or by the owner in Vane, is everyday work. Rows already held are never added twice. Imported rows stay marked as the old product\'s. Undo with vane.history.undo.',
     inputSchema: object({ site_id: id, fingerprint, job_id: id, ...source, document: source.document }, ['site_id', 'fingerprint']),
     target,
     // A held start tells whoever decides what the site's retention would do to it.

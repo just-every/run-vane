@@ -120,13 +120,11 @@ export async function apply(env: MoveinEnvironment, actor: MoveinActor, input: D
   if(cutover)await env.DB.prepare('INSERT INTO vane_import_cutovers(site_id,job_id,day) VALUES(?,?,?) ON CONFLICT(site_id,job_id) DO NOTHING').bind(site.id,created.id,cutover).run();
   await env.DB.prepare('INSERT INTO vane_import_sources(site_id,job_id,provider) VALUES(?,?,?) ON CONFLICT(site_id,job_id) DO NOTHING').bind(site.id,created.id,normalized.candidates.provider).run();
   if(preferNew)await env.DB.prepare(`INSERT INTO vane_import_day_choices(site_id,day,job_id,provider,precedence) SELECT ?1,value,?2,?3,COALESCE((SELECT MAX(precedence) FROM vane_import_day_choices WHERE site_id=?1 AND day=value),0)+1 FROM json_each(?4) WHERE 1 ON CONFLICT(site_id,day,job_id) DO NOTHING`).bind(site.id,created.id,normalized.candidates.provider,JSON.stringify(normalized.candidates.days)).run();
-  // Let the kit fill a publication batch up to its measured D1 request budget,
-  // rather than ending every request after only 20 entries. Undo fills its
-  // request the same way; the kit retains all authority and custody fences.
+  // Publish batches until the measured D1 request budget is spent. Undo fills
+  // its request the same way; the kit retains all authority and custody fences.
   const publication = context(env,actor,site,created.id);
   const current = await applyBatches(created.id,{ ...base,
-    storage:{...publication.storage,database:base.storage.database},
-    batchSize:100,reviewedFingerprint: input.fingerprint });
+    storage:{...publication.storage,database:base.storage.database},reviewedFingerprint: input.fingerprint });
   return { job: current, complete: current.state === 'completed', fingerprint: plan.fingerprint };
 }
 
@@ -145,7 +143,7 @@ export async function journal(env: MoveinEnvironment, actor: MoveinActor, input:
 export async function undo(env: MoveinEnvironment, actor: MoveinActor, input: JobInput) {
   requireOwner(actor);
   const { site } = await loadSite(env,actor,input.siteId);
-  const reversal = {...reserveReturn(requestContext(await jobContext(env,actor,site,input.jobId)),actor.reserve??32),batchSize:100};
+  const reversal = reserveReturn(requestContext(await jobContext(env,actor,site,input.jobId)),actor.reserve??32);
   // An import that stopped half way is taken back too: after a settings change it could never be finished first.
   const { state } = (await env.DB.prepare('SELECT state FROM ik_jobs WHERE id=?').bind(input.jobId).first<{state:string}>())!;
   const reverse = ['completed','undoing','undone'].includes(state) ? undoD1Import : rollbackD1Import;

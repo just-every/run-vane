@@ -85,10 +85,12 @@ append-only journals and monotonic fences when checking restore eligibility.
 Reports union `vane_import_events` with `vane_events` and preserve null consent
 and sampling.
 
-Base runtime source under `src/modules/import-kit` is copied byte-for-byte from
-`fc0e1041efa55771142bbb57c4ab4743147e264d`, limited to transitive dependencies of
-D1 planning, create, apply, read, undo and retirement. No tests or proof apps are
-copied. The migration embeds Base's fresh D1 schemas plus Vane's import tables.
+Base runtime source under `src/modules/import-kit` is copied from Base, limited to
+transitive dependencies of D1 planning, create, apply, read, undo and retirement.
+`base-copies.json` records the revision of each file. `src/d1/integrity.ts` is the one
+adapted copy: it looks rows up by identity, so a long import is not searched once per
+row. No tests or proof apps are copied. The migration embeds Base's fresh D1 schemas
+plus Vane's import tables.
 
 Deletion accepts optional inert SQL descriptors `{sql, params}` (not prepared
 statements). Native deletes and deletion-ledger inserts commit in the same Base

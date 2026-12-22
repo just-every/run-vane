@@ -26,7 +26,7 @@ export function context(env: MoveinEnvironment, actor: MoveinActor, site: Import
   requireOwner(actor);
   return {
     destination: site.id, namespace: namespace(site.id), mappingVersion,
-    storage: { database: env.DB, targets: targetAdapter(jobId) }, batchSize: 20, maxBatches: 1,
+    storage: { database: env.DB, targets: targetAdapter(jobId) }, batchSize: 100,
     authorization: { principalId: actor.id, predicate: () => ({
       sql: `EXISTS(SELECT 1 FROM oa_operators WHERE id=? AND role='owner' AND status='active') AND EXISTS(SELECT 1 FROM vane_sites WHERE id=? AND version=? AND config_json=?)${actor.authority ? ` AND (${actor.authority.sql})` : ''}`,
       params: [actor.id, site.id, site.version, site.config_json, ...actor.authority?.params ?? []],

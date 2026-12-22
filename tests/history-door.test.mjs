@@ -47,15 +47,22 @@ test('IMPORT-002 an owner\'s agent brings Google Analytics files, reads last yea
   await company.policy(held)
   assert.ok((await call('vane.history.apply', { site_id, document: daily(), ga4, fingerprint: seen.fingerprint, idempotency_key: key() })).pending)
   assert.deepEqual((await read()).imports, [])
-  // Whoever decides reads what this site's retention would do. The file itself goes once the decision is made.
+  // Whoever decides reads what this site's retention would do. The file and the address in it leave the whole store once
+  // the call is refused, has run or expired. Only the deadline is moved here.
   const risky = await call('vane.history.preview', { site_id: short, document: campaigns, ga4: { ...ga4, columns } })
-  const asked = await call('vane.history.apply', { site_id: short, document: campaigns, ga4: { ...ga4, columns }, fingerprint: risky.fingerprint, idempotency_key: key() })
+  const ask = () => call('vane.history.apply', { site_id: short, document: campaigns, ga4: { ...ga4, columns }, fingerprint: risky.fingerprint, idempotency_key: key() })
+  const stored = async () => { const all = JSON.stringify(await app.dump()); return ['guest@inbox.example', 'Campanha'].filter(text => all.includes(text)) }
+  const asked = await ask()
   const { approval } = await ownerRead(app, '/agents/api/approvals/' + asked.pending)
   assert.match(JSON.stringify(approval.summary), /keeps 90 days of history\. Applying retention also erases imported days older than that/)
-  assert.equal((await decide(app, asked.pending, 'reject')).state, 'rejected')
+  assert.deepEqual(await stored(), ['guest@inbox.example', 'Campanha'])
+  assert.deepEqual([(await decide(app, asked.pending, 'reject')).state, await stored()], ['rejected', []])
+  const late = await ask()
+  assert.equal((await stored()).length, 2)
+  await app.inspectDb.prepare("UPDATE agent_door_approvals SET saved=json_set(saved,'$.expires_at','2026-01-01T00:00:00.000Z') WHERE id=?").bind(late.pending).run()
   await app.scheduled()
-  const { results: kept } = await app.inspectDb.prepare("SELECT saved FROM agent_door_approvals WHERE state='rejected'").all()
-  assert.deepEqual([kept.length, JSON.stringify(kept).includes('inbox.example')], [1, false])
+  assert.deepEqual([(await ownerRead(app, '/agents/api/approvals/' + late.pending)).approval.state, await stored()], ['expired', []])
+  assert.deepEqual([(await decide(app, (await ask()).pending)).state, await stored()], ['executed', []])
   await company.policy(autonomousPolicy())
 
   const done = await apply(daily(), seen)
@@ -164,27 +171,28 @@ test('IMPORT-002 a long import can overlap another, stop half way and be taken b
 
   const first = await start(160), done = await goOn('vane.history.apply', first)
   assert.deepEqual([done.complete, await held()], [true, 160], JSON.stringify(done))
-  const second = await start(250), longer = await goOn('vane.history.apply', second)
-  assert.deepEqual([longer.complete, await held()], [true, 250], JSON.stringify(longer))
+  const second = await start(300), longer = await goOn('vane.history.apply', second)
+  assert.deepEqual([longer.complete, await held()], [true, 300], JSON.stringify(longer))
 
   // The days both files held leave with the first one, and the second says so.
   await goOn('vane.history.undo', { job_id: first.job_id })
-  assert.equal(await held(), 90)
+  assert.equal(await held(), 140)
   const { imports } = await call('vane.history.read', { site_id })
   assert.equal(imports.find(i => i.job_id === second.job_id).rows_no_longer_held, 160)
 
   // A settings change stops an unfinished import. What it saved can still be taken back, and the file can come again.
-  const stopped = await start(160)
-  assert.equal(stopped.complete, false)
+  // One call checks fewer than 140 rows of another import, so this one stops after saving the 160 missing days.
+  const stopped = await start(320)
+  assert.deepEqual([stopped.complete, stopped.rows_done >= 160], [false, true], JSON.stringify(stopped))
   const { config, name, origin } = (await (await app.request('/api/vane/sites', { headers: { cookie: app.owner } })).json()).find(s => s.id === site_id)
   const { id } = await (await app.post('/api/vane/commands', { command: 'site.configure', input: { siteId: site_id, name, origin, config: { ...config, sampleRate: 50 } } }, app.owner)).json()
   assert.equal((await app.form({ operation: 'proposal.approve', id }, app.owner)).status, 303)
   assert.equal((await call('vane.history.apply', { site_id, job_id: stopped.job_id, fingerprint: stopped.fingerprint, idempotency_key: key() })).error, 'import_policy_changed_review_required')
   assert.equal((await goOn('vane.history.undo', { job_id: stopped.job_id })).state, 'rolled_back')
-  assert.equal(await held(), 90)
+  assert.equal(await held(), 140)
   const again = await start(160)
   assert.equal((await goOn('vane.history.apply', again)).complete, true)
-  assert.equal(await held(), 250)
+  assert.equal(await held(), 300)
 
   // Repeating a large breakdown is slow, so the preview says which days are new. Sent whole, it still moves on.
   const campaigns = (from, to) => 'date,sessionCampaignName,sessions\n' + Array.from({ length: to - from }, (_, n) => `${new Date(Date.parse('2025-02-01') + Math.floor((from + n) / 10) * 86400000).toISOString().slice(0, 10)},campaign ${(from + n) % 10},1\n`).join('')
@@ -199,4 +207,7 @@ test('IMPORT-002 a long import can overlap another, stop half way and be taken b
   assert.deepEqual([rest.review.held_rows, rest.complete, rest.rows_total], [undefined, true, 20])
   const large = await call('vane.history.preview', { site_id, document: campaigns(0, 12000), ga4, cutover })
   assert.equal(large.error, 'import_file_too_large')
+  // A download of over 2 MB gets an answer about its content, not about its size.
+  const undated = await call('vane.history.preview', { site_id, document: 'Page path,Views\n' + `/tours?ref=${'x'.repeat(40)},1\n`.repeat(45000), ga4, cutover })
+  assert.equal(undated.error, 'ga4_csv_undated')
 })

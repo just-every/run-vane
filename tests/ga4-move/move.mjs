@@ -34,7 +34,7 @@ export async function sitting(log, owner, since) {
   const undated = await log.call('vane.history.preview', { site_id, document: files['Traffic_acquisition.csv'], ga4: google })
   assert.equal(undated.error, 'ga4_csv_undated')
   const large = await log.call('vane.history.preview', { site_id, document: files['Pages_and_screens.csv'], ga4: google })
-  assert.equal(large.error, 'body_too_large')
+  assert.equal(large.error, 'ga4_csv_undated')
   log.question('That download has one total for the month. Can someone export by day, with the Reports Builder sheet and Explore?', 'Duarte has the yearly sheets and sends four files.')
 
   const portuguese = { Data: 'date', 'Grupo de canais principal da sessão': 'sessionPrimaryChannelGroup', 'Sessões': 'sessions', 'Total de utilizadores': 'totalUsers' }

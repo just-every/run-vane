@@ -3,6 +3,7 @@ import { planFingerprint } from '../plan/index.ts';
 import type { D1Database, D1Sql } from '../d1/types.ts';
 import type { DoorPlanRow, DoorRequest, DoorSnapshot } from './types.ts';
 import { DoorError } from './protocol.ts';
+import { recordHeadMove, stageRecords } from './record-writes.ts';
 import { importDoorSchemaCheck } from './schema.ts';
 
 export const sql = (sql: string, ...params: unknown[]): D1Sql => ({ sql, params });
@@ -23,11 +24,20 @@ export async function planRow(request: DoorRequest, id: string): Promise<DoorPla
 }
 /** A saved plan's snapshot. A person's erasure withdraws every chunk of it:
  * the plan, its approval and its kit job stay, the reviewed records do not. */
+/** Snapshot rows are at most 32,000 characters; a read returns a bounded page
+ * of them, never a whole multi-megabyte snapshot in one D1 result. */
+const SNAPSHOT_READ_ROWS = 48;
 export async function loadSnapshot(request: DoorRequest, row: DoorPlanRow): Promise<DoorSnapshot> {
-  const chunks = await request.options.database.prepare('SELECT ordinal,body FROM ik_door_plan_chunks WHERE plan_id=? ORDER BY ordinal').bind(row.id).all();
-  if (!chunks.results.length) throw new DoorError('snapshot_withdrawn', 410, {planId: row.id});
-  if (chunks.results.some((c, i) => c.ordinal !== i)) throw new DoorError('plan_custody_mismatch', 409);
-  const snapshot = JSON.parse(chunks.results.map(c => c.body).join('')) as DoorSnapshot;
+  const chunks: {ordinal: unknown; body: string}[] = [];
+  for (;;) {
+    const page = await request.options.database.prepare(`SELECT ordinal,body FROM ik_door_plan_chunks WHERE plan_id=? ORDER BY ordinal LIMIT ${SNAPSHOT_READ_ROWS} OFFSET ?`).bind(row.id, chunks.length).all<{ordinal: unknown; body: string}>();
+    chunks.push(...page.results);
+    if (page.results.length < SNAPSHOT_READ_ROWS) break;
+  }
+  if (!chunks.length) throw new DoorError('snapshot_withdrawn', 410, {planId: row.id});
+  // A torn read across pages fails the ordinals or the snapshot hash below.
+  if (chunks.some((c, i) => c.ordinal !== i)) throw new DoorError('plan_custody_mismatch', 409);
+  const snapshot = JSON.parse(chunks.map(c => c.body).join('')) as DoorSnapshot;
   if (sha256(canonicalJson(snapshot)) !== row.snapshot_hash || snapshot.id !== row.id || snapshot.namespace !== row.namespace || snapshot.bundleSha256 !== row.bundle_sha256
     || snapshot.previous !== row.previous_id || snapshot.plan.fingerprint !== row.fingerprint
     || planFingerprint(snapshot.plan) !== row.fingerprint
@@ -37,21 +47,37 @@ export async function loadSnapshot(request: DoorRequest, row: DoorPlanRow): Prom
 }
 /** Recover indexing after a committed kit batch or an owner undo through the seed.
  * Kit state remains authoritative. Never hide a partially applied pending import. */
+type LineageHead = {head_id:string|null;pending_id:string|null;record_head?:string|null};
 export async function lineage(request: DoorRequest): Promise<{ head_id: string | null; pending_id: string | null }> {
   const db = request.options.database, installation = request.access.installationId, namespace = request.access.namespace;
-  let current = await db.prepare('SELECT head_id,pending_id FROM ik_door_namespaces WHERE installation_id=? AND namespace=?').bind(installation, namespace).first<{head_id:string|null;pending_id:string|null}>();
+  const names = `SELECT head_id,pending_id${request.options.indexedLineage?',record_head':''} FROM ik_door_namespaces WHERE installation_id=? AND namespace=?`;
+  let current = await db.prepare(names).bind(installation, namespace).first<LineageHead>();
   if (!current) return { head_id: null, pending_id: null };
   for (;;) {
     const candidate = current.pending_id ?? current.head_id;
     if (!candidate) return current;
-    const row = await db.prepare('SELECT p.previous_id,j.state,j.checkpoint FROM ik_door_plans p LEFT JOIN ik_jobs j ON j.id=p.job_id WHERE p.id=?').bind(candidate).first();
+    const row = await db.prepare(`SELECT p.previous_id,j.state,j.checkpoint${request.options.indexedLineage?',p.record_delta':''} FROM ik_door_plans p LEFT JOIN ik_jobs j ON j.id=p.job_id WHERE p.id=?`).bind(candidate).first();
     let next: {head_id:string|null;pending_id:string|null} = current;
     if (current.pending_id && row?.state === 'completed') next = { head_id: candidate, pending_id: null };
     else if (current.pending_id && row?.state === 'failed' && row.checkpoint === 0) next = { head_id: current.head_id, pending_id: null };
     else if (row && ['undone', 'rolled_back'].includes(row.state)) next = { head_id: current.pending_id ? current.head_id : row.previous_id, pending_id: null };
     if (next === current) return current;
-    await transact(db, request.authority, [sql('UPDATE ik_door_namespaces SET head_id=?,pending_id=? WHERE installation_id=? AND namespace=? AND head_id IS ? AND pending_id IS ?', next.head_id, next.pending_id, installation, namespace, current.head_id, current.pending_id)]);
-    current = await db.prepare('SELECT head_id,pending_id FROM ik_door_namespaces WHERE installation_id=? AND namespace=?').bind(installation, namespace).first<typeof next>();
+    const scope = sql('installation_id=? AND namespace=? AND head_id IS ? AND pending_id IS ?', installation, namespace, current.head_id,current.pending_id);
+    const move = request.options.indexedLineage && next.head_id !== current.head_id;
+    const indexWrites = move ? recordHeadMove(request,current.head_id,next.head_id,!!current.pending_id,
+      row?.record_delta===1 && current.record_head===current.head_id) : [];
+    try {
+      await transact(db, request.authority, [
+        ...(move ? [assertion(sql(`EXISTS(SELECT 1 FROM ik_door_namespaces WHERE ${scope.sql} AND record_head IS ?)`, ...scope.params!,current.record_head)),...indexWrites] : []),
+        sql(`UPDATE ik_door_namespaces SET head_id=?,pending_id=? WHERE ${scope.sql}`, next.head_id,next.pending_id,...scope.params!),
+      ]);
+    } catch (error) {
+      const found = await db.prepare(names).bind(installation,namespace).first<LineageHead>();
+      if (!found || found.head_id===current.head_id && found.pending_id===current.pending_id && found.record_head===current.record_head) throw error;
+      current=found;
+      continue;
+    }
+    current = await db.prepare(names).bind(installation, namespace).first<LineageHead>();
     if (!current) throw new DoorError('lineage_conflict', 409);
   }
 }
@@ -82,19 +108,22 @@ function packRows(rows: unknown[]): {json: string; count: number}[] {
   if (parts.length) flush();
   return packed;
 }
-export async function saveSnapshot(request: DoorRequest, snapshot: DoorSnapshot, upload: {id: string}): Promise<void> {
-  const db = request.options.database, g = request.access;
+/** `retainedFrom` names the plan whose records a re-plan read because the
+ * upload's credential-bearing bytes went: that plan's snapshot must stay held
+ * instead of the upload's chunks. */
+export async function saveSnapshot(request: DoorRequest, snapshot: DoorSnapshot, upload: {id: string}, retainedFrom?: string): Promise<void> {
+  const db = request.options.database, g = request.access, body = canonicalJson(snapshot);
   await transact(db, request.authority, [
     sql('INSERT OR IGNORE INTO ik_door_namespaces(installation_id,namespace) VALUES(?,?)', g.installationId, g.namespace),
     assertion(sql('EXISTS(SELECT 1 FROM ik_door_namespaces WHERE installation_id=? AND namespace=? AND head_id IS ? AND pending_id IS NULL)', g.installationId, g.namespace, snapshot.previous)),
-    sql('INSERT INTO ik_door_plans(id,installation_id,namespace,bundle_sha256,fingerprint,previous_id,snapshot_hash) VALUES(?,?,?,?,?,?,?)', snapshot.id, g.installationId, g.namespace, snapshot.bundleSha256, snapshot.plan.fingerprint, snapshot.previous, sha256(canonicalJson(snapshot))),
+    sql('INSERT INTO ik_door_plans(id,installation_id,namespace,bundle_sha256,fingerprint,previous_id,snapshot_hash) VALUES(?,?,?,?,?,?,?)', snapshot.id, g.installationId, g.namespace, snapshot.bundleSha256, snapshot.plan.fingerprint, snapshot.previous, sha256(body)),
     sql('UPDATE ik_door_namespaces SET pending_id=? WHERE installation_id=? AND namespace=?', snapshot.id, g.installationId, g.namespace),
   ]);
   // Private staging remains visibly pending until every immutable chunk is stored.
   // Each statement inserts up to ~1.9 MB of 32,000-character rows, as the kit
   // packs its own plan chunks, so storing a snapshot costs one statement per
   // ~1.9 MB rather than per row; no domain effect occurs.
-  const body = canonicalJson(snapshot), rows: {ordinal: number; body: string}[] = [];
+  const rows: {ordinal: number; body: string}[] = [];
   for (let offset = 0; offset < body.length;) {
     let end = Math.min(offset + 32_000,body.length);
     if (end < body.length && /[\uD800-\uDBFF]/.test(body[end-1])) end--;
@@ -104,17 +133,21 @@ export async function saveSnapshot(request: DoorRequest, snapshot: DoorSnapshot,
   // Each batch, and the one that completes the plan, requires the whole source
   // upload, a catch-up's previous snapshot and every chunk written before it.
   const held = (written: number) => sql(`EXISTS(SELECT 1 FROM ik_door_uploads u WHERE u.id=? AND u.installation_id=? AND u.namespace=? AND u.bundle_sha256=?
-      AND (SELECT count(*) FROM ik_door_chunks c WHERE c.upload_id=u.id)=u.total_chunks)
+      AND (SELECT count(*) FROM ik_door_chunks c WHERE c.upload_id=u.id)=(CASE WHEN ? IS NULL THEN u.total_chunks ELSE 0 END))
+    AND (? IS NULL OR EXISTS(SELECT 1 FROM ik_door_plan_chunks WHERE plan_id=?))
     AND (? IS NULL OR EXISTS(SELECT 1 FROM ik_door_plan_chunks WHERE plan_id=?))
     AND (SELECT count(*) FROM ik_door_plan_chunks WHERE plan_id=?)=?`,
-    upload.id, g.installationId, g.namespace, snapshot.bundleSha256, snapshot.previous, snapshot.previous, snapshot.id, written);
+    upload.id, g.installationId, g.namespace, snapshot.bundleSha256, retainedFrom ?? null, snapshot.previous, snapshot.previous, retainedFrom ?? null, retainedFrom ?? null, snapshot.id, written);
   const batch = (written: number, queries: D1Sql[]) => fenced(request, snapshot.id, held(written), () => transact(db, request.authority, [assertion(held(written)), ...queries]));
   let written = 0;
   for (const packed of packRows(rows)) {
     await batch(written, [sql("INSERT INTO ik_door_plan_chunks(plan_id,ordinal,body) SELECT ?,json_extract(value,'$.ordinal'),json_extract(value,'$.body') FROM json_each(?)", snapshot.id, packed.json)]);
     written += packed.count;
   }
-  await batch(written, [sql('UPDATE ik_door_plans SET complete=1 WHERE id=?', snapshot.id)]);
+  await batch(written, [
+    ...snapshot.indexed ? stageRecords(request,snapshot) : [],
+    sql('UPDATE ik_door_plans SET complete=1 WHERE id=?', snapshot.id),
+  ]);
 }
 /** The owner-session mount has no opt-in, and refuses an outdated schema just as loudly. */
 export async function schemaCurrent(database: D1Database): Promise<boolean> {

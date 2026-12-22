@@ -1,4 +1,5 @@
 import { applyD1ImportBatches } from '../../modules/import-kit/src/d1/apply.ts';
+import { D1RequestLimitError, remaining } from '../../modules/import-kit/src/d1/budget.ts';
 import type { D1ImportContext } from '../../modules/import-kit/src/d1/types.ts';
 import { sourceIdentity } from '../../modules/import-kit/src/provenance/identity.ts';
 import type { ImportJob, ImportPlan } from '../../modules/import-kit/src/types.ts';
@@ -7,18 +8,33 @@ import { MoveinError, type MoveinEnvironment } from './types.ts';
 
 // D1 takes 32 MB in one request. A reviewed plan travels in it as quoted JSON, which adds about 40%.
 const REQUEST_BYTES = 21_000_000;
-const planBytes = (job: string) =>`COALESCE((SELECT SUM(LENGTH(CAST(c.body AS BLOB))) FROM ik_d1_plan_chunks c WHERE c.job_id=${job}),(SELECT LENGTH(CAST(o.plan_json AS BLOB)) FROM ik_jobs o WHERE o.id=${job}))`;
+// Each batch checks the whole import again, so a batch of a long file takes seconds. A Worker gets 30 seconds of computing
+// for one request by default: start no further batches after this long, and let the next call go on.
+const CALL_MS = 10_000;
+const planBytes =(job: string) =>`COALESCE((SELECT SUM(LENGTH(CAST(c.body AS BLOB))) FROM ik_d1_plan_chunks c WHERE c.job_id=${job}),(SELECT LENGTH(CAST(o.plan_json AS BLOB)) FROM ik_jobs o WHERE o.id=${job}))`;
+
+/** Save batches until the import is done or this call has done its share. */
+export async function applyBatches(jobId: string, context: D1ImportContext): Promise<ImportJob> {
+  const started = Date.now();
+  let job: ImportJob | undefined;
+  do {
+    try { job = await applyD1ImportBatches(jobId, { ...context, batchSize: await rowsThatFit(jobId, context), maxBatches: 1 }); }
+    // The request is spent. What earlier batches saved stands, and the next call goes on from there.
+    catch (error) { if (job && error instanceof D1RequestLimitError) return job; throw error; }
+  } while (job.state !== 'completed' && remaining(context) >= 200 && Date.now() - started < CALL_MS);
+  return job;
+}
 
 /** A row another import already holds is checked against that import's whole reviewed plan, which travels with every such
  * row. So a batch ends before those plans outgrow the request, with room for the import's own plan. */
-export async function applyBatches(jobId: string, context: D1ImportContext): Promise<ImportJob> {
+async function rowsThatFit(jobId: string, context: D1ImportContext): Promise<number> {
   const most = context.batchSize ?? 100;
   const { results } = await context.storage.database.prepare(`SELECT p.ordinal-j.checkpoint AS place,${planBytes('s.job_id')} AS bytes,${planBytes('j.id')} AS own
     FROM ik_jobs j JOIN ik_d1_plan_index p ON p.job_id=j.id AND p.ordinal>=j.checkpoint AND p.ordinal<j.checkpoint+?2 JOIN ik_sources s ON s.identity=p.source_identity WHERE j.id=?1 AND s.job_id!=j.id GROUP BY p.ordinal ORDER BY p.ordinal`)
     .bind(jobId, most).all<{ place: number; bytes: number; own: number }>();
   let room = REQUEST_BYTES - (results[0]?.own ?? 0);
   const full = results.find(row => (room -= row.bytes) < 0);
-  return applyD1ImportBatches(jobId, { ...context, batchSize: full ? Math.max(1, full.place) : most });
+  return full ? Math.max(1, full.place) : most;
 }
 
 /** The rows of a file the site already holds, by day, and about how many calls it takes to check those of other imports. */
@@ -29,8 +45,8 @@ export async function heldRows(env: MoveinEnvironment, siteId: string, ids: stri
   let calls = 0;
   for (const { day, n, bytes } of results) {
     days.set(day, (days.get(day) ?? 0) + n);
-    // The import's own plan takes the place of about one row. The kit's own statements allow some 35 such rows a call.
-    if (bytes) calls += n / Math.min(35, Math.max(1, Math.floor(REQUEST_BYTES / bytes) - 1));
+    // The import's own plan takes the place of about one row. A call has the queries for some 95 such rows and the time for some 6 batches.
+    if (bytes) calls += n / Math.min(95, 6 * Math.max(1, Math.floor(REQUEST_BYTES / bytes) - 1));
   }
   return { days, calls: Math.ceil(calls) };
 }

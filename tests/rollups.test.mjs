@@ -240,7 +240,7 @@ test('Invalid members, request and row sizes fail as whole operations, with no r
   for (const name of ['   ', '<script>', 'abc@def', 'bad\nlabel', 'x'.repeat(81)])
     assert.ok(['name','invalid_arguments'].includes((await client.call(create, { ...args(ids), name })).error))
   assert.equal((await client.call(create, { name: 'No key', site_ids: ids })).error, 'idempotency_key_required')
-  const over = args([...ids, 'x'.repeat(1048576)])
+  const over = args([...ids, 'x'.repeat(8 * 1048576)])
   assert.equal((await client.call(create, over)).status, 413)
   assert.equal((await app.form(form(ids), '')).status, 401)
   assert.equal((await app.post('/app/action', form(ids), app.owner, { origin: 'https://wrong.example' })).status, 403)
