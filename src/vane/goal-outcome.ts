@@ -79,7 +79,7 @@ function windowOf(args: { from?: unknown, to?: unknown }) {
 export async function goalOutcome(env: Env, args: { site_id: string, goal: string, from?: unknown, to?: unknown, unit?: unknown, filters?: unknown, dimension?: unknown }) {
   const value = await site(env, args.site_id), name = args.goal, { from, to } = windowOf(args), now = clock()
   insist(args.unit === undefined || args.unit === 'visits' || args.unit === 'events', 'unit', 'Count visits or events.')
-  const filters = entryFilters(value, args.filters)
+  const filters = entryFilters(value, args.filters, 'goal')
   insist(args.dimension === undefined || args.dimension === 'consentedAttribution' || args.dimension === 'entry_page' || acquisitionFields.some(d => d === args.dimension),
     'dimension', 'With goal use source, utm_campaign, utm_source, utm_medium, entry_page or consentedAttribution. Filter entry paths with entry:is:/offer and devices with device:is:mobile.')
   const dimension = args.dimension as GoalDimension | undefined
@@ -91,7 +91,7 @@ export async function goalOutcome(env: Env, args: { site_id: string, goal: strin
       ? 'Distinct visits with at least one page load or event meeting the rule inside the window.'
       : 'Each accepted event meeting the rule inside the window, once per event ID; a repeated send of the same ID is acknowledged and not counted again. Vane cannot see clicks, failures or retries the producer does not send; the producer decides what one completion is.',
       denominator: 'Distinct visits matching all filters with a page load in the counted UTC window, whether or not they entered a funnel. Event rate is actions per visit and may exceed one.',
-      acquisition: 'Entry path, device and acquisition filters apply to both counts using the first page of the visit, which also sets source credit. Visits end at local midnight or after the configured inactivity gap.',
+      acquisition: 'Entry path, device and acquisition filters apply to both counts using the first page of the visit, which also sets source credit. A page filter keeps the visits that loaded that page. Visits end at local midnight or after the configured inactivity gap.',
       site_time_zone: value.config.timeZone ?? 'UTC', current_timeout_minutes: visitTimeout(value.config) }
   }
   const reasons: { code: string, detail: string }[] = []
