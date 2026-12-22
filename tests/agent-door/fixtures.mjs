@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { bringEarlierHistory, history } from './history-sample.mjs'
 
 /** A real site for the agent-door conformance, prepared and approved by the owner through Vane's own commands. */
 export default async function agentDoorFixtures({ request, origin, cookie, fixtures, phase, now }) {
@@ -22,10 +23,13 @@ export default async function agentDoorFixtures({ request, origin, cookie, fixtu
   const id = await add(input)
   const other = await add({ ...input, name: 'Synthetic store', origin: `https://store-${randomUUID().slice(0, 8)}.example` })
   const goalTarget = 'sha256:' + createHash('sha256').update(other).digest('hex')
-  // Longer than one apply or undo call holds, so the journey continues both.
-  const history = 'date,sessions\n' + Array.from({ length: 130 }, (_, n) => new Date(Date.UTC(2025, 0, 1 + n)).toISOString().slice(0, 10).replaceAll('-', '') + ',12\n').join('')
   const site = { id, other, goalTarget, history, from: new Date(now-86400000).toISOString().slice(0,10), to: new Date(now).toISOString().slice(0,10) }
   if (tracking) {
+    await bringEarlierHistory(async (path, body) => {
+      const response = await send(path, { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      if (!response.ok) throw new Error(`Earlier history refused (HTTP ${response.status})`)
+      return response.json()
+    }, other)
     const page = { app: origin, id: site.id }
     fixtures.set(input.origin, { ...page, control: 'signup' })
     const baseline = await send('/api/vane/instrumentation/run', { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({siteId: site.id, from: site.from, to: site.to}) })

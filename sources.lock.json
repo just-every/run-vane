@@ -5459,7 +5459,11 @@
       "executable": false
     },
     "tests/agent-door/fixtures.mjs": {
-      "sha256": "7065d44e6a3a2ca07be5b89b53ca76fa5e77d7e4281e9339be7f1aa2384989b2",
+      "sha256": "a85c32243294f0a0035b8e84d7f98a416c6e568ce7682d918b87caa388f10290",
+      "executable": false
+    },
+    "tests/agent-door/history-sample.mjs": {
+      "sha256": "271187f494a8f277e72f665c018c193a13043ce5d2364b2a2fe721d5b6cb8817",
       "executable": false
     },
     "tests/agent-door/management.mjs": {
