@@ -5502,6 +5502,38 @@
       "sha256": "3a1934449066f253c8cb40cac04c2ab4eff240ec72a4df66030e291d6b63fbad",
       "executable": false
     },
+    "tests/ga4-move/company.mjs": {
+      "sha256": "3dd3a11e48418cf4dbbeb0206cef7c469451005b18347dca96d99f4e5645b28f",
+      "executable": false
+    },
+    "tests/ga4-move/exports.mjs": {
+      "sha256": "a71337327be9174d513539f247682989648b59cda1c647fba24b18a2fe9b366f",
+      "executable": false
+    },
+    "tests/ga4-move/ga4-move.journey.mjs": {
+      "sha256": "f7eead86240fdd457b865b1bbf71fcfb4f4890966819394a753259bea1b76364",
+      "executable": false
+    },
+    "tests/ga4-move/live.mjs": {
+      "sha256": "3647576397f39637aed883313f7cd7ec4b427de4cc7553910ab7e030dbdc6efb",
+      "executable": false
+    },
+    "tests/ga4-move/log.mjs": {
+      "sha256": "2b2eaad73c2da2ca4c51b3b1bcb688526b291763ae0754fb59711113809d2822",
+      "executable": false
+    },
+    "tests/ga4-move/move.mjs": {
+      "sha256": "b120ba0c88eb7ef9cd8583e31dbd2867a440e771b88f7a2f77ff541c21101d5d",
+      "executable": false
+    },
+    "tests/ga4-move/README.md": {
+      "sha256": "be1bd97d6f7e5e72975dc4353e63ac60f40fda653a64f7fad2387cceff7ec1bd",
+      "executable": false
+    },
+    "tests/ga4-move/week.mjs": {
+      "sha256": "2a1c68f5732aa784ea8e6ff0684f252135121ae31f072ed6418d0b4a74c61411",
+      "executable": false
+    },
     "tests/ga4.test.mjs": {
       "sha256": "059f0b1ff7d1ebd475a395ba70f637bdffcca7aefcfaa9395a5004c10f91f912",
       "executable": false
