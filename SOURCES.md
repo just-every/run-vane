@@ -29,6 +29,33 @@ Read package-mode examples run-coaster `3cdb77f`, run-beam `9029728` and run-pie
 
 The exact published RER 0.2.17 package supplies bounded, nonblocking macOS listener ownership inspection. No local RER patches are applied.
 
+## Mail kinds and sign-in (2026-12-22)
+
+Vane 0.1.51 starts at `c2c94bce7f474e0faba6a0a18fa3e99814ffd3ba`.
+The exact rer pin moves from 0.2.262 to 0.2.273. The npm tarball SHA-256 is
+`b9d3545fc9d8398117f32cfa607bb2f4587544f76a0ea35a5f4dffca69405c60`.
+Public Base tag `rer-v0.2.273` peels to
+`80735bef18e82394b7cd0afaf22f7df7158a03b8`. Base's pin tool also pins two
+build-only copies of semver to 6.3.2.
+
+`src/modules/mail` and `src/modules/operator-auth` are refreshed together.
+Base now ships the owner mailbox proof that Vane had added by hand to the
+copied account store and service, so both files are Base's again and are
+recorded in `base-copies.json`. The agent door source did not change between
+the two Base commits. No migration is added: 0130 holds the owner mailbox
+tables, and Vane does not call the new scheduled policy, last sign-in or
+business-open stores.
+
+Base labels sign-in and confirmation links `auth`. In `src/mail.server.mjs`
+Vane sends a message once more without its label when a relay that does not
+know the label refuses it. A traffic alert to the person who set it up is
+`transactional`. Invitations, scheduled reports and follow-up notices carry
+no label, so a relay keeps applying its opt-outs to them. Base also lets
+provider sign-in be turned on only for a configured provider, so
+`src/auth.server.ts` names the configured SAML provider to it. Base's sign-in
+page now carries the owner key link, so Vane's own link and its separate
+`src/owner-key.mjs` copy are gone.
+
 ## Exact policy intake (2026-12-21T09:09:55Z)
 
 Direct parent and isolated undo build

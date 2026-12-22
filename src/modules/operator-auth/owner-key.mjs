@@ -1,6 +1,3 @@
-// From Base modules/operator-auth/owner-key.mjs at 1147913ef (rer 0.2.217), its imports
-// pointed at this seed's Base operator-auth copy. Import it from @runeditrun/rer/modules/operator-auth instead once the
-// rer pin is 0.2.217 or later, and delete this file.
 // The owner's own way in that does not depend on mail or on whoever deployed the
 // app: an owner key. The signed-in owner makes it once (shown once, kept in their
 // password manager) and later pastes it on the sign-in page. A key never opens a
@@ -14,12 +11,12 @@
 // own domain, so a key row can never be used as a link. Making a new key ends the
 // owner's earlier one (consumed_at). A key admits only while its operator is an
 // active owner in oa_operators (a table, or the view a native seed projects).
-import { escapeHtml, securityHeaders, requireOrigin, requirePost } from './modules/operator-auth/http.mjs';
-import { pageResponse } from './modules/operator-auth/page.mjs';
-import { readInput } from './modules/operator-auth/input.mjs';
-import { opaqueToken } from './modules/operator-auth/crypto.mjs';
-import { confirmationResponse } from './modules/operator-auth/identity/email-link/confirmation.mjs';
-import { OWNER_SIGNIN_PATH, OWNER_SIGNIN_SECONDS, ownerSigninDigest } from './modules/operator-auth/owner-signin-grant.mjs';
+import { escapeHtml, securityHeaders, requireOrigin, requirePost } from './http.mjs';
+import { pageResponse } from './page.mjs';
+import { readInput } from './input.mjs';
+import { opaqueToken } from './crypto.mjs';
+import { confirmationResponse } from './identity/email-link/confirmation.mjs';
+import { OWNER_SIGNIN_PATH, OWNER_SIGNIN_SECONDS, ownerSigninDigest } from './owner-signin-grant.mjs';
 
 export const OWNER_KEY_PATH = '/auth/owner-key';
 export const OWNER_KEY_SIGNIN_PATH = '/auth/owner-key/signin';
