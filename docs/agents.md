@@ -94,7 +94,7 @@ of every call and revoking an agent.
 | [`vane.history.read`](move-from-google-analytics.md) | List imports, add up an earlier product's figures by day, week or month, or set Google Analytics beside Vane | standard | IMPORT-002, IMPORT-007, TEAM-001, API-004 |
 | [`vane.history.preview`](move-from-google-analytics.md) | Check one export file: rows, days, totals and what is left out. Saves nothing | standard | IMPORT-002, IMPORT-007, TEAM-001, API-004 |
 | [`vane.history.apply`](move-from-google-analytics.md) | Import a previewed file, about 100 rows a call | live to start, standard to continue | IMPORT-002, IMPORT-007, TEAM-001, API-004 |
-| [`vane.history.undo`](move-from-google-analytics.md) | Remove one finished import | live and destructive to start, standard to continue | IMPORT-002, IMPORT-007, TEAM-001, API-004 |
+| [`vane.history.undo`](move-from-google-analytics.md) | Remove one import, finished or not | live and destructive to start, standard to continue | IMPORT-002, IMPORT-007, TEAM-001, API-004 |
 | [`vane.management.inspect`](delegation.md) | Check this agent’s delegated goal and funnel rights on one site | standard | TEAM-001, API-004 |
 | [`vane.rollups.create`](#save-and-read-a-local-roll-up) | Save an ordered local multi-site report under separate delegation | standard | DASH-010, TEAM-001, API-004 |
 | `vane.rollups.list` | Find accessible reports, including owner-created views | standard | DASH-010, TEAM-001, API-004 |

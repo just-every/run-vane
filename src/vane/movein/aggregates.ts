@@ -20,7 +20,7 @@ export function aggregateSource(document:unknown,site:ImportSite,policy:SitePoli
  let csv:AggregateRecord[]|null=null
  if(typeof input==='string'){try{input=JSON.parse(input)}catch{csv=readFathomCsv(input,policy);if(!csv){if(looksLikeGa4Csv(input))throw new MoveinError('GA4_CSV_NEEDS_PROPERTY',400,GA4_WRAP);return null}}}
  const carry=input?.format==='vane-aggregate-preview/1'
- const ga4Csv=normalizeGa4Csv(input,policy)
+ const ga4Csv=normalizeGa4Csv(input,policy,site.label_key)
  const parsed=csv??ga4Csv?.records??(carry?input.records:(normalizeFathom(input,policy)??normalizeGa4(input,site,policy)??normalizePlausibleHistory(input,site,policy)??normalizePlausible(input,site,policy)??normalizeMatomo(input,site,policy)))
  if(parsed===null||parsed===undefined)return null
  if(!Array.isArray(parsed)||!parsed.length||parsed.length>(parsed.every((r:any)=>r?.provider==='ga4')?20000:500))throw new MoveinError('IMPORT_REQUIRES_1_TO_500_REPORT_ROWS')

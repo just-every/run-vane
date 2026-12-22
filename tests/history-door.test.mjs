@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { installation } from './harness.mjs'
 import { businessRing, companyAgent } from './agent-door/business.mjs'
-import { policy } from './agent-door/decisions.mjs'
+import { decide, ownerRead, policy } from './agent-door/decisions.mjs'
 import { autonomousPolicy } from '../src/modules/agent-door/conformance/crypto.mjs'
 
 // Three days of a real layout's mess: a banner, a totals row, a repeated heading, a duplicate row, an old column and a personal tag.
@@ -10,6 +10,7 @@ const daily = (sessions = 41) => `# ----------------------------------------\n# 
 date,sessions,totalUsers,keyEvents,conversions\n,,,,,Grand total\n20250303,${sessions},33,2,2\n20250303,${sessions},33,2,2\ndate,sessions,totalUsers,keyEvents,conversions\n20250304,52,40,1,1\n20250309,7,7,0,0\n`
 const campaigns = 'Data,Campanha,Sessões\n20250303,summer_sale,9\n20250303,Summer-Sale,4\n20250304,guest@inbox.example,2\n'
 const ga4 = { property: 'properties/412908771', time_zone: 'America/Los_Angeles', currency: 'EUR' }
+const columns = { Data: 'date', Campanha: 'sessionCampaignName', 'Sessões': 'sessions' }
 const key = () => crypto.randomUUID()
 
 test('IMPORT-002 an owner\'s agent brings Google Analytics files, reads last year, repeats, undoes and brings them back', async t => {
@@ -46,11 +47,20 @@ test('IMPORT-002 an owner\'s agent brings Google Analytics files, reads last yea
   await company.policy(held)
   assert.ok((await call('vane.history.apply', { site_id, document: daily(), ga4, fingerprint: seen.fingerprint, idempotency_key: key() })).pending)
   assert.deepEqual((await read()).imports, [])
+  // Whoever decides reads what this site's retention would do. The file itself goes once the decision is made.
+  const risky = await call('vane.history.preview', { site_id: short, document: campaigns, ga4: { ...ga4, columns } })
+  const asked = await call('vane.history.apply', { site_id: short, document: campaigns, ga4: { ...ga4, columns }, fingerprint: risky.fingerprint, idempotency_key: key() })
+  const { approval } = await ownerRead(app, '/agents/api/approvals/' + asked.pending)
+  assert.match(JSON.stringify(approval.summary), /keeps 90 days of history\. Applying retention also erases imported days older than that/)
+  assert.equal((await decide(app, asked.pending, 'reject')).state, 'rejected')
+  await app.scheduled()
+  const { results: kept } = await app.inspectDb.prepare("SELECT saved FROM agent_door_approvals WHERE state='rejected'").all()
+  assert.deepEqual([kept.length, JSON.stringify(kept).includes('inbox.example')], [1, false])
   await company.policy(autonomousPolicy())
 
   const done = await apply(daily(), seen)
   assert.deepEqual([done.state, done.rows_done], ['completed', 3])
-  const columns = { Data: 'date', Campanha: 'sessionCampaignName', 'Sessões': 'sessions' }, tagged = await preview(campaigns, { ga4: { ...ga4, columns } })
+  const tagged = await preview(campaigns, { ga4: { ...ga4, columns } })
   await apply(campaigns, tagged, { ga4: { ...ga4, columns } })
   const tags = await read({ report: 'GA4.sessionCampaignName', from: '2025-03-01', to: '2025-04-01' })
   assert.deepEqual(tags.rows.map(r => [r.label.sessionCampaignName, r.totals.sessions]), [['summer_sale', 9], ['Summer-Sale', 4], ['(withheld 1)', 2]])
@@ -120,4 +130,73 @@ test('IMPORT-002 overlapping and repeated Google files never count a day twice o
   assert.deepEqual([tags.rows, tags.left_out.duplicate_rows, tags.reports[0].totals.sessions], [1, 1, 2])
   assert.deepEqual((await preview('date,pagePath,sessions\n20250304,/blog/one,2\n20250304,/pricing,3\n')).reports[0].totals, { sessions: 5 })
   assert.equal((await preview('date;sessions\n20250304;2,5\n')).error, 'ga4_csv_separator')
+  // A campaign may start with #. Two people's withheld labels stay two rows, whichever file or line they stand on.
+  assert.equal((await preview('sessionCampaignName,date,sessions\nsummer,20250304,12\n#blackfriday,20250304,9\n')).reports[0].totals.sessions, 21)
+  const people = (...names) => 'date,sessionCampaignName,sessions\n' + names.map(name => `20250311,${name}@inbox.example,2\n`).join('')
+  assert.equal((await bring(people('anna', 'bert'))).complete, true)
+  assert.deepEqual([(await preview(people('bert', 'anna'))).rows_new, (await preview(people('carla'))).rows_new], [0, 1])
+  assert.equal((await preview('date,region,sessions\n20250304,North,5\n20250304,South,5\n', { ...ga4, columns: { region: 'skip' } })).error, 'ga4_csv_duplicates')
+  // The connected read keeps a label the file withheld. It is the same Google row, so it cannot come in beside it.
+  assert.equal((await bring('date,sessionCampaignName,sessions\n20250312,promo-202503,9\n')).complete, true)
+  const connected = { ...document, from: '2025-03-12', to: '2025-03-12', reports: [{ ...report, dimensionHeaders: [{ name: 'date' }, { name: 'sessionCampaignName' }], rows: [{ dimensionValues: [{ value: '20250312' }, { value: 'promo-202503' }], metricValues: [{ value: '9' }] }], rowCount: 1 }] }
+  const relabelled = await app.post('/api/vane/import-preview', { siteId: site_id, document: connected, cutover }, app.owner)
+  assert.deepEqual([relabelled.status, (await relabelled.json()).error], [409, 'IMPORT_LABELS_CHANGED'])
+})
+
+test('IMPORT-002 a long import can overlap another, stop half way and be taken back', async t => {
+  const ring = await businessRing(), app = await installation({ vars: ring.vars })
+  t.after(() => app.close())
+  await app.clock(Date.parse('2026-03-02T09:00Z'))
+  const site_id = await app.addSite({ paths: [], goals: {}, timeZone: 'America/Los_Angeles', currency: 'EUR', retainForever: true })
+  const { call } = await (await companyAgent(app, ring)).connect({ scope: 'vane:read vane:history' }), cutover = '2026-03-02'
+  const file = days => 'date,sessions\n' + Array.from({ length: days }, (_, n) => `${new Date(Date.parse('2025-01-01') + n * 86400000).toISOString().slice(0, 10)},10\n`).join('')
+  const preview = days => call('vane.history.preview', { site_id, document: file(days), ga4, cutover })
+  const start = async days => {
+    const { fingerprint } = await preview(days)
+    return { fingerprint, ...await call('vane.history.apply', { site_id, document: file(days), ga4, cutover, fingerprint, idempotency_key: key() }) }
+  }
+  const goOn = async (tool, step) => {
+    const rest = step.fingerprint ? { fingerprint: step.fingerprint } : {}
+    for (let n = 0; n < 20 && !step.isError && !step.complete; n++) step = await call(tool, { site_id, job_id: step.job_id, ...rest, idempotency_key: key() })
+    return step
+  }
+  const held = async () => (await call('vane.history.read', { site_id, report: 'GA4.totals', from: '2025-01-01', to: '2026-01-01' })).days_held
+
+  const first = await start(160), done = await goOn('vane.history.apply', first)
+  assert.deepEqual([done.complete, await held()], [true, 160], JSON.stringify(done))
+  const second = await start(250), longer = await goOn('vane.history.apply', second)
+  assert.deepEqual([longer.complete, await held()], [true, 250], JSON.stringify(longer))
+
+  // The days both files held leave with the first one, and the second says so.
+  await goOn('vane.history.undo', { job_id: first.job_id })
+  assert.equal(await held(), 90)
+  const { imports } = await call('vane.history.read', { site_id })
+  assert.equal(imports.find(i => i.job_id === second.job_id).rows_no_longer_held, 160)
+
+  // A settings change stops an unfinished import. What it saved can still be taken back, and the file can come again.
+  const stopped = await start(160)
+  assert.equal(stopped.complete, false)
+  const { config, name, origin } = (await (await app.request('/api/vane/sites', { headers: { cookie: app.owner } })).json()).find(s => s.id === site_id)
+  const { id } = await (await app.post('/api/vane/commands', { command: 'site.configure', input: { siteId: site_id, name, origin, config: { ...config, sampleRate: 50 } } }, app.owner)).json()
+  assert.equal((await app.form({ operation: 'proposal.approve', id }, app.owner)).status, 303)
+  assert.equal((await call('vane.history.apply', { site_id, job_id: stopped.job_id, fingerprint: stopped.fingerprint, idempotency_key: key() })).error, 'import_policy_changed_review_required')
+  assert.equal((await goOn('vane.history.undo', { job_id: stopped.job_id })).state, 'rolled_back')
+  assert.equal(await held(), 90)
+  const again = await start(160)
+  assert.equal((await goOn('vane.history.apply', again)).complete, true)
+  assert.equal(await held(), 250)
+
+  // Repeating a large breakdown is slow, so the preview says which days are new. Sent whole, it still moves on.
+  const campaigns = (from, to) => 'date,sessionCampaignName,sessions\n' + Array.from({ length: to - from }, (_, n) => `${new Date(Date.parse('2025-02-01') + Math.floor((from + n) / 10) * 86400000).toISOString().slice(0, 10)},campaign ${(from + n) % 10},1\n`).join('')
+  const bring = async document => {
+    const review = await call('vane.history.preview', { site_id, document, ga4, cutover })
+    return { review, fingerprint: review.fingerprint, ...await call('vane.history.apply', { site_id, document, ga4, cutover, fingerprint: review.fingerprint, idempotency_key: key() }) }
+  }
+  assert.equal((await goOn('vane.history.apply', await bring(campaigns(0, 400)))).complete, true)
+  const whole = await bring(campaigns(0, 420)), rest = await bring(campaigns(400, 420))
+  assert.match(whole.review.held_rows.next, /Send only the 2 days from 2025-03-13 to 2025-03-14/)
+  assert.ok(whole.rows_done > 5, JSON.stringify(whole))
+  assert.deepEqual([rest.review.held_rows, rest.complete, rest.rows_total], [undefined, true, 20])
+  const large = await call('vane.history.preview', { site_id, document: campaigns(0, 12000), ga4, cutover })
+  assert.equal(large.error, 'import_file_too_large')
 })

@@ -1,5 +1,6 @@
-import type { MoveinEnvironment } from './types'
+import type { ImportSite, MoveinEnvironment } from './types'
 import { MoveinError } from './types'
+import { isWithheld, withheldMark } from './withheld'
 import { canonicalJson } from '../../modules/import-kit/src/provenance/identity.ts'
 import { jsonChunks } from '../../modules/import-kit/src/d1/sets.ts'
 import type { AggregateRecord } from './aggregate-types'
@@ -51,13 +52,36 @@ export async function refuseOtherDetails(env:MoveinEnvironment,siteId:string,agg
  }
 }
 
+const SOURCE_DETAILS=new Set(['date','sourceProperty','sourceTimeZone','sourceCoverage','currency'])
+
+/** Whether a label is kept depends on the site's settings and on the reader, so one Google row can come back under its
+ * withheld mark, or without it, and would stand beside itself. A kept label is compared by the mark it would have had. */
+export async function refuseRelabelled(env:MoveinEnvironment,site:ImportSite,aggregates:AggregateRecord[]) {
+ const labels=(d:Record<string,string>)=>Object.entries(d).filter(([name])=>!SOURCE_DETAILS.has(name)),marked=(d:Record<string,string>)=>labels(d).some(([,label])=>isWithheld(label))
+ const plain=(d:Record<string,string>)=>canonicalJson(Object.fromEntries(labels(d)))
+ const same=(day:string,report:string,d:Record<string,string>)=>canonicalJson([day,report,d.sourceProperty??'',Object.fromEntries(labels(d).map(([name,label])=>[name,isWithheld(label)?label:withheldMark(site.label_key,day,name,label)]))])
+ const rows=aggregates.filter(r=>r.provider==='ga4'&&labels(r.dimensions).length)
+ if(!rows.length)return
+ const {results}=await env.DB.prepare(`SELECT day,report,dimensions_json,import_job AS job FROM vane_import_reports WHERE site_id=?1 AND provider='ga4' AND day IN (SELECT value FROM json_each(?2)) AND report IN (SELECT value FROM json_each(?3))
+  AND (dimensions_json LIKE '%"(withheld %' OR day IN (SELECT value FROM json_each(?4)))`).bind(site.id,...[rows,rows.map(r=>({day:r.report})),rows.filter(r=>marked(r.dimensions))].map(list=>JSON.stringify([...new Set(list.map(r=>r.day))]))).all<{day:string;report:string;dimensions_json:string;job:string}>()
+ if(!results.length)return
+ const held=new Map(results.map(r=>{const d=JSON.parse(r.dimensions_json) as Record<string,string>;return [same(r.day,r.report,d),{text:plain(d),job:r.job}]})),days=new Set(results.map(r=>r.day))
+ const twice=rows.filter(r=>{const other=days.has(r.day)?held.get(same(r.day,r.report,r.dimensions)):undefined;return other&&other.text!==plain(r.dimensions)})
+ if(!twice.length)return
+ const on=[...new Set(twice.map(r=>r.day))].sort(),jobs=[...new Set(twice.map(r=>held.get(same(r.day,r.report,r.dimensions))!.job))]
+ throw new MoveinError('IMPORT_LABELS_CHANGED',409,`${twice.length} rows are already held, on ${on.length} days from ${on[0]} to ${on.at(-1)}, with a label withheld in one copy and kept in the other (import ${jobs.slice(0,3).join(', ')}). Applying this file would count them twice.`)
+}
+
 /** The connected reader and a CSV can both bring one Google day. The rows differ only in what each says about its source, so a reader counts one,
- * the one whose coverage Google stated. Other properties are other traffic and stay apart. */
-export function oneCopy<T extends {day:string;report:string;dimensions:Record<string,string>}>(held:T[]):T[] {
+ * the one whose coverage Google stated, with any measure only the other copy brought. Other properties are other traffic and stay apart. */
+export function oneCopy<T extends {day:string;report:string;dimensions:Record<string,string>;metrics_json:string}>(held:T[]):T[] {
  const kept=new Map<string,T>()
  for(const row of held){
   const {sourceTimeZone,sourceCoverage,currency,...own}=row.dimensions,key=canonicalJson([row.day,row.report,own]),other=kept.get(key)
-  if(!other||other.dimensions.sourceCoverage==='unknown'&&sourceCoverage!=='unknown')kept.set(key,row)
+  const [first,second]=other?.dimensions.sourceCoverage==='unknown'&&sourceCoverage!=='unknown'?[row,other]:[other??row,row]
+  // A day in another time zone, or money in another currency, is not the same measure.
+  const alike=first.dimensions.sourceTimeZone===second.dimensions.sourceTimeZone&&first.dimensions.currency===second.dimensions.currency
+  kept.set(key,first===second||!alike?first:{...first,metrics_json:JSON.stringify({...JSON.parse(second.metrics_json),...JSON.parse(first.metrics_json)})})
  }
  return [...kept.values()]
 }

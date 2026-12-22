@@ -13,8 +13,9 @@ test('A new site without a sitemap is counted once its editor and its owner have
   const origin = 'https://fern.example', site_id = await a.addSite({ consent: 'required', paths: [], goals: {} })
   const call = await companyAgent(a, ring), state = { head: '', home: 200 }
   const page = () => `<!doctype html><html><head><title>Fern</title>${state.head}</head><body>Fern</body></html>`
-  a.fixtureSites[origin] = async request => new URL(request.url).pathname === '/' && state.home === 200
-    ? new Response(page()) : new Response('No', { status: new URL(request.url).pathname === '/' ? state.home : 404 })
+  a.fixtureSites[origin] = async request => state.home === 301
+    ? new Response(null, { status: 301, headers: { location: 'https://www.fern.example/invite/x7Kp9Q' } })
+    : new URL(request.url).pathname === '/' && state.home === 200 ? new Response(page()) : new Response('No', { status: new URL(request.url).pathname === '/' ? state.home : 404 })
   const diagnose = () => call('vane.tracking.diagnose', { site_id, from: today(), to: tomorrow() }, { scope: 'vane:read' })
   const settings = async () => (await (await a.request('/api/vane/sites', { headers: { cookie: a.owner } })).json()).find(s => s.id === site_id)
   const tag = `<script defer src="${a.origin}/vane.js" data-site="${site_id}"></script>`
@@ -27,8 +28,16 @@ test('A new site without a sitemap is counted once its editor and its owner have
   assert.ok(unread.handover.request.includes(tag))
   assert.match(unread.handover.request, /did not read a page of the site \(https:\/\/fern\.example\/ answered HTTP 503\)/)
 
+  // The site moved to an address Vane was not told about. Its owner has to allow it, and a private code in it is never repeated.
+  const missing = answer => answer.handover?.missing.map(m => m.missing)
+  state.home = 301
+  const moved = await diagnose()
+  assert.deepEqual(missing(moved), ['public address', 'allowed origin', 'tag', 'consent'])
+  assert.match(moved.handover.request, /add https:\/\/www\.fern\.example to Extra allowed origins/)
+  assert.equal(JSON.stringify(moved).includes('x7Kp9Q'), false)
+
   state.home = 200
-  const first = await diagnose(), missing = answer => answer.handover?.missing.map(m => m.missing)
+  const first = await diagnose()
   assert.equal(first.inspectedPages, 1)
   assert.deepEqual(first.problems.map(p => p.kind), ['missing-script', 'consent-missing'])
   assert.equal(first.pageviews.count, null)
@@ -61,6 +70,17 @@ test('A new site without a sitemap is counted once its editor and its owner have
   assert.equal(counted.pageviews.count, 1)
   assert.equal(counted.handover, undefined)
   assert.deepEqual(counted.problems, [])
+
+  // A tag manager adds the tag, so the page's HTML has none while its visits arrive. Nobody is asked to add a second one.
+  state.head = '<script src="/tags.js"></script>'
+  const managed = await diagnose()
+  assert.equal(managed.handover, undefined)
+  assert.match(managed.problems[0].detail, /another script, such as a tag manager, may add the tag.*two tags count every page load twice/)
+  assert.deepEqual(managed.draft.changes, [])
+
+  // Without any other script the tag is simply gone, although a visit arrived an hour ago.
+  state.head = '<script type="application/ld+json">{}</script>'
+  assert.deepEqual(missing(await diagnose()), ['public address', 'tag'])
 })
 
 test('A page that passes the visitor consent on is counted with the setting unchanged', async t => {

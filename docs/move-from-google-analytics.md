@@ -13,7 +13,7 @@ Ask the owner once for all of this:
 - What people read in Google Analytics, who outside the company opens it, what it emails by itself, and which tests are running today.
 - The property ID, reporting time zone and currency from **Admin → Property details**. A CSV names none of them.
 - The files below, and the Tag Manager container from **Admin → Export Container**.
-- How long Vane may keep the history. A new site keeps 90 days. Retention erases imported days too, so choose a longer period in **Settings** before the import. Every preview says how many rows the current choice would erase.
+- How long Vane may keep the history. A new site keeps 90 days. Retention erases imported days too, so choose a longer period in **Settings** before the import. Every preview says how many rows the current choice would erase. Rows that retention has erased cannot be imported again.
 
 ## Export from Google Analytics
 
@@ -40,16 +40,18 @@ Signed-in owners can also read a property directly under **History → Connect G
 
 ## Bring the history in
 
-1. Call `vane.history.preview` with the file's text as `document` and `ga4` holding `property`, `time_zone` and `currency`. Nothing is saved. A request holds 1 MB. About 1,000 rows per file runs fastest.
-2. Compare `reports[].totals` with the same dates in Google Analytics. Read `left_out`: duplicate rows, totals rows, repeated columns and labels that looked personal.
-3. If headings are in another language, send `ga4.columns`, such as `{"Sessões": "sessions"}`. Use `"skip"` for a column you do not need.
+1. Call `vane.history.preview` with the file's text as `document` and `ga4` holding `property`, `time_zone` and `currency`. Nothing is saved. A request holds 1 MB and an import about 9,000 rows. About 1,000 rows per file runs fastest. For a later top-up send only the new days: rows the site already holds are checked one by one, and `held_rows` says which days to send.
+2. Compare `reports[].totals` with the same dates in Google Analytics. Read `left_out`: duplicate rows, totals rows, repeated columns and labels that looked personal. If it has `retention`, tell the owner how many rows would be erased and let them choose before you apply. Users of several channels or days are added up in these totals, so they come out higher than Google's own total.
+3. If headings are in another language, send `ga4.columns`, such as `{"Sessões": "sessions"}`. Use `"skip"` for a column you do not need. If that leaves several rows with the same date and labels, the file is refused: export it again without that column.
 4. Call `vane.history.apply` with the same arguments and the `fingerprint`. Use the first day Vane counts as `cutover` for every file.
 5. While `complete` is false, call again with only `site_id`, `job_id` and `fingerprint`, and a new `idempotency_key` each time. One call saves about 100 rows.
 6. Read the figures back with `vane.history.read` and compare them once more.
 
-Finish every import before you save goals. A settings change stops an unfinished import, and you then have to preview the file again. Nothing already saved is lost or counted twice.
+Finish every import before you save goals. A settings change stops an unfinished import, and you then have to preview the file again. Nothing already saved is lost or counted twice. If the change makes Vane keep a label it withheld before, or the other way round, the file is refused with `import_labels_changed` until you undo the earlier import.
 
-Sending the same file again adds nothing. `vane.history.undo` removes one import and keeps its journal, and the same file can then come back. Undo also takes several calls.
+Sending the same file again adds nothing. `vane.history.undo` removes one import, finished or not, and keeps its journal. The same file can then come back. Undo also takes several calls. If two files held the same days, undoing one takes those days from both. The other import then shows `rows_no_longer_held`: preview and apply its file again.
+
+If a call's answer is lost, send the same call with the same `idempotency_key`. You can also read the job's `rows_done` with `vane.history.read` and go on from there. Neither adds a row twice.
 
 Days with no row are unknown. Google leaves out combinations that did not happen, so a key-event file has no row for a day without one. `status`, `days_held` and `measures_missing_on_some_days` say what is missing.
 

@@ -1,6 +1,5 @@
 import { planD1Import, createD1ImportJob, readD1ImportJob } from '../../modules/import-kit/src/d1/jobs.ts';
-import { applyD1ImportBatches } from '../../modules/import-kit/src/d1/apply.ts';
-import { undoD1Import } from '../../modules/import-kit/src/d1/reverse.ts';
+import { rollbackD1Import, undoD1Import } from '../../modules/import-kit/src/d1/reverse.ts';
 import { atomic } from '../../modules/import-kit/src/d1/database.ts';
 import { requestContext, reserveReturn } from '../../modules/import-kit/src/d1/budget.ts';
 import { retirementScope, headerAbsence } from '../../modules/import-kit/src/d1/retirement-scope.ts';
@@ -10,7 +9,8 @@ import type { MoveinEnvironment, MoveinActor } from './types.ts';
 import { MoveinError } from './types.ts';
 import { context, jobContext, loadSite, namespace, requireOwner } from './policy.ts';
 import { mapping, normalize } from './normalize.ts';
-import { heldByOthers, refuseChangedRows } from './overlap.ts';
+import { applyBatches, refuseErased, refuseOversized } from './batches.ts';
+import { heldByOthers, refuseChangedRows, refuseRelabelled } from './overlap.ts';
 import { cutoverInput, cutoverSource, liveOverlap } from './cutover.ts';
 import { fathomNamedEventReports } from './fathom';
 import { canonicalJson } from '../../modules/import-kit/src/provenance/identity.ts';
@@ -53,7 +53,10 @@ async function planned(env: MoveinEnvironment, actor: MoveinActor, input: Docume
     if (conflict || mixedFormats) throw new MoveinError('FATHOM_CHANGED_GROUP_REQUIRES_UNDO', 409,
       'A Fathom row for the same day and breakdown already has different measures or values. Undo the earlier import, then upload a CSV with all the measures you want to keep.');
   }
-  if ('aggregates' in normalized && normalized.candidates.provider === 'ga4') await refuseChangedRows(env,site.id,normalized.aggregates);
+  if ('aggregates' in normalized && normalized.candidates.provider === 'ga4') {
+    await refuseChangedRows(env,site.id,normalized.aggregates);
+    await refuseRelabelled(env,site,normalized.aggregates);
+  }
   // A date cannot silently change the policy of records already held by a prior job.
   if(cutover){
     const ids=JSON.stringify(normalized.source.records.map(r=>r.sourceId));
@@ -70,14 +73,16 @@ async function planned(env: MoveinEnvironment, actor: MoveinActor, input: Docume
   // A finished or undone job never runs again. After an undo took rows this review needs, its own or an overlapping
   // import's, bringing them back is a new review with its own journal.
   const spent = async (fingerprint: string) => {
-    const job = await env.DB.prepare("SELECT state FROM ik_jobs WHERE destination=? AND fingerprint=? AND state IN ('undone','completed')").bind(site.id,fingerprint).first<{state:string}>();
+    const job = await env.DB.prepare("SELECT state FROM ik_jobs WHERE destination=? AND fingerprint=? AND state IN ('undone','rolled_back','completed')").bind(site.id,fingerprint).first<{state:string}>();
     if (job?.state !== 'completed') return Boolean(job);
     return Boolean(await env.DB.prepare(`SELECT 1 FROM json_each(?2) wanted WHERE NOT EXISTS(SELECT 1 FROM vane_import_reports r WHERE r.id=wanted.value AND r.site_id=?1)
       AND NOT EXISTS(SELECT 1 FROM vane_import_events e WHERE e.id=wanted.value AND e.site_id=?1)
-      AND EXISTS(SELECT 1 FROM vane_import_approvals a JOIN ik_jobs j ON j.id=a.job_id WHERE a.site_id=?1 AND j.state='undone') LIMIT 1`).bind(site.id,JSON.stringify(normalized.source.records.map(r=>r.sourceId))).first());
+      AND EXISTS(SELECT 1 FROM vane_import_approvals a JOIN ik_jobs j ON j.id=a.job_id WHERE a.site_id=?1 AND j.state IN ('undone','rolled_back')) LIMIT 1`).bind(site.id,JSON.stringify(normalized.source.records.map(r=>r.sourceId))).first());
   };
   for (let again=1; await spent(plan.fingerprint); again++) plan = await planFor(again);
   if (plan.counts.rejected || plan.counts.unmapped) throw new MoveinError('UNMAPPED_EVENTS');
+  refuseOversized(plan);
+  await refuseErased(env,site.id,plan,normalized.source.records);
   return { site, normalized, plan, cutover, preferNew };
 }
 
@@ -119,7 +124,7 @@ export async function apply(env: MoveinEnvironment, actor: MoveinActor, input: D
   // rather than ending every request after only 20 entries. Undo fills its
   // request the same way; the kit retains all authority and custody fences.
   const publication = context(env,actor,site,created.id);
-  const current = await applyD1ImportBatches(created.id,{ ...base,
+  const current = await applyBatches(created.id,{ ...base,
     storage:{...publication.storage,database:base.storage.database},
     batchSize:100,reviewedFingerprint: input.fingerprint });
   return { job: current, complete: current.state === 'completed', fingerprint: plan.fingerprint };
@@ -140,8 +145,12 @@ export async function journal(env: MoveinEnvironment, actor: MoveinActor, input:
 export async function undo(env: MoveinEnvironment, actor: MoveinActor, input: JobInput) {
   requireOwner(actor);
   const { site } = await loadSite(env,actor,input.siteId);
-  const job = await undoD1Import(input.jobId,{...reserveReturn(requestContext(await jobContext(env,actor,site,input.jobId)),actor.reserve??32),batchSize:100});
-  return { job, complete:job.state === 'undone' };
+  const reversal = {...reserveReturn(requestContext(await jobContext(env,actor,site,input.jobId)),actor.reserve??32),batchSize:100};
+  // An import that stopped half way is taken back too: after a settings change it could never be finished first.
+  const { state } = (await env.DB.prepare('SELECT state FROM ik_jobs WHERE id=?').bind(input.jobId).first<{state:string}>())!;
+  const reverse = ['completed','undoing','undone'].includes(state) ? undoD1Import : rollbackD1Import;
+  const job = await reverse(input.jobId,reversal);
+  return { job, complete:['undone','rolled_back'].includes(job.state) };
 }
 
 /** Call before deleting the site: retires all custody, deletes imported rows atomically. */

@@ -7,6 +7,7 @@ export interface NativePage {
  selectors:(EventDefinition&{matches:number|null})[]
  controls:{tag:string;ordinal:number;selector:string}[]
  consent?:boolean // absent from scans saved before it was looked for
+ otherScripts?:true // some other script runs here, so it could add the tag
 }
 // Keep structural evidence only: no page body, element text, input value, link destination or script contents.
 // Candidate IDs contain words only; identifier-looking values never become a suggested selector.
@@ -16,10 +17,13 @@ export async function nativeScriptUrls(env:Env,value:Site):Promise<string[]> {
 }
 export async function inspectPage(html:string,value:Site,scriptUrls:string[]):Promise<NativePage> {
  const native:NativePage={scripts:0,selectors:[],controls:[],consent:passesConsent(html)},counts=new Map<string,number>()
- const output=new HTMLRewriter().on('script[src]',{element(el){
-  try {const u=new URL(el.getAttribute('src')!,value.origin)
-   if(!u.username&&!u.password&&scriptUrls.includes(u.origin+u.pathname)&&el.getAttribute('data-site')===value.id)native.scripts++
-  } catch {}
+ const output=new HTMLRewriter().on('script',{element(el){
+  const src=el.getAttribute('src')
+  if(src!==null)try {const u=new URL(src,value.origin)
+   if(!u.username&&!u.password&&scriptUrls.includes(u.origin+u.pathname)&&el.getAttribute('data-site')===value.id){native.scripts++;return}
+  } catch {return}
+  // A data block, such as product details in JSON, runs nothing.
+  if(!/json|template|html/i.test(el.getAttribute('type')??''))native.otherScripts=true
  }}).on('button,form,a[id],input[type="submit"]',{element(el){
   const ordinal=counts.get(el.tagName)??0;counts.set(el.tagName,ordinal+1)
   const id=el.getAttribute('id')??''

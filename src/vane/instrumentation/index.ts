@@ -8,14 +8,14 @@ import { clock } from '../clock'
 import { localDay } from '../visitors'
 import { localDate } from '../annotations'
 import { prepare } from '../commands'
-import { scan, scans } from '../cutover/scan'
+import { scan, scans, type UnreadAddress } from '../cutover/scan'
 import { inspectPage, nativeScriptUrls } from './page'
-import { publicAddress, redactPath } from '../paths'
+import { publicAddress, redactPath, storedPath } from '../paths'
 import { analyticsCellsSource } from '../analytics'
 import { trackingSnippet } from '../views/script-copy'
 export interface Problem {kind:'missing-script'|'consent-missing'|'duplicate-script'|'missing-selector'|'invalid-selector'|'silent-event'|'possible-duplicate'|'misnamed-event'|'missing-funnel-step'|'deploy-diff'|'silent-goal'|'silent-funnel-step'|'unreachable-page';page?:string;name?:string;detail:string;evidence:string;replacement?:string;target?:string}
 export interface InstrumentationReport {
- id:string;siteId:string;at:number;github?:GitHubObservation;scanId:string;siteVersion:number;inspectedPages:number;unread?:{url:string;why:string}[];countedLately?:boolean;from:string;to:string;problems:Problem[];unknown:string[]
+ id:string;siteId:string;at:number;github?:GitHubObservation;scanId:string;siteVersion:number;inspectedPages:number;unread?:UnreadAddress[];countedLately?:boolean;taggedElsewhere?:string[];from:string;to:string;problems:Problem[];unknown:string[]
  goals:{name:string;count:number;previous:number}[];funnels:{name:string;steps:{label:string;visits:number;previous:number}[]}[];pageviews:{count:number;previous:number};comparedFrom:string;comparedTo:string;runningComparison:boolean
  draft:{title:string;body:string;manual:string[];changes:{page:string;before:string;after:string}[];state:'draft-only'}
 }
@@ -59,6 +59,14 @@ export async function investigateInstrumentation(env:Env,actor:Actor,p:any,door?
  let github:GitHubObservation|null=null,githubUnavailable=false
  if(!door)try{github=await readGitHubDiff(env,actor,value.id)}catch{githubUnavailable=true}
  const problems:Problem[]=[],link=evidence(value.id,current.id)
+ // Another script, such as a tag manager, can add the tag, and then the page's own HTML never shows it. Page loads that
+ // arrived within the last day are the evidence that it runs. A page without any other script simply lost its tag, and
+ // loads of a page that has the tag say nothing about another one stored under the same name.
+ const label=(p:{url:string})=>storedPath(value.config,path(p.url)),tagged=new Set(current.pages.filter(p=>p.native?.scripts).map(label))
+ const bare=current.pages.filter(p=>p.native&&!p.native.scripts&&p.native.otherScripts&&!tagged.has(label(p))).map(p=>path(p.url)),today=localDay(clock(),value.config.timeZone??'UTC')
+ const arrived=new Set(bare.length?(await rows<{path:string}>(env,`SELECT DISTINCT path FROM vane_events WHERE site_id=? AND kind='pageview' AND import_job IS NULL AND day>=date(?,'-1 day') AND at>?
+  AND (hostname IS NULL OR hostname=?) AND path IN (SELECT value FROM json_each(?))`,value.id,today,clock()-86400000,new URL(value.origin).hostname,JSON.stringify(bare.map(p=>storedPath(value.config,p))))).map(r=>r.path):[])
+ const taggedElsewhere=bare.filter(p=>arrived.has(storedPath(value.config,p)))
  const seen=(page:string)=>counted.last.has(page)?` Vane last counted this page on ${counted.last.get(page)}.`:''
  for(const page of current.pages) {
   const pagePath=path(page.url)
@@ -66,7 +74,7 @@ export async function investigateInstrumentation(env:Env,actor:Actor,p:any,door?
   const native=page.native!
   // Repeated failed observations must not displace the last healthy control.
   const earlier=prior.map(pages=>pages.get(pagePath))
-  if(native.scripts!==1)problems.push({kind:native.scripts?'duplicate-script':'missing-script',page:pagePath,detail:`${native.scripts} matching native script tags on this page; expected one.${!native.scripts&&counted.last.has(pagePath)?`${seen(pagePath)} While the tag is missing, visits that land here are not counted, or start at their next page as direct without their campaign.`:''} Static HTML does not prove execution.`,evidence:link})
+  if(native.scripts!==1)problems.push({kind:native.scripts?'duplicate-script':'missing-script',page:pagePath,detail:`${native.scripts} matching native script tags on this page; expected one.${!native.scripts&&counted.last.has(pagePath)?`${seen(pagePath)} While the tag is missing, visits that land here are not counted, or start at their next page as direct without their campaign.`:''}${taggedElsewhere.includes(pagePath)?' A page load arrived from here within the last day, so another script, such as a tag manager, may add the tag. Check that before adding one: two tags count every page load twice.':''} Static HTML does not prove execution.`,evidence:link})
   for(const d of native.selectors)if(d.matches===0||d.matches===null) {
    const base=earlier.find(n=>n?.selectors.some(s=>s.name===d.name&&s.kind===d.kind&&s.target===d.target&&s.matches===1))
    const old=base?.controls.find(c=>c.selector===d.target),candidates=old?native.controls.filter(c=>c.tag===old.tag&&c.ordinal===old.ordinal):[]
@@ -102,11 +110,11 @@ export async function investigateInstrumentation(env:Env,actor:Actor,p:any,door?
  }
  for(const f of value.config.funnels??[])for(const step of f.steps)if(step.startsWith('event:')&&!declared.includes(step.slice(6).split('[')[0]!))problems.push({kind:'missing-funnel-step',name:f.name,detail:`${f.name} refers to ${step}, which has no declared event definition or goal. It may be supplied by code; its existence is unverified.`,evidence:reportLink+'#goals'})
  for(const file of github?.files??[])problems.push({kind:'deploy-diff',detail:`Mapped source ${file.file}: ${file.status}${file.scriptRemoved?'; a native script line was removed':''}. This is source evidence, not proof of deployment.`,evidence:`https://github.com/${github!.repository}/compare/${github!.previousHead}...${github!.head}`})
- const changes=problems.flatMap(p=>p.kind==='missing-script'?[{page:p.page!,before:'No matching native script',after:trackingSnippet(env.AUTH_ORIGIN,value)}]:p.kind==='missing-selector'&&p.replacement?[{page:p.page!,before:`${p.name}: ${p.target}`,after:`${p.name}: ${p.target}, ${p.replacement}`}]:[])
+ const changes=problems.flatMap(p=>p.kind==='missing-script'&&!taggedElsewhere.includes(p.page!)?[{page:p.page!,before:'No matching native script',after:trackingSnippet(env.AUTH_ORIGIN,value)}]:p.kind==='missing-selector'&&p.replacement?[{page:p.page!,before:`${p.name}: ${p.target}`,after:`${p.name}: ${p.target}, ${p.replacement}`}]:[])
  const manual=problems.filter(p=>['unreachable-page','missing-funnel-step','silent-goal','silent-funnel-step','misnamed-event','possible-duplicate','consent-missing'].includes(p.kind)).map(p=>p.kind==='consent-missing'?'The owner decides whether visitors must be asked. If so, have the page set window.vaneConsent before the tag runs or choose a consent manager. If not, propose Consent not required in Collection settings.':p.kind==='unreachable-page'||p.kind==='missing-funnel-step'?`Restore ${p.page??p.name} in the existing source workflow, or prepare a person-reviewed definition change; no redirect or definition is applied automatically.`:`Investigate ${p.name??p.kind} against the shown payload/denominator evidence, reproduce the intended action and preserve the approved event spelling and fields. Repeated interactions and silence are not faults by themselves.`)
  const inspected=new Set(current.pages.map(p=>path(p.url))),missed=[...counted.last.keys()].filter(p=>!inspected.has(p))
  const unknown=[...(!crawl?['Native arrivals only. A fresh public crawl requires site administrator access.']:current.state!=='complete'?['The crawl failed; no clean-site conclusion is possible.']:[]),...(current.refused?[`${current.refused} sitemap/page requests were refused, unavailable or exceeded the selected limit; those pages are unverified.${current.unread?.length?` ${current.unread.map(u=>`${u.url} ${u.why}`).join('; ')}${current.refused>current.unread.length?`; and ${current.refused-current.unread.length} more`:''}.`:''}`]:[]),...(missed.length?[`${missed.length} page(s) that Vane counted in the last 28 days were not inspected, busiest first: ${missed.slice(0,10).join(', ')}.`]:[]),...(counted.withheld?[`${counted.withheld} more counted path(s) are redacted, rewritten, excluded or may hold a private code, so they were not requested.`]:[]),'Static HTML cannot prove consent, script execution, blockers or a real user action.',...(door?['Source providers are outside this diagnostic.']:githubUnavailable?['The connected GitHub source could not be read; no source diff or source-head assumption is made.']:!github?['GitHub source diffs and PR submission are not connected; the PR remains a local review draft.']:['GitHub source changes are read at the shown full SHA; they do not establish deployment. Opening a draft PR requires a separate explicit owner action after approving the fix.']),'Pane deploy diffs and hand-off are unavailable until INSTALL-004 and AGENT-003 ship.','Server-confirmed outcomes from Stripe, Shopify and CRM are unavailable until CONV-008 is connected.','GTM and Pane fix hand-off are unavailable until INSTALL-005 and AGENT-003 ship.']
- const result:InstrumentationReport={id:uid(),siteId:value.id,at:clock(),...(github?{github}:{}),scanId:current.id,siteVersion:value.version,inspectedPages:current.pages.filter(p=>p.native).length,...(current.unread?.length?{unread:current.unread}:{}),countedLately,from,to,comparedFrom:report.previousFrom,comparedTo:report.previousTo,runningComparison:report.running!==null,goals,funnels,pageviews:{count:report.pageviews,previous:report.previousPageviews},problems,unknown,draft:{title:'Repair analytics instrumentation',state:'draft-only',changes,manual,body:`Review these structural observations against the deployed source. Preserve consent, event names, properties and the collection field set. ${changes.length} suggested changes; no repository or website has been edited.`}}
+ const result:InstrumentationReport={id:uid(),siteId:value.id,at:clock(),...(github?{github}:{}),scanId:current.id,siteVersion:value.version,inspectedPages:current.pages.filter(p=>p.native).length,...(current.unread?.length?{unread:current.unread}:{}),countedLately,taggedElsewhere,from,to,comparedFrom:report.previousFrom,comparedTo:report.previousTo,runningComparison:report.running!==null,goals,funnels,pageviews:{count:report.pageviews,previous:report.previousPageviews},problems,unknown,draft:{title:'Repair analytics instrumentation',state:'draft-only',changes,manual,body:`Review these structural observations against the deployed source. Preserve consent, event names, properties and the collection field set. ${changes.length} suggested changes; no repository or website has been edited.`}}
  if(door&&!door.capture)return result
  const capture:D1PreparedStatement[]=[]
  if(door){

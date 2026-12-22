@@ -1,5 +1,7 @@
 import { csvRows } from './csv'
-import { DIMENSIONS, METRICS, ga4Record, ga4Day, ga4Label, ga4Metric, sourceProperty } from './ga4'
+import { DIMENSIONS, METRICS, ga4Record, ga4Day, ga4Decoded, ga4Label, ga4Metric, sourceProperty } from './ga4'
+import { publicTag } from '../paths'
+import { withheldMark } from './withheld'
 import { MoveinError, type SitePolicy } from './types'
 import type { AggregateRecord } from './aggregate-types'
 
@@ -24,6 +26,8 @@ const LABELS: Record<string, string> = {
 }
 // Standard report columns Vane has no source measure for. Their other columns still import.
 const UNSUPPORTED = new Set(['average engagement time per session', 'average engagement time per active user', 'average engagement time', 'engaged sessions per active user', 'views per active user', 'event count per active user', 'user key event rate'])
+// People write these by hand, so they also get the rule Vane's own tags follow: no web address, number or token of a person.
+const WRITTEN = new Set(['sessionCampaignName', 'sessionManualCampaignName', 'sessionManualAdContent', 'sessionManualTerm'])
 const API = new Map([...DIMENSIONS, ...METRICS].map(name => [name.toLowerCase(), name]))
 
 interface Block { header: string[]; line: number; start: string | null; rows: { line: number; cells: string[] }[] }
@@ -42,7 +46,9 @@ function blocks(csv: string): Block[] {
   const out: Block[] = []
   let current: Block | null = null, last: Block | null = null, start: string | null = null
   csv.replace(/^\uFEFF/, '').split(/\r\n|\n|\r/).forEach((text, index) => {
-    if (text.startsWith('#')) { current = last = null; start = text.match(/start date:\s*(\d{8})/i)?.[1] ?? (/^#\s*-+\s*$/.test(text) ? null : start); return }
+    // A label can start with # too, so a line that fits the table above it is a row and not a comment.
+    const row = text.startsWith('#') && current ? csvRows(text)[0] ?? [] : []
+    if (text.startsWith('#') && !(row.length > 1 && row.length === current!.header.length && row.slice(1).some(c => /^-?\d/.test(c)))) { current = last = null; start = text.match(/start date:\s*(\d{8})/i)?.[1] ?? (/^#\s*-+\s*$/.test(text) ? null : start); return }
     const cells = csvRows(text)[0]
     if (!cells) { current = null; return }
     // A blank line can part a heading from its own rows.
@@ -81,10 +87,18 @@ function distinct(block: Block, known: Column[]) {
   return { kept, left }
 }
 
-function read(block: Block, kept: Column[], fixed: Record<string, string>, policy: SitePolicy, notes: Ga4CsvNotes): AggregateRecord[] {
+function keptLabel(cell: string, name: string, policy: SitePolicy): string | null {
+  const written = cell.trim().slice(0, 100)
+  if (WRITTEN.has(name) && written && !publicTag(written)) return null
+  // An address whose query was encoded into its path still carries the query.
+  if (/^(?:\/|https?:)/i.test(written) && /[?#]/.test(ga4Decoded(cell))) return null
+  try { return ga4Label(cell, name, policy) } catch { return null }
+}
+
+function read(block: Block, kept: Column[], fixed: Record<string, string>, policy: SitePolicy, labelKey: string, notes: Ga4CsvNotes): AggregateRecord[] {
   const time = kept.find(c => c.name === 'date') ?? kept.find(c => c.name === 'nthDay')!
   const dims = kept.filter(c => DIMENSIONS.has(c.name) && c.name !== 'date'), metrics = kept.filter(c => METRICS.has(c.name))
-  const held = new Map<string, string>(), withheld = new Map<string, number>(), clashes: number[] = [], out: AggregateRecord[] = []
+  const held = new Map<string, string>(), clashes: number[] = [], out: AggregateRecord[] = []
   for (const { line, cells } of block.rows) {
     const at = cells[time.at] ?? ''
     if (repeatsHeading(block, cells)) { notes.repeated_headings++; continue }
@@ -93,16 +107,17 @@ function read(block: Block, kept: Column[], fixed: Record<string, string>, polic
     if (time.name === 'date' ? !dayCell(at) : !/^\d{1,5}$/.test(at)) refuse('GA4_CSV_DATE', `Line ${line} has no readable day. Use GA4's own dates (20260131) or 2026-01-31.`)
     const day = time.name === 'date' ? ga4Day(at) : new Date(Date.parse(ga4Day(block.start!)) + Number(at) * 86400000).toISOString().slice(0, 10)
     const dimensions: Record<string, string> = { ...fixed, date: day }, measures: Record<string, number> = {}
-    // Compare rows by the file's own labels, before any label is withheld and numbered.
-    const key = JSON.stringify([day, ...dims.map(c => cells[c.at])]), value = JSON.stringify(metrics.map(c => cells[c.at])), before = held.get(key)
+    // Compare whole rows by the file's own text, before any label is withheld. Rows that differ only in a skipped column are not duplicates.
+    const key = JSON.stringify([day, ...dims.map(c => cells[c.at])]), value = JSON.stringify(cells), before = held.get(key)
     if (before !== undefined) { if (before === value) notes.duplicate_rows++; else clashes.push(line); continue }
     held.set(key, value)
     for (const { name, at } of dims) {
-      try { dimensions[name] = ga4Label(cells[at], name, policy) } catch {
-        // Keep the counts and drop the label. Numbered per day, so rows stay apart and nothing is added up.
-        const n = (withheld.get(day + name) ?? 0) + 1
-        withheld.set(day + name, n); notes.withheld_labels++
-        dimensions[name] = `(withheld ${n})`
+      const label = keptLabel(cells[at]!, name, policy)
+      if (label !== null) dimensions[name] = label
+      else {
+        // Keep the counts and drop the label. Its mark keeps rows apart, so nothing is added up.
+        notes.withheld_labels++
+        dimensions[name] = withheldMark(labelKey, day, name, cells[at]!)
       }
     }
     for (const { name, at } of metrics) {
@@ -111,12 +126,12 @@ function read(block: Block, kept: Column[], fixed: Record<string, string>, polic
     }
     try { out.push(ga4Record(day, dimensions, measures, policy)) } catch (error) { refuse('GA4_CSV_ROW', `Line ${line}: ${(error as Error).message}`) }
   }
-  if (clashes.length) refuse('GA4_CSV_DUPLICATES', `Rows repeat an earlier day and label with different numbers, on lines ${some(clashes)}. Keep one export per period, or include the column that tells the rows apart.`)
+  if (clashes.length) refuse('GA4_CSV_DUPLICATES', `Rows repeat an earlier day and label with other numbers or another value in a skipped column, on lines ${some(clashes)}. Keep one export per period, or include the column that tells the rows apart.`)
   return out
 }
 
 /** Dated rows of a GA4 CSV as source reports. Totals for a whole period have no day and are named, never spread over days. */
-export function normalizeGa4Csv(input: any, policy: SitePolicy): { records: AggregateRecord[]; notes: Ga4CsvNotes } | null {
+export function normalizeGa4Csv(input: any, policy: SitePolicy, labelKey: string): { records: AggregateRecord[]; notes: Ga4CsvNotes } | null {
   if (input?.format !== 'vane-ga4-csv/1') return null
   const { property, time_zone, currency, columns: given = {}, csv } = input
   if (typeof csv !== 'string' || !given || typeof given !== 'object' || Array.isArray(given)) refuse('GA4_CSV', 'Send the CSV text with its GA4 property.')
@@ -144,7 +159,7 @@ export function normalizeGa4Csv(input: any, policy: SitePolicy): { records: Aggr
     const { kept, left: repeats } = distinct(block, known)
     if (!kept.some(c => METRICS.has(c.name))) { notes.left_out.push(`${where}: no measure Vane can keep`); continue }
     notes.left_out.push(...[...left, ...repeats].map(text => `${where}: ${text}`))
-    records.push(...read(block, kept, fixed, policy, notes))
+    records.push(...read(block, kept, fixed, policy, labelKey, notes))
   }
   if (!records.length) refuse('GA4_CSV_UNDATED', `No dated rows. ${notes.left_out.length ? `Found ${some(notes.left_out)}. ` : ''}A standard GA4 report download holds totals for its whole period, and days cannot be recovered from them. In Explore, add Date as the first row dimension and export CSV (up to 14 months back, by the property's retention). For older days use Google's Reports Builder add-on for Sheets with the date dimension, then download the sheet as CSV.`)
   const ids = new Set(records.map(r => JSON.stringify([r.day, r.report, r.dimensions])))

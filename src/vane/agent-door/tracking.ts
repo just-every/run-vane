@@ -97,7 +97,7 @@ export function trackingTools(env:Env,recheck:Recheck,native:<T>(fn:()=>Promise<
      previous:count(g.previous,report.pageviews.previous,report.comparedFrom,report.comparedTo)}
    })
    if(!capture)await fence.check()
-   const {id,scanId,problems,unread,countedLately,...detail}=report
+   const {id,scanId,problems,unread,countedLately,taggedElsewhere,...detail}=report
    // An omitted field, not an empty one: no handover means nothing is known to be missing.
    const missing=handover(env,value,report,actor.access==='owner'||actor.access==='admin')
    const observed=report.pageviews.count>0,previous=report.pageviews.previous>0

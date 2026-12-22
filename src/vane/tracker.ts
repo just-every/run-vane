@@ -60,12 +60,15 @@ const gtmGranted=()=>gtmConfig()?.analytics===true&&window.vaneConsent!==false;
 let gtmCustom,gtmRevoke;
 `
 
+// A container passes on whatever amount and currency the shop pushed. Collection refuses an event whose revenue it cannot
+// read, so an unknown currency code or an impossible amount is left out here and the purchase still counts.
 const gtmRelay = `
 const ready=run().catch(()=>{});
+const readable=o=>{const r=o&&o.revenue;return !r||r.amount<=1e9&&(!Intl.supportedValuesOf||Intl.supportedValuesOf('currency').includes(r.currency))?o:undefined};
 if(gtmSource)window.vaneGtm=(source,name,props,options)=>{
  if(source!==gtmSource)return;
  if(name===undefined){(gtmRevoke||dropConsent)();return}
- if(gtmGranted())ready.then(()=>{if(gtmGranted())gtmCustom?.(name,props,options)});
+ if(gtmGranted())ready.then(()=>{if(gtmGranted())gtmCustom?.(name,props,readable(options))});
 };
 `
 

@@ -37,8 +37,15 @@ export function storedPath(config:Config,path:string):string {
 // around letters, mixed case with a digit or five consonants in a row mark one. Losing an ordinary page to this rule
 // only leaves it uninspected, and the answer counts it.
 const code=(s:string)=>s.length>=6&&(/\d\D+\d|[a-z]\d+[a-z]|[b-df-hj-np-tv-xz]{5}/i.test(s)||/\d/.test(s)&&/[a-z]/.test(s)&&/[A-Z]/.test(s))
+const coded=(s:string)=>{const parts=s.split(/[-_.]/);return parts.some(code)||code(s)&&!parts.some(part=>/^[A-Za-z]{3,}$/.test(part))}
+/** The path of an address in an answer. A segment that looks like a private code, a session or a number is only labelled. */
+export const namedPath=(path:string)=>redactPath(path.split('/').map(s=>s.split(';')[0]).join('/')).split('/').map(s=>{
+ if(/^:[a-z]+$/.test(s))return s
+ let text=s;try{text=decodeURIComponent(s)}catch{}
+ text=withoutDates(text)
+ return /^[\p{L}\p{M}\p{N}_.~+ -]*$/u.test(text)&&!coded(text)&&!/\d[\d\s.-]{5,}\d/.test(text)?s:':code'
+}).join('/')
 export function publicAddress(config:Config,path:string) {
- const coded=(s:string)=>{const parts=s.split(/[-_.]/);return parts.some(code)||code(s)&&!parts.some(part=>/^[A-Za-z]{3,}$/.test(part))}
  return publicSearchPath(path)&&storedPath(config,path)===path&&!config.rewrites?.some(rule=>rule.to===path)&&pathAllowed(config,path)&&!path.split('/').some(coded)
 }
 // The include list is optional (empty: every path); an excluded path is never collected.
@@ -57,6 +64,8 @@ export function keptValue(value:unknown):string|null {
 const DATE=/(?<![\d+])(?:20\d\d([-._])(?:0[1-9]|1[0-2])\1(?:0[1-9]|[12]\d|3[01])|(?:0[1-9]|[12]\d|3[01])([-._])(?:0[1-9]|[12]\d|3[01])(?:\2)20\d\d)(?!\d)/g
 const DIGITS=/(?<![A-Za-z0-9+]|[+\d][\s().-]+)\d{8}(?![A-Za-z0-9]|[\s().-]+\d)/g
 const HEX=/(?<![A-Za-z0-9])(?![a-f]?\d{9,15}[a-f]?(?![A-Za-z0-9]))(?=\d*[a-f])[0-9a-f]{8,64}(?![A-Za-z0-9])/gi
+/** A label without the dates in it, so that the phone rule reads only what is left. A month such as 2025-03 counts as a date. */
+export const withoutDates=(text:string)=>text.replace(DATE,'x').replace(/(?<![\d+])20\d\d[-./](?:0[1-9]|1[0-2])(?![\d.-]*\d)/g,'x').replace(DIGITS,'x')
 export function keptTag(value:unknown):string|null {
  if(typeof value!=='string')return null;
  const text=value.trim().slice(0,100);

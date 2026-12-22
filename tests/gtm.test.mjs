@@ -167,4 +167,11 @@ test('INSTALL-005 a browser dataLayer purchase reaches the site report only with
   const html = unlinked(await page.text())
   assert.match(html, /<th scope="row">Purchase<\/th><td>currency<\/td><td>USD<\/td>/)
   assert.match(html, /<th scope="row">Purchase<\/th><td>order_value<\/td><td>42<\/td>/)
+
+  // A currency code Vane cannot read costs the revenue and never the purchase.
+  const unread = await context.newPage()
+  await unread.goto(origin + '/granted')
+  const counted = unread.waitForResponse(r => new URL(r.url()).pathname === '/api/vane/custom' && r.request().postDataJSON().props.currency === 'RMB')
+  await unread.evaluate(() => window.dataLayer.push({ event: 'purchase', ecommerce: { currency: 'RMB', value: 42 } }))
+  assert.deepEqual([(await counted).status(), (await counted).request().postDataJSON().revenue], [202, undefined])
 })

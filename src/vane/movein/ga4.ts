@@ -1,6 +1,7 @@
 import { insist } from '../core'
 import { localDate } from '../annotations'
-import { pathAllowed, storedPath } from '../paths'
+import { pathAllowed, storedPath, withoutDates } from '../paths'
+import { isWithheld } from './withheld'
 import { eventName } from '../properties'
 import { csvRows } from './csv'
 import type { AggregateRecord, ImportedDefinition } from './aggregate-types'
@@ -18,14 +19,19 @@ const PROVENANCE = new Set(['sourceProperty','sourceTimeZone','sourceCoverage','
 const object = (v:unknown):Record<string,any> => { insist(v&&typeof v==='object'&&!Array.isArray(v),'ga4_document','Use a Google Analytics source report object.'); return v as Record<string,any> }
 const money = (v:unknown) => { insist(typeof v==='string'&&/^[A-Z]{3}$/.test(v),'ga4_currency','Retain the source report currency.'); return v }
 const date = (v:unknown) => { insist(typeof v==='string','ga4_date','Use a source-local date.'); return localDate(/^\d{8}$/.test(v)?`${v.slice(0,4)}-${v.slice(4,6)}-${v.slice(6)}`:v) }
+/** What a label says once every layer of URL encoding and any look-alike character is undone. */
+function decoded(text:string):string {
+ for(let layer=0;layer<5&&text.includes('%');layer++){try{text=decodeURIComponent(text)}catch{break}}
+ return text.normalize('NFKC')
+}
 function label(value:unknown,key:string,policy:SitePolicy):string {
- insist(typeof value==='string'&&value.length<=200&&!/[<>@\u0000-\u001f\u007f]|%40|[?#]/i.test(value),'ga4_dimension','Remove personal labels and URL queries from source reports.')
+ insist(typeof value==='string'&&value.length<=200&&!/[<>@\u0000-\u001f\u007f]|%40|[?#]/i.test(value)&&!/@|[\w.+-]\s*[([]\s*at\s*[)\]]\s*[a-z0-9-]+\s*(?:\.|[([]\s*dot\b)/i.test(decoded(value)),'ga4_dimension','Remove personal labels and URL queries from source reports.')
  if(key==='date')return date(value)
- if(/^\(withheld \d{1,5}\)$/.test(value))return value // a label this import already refused to keep
+ if(isWithheld(value))return value // a label this import already refused to keep
  if(['pagePath','landingPage','unifiedPagePathScreen'].includes(key)&&!['(not set)','(other)',''].includes(value)){
   insist(/^\/(?!\/)[^\s]*$/.test(value)&&storedPath(policy,value)===value&&pathAllowed(policy,value),'ga4_path','Source paths must fit the site’s privacy and path settings.'); return value
  }
- insist(!/\b\d[\d ().-]{5,}\d\b/.test(value)||['browserVersion','operatingSystemVersion','regionId','cityId','countryId','continentId','subContinentId'].includes(key),'ga4_dimension','Remove personal-looking source labels.')
+ insist(!/\b\d[\d ().-]{5,}\d\b/.test(withoutDates(value))||key==='sessionCampaignId'&&/^\d+$/.test(value)||['browserVersion','operatingSystemVersion','regionId','cityId','countryId','continentId','subContinentId'].includes(key),'ga4_dimension','Remove personal-looking source labels.')
  if(key==='pageReferrer')insist(!value||value==='(not set)'||/^https?:\/\/[a-z0-9.-]+(?::\d+)?\/?$/i.test(value),'ga4_referrer','Import referring origins without visitor paths or query strings.')
  return value
 }
@@ -77,7 +83,7 @@ function normalizeRecord(value:unknown,policy:SitePolicy):AggregateRecord {
 /** One dated GA4 row from a reader other than the Data API document, under the same rules. */
 export const ga4Record=(day:string,dimensions:Record<string,string>,metrics:Record<string,number>,policy:SitePolicy)=>
  normalizeRecord({provider:'ga4',day,report:reportName(Object.keys(dimensions).filter(k=>!PROVENANCE.has(k))),dimensions,metrics,definitions:[]},policy)
-export {date as ga4Day,label as ga4Label,metric as ga4Metric}
+export {decoded as ga4Decoded,date as ga4Day,label as ga4Label,metric as ga4Metric}
 function ga4(input:Record<string,any>,policy:SitePolicy):AggregateRecord[] {
  const property=sourceProperty(input.property),from=date(input.from),to=date(input.to),out:AggregateRecord[]=[]
  insist(property.startsWith('properties/')&&from<=to&&Array.isArray(input.reports)&&Array.isArray(input.keyEvents??[]),'ga4_document','Use dated GA4 Data API reports and optional Admin key events.')

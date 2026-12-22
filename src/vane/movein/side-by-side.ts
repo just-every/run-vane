@@ -4,7 +4,7 @@ import { goalSettings } from '../goal-settings'
 import { excludedLoads } from '../agent-door/stats-status'
 import { clock } from '../clock'
 import { localMidnight } from '../periods'
-import { daysBetween, periodTotals } from './imported-totals'
+import { daysBetween } from './imported-totals'
 import { MoveinError } from './types'
 import { oneCopy } from './overlap'
 
@@ -15,7 +15,7 @@ export async function sideBySide(env: Env, value: Site, from: string, to: string
   const zone = value.config.timeZone ?? 'UTC'
   const held = oneCopy((await rows<{ day: string; report: string; dimensions_json: string; metrics_json: string }>(env,
     "SELECT day,report,dimensions_json,metrics_json FROM vane_import_reports WHERE site_id=? AND provider='ga4' AND report IN ('GA4.totals','GA4.eventName') AND day>=? AND day<? ORDER BY day", value.id, from, to))
-    .map(r => ({ ...r, dimensions: JSON.parse(r.dimensions_json) as Record<string, string>, metrics: JSON.parse(r.metrics_json) as Record<string, number> })))
+    .map(r => ({ ...r, dimensions: JSON.parse(r.dimensions_json) as Record<string, string> }))).map(r => ({ ...r, metrics: JSON.parse(r.metrics_json) as Record<string, number> }))
   const properties = [...new Set(held.map(r => r.dimensions.sourceProperty))]
   if (properties.length > 1) throw new MoveinError('TWO_SOURCE_PROPERTIES', 409, `These days hold ${properties.length} Google Analytics properties (${properties.join(', ')}), so there is no one count to compare. Read each with vane.history.read and its report.`)
   const totals = held.filter(r => r.report === 'GA4.totals')
@@ -29,12 +29,12 @@ export async function sideBySide(env: Env, value: Site, from: string, to: string
     const own = vane.get(day)
     return { day, vane: { visits: own?.visits ?? null, pageviews: own?.pageviews ?? null, visitors: own?.visitors ?? null }, google: metrics }
   })
-  const source = periodTotals(totals.filter(r => collected.has(r.day))).totals
   const measures = MEASURES.flatMap(([ours, theirs]) => {
-    const google = source[theirs] ?? source[`sum_of_daily_${theirs}`]
-    if (google === undefined) return []
-    const mine = days.reduce((n, d) => n + Number(d.vane[ours] ?? 0), 0)
-    return [{ vane: ours === 'visitors' ? 'sum_of_daily_visitors' : ours, google: ours === 'visitors' ? `sum_of_daily_${theirs}` : theirs, vane_total: mine, google_total: google, difference: mine - google, percent: google ? Math.round((mine - google) / google * 1000) / 10 : null }]
+    // A measure the export left blank on some days is compared only over the days that hold it.
+    const on = days.filter(d => d.google[theirs] !== undefined)
+    if (!on.length) return []
+    const google = on.reduce((n, d) => n + d.google[theirs]!, 0), mine = on.reduce((n, d) => n + Number(d.vane[ours] ?? 0), 0)
+    return [{ ...(on.length < both.length ? { days_compared: on.length } : {}), vane: ours === 'visitors' ? 'sum_of_daily_visitors' : ours, google: ours === 'visitors' ? `sum_of_daily_${theirs}` : theirs, vane_total: mine, google_total: google, difference: mine - google, percent: google ? Math.round((mine - google) / google * 1000) / 10 : null }]
   })
   const zones = [...new Set(totals.map(r => r.dimensions.sourceTimeZone).filter(z => z !== undefined))]
   const causes: Record<string, unknown>[] = []
@@ -56,14 +56,20 @@ export async function sideBySide(env: Env, value: Site, from: string, to: string
   const goalOf = new Map(Object.entries(value.config.customGoals ?? {}).map(([name, rule]: [string, any]) => [String(rule.event).toLowerCase(), name]))
   const counted = new Map((await rows<{ kind: string; n: number }>(env, 'SELECT kind,COUNT(*) AS n FROM vane_events WHERE site_id=? AND day IN (SELECT value FROM json_each(?)) AND kind IN (SELECT value FROM json_each(?)) GROUP BY kind',
     value.id, JSON.stringify(eventDays), JSON.stringify([...goalOf.values()]))).map(r => [r.kind, Number(r.n)]))
-  const events = new Map<string, number>()
-  for (const r of eventRows) if (eventDays.includes(r.day)) events.set(r.dimensions.eventName!, (events.get(r.dimensions.eventName!) ?? 0) + (r.metrics.keyEvents ?? r.metrics.eventCount ?? 0))
+  const events = new Map<string, number>(), keyEvents = new Set<string>()
+  for (const r of eventRows) if (eventDays.includes(r.day)) {
+    events.set(r.dimensions.eventName!, (events.get(r.dimensions.eventName!) ?? 0) + (r.metrics.keyEvents ?? r.metrics.eventCount ?? 0))
+    // Only the key event column says that Google treats an event as one.
+    if (r.metrics.keyEvents) keyEvents.add(r.dimensions.eventName!)
+  }
+  // Google writes no row for a day without the event, and a missing file looks the same.
+  const without = eventDays.filter(day => !eventRows.some(r => r.day === day)).length
   const since = new Map((await goalSettings(env, value)).goals.map(g => [g.goal, g.since])), opened = new Date(localMidnight(from, zone)).toISOString()
   const goals = [...events].filter(([event]) => goalOf.has(event.toLowerCase())).map(([event, google]) => {
     const goal = goalOf.get(event.toLowerCase())!
     return { goal, event, vane: counted.get(goal) ?? 0, google, ...(since.get(goal) && since.get(goal)! > opened ? { goal_counts_since: since.get(goal) } : {}) }
   })
   return { status: missing.days_only_in_google || missing.days_only_in_vane ? 'partial' as const : 'complete' as const, common_days: both.length, days_in_window: daysBetween(from, to), ...missing,
-    measures, days, goals, ...(eventDays.length && eventDays.length < both.length ? { goals_compared: { from_day: eventDays[0], to_day: eventDays.at(-1) } } : {}), google_key_events_without_a_goal: [...events].filter(([, n]) => n > 0).map(([event]) => event).filter(event => !goalOf.has(event.toLowerCase())), causes,
+    measures, days, goals, ...(eventDays.length && (eventDays.length < both.length || without) ? { goals_compared: { from_day: eventDays[0], to_day: eventDays.at(-1), ...(without ? { days_without_google_event_rows: without, detail: 'No event on those days, or days the file left out. Vane counts them in goals.' } : {}) } } : {}), google_key_events_without_a_goal: eventRows.some(r => r.metrics.keyEvents !== undefined) ? [...keyEvents].filter(event => !goalOf.has(event.toLowerCase())) : null, causes,
     unexplained: 'Whatever the measured causes leave over is unexplained. Blocked scripts, tag order and consent timing leave no count in either tool.' }
 }

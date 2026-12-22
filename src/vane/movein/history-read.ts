@@ -1,4 +1,6 @@
 import { rows, type Env } from '../core'
+import { rowsGone } from './batches'
+import { numberWithheld } from './withheld'
 import { oneCopy } from './overlap'
 import { PROVENANCE, PROVIDERS, daysBetween, periodTotals, type MeasureRow } from './imported-totals'
 
@@ -10,13 +12,20 @@ const bucketOf: Record<Bucket, (day: string) => string> = {
 
 /** Every import this site has recorded, and what it still holds. */
 export async function heldImports(env: Env, siteId: string) {
-  const jobs = await rows<{ job_id: string; provider: string | null; state: string; rows_done: number; rows_total: number; approved_at: string; cutover: string | null; from_day: string | null; to_day: string | null; fingerprint: string }>(env, `SELECT j.id AS job_id,
+  const jobs = await rows<{ job_id: string; provider: string | null; state: string; rows_done: number; rows_total: number; approved_at: string; cutover: string | null; rows_no_longer_held: number; from_day: string | null; to_day: string | null; fingerprint: string }>(env, `SELECT j.id AS job_id,
       (SELECT provider FROM vane_import_sources s WHERE s.site_id=a.site_id AND s.job_id=a.job_id) AS provider,j.state,j.checkpoint AS rows_done,j.total AS rows_total,a.approved_at,a.fingerprint,
       (SELECT day FROM vane_import_cutovers c WHERE c.site_id=a.site_id AND c.job_id=a.job_id) AS cutover,
+      CASE j.state WHEN 'completed' THEN ${rowsGone('j.id', 'a.site_id')} ELSE 0 END AS rows_no_longer_held,
       (SELECT MIN(day) FROM vane_import_reports r WHERE r.site_id=a.site_id AND r.import_job=a.job_id) AS from_day,
       (SELECT MAX(day) FROM vane_import_reports r WHERE r.site_id=a.site_id AND r.import_job=a.job_id) AS to_day
     FROM vane_import_approvals a JOIN ik_jobs j ON j.id=a.job_id AND j.destination=a.site_id WHERE a.site_id=? ORDER BY a.approved_at DESC,a.job_id LIMIT 50`, siteId)
-  return jobs.map(({ provider, ...job }) => ({ ...job, source: provider && (PROVIDERS[provider] ?? provider) }))
+  return jobs.map(({ provider, rows_no_longer_held, ...job }) => ({ ...job, ...(rows_no_longer_held ? { rows_no_longer_held } : {}), source: provider && (PROVIDERS[provider] ?? provider) }))
+}
+
+/** Rows a finished import says it saved and the site no longer holds, so that "complete" never hides a missing day. */
+export async function missingRows(env: Env, siteId: string, jobId: string) {
+  const [row] = await rows<{ n: number }>(env, `SELECT ${rowsGone('?1', '?2')} AS n`, jobId, siteId)
+  return row!.n ? { rows_no_longer_held: row!.n, next: 'Undoing another import that held the same rows, or retention, removed them. Preview the same file again to see which it can bring back.' } : {}
 }
 
 export const heldReports = (env: Env, siteId: string) => rows<{ report: string; first_day: string; last_day: string; days: number; rows: number }>(env,
@@ -25,8 +34,8 @@ export const heldReports = (env: Env, siteId: string) => rows<{ report: string; 
 /** One imported report, added up by period and label. It keeps the source's words and measures. */
 export async function readImported(env: Env, siteId: string, report: string, from: string, to: string, by: Bucket, limit: number) {
   const copies = (await rows<{ day: string; provider: string; report: string; dimensions_json: string; metrics_json: string }>(env,
-    'SELECT day,provider,report,dimensions_json,metrics_json FROM vane_import_reports WHERE site_id=? AND report=? AND day>=? AND day<? ORDER BY day', siteId, report, from, to)).map(r => ({ ...r, dimensions: JSON.parse(r.dimensions_json) as Record<string, string> }))
-  const held = oneCopy(copies), properties = new Set(held.map(r => r.dimensions.sourceProperty).filter(Boolean))
+    'SELECT day,provider,report,dimensions_json,metrics_json FROM vane_import_reports WHERE site_id=? AND report=? AND day>=? AND day<? ORDER BY day,id', siteId, report, from, to)).map(r => ({ ...r, dimensions: JSON.parse(r.dimensions_json) as Record<string, string> }))
+  const held = numberWithheld(oneCopy(copies)), properties = new Set(held.map(r => r.dimensions.sourceProperty).filter(Boolean))
   const groups = new Map<string, MeasureRow[]>(), zones = new Set<string>(), currencies = new Set<string>(), coverage = new Set<string>(), days = new Set<string>()
   for (const row of held) {
     const { dimensions } = row

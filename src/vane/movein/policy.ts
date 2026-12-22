@@ -14,6 +14,7 @@ export async function loadSite(env: MoveinEnvironment, actor: MoveinActor, siteI
   if (!owner) throw new MoveinError('OWNER_REQUIRED', 403);
   const site = await env.DB.prepare('SELECT id,origin,config_json,version FROM vane_sites WHERE id=?').bind(siteId).first<ImportSite>();
   if (!site) throw new MoveinError('SITE_NOT_FOUND', 404);
+  site.label_key = `vane-withheld-label-v1\0${env.SESSION_SECRET}\0${site.id}`;
   let policy: SitePolicy;
   try { policy = JSON.parse(site.config_json); } catch { throw new MoveinError('SITE_POLICY_INVALID'); }
   if (!policy || !Array.isArray(policy.paths) || !policy.goals || Array.isArray(policy.goals) || typeof policy.goals !== 'object') throw new MoveinError('SITE_POLICY_INVALID');

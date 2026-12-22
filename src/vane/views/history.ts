@@ -7,6 +7,9 @@ import type { AggregateRecord } from '../movein/aggregate-types'
 import { cutoverField, count, escape, field, hidden, operation, panel } from './html'
 import type { ViewData } from './types'
 import { storePanel } from './store'
+import { clock } from '../clock'
+import { importRetentionNotice, retentionCutoff } from '../retention'
+import { localDay } from '../visitors'
 
 /** The route supplies these reviewed values with its sanitized importCarry. */
 export interface ImportPreview {
@@ -36,8 +39,11 @@ function preview(data: ViewData): string {
   const cutover=item.cutover?`<p data-import-cutover>Cut-over: ${escape(item.cutover)}. Only earlier imported dates appear in reports; any earlier date with live data uses live data alone. Source reports retain their own definitions and remain separate from native totals. Full imported history remains available for undo and installation archives.</p>${item.overlap?.length?`<p>Live data wins on: ${item.overlap.map(escape).join(', ')}.</p>`:''}`:''
   const fathom = item.aggregates?.some(row => row.provider === 'fathom')
     ? '<p>Fathom import keeps redacted page paths and referrer hostnames. It discards page origins, query strings, fragments, referrer URL details and legacy goal codes.</p>' : ''
+  const { config } = data.site, from = retentionCutoff(config, localDay(clock(), config.timeZone ?? 'UTC'))
+  const erased = from ? [...(item.aggregates ?? []).map(row => row.day), ...rows.map(row => row.date)].filter(day => day < from).length : 0
+  const retention = erased ? `<p data-import-retention>${escape(importRetentionNotice(config)!)} ${count(erased)} of these records are from before ${escape(from!)}.</p>` : ''
   const apply = data.actor.role === 'owner' && !errors.length && item.fingerprint && data.importCarry
-    ? `<form method="post" action="/app/action">${operation('import.apply', data.site.id)}${hidden('document', data.importCarry)}${hidden('fingerprint', item.fingerprint)}<p>Apply the reviewed document to this site. You can undo this import from its journal below.</p><button type="submit">Apply import</button></form>`
+    ? `<form method="post" action="/app/action">${operation('import.apply', data.site.id)}${hidden('document', data.importCarry)}${hidden('fingerprint', item.fingerprint)}${retention}<p>Apply the reviewed document to this site. You can undo this import from its journal below.</p><button type="submit">Apply import</button></form>`
     : '<p class="vane-help">Only the owner can apply a validated import.</p>'
   return panel('Review import', details + held + cutover + preference + fathom + apply)+importedReportsPanel(item.aggregates??[])
 }
@@ -45,7 +51,7 @@ function preview(data: ViewData): string {
 function journals(data: ViewData): string {
   const items = data.imports ?? []
   if (!items.length) return panel('Import journal', '<p class="vane-empty">No imports recorded for this site.</p>')
-  return panel('Import journal', `<div class="vane-table-scroll" role="region" aria-label="Import journal" tabindex="0"><table><caption class="vane-sr-only">Imports for this site</caption><thead><tr><th scope="col">Import</th><th scope="col">State</th><th scope="col" class="vane-number">Records</th><th scope="col">Journal</th><th scope="col">Action</th></tr></thead><tbody>${items.map(job => `<tr><th scope="row">${escape(job.id)}</th><td>${escape(job.state)}</td><td class="vane-number">${count(job.count)}</td><td><a href="/api/vane/import-journal?siteId=${encodeURIComponent(data.site.id)}&amp;jobId=${encodeURIComponent(job.id)}" download>Download journal<span class="vane-sr-only"> ${escape(job.id)}</span></a></td><td>${data.actor.role === 'owner' && ['applied', 'completed', 'complete', 'undoing'].includes(job.state) ? `<form method="post" action="/app/action">${operation('import.undo', data.site.id)}${hidden('jobId', job.id)}<button class="vane-secondary" type="submit">${job.state==='undoing'?'Continue undo':'Undo import'}<span class="vane-sr-only"> ${escape(job.id)}</span></button></form>` : '—'}</td></tr>`).join('')}</tbody></table></div>`)
+  return panel('Import journal', `<div class="vane-table-scroll" role="region" aria-label="Import journal" tabindex="0"><table><caption class="vane-sr-only">Imports for this site</caption><thead><tr><th scope="col">Import</th><th scope="col">State</th><th scope="col" class="vane-number">Records</th><th scope="col">Journal</th><th scope="col">Action</th></tr></thead><tbody>${items.map(job => `<tr><th scope="row">${escape(job.id)}</th><td>${escape(job.state)}</td><td class="vane-number">${count(job.count)}</td><td><a href="/api/vane/import-journal?siteId=${encodeURIComponent(data.site.id)}&amp;jobId=${encodeURIComponent(job.id)}" download>Download journal<span class="vane-sr-only"> ${escape(job.id)}</span></a></td><td>${data.actor.role === 'owner' && ['applied', 'completed', 'complete', 'queued', 'applying', 'failed', 'undoing', 'rolling_back'].includes(job.state) ? `<form method="post" action="/app/action">${operation('import.undo', data.site.id)}${hidden('jobId', job.id)}<button class="vane-secondary" type="submit">${['undoing','rolling_back'].includes(job.state)?'Continue undo':'Undo import'}<span class="vane-sr-only"> ${escape(job.id)}</span></button></form>` : '—'}</td></tr>`).join('')}</tbody></table></div>`)
 }
 
 function exportPanel(): string {

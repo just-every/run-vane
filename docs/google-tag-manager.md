@@ -35,7 +35,9 @@ window.dataLayer.push({
 
 Choose up to 30 properties with names of 1–40 lowercase letters, digits, hyphens or underscores. Map short, non-personal strings or finite numbers. Skip fields such as email addresses, phone numbers and customer identifiers.
 
-A template imported before these revenue fields existed keeps working and sends no revenue. Download the template again and import it over the old one in the Template Editor to get them.
+Send the amount as a plain number with a point for decimals, such as `42` or `"1234.50"`, and an [ISO 4217](https://www.iso.org/iso-4217-currency-codes.html) code such as `EUR`. For `"1,234.50"`, `"42,00"`, `"€42"` or a code such as `RMB`, Vane counts the event without its revenue.
+
+A template imported before these revenue fields existed keeps working and sends no revenue. To get them, download the template again and import it over the old one in the Template Editor. The import also resets **Permissions → Injects scripts** to `https://analytics.example.com/vane.js*`, and with that address no Vane tag runs. Put your own Vane origin back before you save, then check in **Preview** that the tags fire before you publish.
 
 Vane counts every event your page pushes. Google Analytics leaves out a second purchase with the same transaction ID from the same person, so push `purchase` once per order and not again when the thank-you page is reloaded.
 

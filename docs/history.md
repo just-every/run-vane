@@ -151,7 +151,7 @@ A GA4 CSV with a date in every row works as it was exported from Explore or a Re
 }
 ```
 
-`columns` is only for headings Vane does not know. Name the Data API field, or `skip`. Exact duplicate rows, repeated headings and totals rows are left out and counted. Labels that look personal are kept as `(withheld 1)`. A file whose figures differ from days already held is refused until you undo the earlier import. After an undo the same file can be reviewed and applied again.
+`columns` is only for headings Vane does not know. Name the Data API field, or `skip`. Exact duplicate rows, repeated headings and totals rows are left out and counted. Labels that look personal are kept as `(withheld 1)`. If skipping a column leaves several rows with the same date and labels, the file is refused, so export it without that column. A file whose figures differ from days already held is refused until you undo the earlier import. After an undo the same file can be reviewed and applied again.
 
 For GA4, wrap complete [Data API `runReport` responses](https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport) and optional [Admin API key events](https://developers.google.com/analytics/devguides/config/admin/v1/rest/v1beta/properties.keyEvents/list) in JSON:
 

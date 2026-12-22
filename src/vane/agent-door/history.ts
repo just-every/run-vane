@@ -2,12 +2,13 @@ import { ToolRefusal, type ToolContext, type ToolDefinition } from '../../module
 import { apply, audit, auditStatement, undo } from '../audit'
 import { digest, insist, rows, VaneError, type Actor, type Env, type Site } from '../core'
 import { preview, MoveinError, type MoveinActor } from '../movein/index'
-import { heldImports, heldReports, readImported, type Bucket } from '../movein/history-read'
+import { heldRows } from '../movein/batches'
+import { heldImports, heldReports, missingRows, readImported, type Bucket } from '../movein/history-read'
 import { refuseOtherDetails } from '../movein/overlap'
 import { PROVIDERS, daysBetween, periodTotals } from '../movein/imported-totals'
 import { resume } from '../movein/resume'
 import { clock } from '../clock'
-import { retentionCutoff, retentionPhrase } from '../retention'
+import { importRetentionNotice, retentionCutoff, retentionPhrase } from '../retention'
 import { localDay } from '../visitors'
 import { sideBySide } from '../movein/side-by-side'
 import { businessFence, type Recheck } from './business-fence'
@@ -30,14 +31,17 @@ const RESERVE = 150, ROWS_PER_CALL = 85
 const next: Record<string, string> = {
   GA4_CSV_NEEDS_PROPERTY: 'Send ga4 with property, time_zone and currency beside document. Ask the owner for GA4 Admin > Property details if you do not have them.',
   REVIEW_FINGERPRINT_MISMATCH: 'The file, the cut-over or the site settings differ from the preview, or this import was undone since. Preview again and check the counts before applying.',
-  IMPORT_POLICY_CHANGED_REVIEW_REQUIRED: 'Site settings changed while this import was running. Preview the same file again and apply it with its new fingerprint. Rows already held are kept and never counted twice.',
+  IMPORT_POLICY_CHANGED_REVIEW_REQUIRED: 'Site settings changed while this import was running. Preview the same file again and apply it with its new fingerprint. Rows already held are kept and never counted twice. To take back what the stopped import saved, undo it by its job_id.',
   IMPORT_CHANGED_ROWS_REQUIRE_UNDO: 'Compare the two exports. Google revises its last two days, so a later export is usually the better one.',
   CUTOVER_CHANGE_REQUIRES_UNDO: 'vane.history.read lists each import with its days and cutover.',
-  UNDO_REQUIRES_COMPLETED_IMPORT: 'Finish the import with vane.history.apply and its job_id, then undo it.',
+  IMPORT_ALREADY_REVERSING: 'This import is being undone. Finish that with vane.history.undo and its job_id, then preview the file again.',
+  IMPORT_SOURCE_ERASED: 'The erased rows can only be read in the old product.',
+  IMPORT_LABELS_CHANGED: 'Leave those days out, or undo the import that holds them and preview this file again.',
+  IMPORT_FILE_TOO_LARGE: 'Split the file by date, keep its heading in each part, and preview and apply the parts one after another with the same details and cutover.',
   IMPORT_JOB_NOT_FOUND: 'Take job_id from vane.history.read.',
   OWNER_APPROVAL_REQUIRED: 'Another owner reviewed this import. Preview the file and apply it for the current owner.',
 }
-const known = new Set(['UNDO_REQUIRES_COMPLETED_IMPORT', 'IMPORT_JOB_NOT_FOUND', 'IMPORT_ALREADY_REVERSING', 'NATIVE_EDIT_CONFLICT', 'SOURCE_ID_CONTENT_CONFLICT', 'IMPORT_SUPERSEDED', 'REVERSAL_MODE_CONFLICT'])
+const known = new Set(['IMPORT_JOB_NOT_FOUND', 'IMPORT_ALREADY_REVERSING', 'NATIVE_EDIT_CONFLICT', 'SOURCE_ID_CONTENT_CONFLICT', 'IMPORT_SUPERSEDED', 'REVERSAL_MODE_CONFLICT'])
 
 /** Import refusals carry fixed text, row numbers and headings, never a value from the file. */
 async function explained<T>(call: () => Promise<T>): Promise<T> {
@@ -59,10 +63,17 @@ const documentOf = (args: Args) => {
 async function reviewed(env: Env, actor: MoveinActor, siteId: string, args: Args) {
   const result = await preview(env, actor, { siteId, document: documentOf(args), cutover: args.cutover })
   await refuseOtherDetails(env, siteId, result.aggregates)
-  const ids = [...result.aggregates.map(r => r.id), ...result.normalized.map(r => r.id)]
-  const [{ held }] = await rows<{ held: number }>(env, `SELECT (SELECT COUNT(*) FROM json_each(?2) w CROSS JOIN vane_import_reports r ON r.id=w.value AND r.site_id=?1)
-    +(SELECT COUNT(*) FROM json_each(?2) w CROSS JOIN vane_import_events e ON e.id=w.value AND e.site_id=?1) AS held`, siteId, JSON.stringify(ids)) as [{ held: number }]
-  return { result, total: ids.length, held: Number(held) }
+  const { days, calls } = await heldRows(env, siteId, result.aggregates.map(r => r.id), result.fingerprint), total = result.aggregates.length + result.normalized.length
+  const [{ events }] = await rows<{ events: number }>(env, 'SELECT COUNT(*) AS events FROM json_each(?2) w CROSS JOIN vane_import_events e ON e.id=w.value AND e.site_id=?1', siteId, JSON.stringify(result.normalized.map(r => r.id))) as [{ events: number }]
+  return { result, total, held: [...days.values()].reduce((n, rows) => n + rows, Number(events)), repeat: { days, calls } }
+}
+
+/** Every row another import holds is checked against that whole import, which is slow. The file is the caller's, so say what to leave out. */
+function repeated({ result, total, held, repeat: { days, calls } }: Awaited<ReturnType<typeof reviewed>>) {
+  if (held === total || calls < 2) return {}
+  const fresh = [...new Set(result.aggregates.map(r => r.day))].filter(day => !days.has(day)).sort(), whole = fresh.length && result.aggregates.filter(r => days.has(r.day)).length === held
+  return { held_rows: { calls_to_check: calls, next: whole ? `Send only the ${fresh.length} days from ${fresh[0]} to ${fresh.at(-1)} that the site does not hold yet, with the same heading, details and cutover, and preview that. The import then needs none of these calls.`
+    : 'Leave out the rows the site already holds, such as the days before the first new one, with the same heading, details and cutover, and preview that. The import then needs fewer calls.' } }
 }
 
 /** Retention erases imported days like collected ones, so history older than the site keeps would be lost again. */
@@ -72,7 +83,8 @@ function keeping(value: Site, days: string[]) {
     next: 'Ask the owner to choose a longer retention in the site\'s Settings (as long as this installation exists keeps all of it) before importing. Retention erases these rows when it next runs.' } } : {}
 }
 
-function describe(value: Site, { result, total, held }: Awaited<ReturnType<typeof reviewed>>) {
+function describe(value: Site, review: Awaited<ReturnType<typeof reviewed>>) {
+  const { result, total, held, repeat } = review
   const names = [...new Set(result.aggregates.map(r => r.report))], overlap = result.overlap
   const provider = result.aggregates[0]?.provider
   return {
@@ -87,7 +99,7 @@ function describe(value: Site, { result, total, held }: Awaited<ReturnType<typeo
     ...(overlap.length ? { days_vane_also_collected: { count: overlap.length, first: overlap[0], last: overlap.at(-1), detail: 'Reports show Vane alone on these days. The imported rows stay for vane.history.read side_by_side.' } } : {}),
     ...keeping(value, [...result.aggregates.map(r => r.day), ...result.normalized.map(r => r.day)]),
     ...(held === total ? { next: 'Every row is already held. There is nothing to apply.' }
-      : { apply_calls: Math.max(1, Math.ceil((total - held) / ROWS_PER_CALL)), next: 'Check reports[].totals against the same period in the old product, then send the same document, details and fingerprint to vane.history.apply. Imports before goals: a settings change stops an unfinished import.'
+      : { ...repeated(review), apply_calls: Math.max(1, Math.ceil((total - held) / ROWS_PER_CALL) + repeat.calls), next: 'Check reports[].totals against the same period in the old product, then send the same document, details and fingerprint to vane.history.apply. Imports before goals: a settings change stops an unfinished import.'
         + (total > 1500 ? ' Each call reads the whole file again, so files of about 1,000 rows (a year of daily rows, a quarter of a breakdown) finish sooner in the same number of calls.' : '') }),
   }
 }
@@ -115,8 +127,9 @@ export function historyTools(env: Env, recheck: Recheck, native: <T>(fn: () => P
   const requested = (ctx: ToolContext, action: string, siteId: string) => agentWrite(ctx)(auditStatement(env, ctx.person.id, action, siteId, `asked for by agent ${ctx.agent.id}`), [])
   const started = async (args: Args, ctx: ToolContext, state: string) => (await rows(env, `SELECT 1 FROM vane_import_approvals a JOIN ik_jobs j ON j.id=a.job_id
     WHERE a.job_id=? AND a.site_id=? AND a.owner_id=? AND j.state=?`, String(args.job_id ?? ''), String(args.site_id), ctx.person.id, state)).length > 0
-  const job = (result: { job: { id: string; state: string; checkpoint: number; total: number }; complete: boolean; fingerprint?: string }) =>
-    ({ job_id: result.job.id, state: result.job.state, rows_done: result.job.checkpoint, rows_total: result.job.total, complete: result.complete })
+  const undoing = async (args: Args, ctx: ToolContext) => await started(args, ctx, 'undoing') || await started(args, ctx, 'rolling_back')
+  const job = async (siteId: string, result: { job: { id: string; state: string; checkpoint: number; total: number }; complete: boolean }) =>
+    ({ job_id: result.job.id, state: result.job.state, rows_done: result.job.checkpoint, rows_total: result.job.total, complete: result.complete, ...(result.complete ? await missingRows(env, siteId, result.job.id) : {}) })
 
   return [{
     ...base, name: READ, title: 'Read imported history', readOnly: true, classes: ['standard'],
@@ -142,10 +155,14 @@ export function historyTools(env: Env, recheck: Recheck, native: <T>(fn: () => P
     run: (args, ctx) => read(args, ctx, async ({ actor, value }) => describe(value, await reviewed(env, actor, value.id, args))),
   }, {
     ...base, name: APPLY, title: 'Import reviewed history', readOnly: false, classes: ['standard', 'live'],
-    description: 'With vane:read and vane:history for an owner. Start with the same document, ga4 and cutover you previewed plus its fingerprint. One call saves about 100 rows. While complete is false, call again with only site_id, job_id and fingerprint and a new idempotency_key. The start follows live policy; continuing an import the owner\'s policy already admitted is everyday work. Rows already held are never added twice. Imported rows stay marked as the old product\'s. Undo with vane.history.undo.',
+    description: 'With vane:read and vane:history for an owner. Start with the same document, ga4 and cutover you previewed plus its fingerprint. If the preview has retention, first tell the owner how many rows it would erase and let them choose. One call saves about 100 rows. While complete is false, call again with only site_id, job_id and fingerprint and a new idempotency_key. The start follows live policy; continuing an import that was already started, by you or by the owner in Vane, is everyday work. Rows already held are never added twice. Imported rows stay marked as the old product\'s. Undo with vane.history.undo.',
     inputSchema: object({ site_id: id, fingerprint, job_id: id, ...source, document: source.document }, ['site_id', 'fingerprint']),
     target,
-    summary: args => privateSelection(APPLY, args),
+    // A held start tells whoever decides what the site's retention would do to it.
+    summary: (args, ctx) => native(async () => {
+      const selection = await privateSelection(APPLY, args), notice = importRetentionNotice((await owner(args, ctx)).value.config)
+      return notice ? { items: [...selection.items, notice] } : selection
+    }),
     classify: (args, ctx, completed) => native(async () => {
       await owner(args, ctx)
       return completed ? [...completed] : [await started(args, ctx, 'applying') ? { class: 'standard', facts: { measure: 1 } } : { class: 'live', facts: { measure: 1, service: 'Vane imported history' } }]
@@ -156,28 +173,28 @@ export function historyTools(env: Env, recheck: Recheck, native: <T>(fn: () => P
         if (args.document !== undefined) throw new MoveinError('AMBIGUOUS_IMPORT_RESUME', 400, 'Send job_id to continue, or document to start. Not both.')
         const result = await resume(env, actor, { siteId, jobId: String(args.job_id), fingerprint: mark })
         if (result.complete) await audit(env, actor.id, 'import.apply', siteId, `job ${result.job.id}, complete`)
-        return job(result)
+        return job(siteId, result)
       }
       if (args.document === undefined) throw new MoveinError('DOCUMENT_REQUIRED', 400, 'Send the previewed document, or job_id to continue.')
       const found = await reviewed(env, actor, siteId, args)
       if (found.held === found.total) return { complete: true, rows_done: 0, rows_already_held: found.held, detail: 'Every row was already held. Nothing changed.' }
       if (found.result.fingerprint !== mark) throw new MoveinError('REVIEW_FINGERPRINT_MISMATCH', 409)
       await requested(ctx, 'import.apply', siteId)
-      return job(await apply(env, actor, { siteId, document: documentOf(args), cutover: args.cutover, fingerprint: mark }))
+      return job(siteId, await apply(env, actor, { siteId, document: documentOf(args), cutover: args.cutover, fingerprint: mark }))
     }),
   }, {
     ...base, name: UNDO, title: 'Undo one import', readOnly: false, classes: ['standard', 'live', 'destructive'],
-    description: 'With vane:read and vane:history for an owner, remove what one finished import added, by job_id from vane.history.read. Figures Vane collected itself are untouched. While complete is false, call again with a new idempotency_key. The journal stays, and the same file can be previewed and imported again. Needs live and destructive policy.',
+    description: 'With vane:read and vane:history for an owner, remove what one import added, finished or not, by job_id from vane.history.read. Days an overlapping import also brought go too: preview that file again to bring them back. Figures Vane collected itself are untouched. While complete is false, call again with a new idempotency_key. The journal stays, and the same file can be previewed and imported again. Needs live and destructive policy.',
     inputSchema: object({ site_id: id, job_id: id }),
     target,
     summary: args => privateSelection(UNDO, args),
     classify: (args, ctx, completed) => native(async () => {
       await owner(args, ctx)
-      return completed ? [...completed] : await started(args, ctx, 'undoing') ? [{ class: 'standard', facts: { measure: 1 } }]
+      return completed ? [...completed] : await undoing(args, ctx) ? [{ class: 'standard', facts: { measure: 1 } }]
         : [{ class: 'live', facts: { measure: 1, service: 'Vane imported history' } }, { class: 'destructive', facts: { measure: 1 } }]
     }),
     run: (args, ctx) => write(args, ctx, async (actor, siteId) => {
-      if (!await started(args, ctx, 'undoing')) await requested(ctx, 'import.undo', siteId)
+      if (!await undoing(args, ctx)) await requested(ctx, 'import.undo', siteId)
       const { job: current, complete } = await undo(env, actor, { siteId, jobId: String(args.job_id) })
       return { job_id: current.id, state: current.state, complete }
     }),
