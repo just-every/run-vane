@@ -1,7 +1,8 @@
 import { MIN_VISITORS, collectionSettings, matchedInterval } from './agent/results'
 import { clock } from './clock'
 import { insist, site, type Env } from './core'
-import { goalHistory, goalOutcome } from './goal-outcome'
+import { goalHistory, goalOutcome, goalZone } from './goal-outcome'
+import { localMidnight } from './periods'
 import { localDay } from './visitors'
 
 const DAY = 86400000
@@ -12,25 +13,25 @@ const harmless = ['collection_started', 'rule_started', 'sampled', 'consent_requ
 
 type Received = { measured: number, compared: number }
 
-/** Whole UTC weeks on either side of the instant a change went live. The UTC day holding that instant saw both
- * versions, so neither window includes it. */
-function aroundChange(args: Record<string, unknown>) {
+/** Whole weeks on either side of the instant a change went live. The day holding that instant saw both versions, so
+ * neither window includes it. */
+function aroundChange(args: Record<string, unknown>, zone: string) {
   const { changed_at, weeks = 1 } = args
   const at = typeof changed_at === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(changed_at) ? Date.parse(changed_at) : NaN
   const real = Number.isFinite(at) && new Date(String(changed_at).slice(0, 10)).toISOString().startsWith(String(changed_at).slice(0, 10))
   insist(real && at <= clock(), 'changed_at', 'Send the past instant the change went live, with its UTC offset.')
-  const span = Number(weeks) * 7 * DAY, before = Math.floor(at / DAY) * DAY, after = Math.ceil(at / DAY) * DAY
-  const date = (ms: number) => new Date(ms).toISOString().slice(0, 10)
-  return { at, from: date(after), to: date(after + span), compare_from: date(before - span), compare_to: date(before) }
+  const span = Number(weeks) * 7 * DAY, before = localDay(at, zone), after = localMidnight(before, zone) === at ? before : shift(before, DAY)
+  return { at, from: after, to: shift(after, span), compare_from: shift(before, -span), compare_to: before }
 }
 
-/** One goal over two UTC windows, with the uncertainty of the difference in converting visits per visit. The verdict
+/** One goal over two windows, with the uncertainty of the difference in converting visits per visit. The verdict
  * is withheld when the counts are few or something besides visitors' behaviour differs between the windows. */
 export async function goalComparison(env: Env, args: Parameters<typeof goalOutcome>[1] & Record<string, unknown>) {
   insist(args.unit === undefined || args.unit === 'visits', 'unit', 'A goal comparison counts converting visits.')
   const received = args.received as Received | undefined
   insist(!received || !(Array.isArray(args.filters) && args.filters.length), 'received', 'Received counts cover the whole site. Omit filters.')
-  const change = args.compare === 'change' ? aroundChange(args) : null
+  const value = await site(env, args.site_id), zone = goalZone(value, args.dates), instant = (day: unknown) => localMidnight(String(day), zone)
+  const change = args.compare === 'change' ? aroundChange(args, zone) : null
   if (change) args = { ...args, ...change }
   const read = (from: unknown, to: unknown) => goalOutcome(env, { ...args, from, to, unit: 'visits' })
   const current = await read(args.from, args.to)
@@ -44,15 +45,14 @@ export async function goalComparison(env: Env, args: Parameters<typeof goalOutco
   if (Date.parse(String(to)) - Date.parse(String(from)) !== span || (span % (7 * DAY) && (Date.parse(String(args.from)) - Date.parse(String(from))) % (7 * DAY)))
     reasons.push('weekdays_differ')
   // An approval applies until the next one, so include the settings already in force when the baseline began.
-  const value = await site(env, args.site_id), zone = value.config.timeZone ?? 'UTC'
-  const history = await goalHistory(env, value)
-  const applied = history.filter((p, i) => p.approved_at < Date.parse(String(args.to)) && (history[i + 1]?.approved_at ?? Infinity) > Date.parse(String(from)))
+  const siteZone = value.config.timeZone ?? 'UTC', history = await goalHistory(env, value)
+  const applied = history.filter((p, i) => p.approved_at < instant(args.to) && (history[i + 1]?.approved_at ?? Infinity) > instant(from))
   if (new Set(applied.map(p => collectionSettings(p.config))).size > 1) reasons.push('collection_settings_changed')
   let difference: number | null = null, interval: [number, number] | null = null
   if (counted) {
     if (JSON.stringify(current.definition.rule) !== JSON.stringify(previous.definition.rule)) reasons.push('rule_changed')
-    // A baseline zero from before the goal ever worked would turn new tracking into growth.
-    if (!previous.numerator && current.coverage.first_recorded_day && current.coverage.first_recorded_day >= String(to)) reasons.push('goal_recorded_later')
+    // A baseline zero from before the goal ever worked would turn new tracking into growth. That day is the site's own.
+    if (!previous.numerator && current.coverage.first_recorded_day && current.coverage.first_recorded_day >= localDay(instant(to), siteZone)) reasons.push('goal_recorded_later')
     if (previous.denominator < MIN_VISITORS || current.denominator < MIN_VISITORS) reasons.push('too_few_visits')
     if (previous.rate !== null && current.rate !== null) {
       difference = round(current.numerator / current.denominator - previous.numerator / previous.denominator)
@@ -63,12 +63,12 @@ export async function goalComparison(env: Env, args: Parameters<typeof goalOutco
   }
   const judge = (reasons: string[], interval: [number, number] | null) => reasons.length || !interval ? 'inconclusive'
     : interval[0] > 0 ? 'higher' : interval[1] < 0 ? 'lower' : 'no_detectable_difference'
-  // Vane counted visits for only part of such a window, while the received count covers all of it.
-  const partly = [previous, current].flatMap(answer => answer.reasons.map(r => r.code)).filter(code => code === 'collection_started' || code === 'rule_started')
+  // Vane counted only part of such a window, or only some of its visits, while the received count covers them all.
+  const partly = [previous, current].flatMap(answer => answer.reasons.map(r => r.code)).filter(code => harmless.includes(code))
   const outside = received && counted ? receivedComparison(received, previous.denominator, current.denominator, [...reasons, ...partly], judge) : undefined
   return { ...current, comparison: { verdict: judge(reasons, interval), reasons: [...new Set(reasons)], difference, interval_95: interval, minimum_visits: MIN_VISITORS, previous,
-    ...(change ? { change: { at: new Date(change.at).toISOString(), site_day: localDay(change.at, zone), site_time_zone: zone,
-      judgeable_from: change.to + 'T00:00:00.000Z', left_out: 'The UTC day holding the change, unless it fell exactly on midnight. It saw both versions.' } } : {}),
+    ...(change ? { change: { at: new Date(change.at).toISOString(), site_day: localDay(change.at, siteZone), site_time_zone: siteZone,
+      judgeable_from: new Date(instant(change.to)).toISOString(), left_out: `The ${args.dates === 'site' ? 'site' : 'UTC'} day holding the change, unless it fell exactly on midnight. It saw both versions.` } } : {}),
     ...(received ? { received: outside ?? { ...received, verdict: 'inconclusive', reasons: ['no_visits_counted'], difference: null, interval_95: null } } : {}),
     meaning: 'Difference in converting visits per visit, measured minus compared window. Timing alone cannot establish what caused it.' } }
 }

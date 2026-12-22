@@ -143,6 +143,10 @@ test('a new site gives an agent no false zero, and a goal comparison says when i
   assert.deepEqual([accepted.verdict, accepted.received.verdict, accepted.received.difference], ['higher', 'no_detectable_difference', 0.05])
   assert.deepEqual((await midnight({ measured: 21, compared: 2 })).received.reasons, ['received_exceeds_visits'])
   assert.equal((await around('2026-02-30T00:00:00Z')).error, 'changed_at')
+  // Asking for the site's dates on a UTC site changes no figure. Only a goal can be read over UTC dates.
+  const own = await around('2026-03-10T00:00:00Z', { dates: 'site' })
+  assert.deepEqual([own.dates, own.numerator, own.denominator, own.comparison.change.judgeable_from], ['site', 15, 20, '2026-03-17T00:00:00.000Z'])
+  assert.equal((await query({ from: '2026-03-09', to: '2026-03-16', dates: 'utc' })).error, 'window')
   const early = await around('2026-03-24T05:00:00Z')
   assert.deepEqual([early.status, early.value, early.comparison.verdict, early.comparison.reasons.includes('window_open'), early.comparison.change.judgeable_from], ['no_source', null, 'inconclusive', true, '2026-04-01T00:00:00.000Z'])
   assert.equal((await around('2026-03-25T00:00:00Z')).error, 'changed_at')
@@ -178,8 +182,11 @@ test('a new site gives an agent no false zero, and a goal comparison says when i
   const proposed = await a.post('/api/vane/commands', { command: 'site.configure', input: { name: 'Fern Studio', origin: 'https://fern.example', consent: 'required', sampleRate: 100, retentionDays: 90, ...site, siteId: site_id } }, a.owner)
   assert.equal(proposed.status, 201, await proposed.clone().text())
   assert.equal((await a.form({ operation: 'proposal.approve', id: (await proposed.json()).id }, a.owner)).status, 303)
-  await a.clock(at('2026-03-24T12:00Z'))
+  await a.clock(at('2026-04-14T12:00Z'))
   assert.deepEqual(await verdict({}), ['inconclusive', ['collection_settings_changed']])
+  // Once only consenting visits are counted, they cannot carry a count of everything the website accepted.
+  const agreed = (await query({ ...launch, received: { measured: 12, compared: 3 } })).comparison
+  assert.deepEqual([agreed.verdict, agreed.received.verdict, agreed.received.reasons, agreed.received.difference], ['no_detectable_difference', 'inconclusive', ['consent_required'], 0])
 })
 
 test('a company agent separates entry campaigns, consented return steps and completed actions', async t => {

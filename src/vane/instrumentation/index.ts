@@ -10,7 +10,7 @@ import { localDate } from '../annotations'
 import { prepare } from '../commands'
 import { scan, scans } from '../cutover/scan'
 import { inspectPage, nativeScriptUrls } from './page'
-import { publicSearchPath, redactPath } from '../paths'
+import { publicAddress, redactPath } from '../paths'
 import { analyticsCellsSource } from '../analytics'
 export interface Problem {kind:'missing-script'|'duplicate-script'|'missing-selector'|'invalid-selector'|'silent-event'|'possible-duplicate'|'misnamed-event'|'missing-funnel-step'|'deploy-diff'|'silent-goal'|'silent-funnel-step'|'unreachable-page';page?:string;name?:string;detail:string;evidence:string;replacement?:string;target?:string}
 export interface InstrumentationReport {
@@ -31,16 +31,16 @@ export async function instrumentationHistory(env:Env,actor:Actor,siteId:string) 
  return {measurements,github:await githubSetting(env,actor,siteId),githubDrafts:await githubDrafts(env,actor,siteId),runs:runs.map(r=>JSON.parse(r.report_json) as InstrumentationReport),fixes:fixes.map(({draft_json,...f})=>({...f,draft:JSON.parse(draft_json)}))}
 }
 export interface TrackingFence { beforeFetch?:()=>Promise<void>; check(): Promise<D1PreparedStatement>; write: import('../core').NativeBatch }
-// Pages of the primary origin with at least five page loads in the 28 days before `to`, the busiest first. A redacted or
-// rewritten path is a label rather than an address, and a rarely opened one may be private, so neither is requested.
-async function countedPages(env:Env,value:Site,to:string,limit:number) {
- const labels=new Set((value.config.rewrites??[]).map(r=>r.to))
+// Pages of the primary origin with at least five page loads in the last 28 days, the busiest first. The crawl reads the
+// site as it is now, whatever window is asked about. A rarely opened page may be private, so it is not requested.
+async function countedPages(env:Env,value:Site,limit:number) {
+ const today=localDay(clock(),value.config.timeZone??'UTC')
  const found=await rows<{path:string;last:string}>(env,`SELECT path,MAX(day) AS last FROM ${analyticsCellsSource()}
-  WHERE site_id=? AND day>=date(?,'-28 days') AND day<? AND kind='pageview' AND (hostname IS NULL OR hostname=?)
-  GROUP BY path HAVING SUM(occurrence_count)>=5 ORDER BY SUM(occurrence_count) DESC,path`,value.id,to,to,new URL(value.origin).hostname)
- const pages=found.filter(p=>publicSearchPath(p.path)&&!labels.has(p.path))
+  WHERE site_id=? AND day>date(?,'-28 days') AND day<=? AND kind='pageview' AND (hostname IS NULL OR hostname=?)
+  GROUP BY path HAVING SUM(occurrence_count)>=5 ORDER BY SUM(occurrence_count) DESC,path`,value.id,today,today,new URL(value.origin).hostname)
+ const pages=found.filter(p=>publicAddress(value.config,p.path))
  // Leave at least half of the crawl to the sitemap, which can list a page that has never been counted.
- return {pages:pages.slice(0,Math.floor(limit/2)).map(p=>p.path),last:new Map(pages.map(p=>[p.path,p.last]))}
+ return {pages:pages.slice(0,Math.floor(limit/2)).map(p=>p.path),last:new Map(pages.map(p=>[p.path,p.last])),withheld:found.length-pages.length}
 }
 export async function investigateInstrumentation(env:Env,actor:Actor,p:any,door?:{capture:boolean; fence:TrackingFence}):Promise<InstrumentationReport> {
  const siteId=String(p.siteId??'')
@@ -52,7 +52,7 @@ export async function investigateInstrumentation(env:Env,actor:Actor,p:any,door?
  const history=crawl?(await scans(env,actor,value.id)).filter(s=>s.state==='complete'):[]
  const prior=history.map(s=>new Map(s.pages.filter(p=>p.native&&new URL(p.url).origin===value.origin).map(p=>[path(p.url),p.native])))
  const scriptUrls=crawl?await nativeScriptUrls(env,value):[]
- const counted=crawl?await countedPages(env,value,to,Number(p.pageLimit??50)):{pages:[],last:new Map<string,string>()}
+ const counted=crawl?await countedPages(env,value,Number(p.pageLimit??50)):{pages:[],last:new Map<string,string>(),withheld:0}
  const current=crawl?await scan(env,actor,{siteId:value.id,pageLimit:p.pageLimit??50,pages:counted.pages},html=>inspectPage(html,value,scriptUrls),!!door,door?.fence.beforeFetch)
   :{id:'',pages:[],state:'uninspected',refused:0,at:clock(),page_limit:0,fetched:0}
  let github:GitHubObservation|null=null,githubUnavailable=false
@@ -98,7 +98,7 @@ export async function investigateInstrumentation(env:Env,actor:Actor,p:any,door?
  const changes=problems.flatMap(p=>p.kind==='missing-script'?[{page:p.page!,before:'No matching native script',after:`<script defer src="${new URL('/vane.js',env.AUTH_ORIGIN).href}" data-site="${value.id}"></script>`}]:p.kind==='missing-selector'&&p.replacement?[{page:p.page!,before:`${p.name}: ${p.target}`,after:`${p.name}: ${p.target}, ${p.replacement}`}]:[])
  const manual=problems.filter(p=>['unreachable-page','missing-funnel-step','silent-goal','silent-funnel-step','misnamed-event','possible-duplicate'].includes(p.kind)).map(p=>p.kind==='unreachable-page'||p.kind==='missing-funnel-step'?`Restore ${p.page??p.name} in the existing source workflow, or prepare a person-reviewed definition change; no redirect or definition is applied automatically.`:`Investigate ${p.name??p.kind} against the shown payload/denominator evidence, reproduce the intended action and preserve the approved event spelling and fields. Repeated interactions and silence are not faults by themselves.`)
  const inspected=new Set(current.pages.map(p=>path(p.url))),missed=[...counted.last.keys()].filter(p=>!inspected.has(p))
- const unknown=[...(!crawl?['Native arrivals only. A fresh public crawl requires site administrator access.']:current.state!=='complete'?['The crawl failed; no clean-site conclusion is possible.']:[]),...(current.refused?[`${current.refused} sitemap/page requests were refused, unavailable or exceeded the selected limit; those pages are unverified.`]:[]),...(missed.length?[`${missed.length} page(s) that Vane counted in the last 28 days were not inspected, busiest first: ${missed.slice(0,10).join(', ')}.`]:[]),'Static HTML cannot prove consent, script execution, blockers or a real user action.',...(door?['Source providers are outside this diagnostic.']:githubUnavailable?['The connected GitHub source could not be read; no source diff or source-head assumption is made.']:!github?['GitHub source diffs and PR submission are not connected; the PR remains a local review draft.']:['GitHub source changes are read at the shown full SHA; they do not establish deployment. Opening a draft PR requires a separate explicit owner action after approving the fix.']),'Pane deploy diffs and hand-off are unavailable until INSTALL-004 and AGENT-003 ship.','Server-confirmed outcomes from Stripe, Shopify and CRM are unavailable until CONV-008 is connected.','GTM and Pane fix hand-off are unavailable until INSTALL-005 and AGENT-003 ship.']
+ const unknown=[...(!crawl?['Native arrivals only. A fresh public crawl requires site administrator access.']:current.state!=='complete'?['The crawl failed; no clean-site conclusion is possible.']:[]),...(current.refused?[`${current.refused} sitemap/page requests were refused, unavailable or exceeded the selected limit; those pages are unverified.`]:[]),...(missed.length?[`${missed.length} page(s) that Vane counted in the last 28 days were not inspected, busiest first: ${missed.slice(0,10).join(', ')}.`]:[]),...(counted.withheld?[`${counted.withheld} more counted path(s) are redacted, rewritten, excluded or may hold a private code, so they were not requested.`]:[]),'Static HTML cannot prove consent, script execution, blockers or a real user action.',...(door?['Source providers are outside this diagnostic.']:githubUnavailable?['The connected GitHub source could not be read; no source diff or source-head assumption is made.']:!github?['GitHub source diffs and PR submission are not connected; the PR remains a local review draft.']:['GitHub source changes are read at the shown full SHA; they do not establish deployment. Opening a draft PR requires a separate explicit owner action after approving the fix.']),'Pane deploy diffs and hand-off are unavailable until INSTALL-004 and AGENT-003 ship.','Server-confirmed outcomes from Stripe, Shopify and CRM are unavailable until CONV-008 is connected.','GTM and Pane fix hand-off are unavailable until INSTALL-005 and AGENT-003 ship.']
  const result:InstrumentationReport={id:uid(),siteId:value.id,at:clock(),...(github?{github}:{}),scanId:current.id,siteVersion:value.version,inspectedPages:current.pages.filter(p=>p.native).length,from,to,comparedFrom:report.previousFrom,comparedTo:report.previousTo,runningComparison:report.running!==null,goals,funnels,pageviews:{count:report.pageviews,previous:report.previousPageviews},problems,unknown,draft:{title:'Repair analytics instrumentation',state:'draft-only',changes,manual,body:`Review these structural observations against the deployed source. Preserve consent, event names, properties and the collection field set. ${changes.length} suggested changes; no repository or website has been edited.`}}
  if(door&&!door.capture)return result
  const capture:D1PreparedStatement[]=[]
@@ -147,7 +147,7 @@ export async function verifyInstrumentationFix(env:Env,actor:Actor,p:any,door?:T
  if(door)insist((fix.verified_at!==null)===door.readExisting,'stale','The verification changed. Check the repair again.',409)
  if(fix.verified_at!==null)return {state:'verified',at:fix.verified_at}
  const stamp=await agentHistoryStamp(env,value.id)
- const draft=JSON.parse(fix.draft_json),scriptUrls=await nativeScriptUrls(env,value),current=await scan(env,actor,{siteId:value.id,pageLimit:500,pages:(draft.changes as {page:string}[]).map(c=>c.page)},html=>inspectPage(html,value,scriptUrls),!!door),missing:string[]=[]
+ const draft=JSON.parse(fix.draft_json),scriptUrls=await nativeScriptUrls(env,value),current=await scan(env,actor,{siteId:value.id,pageLimit:500,pages:(draft.changes as {page:string}[]).map(c=>c.page).filter(page=>publicAddress(value.config,page))},html=>inspectPage(html,value,scriptUrls),!!door),missing:string[]=[]
  const deploy=(await rows<{at:number}>(env,"SELECT at FROM vane_annotations WHERE site_id=? AND kind IN ('deploy','release') AND at>? AND at>=? ORDER BY at DESC LIMIT 1",value.id,fix.created_at,proposal.approved_at))[0],deployed=Boolean(deploy),after=Math.max(fix.created_at,Number(proposal.approved_at),deploy?.at??0)
  if(!deployed&&!draft.selectorRepair)missing.push('A deploy or release annotation received after this fix was prepared is required.')
  for(const change of draft.changes as {page:string}[]) {

@@ -31,6 +31,9 @@ test('a growth agent runs one working week', async t => {
     const sources = await stats({ ...range, dimension: 'source' }), pages = await stats({ ...range, dimension: 'page' })
     const signups = await stats({ ...range, dimension: 'source', filters: ['goal:is:signup'] })
     const tracking = await call('vane.tracking.diagnose', { from, to: today })
+    // The goal's own read over the same site dates is the same visits, with its rule and coverage.
+    const goal = await stats({ goal: 'signup', from, to: today, dates: 'site' })
+    assert.deepEqual([goal.numerator, goal.denominator, goal.dates, goal.window.time_zone], [signups.results.visits, sources.results.visits, 'site', company.timeZone])
     for (const answer of [sources, pages, signups]) assert.equal(answer.status, 'recorded', JSON.stringify(answer))
     return { visits: sources.results.visits, sources: table(sources), pages: table(pages), signups: signups.results.visits,
       by: table(signups), broken: tracking.problems.filter(p => p.kind === 'missing-script'), tracking }
@@ -63,6 +66,12 @@ test('a growth agent runs one working week', async t => {
   assert.ok(form.comparison.difference > 0, JSON.stringify(form.comparison))
   assert.equal(form.numerator, all.numerator)
   assert.equal(form.comparison.verdict, 'no_detectable_difference')
+
+  // The same question asked with the instant the form changed. Its first whole week has not ended by Friday.
+  const live = { goal: 'signup', compare: 'change', changed_at: company.formChanged + ':00-04:00', dates: 'site', filters: ['page:is:/signup'] }
+  const early = (await stats(live)).comparison
+  assert.deepEqual([early.verdict, early.reasons, early.change.site_day, early.change.judgeable_from], ['inconclusive', ['window_open'], '2026-10-05', '2026-10-13T04:00:00.000Z'])
+  assert.deepEqual([early.previous.window.from_day, early.previous.window.to_day], ['2026-09-28', '2026-10-05'])
 
   // What brought sign-ups, on site dates.
   const range = { ...change, metrics: ['visits'] }

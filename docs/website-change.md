@@ -40,21 +40,31 @@ from the UTC day. To [mark the chart](launch-notes.md), use the local day.
 ```js
 const outcome = await call("vane.stats.query", { site_id, goal: "inquiry",
   compare: "change", changed_at: "2026-03-12T05:10:00Z",
-  filters: ["entry:is:/services"] })
+  filters: ["page:is:/services"] })
 const { verdict, reasons, change, previous } = outcome.comparison
 ```
+
+`page:is` keeps the visits that loaded the changed page, wherever they began, so
+readers who never saw it cannot move the rate. Omit it for a site-wide change.
 
 Vane compares the last whole UTC week before the change with the first whole
 week after it: March 5 to 12 against March 13 to 20, both ends excluded. It
 leaves out March 12, which saw both versions. `change.judgeable_from` is
 when the second window ends. Until then the verdict is `inconclusive` with
 `window_open`. Omit `from` and `to`. For a quiet page, set `weeks` from 2 to 8.
+Add `dates: "site"` for weeks of the site's local days.
 
 | Verdict | Say |
 | --- | --- |
 | `higher` or `lower` | The rate rose or fell by more than chance explains. Something else that week may be the cause. |
 | `no_detectable_difference` | No effect was found. Quote `interval_95`. A wide one could still hide a real gain, so measure more weeks before calling the change useless. |
 | `inconclusive` | It cannot be judged yet. Quote `reasons`. |
+
+Before quoting a verdict, read `previous.reasons`. With `collection_started` or
+`rule_started`, `previous.coverage.counted` shows a baseline shorter than a
+whole week, so ordinary differences between weekdays can look like an effect. Then call
+`vane.tracking.diagnose`. A page that lost its tag during either window left
+visits out of it, so say so or compare later weeks.
 
 If the goal counts attempts, repeat the read for the whole site with what the
 website accepted in each window:
@@ -68,7 +78,10 @@ const { comparison } = await call("vane.stats.query", { site_id, goal: "inquiry"
 `comparison.received` has its own verdict per recorded visit. Vane cannot
 check those counts, and says so. Send them without filters and only when the
 other system reports complete coverage. That verdict is withheld when Vane
-counted visits, or had this goal, for only part of a window. Never send 0 for a count you do not have.
+counted visits, or had this goal, for only part of a window, and when the site
+samples visits or needs consent, because Vane then counts only some of the
+visits behind those outcomes. The two counts and their `difference` remain.
+Never send 0 for a count you do not have.
 
 ## When the site is built in Pane
 

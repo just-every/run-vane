@@ -388,16 +388,17 @@ test('A verified fix is read again under both credentials without a second verif
 })
 
 test('A campaign page outside the sitemap that loses its tag is found and named',async t=>{
- const {a,site_id,call,range}=await setup(t,false,{paths:[]}),lost=new Set(),asked=[]
+ const {a,site_id,call,range}=await setup(t,false,{paths:[],excludePaths:['/staff/*']}),lost=new Set(),asked=[]
  const inner=a.fixtureSites[origin]
  a.fixtureSites[origin]=async req=>{
   const path=new URL(req.url).pathname;asked.push(path)
-  if(path==='/account')return new Response('Sign in',{status:403})
+  if(path==='/sitemap.xml')return new Response(`<urlset><url><loc>${origin}/</loc></url><url><loc>${origin}/members</loc></url></urlset>`)
+  if(path==='/account'||path==='/members')return new Response('Sign in',{status:403})
   if(path==='/ended')return new Response('Gone',{status:404})
   return lost.has(path)?new Response('<h1>Offer</h1>'):inner(req)
  }
  let at=start+10000
- for(const [path,loads] of [['/offer',6],['/account',5],['/ended',5],['/draft',4]])for(let n=0;n<loads;n++){
+ for(const [path,loads] of [['/offer',6],['/account',5],['/ended',5],['/draft',4],['/members',9],['/invite/x7Kp9Q',8]])for(let n=0;n<loads;n++){
   await a.clock(at+=1000)
   assert.equal((await a.collect(a.event(site_id,{path}))).status,202)
  }
@@ -406,7 +407,12 @@ test('A campaign page outside the sitemap that loses its tag is found and named'
  const kinds=answer=>answer.problems.filter(p=>['missing-script','unreachable-page'].includes(p.kind)).map(p=>[p.kind,p.page])
  const healthy=await read()
  assert.equal(healthy.inspectedPages,2)
- assert.deepEqual(kinds(healthy),[['unreachable-page','/ended']])
+ assert.deepEqual(kinds(healthy),[['unreachable-page','/ended'],['unreachable-page','/members']])
+ // Nothing is asked twice, and an address that may hold somebody's own code is only counted.
+ assert.equal(asked.filter(p=>p==='/members').length,1)
+ assert.equal(asked.some(p=>p.startsWith('/invite')),false)
+ assert.match(healthy.unknown.join(' '),/1 more counted path\(s\) .* were not requested/)
+ assert.equal(JSON.stringify(healthy).includes('x7Kp9Q'),false)
  // A page that needs a sign-in is unverified, not broken. A rarely opened one is never requested.
  assert.match(healthy.unknown.join(' '),/1 page\(s\) that Vane counted in the last 28 days were not inspected, busiest first: \/account\./)
  assert.equal(asked.includes('/draft'),false)
@@ -415,4 +421,24 @@ test('A campaign page outside the sitemap that loses its tag is found and named'
  assert.equal(problem.page,'/offer')
  assert.match(problem.detail,/last counted this page on 2026-03-02/)
  assert.deepEqual(broken.draft.changes.filter(c=>c.after.includes('/vane.js')).map(c=>c.page),['/offer'])
+})
+
+test('A page known only by its redacted label is repaired from the sitemap address, which is requested once',async t=>{
+ const {a,site_id,call,current,capture,state}=await setup(t),asked=[],inner=a.fixtureSites[origin]
+ a.fixtureSites[origin]=async req=>{
+  const {pathname}=new URL(req.url);asked.push(pathname)
+  if(pathname==='/sitemap.xml')return new Response(`<urlset><url><loc>${origin}/class/2026123</loc></url></urlset>`)
+  return pathname.includes(':')?new Response('Not found',{status:404}):inner(req)
+ }
+ state.control='join'
+ assert.ok((await capture()).run_id)
+ state.control='join-now'
+ await a.clock(start+day+1000)
+ const broken=await capture()
+ assert.equal(broken.problems.find(p=>p.kind==='missing-selector').page,'/class/:number')
+ asked.length=0
+ const fixed=await call(repair,{site_id,run_id:broken.run_id,...key()})
+ assert.equal(fixed.state,'applied',JSON.stringify(fixed))
+ assert.deepEqual(asked.filter(p=>p.startsWith('/class')),['/class/2026123'])
+ assert.equal((await current()).version,2)
 })
