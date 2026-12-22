@@ -65,7 +65,7 @@ export async function companyAgent(a, { signer }, { email = 'owner@example.test'
       }
       return call
     }
-    return Object.assign(call, { connect, issue })
+    return Object.assign(call, { connect, issue, agentId })
   }
   const call = door({ sub, email }, base.agentId)
   call.as = address => door({ sub: members.find(member => member.email === address).id, email: address }, `company-agent-${randomUUID().slice(0, 8)}`)

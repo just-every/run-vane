@@ -29,6 +29,27 @@ Read package-mode examples run-coaster `3cdb77f`, run-beam `9029728` and run-pie
 
 The exact published RER 0.2.17 package supplies bounded, nonblocking macOS listener ownership inspection. No local RER patches are applied.
 
+## Thirty days to answer (2026-12-22)
+
+Takes the change of Base `rer-v0.2.275`, commit
+`f3aeeb683874861ddaa0166e51dd2e4f1f1e34ed`, to `modules/agent-door` and
+`modules/agent-access-revocation`, both together. Only that release's change
+since `rer-v0.2.274` is merged onto the recorded copies. Not taken: the
+other door changes up to 0.2.274 (`erasure.ts` search of long histories, the
+`relatedDecisions` export and the extra fields on one 409 answer) and newer
+conformance features, which stay at the baselines of the rer 0.2.262 pin.
+That pin is unchanged and its door conformance accepts the new door.
+
+`agent-access-revocation/index.ts` is the Base file itself.
+`base-copies.json` records the 22 changed files against that commit. The
+folder's other files keep `c48a39bc`. Vane's own door code changes with
+them: a later bearer can collect a held request, and a held save is bound to
+the policy in force at the yes. No migration, setting or binding.
+
+`verify-base` can check these files against Base once the tag is published.
+If it lands on another commit, replace that commit ID in `base-copies.json`
+and in this section.
+
 ## Exact policy intake (2026-12-21T09:09:55Z)
 
 Direct parent and isolated undo build

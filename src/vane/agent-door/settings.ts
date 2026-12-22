@@ -41,8 +41,18 @@ async function delegation(env: Env, ctx: ToolContext, siteId: string) {
   insist(ctx.scopes.includes('vane:manage'), 'insufficient_scope', 'Request separate management access.', 403)
   const grant = await management(env, ctx.agent.id, ctx.person.id, siteId)
   if (!grant) return null
-  const revision = await digest(JSON.stringify([grant.revision, ctx.consent, ctx.clientId]))
+  const revision = await digest(JSON.stringify([grant.revision, await askedConsent(env, ctx) ?? ctx.consent, ctx.clientId]))
   return { grant, revision }
+}
+
+// A held save is asked about again by a later bearer with a consent of its own.
+// That one request, and only that one, stays bound to the consent that asked.
+async function askedConsent(env: Env, ctx: ToolContext) {
+  if (!ctx.idempotencyKey) return null
+  return statement(env, `SELECT json_extract(a.saved,'$.principal.consent') AS consent FROM agent_door_calls c
+    JOIN agent_door_approvals a ON json_extract(a.saved,'$.decision_id')=c.decision_id
+    WHERE c.agent=? AND c.key=? AND json_extract(a.saved,'$.principal.person.id')=?`,
+    ctx.agent.id, ctx.idempotencyKey, ctx.person.id).first<string>('consent')
 }
 
 export function inspectManagement(env: Env, recheck: Recheck, native: <T>(call: () => Promise<T>) => Promise<T>): ToolDefinition {
@@ -150,11 +160,12 @@ export async function requireCurrent(env: Env, recheck: Recheck, ctx: ToolContex
 
 export function policyGuard(env: Env, ctx: ToolContext, fence: Awaited<ReturnType<typeof businessFence>>) {
   // The policy can change between admission and the first await in run.
-  // Bind the transaction to the revision from the original decision too.
+  // Bind the transaction to the revision from the original decision too. A held
+  // save is decided again at the yes, and the door's own batch binds that one.
   return statement(env, `INSERT INTO vane_guard(value) SELECT CASE WHEN ${fence.active}
-    AND EXISTS(SELECT 1 FROM agent_door_audit a JOIN agent_door_state s ON s.id=1
-      WHERE a.id=? AND json_extract(a.row,'$.revision')=json_extract(s.envelope,'$.revision'))
+    AND (? OR EXISTS(SELECT 1 FROM agent_door_audit a JOIN agent_door_state s ON s.id=1
+      WHERE a.id=? AND json_extract(a.row,'$.revision')=json_extract(s.envelope,'$.revision')))
     AND NOT EXISTS(SELECT 1 FROM vane_security_policy WHERE singleton=1 AND (require_sso=1 OR
       (require_second=1 AND NOT EXISTS(SELECT 1 FROM vane_totp_credentials WHERE operator_id=?))))
-    THEN 1 ELSE 0 END`, ...fence.params, ctx.operationId, ctx.person.id)
+    THEN 1 ELSE 0 END`, ...fence.params, ctx.approvalBatch ? 1 : 0, ctx.operationId, ctx.person.id)
 }

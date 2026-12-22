@@ -5,7 +5,7 @@ import { createRequire } from 'node:module'
 import { randomBytes } from 'node:crypto'
 import assert from 'node:assert/strict'
 const require=createRequire(import.meta.url),{unstable_splitSqlQuery:split}=require('wrangler')
-export async function installation({initialRoot='.',setup=true,vars:extra={},origin='http://127.0.0.1:8787',meter=false,afterAudit}={}) {
+export async function installation({initialRoot='.',setup=true,vars:extra={},origin='http://127.0.0.1:8787',meter=false,afterAudit,movableTime=false}={}) {
  const build=async dist=>{
   const root=resolve(dist,'server'),config=JSON.parse(await readFile(join(root,'wrangler.json'),'utf8'))
   const paths=await readdir(root,{recursive:true})
@@ -39,6 +39,16 @@ export async function installation({initialRoot='.',setup=true,vars:extra={},ori
   const db={prepare:sql=>wrap(env.DB.prepare(sql),sql),batch:async statements=>(await env.DB.batch(statements.map(s=>originals.get(s)??s))).map(record)};
   const start=performance.now();usage.requests++;try{return await app.fetch(request,{...env,DB:db},ctx)}finally{usage.elapsedMs+=performance.now()-start}
  }};`})
+ // The agent door keeps real time, not the product's dev clock. A test that needs days to pass moves Date in the whole
+ // built Worker, and in its own process, so that nobody waits. Imports run in order: Date moves before the app loads.
+ if(movableTime)modules.unshift({type:'ESModule',path:join(root,'test-time.mjs'),contents:`
+ import './test-date.mjs'; import app from './index.js'; export * from './index.js';
+ export default {...app,async fetch(request,env,ctx){
+  if(new URL(request.url).pathname==='/__test/ahead'){globalThis.__ahead=(await request.json()).ahead;return new Response(null)}
+  return app.fetch(request,env,ctx)
+ }};`},{type:'ESModule',path:join(root,'test-date.mjs'),contents:`
+ const Real=Date;globalThis.__ahead=0;
+ globalThis.Date=class extends Real{constructor(...args){super(...(args.length?args:[Date.now()]))}static now(){return Real.now()+globalThis.__ahead}};`})
  const vars={AUTH_LOCAL:'true',AUTH_ORIGIN:origin,OWNER_EMAIL:'owner@example.test',SESSION_SECRET:randomBytes(32).toString('hex'),SETUP_TOKEN:randomBytes(32).toString('hex'),RER_DEV_KEY:randomBytes(32).toString('hex'),MAIL_PROVIDER:'resend',MAIL_API_KEY:'test-only-network-edge',MAIL_FROM:'auth@localhost.test',...extra}
  const sentMail=[],egress=[],fixtureSites={}
  // The ingress passes the request's cf fields (bot score, ASN, as Cloudflare's edge sets them) through to the app.
@@ -51,6 +61,17 @@ export async function installation({initialRoot='.',setup=true,vars:extra={},ori
   if(installationId)vars.RER_OWNER_CLAIM_INSTALLATION_ID=installationId
   await worker.restart()
   db=await mf.getD1Database('DB','app')
+  if(ahead)await sendAhead()
+ }
+ let ahead=0
+ const realNow=Date.now
+ const sendAhead=async()=>assert.equal((await mf.dispatchFetch(origin+'/__test/ahead',{method:'POST',headers:{'x-original-url':origin+'/__test/ahead'},body:JSON.stringify({ahead})})).status,200)
+ // Forward only, with movableTime: the database's own clock stays behind, and the door takes the later of the two.
+ const later=async ms=>{
+  assert.ok(movableTime&&ms>0)
+  ahead+=ms
+  Date.now=()=>realNow()+ahead
+  await sendAhead()
  }
  const switchBuild=async (dist,{isolated=false}={})=>{
   edge.isolated=isolated
@@ -75,7 +96,12 @@ export async function installation({initialRoot='.',setup=true,vars:extra={},ori
  const bootstrap=await worker.step('signing in the owner (/auth/bootstrap)',()=>post('/auth/bootstrap',{token:vars.SETUP_TOKEN,displayName:'Site owner'}))
  assert.equal(bootstrap.status,303,await bootstrap.clone().text())
  const cookieOf=response=>response.headers.getSetCookie().map(line=>line.split(';')[0]).join('; ')
- const owner=cookieOf(bootstrap)
+ let owner=cookieOf(bootstrap)
+ // A sign-in lasts thirty days.
+ const signIn=async()=>{
+  assert.equal((await post('/auth/magic-link',{email:vars.OWNER_EMAIL})).status,202)
+  owner=await accept(vars.OWNER_EMAIL)
+ }
  if(setup)await worker.step('finishing first-run setup (/setup)',()=>request('/setup',{method:'POST',headers:{origin,'content-type':'application/x-www-form-urlencoded',cookie:owner},body:'confirm=yes'}))
  worker.done()
  async function invite(email,role) {
@@ -122,9 +148,10 @@ export async function installation({initialRoot='.',setup=true,vars:extra={},ori
    const failure = results.find(result => result.status === 'rejected')
    if (failure) throw failure.reason
   } finally {
+   Date.now=realNow
    await mf.dispose()
   }
  })()
- return {restart,switchBuild,get inspectDb(){return db},dump,scheduled,clock,origin,cookieOf,request,post,form,owner,invite,accept,sentMail,egress,fixtureSites,addSite,event,collect,archive,beforeClose:run=>cleanup.push(run),close}
+ return {restart,switchBuild,get inspectDb(){return db},dump,scheduled,clock,origin,cookieOf,request,post,form,get owner(){return owner},signIn,later,invite,accept,sentMail,egress,fixtureSites,addSite,event,collect,archive,beforeClose:run=>cleanup.push(run),close}
  } catch(error) {throw await worker.failure(error)}
 }

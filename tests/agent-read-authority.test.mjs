@@ -172,7 +172,9 @@ test('A saved week is a read even with a key. Only the actual creation keeps its
   assert.equal(result._meta[receipt].decision.id, held._meta[decision].id)
   const narrow = await company.connect({ scope: read })
   await withheld(send(narrow, lookup), 'insufficient_scope', 'opportunities')
-  await withheld(send(await company.connect({ scope, consent: crypto.randomUUID() }), lookup), 'approval_authority_lost', 'opportunities')
+  // A later bearer with a consent of its own collects the same request.
+  const again = (await send(await company.connect({ scope, consent: crypto.randomUUID() }), lookup)).body.result
+  assert.deepEqual(again._meta[receipt], result._meta[receipt])
   await company.retire(original)
   await app.restart()
   await withheld(send(next, lookup), 'approval_authority_lost', 'opportunities', saved.structuredContent.id)

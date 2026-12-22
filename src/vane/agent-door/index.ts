@@ -46,13 +46,15 @@ export async function agentResponse(request: Request, original: Bindings): Promi
   options.tools=vaneTools(env,async ctx=>{
     // Held actions run on the signed-in approver request under Base's saved admission.
     // A polling MCP request also carries the original approvers. Recheck
-    // its own bearer before returning a fresh private read.
+    // its own bearer before returning a fresh private read. It is usually a
+    // later one with its own consent: the read stays bound to the consent
+    // that asked, and the door checks the collecting one.
     if (ctx.approvers.length && !request.headers.has('authorization')) return true
     const state = await policyState({ options, tools: options.tools, now: Date.now })
     const admission: Admission = { ...state }
     const live = await authenticate(options, request, state.business, admission)
     return !admission.policyBehind && !!live && live.agent.id === ctx.agent.id && live.person.id === ctx.person.id &&
-      live.consent === ctx.consent && ctx.scopes.every(scope => live.scopes.includes(scope))
+      (ctx.approvers.length > 0 || live.consent === ctx.consent) && ctx.scopes.every(scope => live.scopes.includes(scope))
   })
   return createAgentDoor(options).handle(request)
 }

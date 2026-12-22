@@ -175,20 +175,30 @@ a rule blocking live changes can leave repair visible but refuse the change.
 An unanswered live class hides repair. Pause hides all tools. Use
 `vane.sites.list` to check the sites available now.
 
-A Business bearer lasts at most 900 seconds. Approval can start the action
-immediately. A hold ends at the earlier of its deadline and the original
-bearer's expiry. Retirement, withdrawal, Pause or Stop can close it sooner.
-A new bearer cannot renew it. Current sponsor, scope, policy, approval
-evidence and native site access still apply at execution.
+The bearer only has to be live when the call is made. A held request then
+waits for the person for 30 days, or for the shorter wait company policy
+sets. It does not end with the bearer, which lasts minutes and never more
+than a day. Approval starts the action at once, under the policy in force
+then: a policy that now forbids it, or names someone else to approve it,
+stops it. Rejection, Pause, Stop, unpairing, withdrawal of the consent or
+agent, and retirement of the asking bearer close the request at once.
+Current sponsor, scope, approval evidence and native site access still
+apply at execution.
+
+To check back later, call again with a fresh bearer and the same
+`idempotency_key`. That returns the same request while it waits and its one
+receipt after it ran. It never starts a second request.
 
 On a pending reply, show the approval link and wait. Keep the original
 arguments private. Use a new RPC ID for an authorized status check.
 
 - For a read, send the returned `requestState` alongside `arguments`.
-  Keep the same agent, sponsor, consent and saved scopes. A successful
-  retry reads again. If the sponsor now sees four sites instead of three,
-  the current count can be four while the approval receipt still records
-  three. The original authority and deadline must remain valid.
+  Keep the same agent, sponsor and saved scopes. A later bearer with a
+  consent of its own can collect it. A successful retry reads again under
+  the policy in force then. If the sponsor now sees four sites instead of
+  three, the current count can be four while the approval receipt still
+  records three. The request must not have been withdrawn or passed its
+  deadline.
 - For a completed write, retain the original `idempotency_key` in
   `arguments`. The same agent and client can recover the saved effect
   under current authority within the replay window, including with fresh

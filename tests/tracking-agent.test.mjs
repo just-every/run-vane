@@ -8,8 +8,8 @@ import { autonomousPolicy } from '../src/modules/agent-door/conformance/crypto.m
 const origin='https://fern.example', day=86400000, start=Date.parse('2026-03-02T12:00Z')
 const key=()=>({idempotency_key:crypto.randomUUID()})
 const html=(app,id,control)=>`<input value="private-body"><button id="${control}">Go</button><script defer src="${app}/vane.js" data-site="${id}"></script>`
-async function setup(t,team=false,site={}){
- const ring=await businessRing(),a=await installation({vars:ring.vars})
+async function setup(t,team=false,site={},options={}){
+ const ring=await businessRing(),a=await installation({vars:ring.vars,...options})
  t.after(()=>a.close())
  await a.clock(start-day)
  const site_id=await a.addSite({goals:{},customGoals:{signup:{event:'Signup',revenue:false,currency:'USD'}},eventDefinitions:[{name:'Signup',kind:'click',target:'#join'}],...site})
@@ -56,9 +56,9 @@ const repair='vane.tracking.repair'
 const allTools=[...reads,'vane.tracking.capture',repair,'vane.tracking.verify'].sort()
 const both={scope:'vane:read vane:repair'}
 
-function hold(approver='role:owner'){
+function hold(approver='role:owner',wait='PT1H'){
  const policy=autonomousPolicy()
- policy.rules.push({id:'hold',class:'live',do:'approval',approver:[approver],wait:'PT1H'})
+ policy.rules.push({id:'hold',class:'live',do:'approval',approver:[approver],wait})
  return policy
 }
 
@@ -69,12 +69,12 @@ async function requestApproval(a,agent,args){
  const {approval}=await (await a.request(path,{headers:{cookie:a.owner}})).json()
  assert.equal(approval.state,'pending')
  assert.match(JSON.stringify(approval.summary),/#join-now/)
- return async(action='approve')=>{
+ return Object.assign(async(action='approve')=>{
   const r=await a.post(path+'/'+action,{revision:approval.revision,summary_sha256:approval.summary_sha256},a.owner)
   if(!r.ok)return {status:r.status,code:(await r.json()).code}
   const {state,code}=(await r.json()).approval
   return {state,code}
- }
+ },{id:pending,state:async()=>(await (await a.request(path,{headers:{cookie:a.owner}})).json()).approval.state})
 }
 
 test('Scoped Business diagnosis, explicit repair authority, reviewed recovery across restart and exact reversal',async t=>{
@@ -262,19 +262,131 @@ test('MCP discovery and held repair follow the same live site administrator gran
  assert.equal((await current()).version,1)
 })
 
-test('A held repair expires with the submitting bearer and a fresh bearer cannot revive it',async t=>{
- const {a,site_id,call,current,capture}=await setup(t)
- const args={site_id,run_id:(await capture()).run_id,...key()}
- await call.policy(hold())
- const exp=Math.floor(Date.now()/1000)+4
- const original=await call.issue({...both,iat:exp-900,exp})
- const approve=await requestApproval(a,original,args)
- await new Promise(resolve=>setTimeout(resolve,exp*1000-Date.now()+100))
- assert.equal((await original.list()).status,401)
- assert.deepEqual(await approve(),{status:409,code:'approval_expired'})
- assert.equal((await original(repair,args)).status,401)
- assert.equal((await call(repair,args,both)).error,'approval_expired')
+const minute=60000, hour=60*minute
+// Five minutes, as a company agent's bearer lasts. The default consent is shared; each later bearer may bring its own.
+const short=()=>{const iat=Math.floor(Date.now()/1000);return {...both,jti:crypto.randomUUID(),consent:crypto.randomUUID(),iat,exp:iat+300}}
+
+test('A held repair waits thirty days for the person, not five minutes for the bearer, and still runs once',async t=>{
+ const {a,site_id,call,current,capture}=await setup(t,false,{},{movableTime:true})
+ const policy=hold('role:owner','P30D')
+ // Days pass for the door. The product's own date stays put so the page evidence stays in range.
+ const pass=async ms=>{await a.later(ms);await a.clock(start+day)}
+ const receiptOf=async args=>{
+  const client=await call.connect(short())
+  const {body}=await client.exchange('tools/call',{name:repair,arguments:args})
+  return {state:body.result.structuredContent?.state,fix:body.result.structuredContent?.fix_id,receipt:body.result._meta['com.runeditrun/receipt']}
+ }
+ const fixes=()=>a.inspectDb.prepare("SELECT count(*) n FROM vane_audit WHERE action='agent.fix.apply'").first('n')
+ await call.policy(policy)
+ const ask=async args=>{
+  const bearer=short(),agent=await call.issue(bearer)
+  const approve=await requestApproval(a,agent,args)
+  return {approve,agent,bearer}
+ }
+
+ // Six minutes: the asking bearer is gone. A later one with the same key finds the same request.
+ const first={site_id,run_id:(await capture()).run_id,...key()}
+ const early=await ask(first)
+ await pass(6*minute)
+ await call.policy(policy)
+ assert.equal((await early.agent.list()).status,401)
+ assert.equal((await call(repair,first,short())).pending,early.approve.id)
+ assert.deepEqual(await early.approve(),{state:'executed',code:null})
+ await early.approve()
+ const done=await receiptOf(first)
+ assert.equal(done.state,'applied')
+ assert.equal(done.receipt.approval_id,early.approve.id)
+ assert.deepEqual(await receiptOf(first),done)
+ assert.equal((await current()).version,2)
+ assert.equal(await fixes(),1)
+
+ // Twenty-five hours. A lapsed policy is no answer about the request: it keeps waiting for a current one.
+ const reverse={...first,rollback_fix_id:done.fix,...key()}
+ const undo=await ask(reverse)
+ await pass(25*hour)
+ assert.equal((await undo.approve()).status,409)
+ assert.equal(await undo.approve.state(),'pending')
+ await call.policy(policy)
+ assert.deepEqual(await undo.approve(),{state:'executed',code:null})
+ assert.equal((await call(repair,reverse,short())).state,'rolled_back')
+ assert.equal((await current()).version,3)
+
+ // Twenty-nine days, after the person's own sign-in has lapsed too.
+ const again={site_id,run_id:(await capture()).run_id,...key()}
+ const late=await ask(again)
+ await pass(29*day)
+ await a.signIn()
+ await call.policy(policy)
+ const answers=await Promise.all([late.approve(),late.approve()])
+ assert.ok(answers.some(answer=>answer.state==='executed'),JSON.stringify(answers))
+ await late.approve()
+ const applied=await receiptOf(again)
+ assert.equal(applied.state,'applied')
+ assert.deepEqual(await receiptOf(again),applied)
+ assert.equal((await current()).version,4)
+ assert.equal(await fixes(),2)
+
+ // Thirty-one days: expired, and a yes does nothing.
+ const stale={...again,rollback_fix_id:applied.fix,...key()}
+ const missed=await ask(stale)
+ await pass(31*day)
+ await a.signIn()
+ await call.policy(policy)
+ assert.deepEqual(await missed.approve(),{status:409,code:'approval_expired'})
+ assert.equal((await call(repair,stale,short())).error,'approval_expired')
+ assert.equal((await current()).version,4)
+
+ // A yes is checked against the policy in force when it is given.
+ const forbidden={...stale,...key()}
+ const held=await ask(forbidden)
+ await pass(6*minute)
+ const blocked=autonomousPolicy()
+ blocked.rules.push({id:'never',class:'live',do:'blocked'})
+ await call.policy(blocked)
+ assert.deepEqual(await held.approve(),{state:'refused',code:'policy_blocked'})
+ assert.equal((await current()).version,4)
+})
+
+test('No, Stop, a revoked key, consent or agent, and unpairing each end a waiting repair at once',async t=>{
+ const {a,site_id,call,admin,current,capture}=await setup(t,true,{},{movableTime:true})
+ const policy=hold('role:owner','P30D')
+ const run_id=(await capture()).run_id
+ await call.policy(policy)
+ const ask=async(caller=call)=>{
+  const bearer=short()
+  return {approve:await requestApproval(a,await caller.issue(bearer),{site_id,run_id,...key()}),bearer}
+ }
+ const no=await ask(),revokedKey=await ask(),withdrawn=await ask()
+ // Every asking bearer has expired before anything is answered or revoked.
+ await a.later(6*minute)
+ await a.clock(start+day)
+ await call.policy(policy)
+ assert.deepEqual(await no.approve('reject'),{state:'rejected',code:null})
+ const gone=async(request,code)=>{
+  assert.equal(await request.approve.state(),'refused')
+  assert.deepEqual(await request.approve(),{state:'refused',code})
+ }
+ await call.retire(revokedKey.bearer)
+ await gone(revokedKey,'approval_authority_lost')
+ // Business withdrawals only ever grow from one envelope to the next.
+ const revoked={agents:[],consents:[withdrawn.bearer.consent]}
+ await call.policy(policy,{revoked})
+ await gone(withdrawn,'approval_authority_lost')
+ const pause=async paused=>assert.equal((await a.post('/agents/api/pause',{paused},a.owner)).status,200)
+ const stopped=await ask()
+ await pause(true)
+ await gone(stopped,'approval_authority_lost')
+ await pause(false)
+ const removed=await ask(admin)
+ revoked.agents.push(admin.agentId)
+ await call.policy(policy,{revoked})
+ await gone(removed,'approval_authority_lost')
+ const unpaired=await ask()
+ await call.stop()
+ assert.equal(await unpaired.approve.state(),'refused')
+ assert.equal((await unpaired.approve()).status,403)
  assert.equal((await current()).version,1)
+ assert.equal(await a.inspectDb.prepare('SELECT count(*) n FROM vane_instrumentation_fixes').first('n'),0)
 })
 
 test('Retirement closes a held reversal but preserves the completed repair for an authorized retry',async t=>{

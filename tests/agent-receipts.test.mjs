@@ -51,9 +51,13 @@ test('An approved read retains the original decision and counts usage once. Only
   const first = await retry(3)
   await add(3)
   assert.deepEqual(await retry(4), first)
+  // The approved read follows the policy in force when it is collected.
   await company.policy(policy('blocked'))
   await hidden('policy_blocked')
-  await hidden('approval_authority_lost', held.requestState)
+  await hidden('policy_blocked', held.requestState)
+  await company.policy(autonomousPolicy())
+  assert.deepEqual(await retry(4), first)
+  // A Stop withdraws the saved read for good.
   await company.policy(autonomousPolicy(), { paused: true })
   for (const state of [undefined, held.requestState]) await hidden('agents_paused', state)
   await company.policy(autonomousPolicy())
@@ -152,12 +156,12 @@ test('Losing one site closes Stats and goal retries and keeps both native queues
 })
 
 test('Maintenance expires the hold and drops the completed read binding without changing the receipt', async t => {
-  const ring = await businessRing(), app = await installation({ vars: ring.vars })
+  const ring = await businessRing(), app = await installation({ vars: ring.vars, movableTime: true })
   t.after(() => app.close())
   const company = await companyAgent(app, ring)
+  // The company chose an hour: that shorter wait still wins over the thirty days.
   await company.policy(policy('approval'))
-  const exp = Math.floor(Date.now() / 1000) + 5
-  const client = await company.connect({ scope, exp })
+  const client = await company.connect({ scope })
   const ask = () => client.rpc('tools/call', { name: sites, arguments: {} })
   const done = await ask(), pending = await ask()
   assert.equal((await decide(app, approvalId(done))).state, 'executed')
@@ -167,8 +171,13 @@ test('Maintenance expires the hold and drops the completed read binding without 
   const saved = await result()
   assert.ok(JSON.parse(saved).receipt.id)
   assert.deepEqual(await state(), [{ state: 'executed', binding: 'object' }, { state: 'pending', binding: 'object' }])
-  await new Promise(resolve => setTimeout(resolve, exp * 1000 - Date.now() + 100))
+  // The asking bearer expires first. The request does not.
+  await app.later(6 * 60000)
   await app.scheduled()
+  assert.deepEqual(await state(), [{ state: 'executed', binding: 'object' }, { state: 'pending', binding: 'object' }])
+  await app.later(55 * 60000)
+  await app.scheduled()
+  await company.policy(policy('approval'))
   assert.equal(await result(), saved)
   assert.deepEqual(await state(), [{ state: 'executed', binding: null }, { state: 'expired', binding: null }])
   const fresh = await company.connect({ scope })
