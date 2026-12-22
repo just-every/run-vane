@@ -5,12 +5,18 @@ import type { statsV1 } from '../stats-api'
 import { trackingOutagesFor } from '../tracking-outages'
 
 type Stats = Awaited<ReturnType<typeof statsV1>>
-type Coverage = { first: string | null, last: string | null, erased: string | null, loads: number }
+type Coverage = { admitted: string | null, retained: string | null, last: string | null, erased: string | null, loads: number }
 
-/** Page loads Vane refused to count over site-local dates, by reason (bot, own-browser, collection-error and so on). */
-export const excludedLoads = (env: Env, siteId: string, from: string, to: string) =>
-  rows<{ reason: string, count: number }>(env, `SELECT reason,SUM(count) AS count FROM vane_exclusions
-    WHERE site_id=? AND day>=? AND day<? GROUP BY reason ORDER BY reason`, siteId, from, to)
+// Checks and faults an agent must be able to see once. Every other reason describes a person's choice, network or place.
+const exact = ['bot', 'own-browser', 'collection-error']
+
+/** Page loads Vane refused to count over site-local dates, by reason. A reason that describes a person is rounded down to
+ * a multiple of five, or null below five, so an answer never singles out one visitor. Dropped properties are not loads. */
+export async function excludedLoads(env: Env, siteId: string, from: string, to: string) {
+  const counts = await rows<{ reason: string, count: number }>(env, `SELECT reason,SUM(count) AS count FROM vane_exclusions
+    WHERE site_id=? AND day>=? AND day<? AND reason<>'dropped-property' GROUP BY reason ORDER BY reason`, siteId, from, to)
+  return counts.map(({ reason, count }) => ({ reason, count: exact.includes(reason) ? count : Math.floor(count / 5) * 5 || null }))
+}
 
 // A zero is an observation only where Vane could have counted something.
 const unknownZeros = <T extends object>(figures: T) =>
@@ -21,14 +27,17 @@ const unknownZeros = <T extends object>(figures: T) =>
 export async function qualifiedStats(env: Env, stats: Stats) {
   const { config } = await site(env, stats.site_id), zone = stats.time_zone, now = clock()
   const [[coverage], excluded] = await Promise.all([
-    rows<Coverage>(env, `SELECT (SELECT MIN(day) FROM vane_admission WHERE site_id=?1) AS first,
+    rows<Coverage>(env, `SELECT (SELECT MIN(day) FROM vane_admission WHERE site_id=?1) AS admitted,
+      (SELECT MIN(day) FROM vane_analytics_cells WHERE site_id=?1) AS retained,
       (SELECT MAX(day) FROM vane_analytics_cells WHERE site_id=?1 AND kind='pageview' AND n>0) AS last,
       (SELECT MAX(before_day) FROM vane_deletions WHERE site_id=?1) AS erased,
       EXISTS(SELECT 1 FROM vane_analytics_cells WHERE site_id=?1 AND kind='pageview' AND n>0 AND day>=?2 AND day<?3) AS loads`,
       stats.site_id, stats.from, stats.to),
     excludedLoads(env, stats.site_id, stats.from, stats.to),
   ])
-  const { first, last, erased, loads } = coverage!
+  const { admitted, retained, last, erased, loads } = coverage!
+  // A moved site brings its history without the admission record, so its earliest retained day counts too.
+  const first = [admitted, retained].filter(day => day !== null).sort()[0] ?? null
   const inspect = async (from: string, to: string) => {
     const start = localMidnight(from, zone), end = localMidnight(to, zone), reasons: string[] = []
     if (!first) reasons.push('collection_not_started')
@@ -54,7 +63,9 @@ export async function qualifiedStats(env: Env, stats: Stats) {
     coverage: { first_collected_day: first, last_collected_day: last, sample_rate: config.sampleRate, consent: config.consent, excluded },
     compare: { ...stats.compare, status: status(previous.collected, figures, previous.reasons), reasons: previous.reasons },
     results, previous: figures,
-    ...(stats.breakdown && !previous.collected ? { breakdown: stats.breakdown.map(row =>
-      ({ ...row, previous: row.previous || null, previousMetrics: unknownZeros(row.previousMetrics) })) } : {}),
+    ...(stats.breakdown ? { breakdown: stats.breakdown.map(row => ({
+      ...(current.collected ? row : unknownZeros(row)),
+      ...(previous.collected ? { previous: row.previous, previousMetrics: row.previousMetrics }
+        : { previous: row.previous || null, previousMetrics: unknownZeros(row.previousMetrics) }) })) } : {}),
   }
 }

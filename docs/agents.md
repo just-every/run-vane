@@ -875,6 +875,9 @@ structured content.
    edits the site. A null `pageviews.count` means nothing has arrived.
    `excluded` counts page loads that reached Vane and were left out. Your own
    headless check appears there as `bot`, which proves the tag runs and sends.
+   `bot`, `own-browser` and `collection-error` are exact. Every other reason
+   describes people, so its count is rounded down to a multiple of five and is
+   null below five.
    A check in an ordinary browser counts as a visit, so first open the site
    once there with `#vane-ignore=on`. It then appears as `own-browser`.
 3. **Set the goal that earns.** Prefer the page that only a completed sign-up,
@@ -882,8 +885,8 @@ structured content.
    `vane.goals.save` and a `page` rule. If no page marks it, use an `event`
    rule and have the site call `vane('Signup')` on completion. Saving a goal
    adds nothing to the site.
-4. **Prove the goal once.** `goal_never_recorded` on a goal read means it has
-   never matched. Its 0 can be a wrong path, a page without the tag or an
+4. **Prove the goal once.** `goal_never_recorded` on a goal read means its
+   current rule has never matched, even if an earlier rule did. Its 0 can be a wrong path, a page without the tag or an
    event nobody sends. Resolve that before reporting a conversion rate.
 5. **Read what brought results.** After at least one whole week, ask for the
    goal with `dimension: "source"` or `"utm_campaign"`. Compare `numerator`
@@ -898,13 +901,26 @@ const { verdict, reasons, difference, interval_95 } = outcome.comparison
 
 `higher` or `lower` means the 95% interval of the difference in converting
 visits per visit excludes zero. `no_detectable_difference` is not proof of no
-effect. `inconclusive` names why in `reasons`: `too_few_visits` (under 20 in a
-window), `window_open`, `weekdays_differ`, `collection_settings_changed`,
-`rule_changed`, `goal_recorded_later` (the goal first worked after a baseline
-of zero) or a reason from either goal read. If the change came mid-week, use
-`compare: "custom"` with `compare_from` and `compare_to` for whole weeks on
-either side. The same filters apply to both windows. No verdict establishes
-what caused a difference.
+effect. No verdict establishes what caused a difference. `inconclusive` names
+why in `reasons`:
+
+- `too_few_visits`: under 20 visits in a window.
+- `window_open`: the measured window has not ended.
+- `weekdays_differ`: the windows do not cover the same weekdays, or collection
+  or the goal began after the first day of one.
+- `rule_changed` or `collection_settings_changed`: the two windows were not
+  counted the same way.
+- `goal_recorded_later`: the goal first worked after a baseline of zero.
+- `more_conversions_than_visits`: visits that began before a window converted
+  inside it, so the counts are not a share of its visits.
+- Any other reason comes from one of the goal reads.
+
+If the change came mid-week, or a window started late, use `compare: "custom"`
+with `compare_from` and `compare_to` for the same weekdays on either side. The
+same filters apply to both windows. `cautions` do not withhold the verdict.
+Check `goal_first_recorded_in_baseline` yourself: the goal first matched partway
+through the baseline, so if it was only wired then, the baseline is too low.
+Before acting on a fall to zero, run `vane.tracking.diagnose`.
 
 **Ordinary reads** (without `goal`) also carry `status`, `reasons` and
 `coverage`. `no_source` has null figures because Vane collected nothing in the
@@ -912,7 +928,8 @@ window. `partial` lists limits such as `window_open` for any range including
 today, `collection_started` or `no_page_loads` (the site worked before but
 recorded nothing here). `recorded` describes observed traffic only. Check
 `compare.status` too. A previous period before collection is null, so there
-is no growth to report. The Stats API and dashboard still show such counts as 0.
+is no growth to report. Treat null as unknown, never as 0, and do no arithmetic
+with it. The Stats API and dashboard still show such counts as 0.
 
 ### Choose a growth action
 
@@ -1016,10 +1033,11 @@ Call `vane.stats.query` with `site_id`, `goal` and `from`/`to` as UTC dates
   missing: `window_open`, `collection_started`, `rule_started`,
   `rule_changed`, `rule_removed`, `history_erased`, `tracking_outage`, `sampled`,
   `consent_required`, `imported_untimed`, `rule_history_unknown`, `no_page_loads` or
-  `goal_never_recorded` (the goal has never matched, so its 0 is unproven).
-  `coverage.first_recorded_day` dates the first retained match.
-  `no_source` has no figure: `goal_not_configured`, `collection_not_started` or
-  `rule_after_window`. A gap after retirement gives `rule_inactive`.
+  `goal_never_recorded` (this rule has never matched, so its 0 is unproven).
+  `coverage.first_recorded_day` dates the first retained match of the counted rule.
+  `no_source` has no figure: `goal_not_configured`, `collection_not_started`,
+  `rule_after_window`, or a window that ended before collection or has not begun
+  (`collection_started`, `window_open`). A gap after retirement gives `rule_inactive`.
   A failed read gives `read_failed` and no figure.
 - `window`, `as_of`, and `coverage.counted`, the part of the window actually
   counted.

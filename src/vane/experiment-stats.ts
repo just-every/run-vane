@@ -14,7 +14,8 @@ const Z=1.959964,POWER=0.841621,LIFT=0.2
 const erf=(x:number)=>{const s=Math.sign(x),a=Math.abs(x),t=1/(1+0.3275911*a);return s*(1-((((1.061405429*t-1.453152027)*t+1.421413741)*t-0.284496736)*t+0.254829592)*t*Math.exp(-a*a))}
 const phi=(x:number)=>(1+erf(x/Math.SQRT2))/2
 const round=(x:number,d=4)=>Math.round(x*10**d)/10**d
-export function wilson(c:number,n:number):[number,number]|null { if(!n)return null; const p=c/n,den=1+Z*Z/n,mid=(p+Z*Z/(2*n))/den,half=Z*Math.sqrt(p*(1-p)/n+Z*Z/(4*n*n))/den; return [round(mid-half),round(mid+half)] }
+export function wilsonBounds(c:number,n:number):[number,number]|null { if(!n)return null; const p=c/n,den=1+Z*Z/n,mid=(p+Z*Z/(2*n))/den,half=Z*Math.sqrt(p*(1-p)/n+Z*Z/(4*n*n))/den; return [Math.max(0,mid-half),Math.min(1,mid+half)] }
+export function wilson(c:number,n:number):[number,number]|null { const bounds=wilsonBounds(c,n); return bounds&&[round(bounds[0]),round(bounds[1])] }
 export function minimumSample(p:number):number|null { const q=p*(1+LIFT); if(p<=0||q>=1)return null; return Math.ceil((Z+POWER)**2*(p*(1-p)+q*(1-q))/(q-p)**2) }
 // The chi-square survival function for 1 to 3 degrees of freedom (2 to 4 variants).
 export function chiSquareP(x:number,df:number):number { const e=1-erf(Math.sqrt(x/2)); return df===1?e:df===2?Math.exp(-x/2):e+Math.sqrt(2*x/Math.PI)*Math.exp(-x/2) }

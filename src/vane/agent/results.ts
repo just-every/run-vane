@@ -4,7 +4,7 @@ import { annotationsFor, localDate } from '../annotations'
 import { clock } from '../clock'
 import { allow, inScope, insist, rows, site, type Actor, type Config, type Env, type Site } from '../core'
 import { visitTimeout } from '../definitions'
-import { wilson } from '../experiment-stats'
+import { wilsonBounds } from '../experiment-stats'
 import { MAX_DAILY_EXCLUSION_COUNT } from '../exclusions'
 import { localMidnight } from '../periods'
 import { createInsightsService } from '../reports'
@@ -92,12 +92,13 @@ function observedConsent(configs: Config[], before: Rate, after: Rate): Consent 
  return {status: 'measured', before, after}
 }
 
-// Newcombe's interval for a difference in two proportions combines the Wilson score bounds.
+// Newcombe's interval for a difference in two proportions combines the Wilson score bounds. Rounded bounds would hide
+// a real difference between low rates on a busy site.
 export function matchedInterval(before: Sample, after: Sample): Interval | null {
  const p = rate(before.conversions, before.visitors), q = rate(after.conversions, after.visitors)
  if (p === null || q === null || p > 1 || q > 1) return null
- const [pl, ph] = wilson(before.conversions, before.visitors)!
- const [ql, qh] = wilson(after.conversions, after.visitors)!
+ const [pl, ph] = wilsonBounds(before.conversions, before.visitors)!
+ const [ql, qh] = wilsonBounds(after.conversions, after.visitors)!
  return [q - p - Math.hypot(ph - p, q - ql), q - p + Math.hypot(p - pl, qh - q)]
 }
 

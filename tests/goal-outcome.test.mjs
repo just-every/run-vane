@@ -81,7 +81,7 @@ test('a company agent reads goal outcomes with an honest status over a UTC windo
     answer = await read('signup', '2026-03-03', '2026-03-05')
     assert.deepEqual([answer.status, answer.value, answer.definition.revision, answer.definition.current_revision], ['complete', 2, 1, 2])
     answer = await read('signup', '2026-03-09', '2026-03-11')
-    assert.deepEqual([answer.status, answer.definition.revision, answer.definition.since.slice(0, 16), codes(answer)], ['partial', 2, '2026-03-10T08:00', ['rule_changed', 'window_open']])
+    assert.deepEqual([answer.status, answer.definition.revision, answer.definition.since.slice(0, 16), codes(answer)], ['partial', 2, '2026-03-10T08:00', ['rule_changed', 'window_open', 'goal_never_recorded']]) // matches of the old rule prove nothing about this one
 
     // A sponsor who may not open the site is refused, with no figure in the answer.
     const denied = await call.as('viewer@example.test')('vane.stats.query', { site_id: id, goal: 'signup', from: '2026-03-03', to: '2026-03-05' })
@@ -101,7 +101,7 @@ test('a new site gives an agent no false zero, and a goal comparison says when i
   const ring = await businessRing(), a = await installation({ vars: ring.vars })
   t.after(() => a.close())
   await a.clock(at('2026-03-01T12:00Z'))
-  const site = { paths: [], goals: { inquiry: '/thanks' }, timeZone: 'UTC' }, site_id = await a.addSite(site)
+  const site = { paths: [], goals: { inquiry: '/thanks' }, timeZone: 'UTC', excludeIps: ['203.0.113.200'] }, site_id = await a.addSite(site)
   const call = await companyAgent(a, ring), query = args => call('vane.stats.query', { site_id, ...args })
   const send = async (when, visitor, path, agent = browser) => {
     await a.clock(at(when))
@@ -109,10 +109,11 @@ test('a new site gives an agent no false zero, and a goal comparison says when i
       'user-agent': agent, 'cf-connecting-ip': '203.0.113.' + visitor })).status
   }
   assert.equal(await send('2026-03-01T12:01Z', 9, '/', 'HeadlessChrome/140'), 403)
+  assert.equal(await send('2026-03-01T12:02Z', 200, '/'), 403)
   const empty = await query({ period: 'today', metrics: ['visits'] })
   assert.deepEqual([empty.status, empty.results.visits, empty.previous.visits, empty.compare.status], ['no_source', null, null, 'no_source'])
   const checked = await call('vane.tracking.diagnose', { site_id, from: '2026-03-01', to: '2026-03-02' })
-  assert.deepEqual([checked.pageviews.count, checked.excluded], [null, [{ reason: 'bot', count: 1 }]])
+  assert.deepEqual([checked.pageviews.count, checked.excluded], [null, [{ reason: 'bot', count: 1 }, { reason: 'excluded-ip', count: null }]]) // the agent's own check, and never one person
 
   // 20 visits in each week. Two reach the goal in the first and fifteen in the second.
   for (const [day, converted] of [['2026-03-03', 2], ['2026-03-10', 15]]) for (let n = 0; n < 20; n++) {
@@ -120,11 +121,14 @@ test('a new site gives an agent no false zero, and a goal comparison says when i
     if (n < converted) assert.equal(await send(day + 'T12:01Z', n + 1, '/thanks'), 202)
   }
   await a.clock(at('2026-03-24T12:00Z'))
-  const week = { goal: 'inquiry', from: '2026-03-09', to: '2026-03-16', compare: 'previous' }
+  const week = { goal: 'inquiry', from: '2026-03-10', to: '2026-03-17', compare: 'previous' }
   const helped = await query(week)
   assert.deepEqual([helped.value, helped.comparison.previous.value, helped.comparison.verdict, helped.comparison.difference], [15, 2, 'higher', 0.65])
   assert.ok(helped.comparison.interval_95[0] > 0)
   const verdict = async args => { const { comparison } = await query({ ...week, ...args }); return [comparison.verdict, comparison.reasons] }
+  assert.deepEqual(await verdict({ from: '2026-03-09', to: '2026-03-16' }), ['inconclusive', ['weekdays_differ']]) // collection began on the baseline's second day
+  const before = await query({ goal: 'inquiry', from: '2026-03-01', to: '2026-03-03' })
+  assert.deepEqual([before.status, before.value, codes(before)], ['no_source', null, ['rule_started', 'collection_started']])
   assert.deepEqual(await verdict({ filters: ['entry:is:/missing'] }), ['inconclusive', ['too_few_visits']])
   assert.deepEqual(await verdict({ from: '2026-03-10', to: '2026-03-16', compare: 'custom', compare_from: '2026-03-03', compare_to: '2026-03-09' }), ['higher', []])
   assert.deepEqual(await verdict({ from: '2026-03-23', to: '2026-03-30' }), ['inconclusive', ['no_page_loads', 'window_open', 'too_few_visits']])
