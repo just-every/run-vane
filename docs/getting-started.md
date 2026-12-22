@@ -67,6 +67,8 @@ Visits count accepted page loads. Reloading a page counts again. They do not mea
 
 ## Bring history with you
 
+Coming from Google Analytics 4? Follow [Move from Google Analytics 4](move-from-google-analytics.md) before you switch anything off. Vane starts counting when its tag is live, so install it beside the old one first.
+
 For an existing Umami installation, use **History → Import a document**. **Preview import** writes nothing; inspect the preview before **Apply import**. You can **Undo import** later. See [Move in from Umami](umami-import.md) for the supported format.
 
 To move a whole Vane installation, use **Data history → Download installation archive**. See [Back up and restore](history.md) before restoring or erasing data.

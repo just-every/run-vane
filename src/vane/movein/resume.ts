@@ -19,6 +19,6 @@ export async function resume(env: MoveinEnvironment, actor: MoveinActor, input: 
   return {sql:`(${prior.sql}) AND EXISTS(SELECT 1 FROM vane_import_approvals WHERE job_id=? AND site_id=? AND owner_id=? AND fingerprint=? AND policy_version=? AND policy_json=?)`,
     params:[...prior.params??[],input.jobId,site.id,actor.id,input.fingerprint,site.version,site.config_json]};
  }}};
- const job=await applyD1ImportBatches(input.jobId,{...reserveReturn(requestContext(authorized),32),batchSize:100,reviewedFingerprint:input.fingerprint});
+ const job=await applyD1ImportBatches(input.jobId,{...reserveReturn(requestContext(authorized),actor.reserve??32),batchSize:100,reviewedFingerprint:input.fingerprint});
  return {job,complete:job.state==='completed',fingerprint:input.fingerprint};
 }

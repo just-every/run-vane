@@ -19,10 +19,11 @@ export function cutoverInput(document:unknown, date?:unknown, prefer?:unknown) {
  return {document,cutover:date,preferNew}
 }
 
-/** Bind the policy to the source artifacts, so changing it invalidates the reviewed fingerprint. */
-export function cutoverSource(source:SourceBundle,cutover:string|null,preferNew=false):SourceBundle {
- if(!cutover&&!preferNew)return source
- const content=canonicalJson({cutover,preferNew,artifacts:source.artifacts}),hash=sha256(content),name='normalized-cutover.json'
+/** Bind the policy to the source artifacts, so changing it invalidates the reviewed fingerprint.
+ * `again` counts earlier imports of this exact review whose rows an undo removed: bringing it back is a new decision with its own journal. */
+export function cutoverSource(source:SourceBundle,cutover:string|null,preferNew=false,again=0):SourceBundle {
+ if(!cutover&&!preferNew&&!again)return source
+ const content=canonicalJson({cutover,preferNew,...(again?{again}:{}),artifacts:source.artifacts}),hash=sha256(content),name='normalized-cutover.json'
  return {...source,artifacts:[{name,sha256:hash,size:new TextEncoder().encode(content).length}],records:source.records.map(r=>({...r,artifactHash:hash,location:{...r.location,artifact:name}}))}
 }
 

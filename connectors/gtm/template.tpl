@@ -105,6 +105,33 @@ ___TEMPLATE_PARAMETERS___
         "type": "EQUALS"
       }
     ]
+  },
+  {
+    "type": "TEXT",
+    "name": "revenueAmount",
+    "displayName": "Revenue amount",
+    "help": "For an event that brings money, the Data Layer Variable holding its amount, such as ecommerce.value. A goal with revenue counts only events that carry an amount in the goal's currency.",
+    "enablingConditions": [
+      {
+        "paramName": "tagMode",
+        "paramValue": "event",
+        "type": "EQUALS"
+      }
+    ]
+  },
+  {
+    "type": "TEXT",
+    "name": "revenueCurrency",
+    "displayName": "Revenue currency",
+    "valueHint": "EUR",
+    "help": "A three-letter currency code or the Data Layer Variable holding it, such as ecommerce.currency.",
+    "enablingConditions": [
+      {
+        "paramName": "tagMode",
+        "paramValue": "event",
+        "type": "EQUALS"
+      }
+    ]
   }
 ]
 
@@ -116,6 +143,7 @@ const copyFromWindow = require('copyFromWindow');
 const getType = require('getType');
 const injectScript = require('injectScript');
 const isConsentGranted = require('isConsentGranted');
+const makeNumber = require('makeNumber');
 const parseUrl = require('parseUrl');
 const queryPermission = require('queryPermission');
 const setInWindow = require('setInWindow');
@@ -183,11 +211,22 @@ if (isEvent) {
         (type === 'number' && value - value === 0)) props[key] = value;
   });
 }
+// Shops push an amount as a number or as text such as "42.00". Without both parts the event goes without revenue.
+let options;
+const amountType = getType(data.revenueAmount);
+if (isEvent && (amountType === 'number' || (amountType === 'string' && data.revenueAmount.trim())) &&
+    getType(data.revenueCurrency) === 'string') {
+  const amount = makeNumber(data.revenueAmount), currency = data.revenueCurrency.trim().toUpperCase();
+  if (amount - amount === 0 && amount >= 0 && currency.length === 3 && within(currency, letters.toUpperCase())) {
+    options = {revenue: {amount: amount, currency: currency}};
+  }
+}
 
 injectScript(url, () => {
   const current = copyFromWindow(configKey);
   if (isEvent && current && current.src === url && current.analytics && isConsentGranted(consentType)) {
-    callInWindow(callback, url, name, props);
+    if (options) callInWindow(callback, url, name, props, options);
+    else callInWindow(callback, url, name, props);
   }
   data.gtmOnSuccess();
 }, data.gtmOnFailure, url);

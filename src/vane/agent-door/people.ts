@@ -29,7 +29,8 @@ export function requestScopes(env: Bindings) {
     const grant = JSON.stringify([actor.role, actor.access, actor.sites && [...actor.sites].sort()])
     if (grants.has(person.id) && grants.get(person.id) !== grant) return []
     grants.set(person.id, grant)
-    if (!consent || source !== 'business' || actor.access === 'viewer') scopes = scopes.filter(scope => scope !== 'vane:goals' && scope !== 'vane:funnels' && scope !== 'vane:annotations' && scope !== 'vane:manage')
+    if (!consent || source !== 'business' || actor.access === 'viewer') scopes = scopes.filter(scope => scope !== 'vane:goals' && scope !== 'vane:funnels' && scope !== 'vane:annotations' && scope !== 'vane:history' && scope !== 'vane:manage')
+    if (actor.access !== 'owner') scopes = scopes.filter(scope => scope !== 'vane:history')
     if (actor.access === 'owner' || actor.access === 'admin') return scopes
     return scopes.filter(scope => scope !== 'vane:repair' && scope !== 'vane:rollup' && (scope !== 'vane:search' || actor.access === 'analyst'))
   }

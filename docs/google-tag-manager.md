@@ -17,7 +17,8 @@ If you have a Content Security Policy, allow your Vane installation's origin in 
 
 1. In GTM, create Version 2 **Data Layer Variables** for the fields you want to map. For the sample below, use `ecommerce.currency` and `ecommerce.value`.
 2. Create a second Vane tag with the same origin and site ID. Choose **Send a custom event**, enter `Purchase` as the event name and add the rows below.
-3. Attach a **Custom Event** trigger for `purchase`. Use **Preview** to test the container, then publish your container when it works.
+3. Fill **Revenue amount** with the variable for `ecommerce.value` and **Revenue currency** with the one for `ecommerce.currency`. A goal with revenue counts only events that carry an amount in the goal's currency, so a purchase sent without these two fields never reaches it. Leave both empty for events that bring no money.
+4. Attach a **Custom Event** trigger for `purchase`. Use **Preview** to test the container, then publish your container when it works.
 
 | Vane property | Value or Data Layer Variable |
 | --- | --- |
@@ -33,6 +34,14 @@ window.dataLayer.push({
 ```
 
 Choose up to 30 properties with names of 1–40 lowercase letters, digits, hyphens or underscores. Map short, non-personal strings or finite numbers. Skip fields such as email addresses, phone numbers and customer identifiers.
+
+A template imported before these revenue fields existed keeps working and sends no revenue. Download the template again and import it over the old one in the Template Editor to get them.
+
+Vane counts every event your page pushes. Google Analytics leaves out a second purchase with the same transaction ID from the same person, so push `purchase` once per order and not again when the thank-you page is reloaded.
+
+## Run beside Google Analytics
+
+Leave the Google tags as they are and add Vane tags next to them. For each key event, give the Vane tag the same trigger and the same event name as the Google tag, then save a goal with that name: `{ kind: "event", event: "generate_lead", revenue: false }` through [vane.goals.save](campaign-goals.md), or under **Settings**. Names are case-sensitive. Vane counts a goal from the moment it is saved. See [Move from Google Analytics 4](move-from-google-analytics.md) for the whole move.
 
 ## Check the report
 

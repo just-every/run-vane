@@ -9,8 +9,8 @@ import type { ImportSite, SitePolicy } from './types'
 // Uploaded and connected read-only source reports share privacy validation and reviewed custody.
 // Data API: https://developers.google.com/analytics/devguides/reporting/data/v1/api-schema
 // Admin: https://developers.google.com/analytics/devguides/config/admin/v1/rest/v1beta/properties.keyEvents
-const DIMENSIONS = new Set(('date pagePath landingPage pageReferrer browser browserVersion operatingSystem operatingSystemVersion deviceCategory screenResolution country region city sessionDefaultChannelGroup sessionPrimaryChannelGroup sessionSource sessionMedium sessionSourceMedium sessionCampaignName sessionCampaignId sessionManualSource sessionManualMedium sessionManualCampaignName sessionManualCampaignId sessionManualAdContent sessionManualTerm eventName').split(' '))
-const METRICS = new Set(('activeUsers totalUsers newUsers sessions engagedSessions screenPageViews screenPageViewsPerSession screenPageViewsPerUser userEngagementDuration averageSessionDuration engagementRate bounceRate eventCount eventCountPerUser eventsPerSession keyEvents sessionKeyEventRate userKeyEventRate totalRevenue purchaseRevenue grossPurchaseRevenue ecommercePurchases transactions totalPurchasers firstTimePurchasers averagePurchaseRevenue averagePurchaseRevenuePerUser averageRevenuePerUser purchaserRate addToCarts checkouts itemsAddedToCart itemsCheckedOut itemsPurchased itemRevenue refundAmount shippingAmount taxAmount').split(' '))
+export const DIMENSIONS = new Set(('date pagePath landingPage pageReferrer browser browserVersion operatingSystem operatingSystemVersion deviceCategory screenResolution country region city sessionDefaultChannelGroup sessionPrimaryChannelGroup sessionSource sessionMedium sessionSourceMedium sessionCampaignName sessionCampaignId sessionManualSource sessionManualMedium sessionManualCampaignName sessionManualCampaignId sessionManualAdContent sessionManualTerm eventName').split(' '))
+export const METRICS = new Set(('activeUsers totalUsers newUsers sessions engagedSessions screenPageViews screenPageViewsPerSession screenPageViewsPerUser userEngagementDuration averageSessionDuration engagementRate bounceRate eventCount eventCountPerUser eventsPerSession keyEvents sessionKeyEventRate userKeyEventRate totalRevenue purchaseRevenue grossPurchaseRevenue ecommercePurchases transactions totalPurchasers firstTimePurchasers averagePurchaseRevenue averagePurchaseRevenuePerUser averageRevenuePerUser purchaserRate addToCarts checkouts itemsAddedToCart itemsCheckedOut itemsPurchased itemRevenue refundAmount shippingAmount taxAmount').split(' '))
 const COUNTS = new Set(('activeUsers totalUsers newUsers sessions engagedSessions screenPageViews eventCount keyEvents ecommercePurchases transactions totalPurchasers firstTimePurchasers addToCarts checkouts itemsAddedToCart itemsCheckedOut itemsPurchased').split(' '))
 const UA_DIMENSIONS: Record<string,string> = {'Date':'date','Page':'pagePath','Landing Page':'landingPage','Source':'sessionSource','Medium':'sessionMedium','Source / Medium':'sessionSourceMedium','Default Channel Grouping':'sessionDefaultChannelGroup','Campaign':'sessionCampaignName','Keyword':'sessionManualTerm','Ad Content':'sessionManualAdContent','Country':'country','Region':'region','City':'city','Device Category':'deviceCategory','Browser':'browser','Browser Version':'browserVersion','Operating System':'operatingSystem','Operating System Version':'operatingSystemVersion','Screen Resolution':'screenResolution','Event Category':'eventCategory','Event Action':'eventAction','Event Label':'eventLabel'}
 const UA_METRICS: Record<string,string> = {'Users':'users','New Users':'newUsers','Sessions':'sessions','Pageviews':'pageviews','Unique Pageviews':'uniquePageviews','Pages / Session':'pagesPerSession','Bounce Rate':'bounceRate','Avg. Session Duration':'averageSessionDuration','Avg. Time on Page':'averageTimeOnPage','Entrances':'entrances','Exits':'exits','% Exit':'exitRate','Goal Completions':'goalCompletions','Goal Conversion Rate':'goalConversionRate','Goal Value':'goalValue','Transactions':'transactions','Revenue':'revenue','Ecommerce Conversion Rate':'ecommerceConversionRate','Total Events':'totalEvents','Unique Events':'uniqueEvents','Event Value':'eventValue'}
@@ -21,7 +21,8 @@ const date = (v:unknown) => { insist(typeof v==='string','ga4_date','Use a sourc
 function label(value:unknown,key:string,policy:SitePolicy):string {
  insist(typeof value==='string'&&value.length<=200&&!/[<>@\u0000-\u001f\u007f]|%40|[?#]/i.test(value),'ga4_dimension','Remove personal labels and URL queries from source reports.')
  if(key==='date')return date(value)
- if(['pagePath','landingPage','unifiedPagePathScreen'].includes(key)&&value!=='(not set)'){
+ if(/^\(withheld \d{1,5}\)$/.test(value))return value // a label this import already refused to keep
+ if(['pagePath','landingPage','unifiedPagePathScreen'].includes(key)&&!['(not set)','(other)',''].includes(value)){
   insist(/^\/(?!\/)[^\s]*$/.test(value)&&storedPath(policy,value)===value&&pathAllowed(policy,value),'ga4_path','Source paths must fit the site’s privacy and path settings.'); return value
  }
  insist(!/\b\d[\d ().-]{5,}\d\b/.test(value)||['browserVersion','operatingSystemVersion','regionId','cityId','countryId','continentId','subContinentId'].includes(key),'ga4_dimension','Remove personal-looking source labels.')
@@ -36,7 +37,7 @@ function metric(value:unknown,key:string,type?:string):number {
  return result
 }
 const reportName = (keys:string[]) => 'GA4.'+(keys.filter(k=>k!=='date').map(k=>k.replace(':','_')).sort().join('_')||'totals')
-function sourceProperty(value:unknown) {
+export function sourceProperty(value:unknown) {
  insist(typeof value==='string'&&(/^(?:properties\/[1-9]\d*|UA-\d+-\d+)$/.test(value)),'ga4_property','Retain the source property ID.'); return value
 }
 function normalizeRecord(value:unknown,policy:SitePolicy):AggregateRecord {
@@ -73,6 +74,10 @@ function normalizeRecord(value:unknown,policy:SitePolicy):AggregateRecord {
  insist(!Object.keys(measures).some(k=>/revenue|refund|amount|goalValue/i.test(k))||clean.currency,'ga4_currency','Monetary measures need their source currency.')
  return {id:'',day,provider:'ga4',report:r.report,dimensions:clean,metrics:measures,definitions:defs}
 }
+/** One dated GA4 row from a reader other than the Data API document, under the same rules. */
+export const ga4Record=(day:string,dimensions:Record<string,string>,metrics:Record<string,number>,policy:SitePolicy)=>
+ normalizeRecord({provider:'ga4',day,report:reportName(Object.keys(dimensions).filter(k=>!PROVENANCE.has(k))),dimensions,metrics,definitions:[]},policy)
+export {date as ga4Day,label as ga4Label,metric as ga4Metric}
 function ga4(input:Record<string,any>,policy:SitePolicy):AggregateRecord[] {
  const property=sourceProperty(input.property),from=date(input.from),to=date(input.to),out:AggregateRecord[]=[]
  insist(property.startsWith('properties/')&&from<=to&&Array.isArray(input.reports)&&Array.isArray(input.keyEvents??[]),'ga4_document','Use dated GA4 Data API reports and optional Admin key events.')

@@ -1,0 +1,102 @@
+# Move from Google Analytics 4
+
+This guide is for an agent moving a company from Google Analytics 4 (GA4), often installed with Google Tag Manager, and for the owner it works for. History comes across as files, key events become goals, and both products run side by side until the owner is satisfied.
+
+Imported figures stay marked as Google Analytics. They never become Vane visits, and Vane never adds them to its own totals.
+
+## Before you start
+
+Connect with `vane:read vane:history vane:goals vane:annotations` and an owner as sponsor. Only an owner can move history. Check the site's name, origin and time zone in `vane.sites.list`.
+
+Ask the owner once for all of this:
+
+- What people read in Google Analytics, who outside the company opens it, what it emails by itself, and which tests are running today.
+- The property ID, reporting time zone and currency from **Admin → Property details**. A CSV names none of them.
+- The files below, and the Tag Manager container from **Admin → Export Container**.
+- How long Vane may keep the history. A new site keeps 90 days. Retention erases imported days too, so choose a longer period in **Settings** before the import. Every preview says how many rows the current choice would erase.
+
+## Export from Google Analytics
+
+Viewer access is enough. Google's pages were read on 2026-12-22.
+
+| What you need | Where to get it | Limits |
+| --- | --- | --- |
+| Years of daily totals, channels, campaigns or key events | Google's [Reports Builder add-on for Sheets](https://developers.google.com/analytics/devguides/reporting/data/v1/sheets-addon/usage), with `date` among the dimensions, then download the sheet as CSV | 9 dimensions and 10 metrics per report |
+| Recent days without the add-on | [Explore](https://support.google.com/analytics/answer/7579450), with **Date** as the first row dimension, then export CSV | 2 months, or 14 if the property was [set to keep them](https://support.google.com/analytics/answer/7667196) |
+| Whole-period totals | [Download on a standard report](https://support.google.com/analytics/answer/9317657) | The tables have no days, so Vane refuses them. Keep the file to check counts |
+
+Make one file per question. These cover most companies:
+
+| File | Dimensions | Metrics |
+| --- | --- | --- |
+| Daily totals | `date` | `sessions`, `totalUsers`, `activeUsers`, `screenPageViews`, `keyEvents`, `totalRevenue` |
+| Channels | `date`, `sessionPrimaryChannelGroup` | `sessions`, `totalUsers`, `keyEvents` |
+| Campaigns | `date`, `sessionCampaignName`, `sessionSourceMedium` | `sessions`, `keyEvents` |
+| Key events | `date`, `eventName` | `eventCount`, `keyEvents` |
+
+End the last day two days ago. Google still revises the newest days, and a later file with other figures for a held day is refused until you undo the first import.
+
+Signed-in owners can also read a property directly under **History → Connect GA4 read-only**. See [Back up and restore](history.md#connect-google-analytics-4).
+
+## Bring the history in
+
+1. Call `vane.history.preview` with the file's text as `document` and `ga4` holding `property`, `time_zone` and `currency`. Nothing is saved. A request holds 1 MB. About 1,000 rows per file runs fastest.
+2. Compare `reports[].totals` with the same dates in Google Analytics. Read `left_out`: duplicate rows, totals rows, repeated columns and labels that looked personal.
+3. If headings are in another language, send `ga4.columns`, such as `{"Sessões": "sessions"}`. Use `"skip"` for a column you do not need.
+4. Call `vane.history.apply` with the same arguments and the `fingerprint`. Use the first day Vane counts as `cutover` for every file.
+5. While `complete` is false, call again with only `site_id`, `job_id` and `fingerprint`, and a new `idempotency_key` each time. One call saves about 100 rows.
+6. Read the figures back with `vane.history.read` and compare them once more.
+
+Finish every import before you save goals. A settings change stops an unfinished import, and you then have to preview the file again. Nothing already saved is lost or counted twice.
+
+Sending the same file again adds nothing. `vane.history.undo` removes one import and keeps its journal, and the same file can then come back. Undo also takes several calls.
+
+Days with no row are unknown. Google leaves out combinations that did not happen, so a key-event file has no row for a day without one. `status`, `days_held` and `measures_missing_on_some_days` say what is missing.
+
+## Carry key events over as goals
+
+In the container export, each `gaawe` tag is a GA4 event and its trigger says when it fires. Skip paused tags: their history stays readable and nothing new arrives.
+
+1. A person who may publish the container adds one Vane event tag beside each Google event tag, with the same trigger and event name. See [Install with Google Tag Manager](google-tag-manager.md#run-beside-google-analytics). Purchases need the two revenue fields.
+2. Save each goal with `vane.goals.save` under the same name. Use `revenue: true` and the currency where money is involved.
+3. Vane counts a goal from the moment it is saved. Earlier key events stay in the imported history.
+
+A price test keeps running where it started. Leave its tags and its reading in the old product until it ends, and note its dates with `vane.annotations.save`. Moving a test halfway would split its counts.
+
+## Read the first weeks fairly
+
+These differences make the first month look like a rise or a fall that never happened:
+
+| Google Analytics | Vane | What you will see |
+| --- | --- | --- |
+| A [session](https://support.google.com/analytics/answer/9191807) ends after 30 minutes without activity and runs on [past midnight](https://support.google.com/analytics/answer/11986666) | A visit ends after the site's inactivity limit and at local midnight | Slightly more visits than sessions |
+| [Total users](https://support.google.com/analytics/answer/12253918) share an ID across days | Without consent, visitors are counted per day | Do not compare a month of users with a month of visitors |
+| Days follow the [property's time zone](https://support.google.com/analytics/answer/9304153) | Days follow the site's time zone | Evening or night traffic moves to another day |
+| A tag held back by the consent banner misses people who decline | A site set to **Consent not required** counts their page loads without cookies. Vane event tags in Tag Manager still wait for consent | More visits in Vane, often the largest difference, with key events closer together |
+| Purchases with a repeated transaction ID [count once](https://support.google.com/analytics/answer/12313109) | Every event sent counts | More purchases in Vane if a thank-you page sends again on reload |
+
+While both run, import Google's daily totals and key events for the shared days, without `cutover`. Then call `vane.history.read` with `side_by_side: true` and up to 31 days. It gives each day, the totals, the causes Vane can measure and the part it cannot explain. On shared days reports show Vane alone.
+
+For the same week last year, move both dates back 364 days so Monday meets Monday. `vane.stats.query` with `compare: "custom"` and those dates puts Google's totals under `imported_history`. The weekly email adds the same week last year by itself. `compare: "year"` uses the same calendar dates, so its weekdays differ.
+
+Campaign names stay as they were tagged. `summer_sale`, `Summer-Sale` and `summersale` are three rows in both products. Add them up when you answer a question, and agree on one spelling for new links.
+
+## What only people can do
+
+- **Owner:** grant the agent `vane:history`, choose retention, and approve what company policy holds.
+- **Whoever may publish the container:** add and publish the Vane tags.
+- **Each reader:** subscribe their own address to the Monday report under the site's **Settings**. The owner can add outside addresses.
+- **Owner:** create a shared link for an agency under **Settings**. An agency that builds its own dashboards can use the [Looker Studio connector](https://github.com/just-every/run-vane#looker-studio) with a read-only key.
+- **Google administrator:** delete the old report under [**Admin → Scheduled emails**](https://support.google.com/analytics/answer/13722168) once the new one has arrived, so nobody gets two.
+
+## When you can switch Google Analytics off
+
+Keep it for at least four full weeks beside Vane, and until all of these are true:
+
+- Every live key event appears as a goal with a count you can explain.
+- Any test measured in Google Analytics has ended and its result is written down.
+- The agency reads its figures in Vane.
+- Nobody uses GA4 key events for bidding or audiences in Google Ads. Vane does not send conversions to Google Ads. Move those to Google Ads' own tag first, or keep GA4.
+- All the history you want is imported, including the last weeks.
+
+Then pause the Google tags in Tag Manager and leave the property in place. Pausing is easy to reverse. Deleting a property is not.

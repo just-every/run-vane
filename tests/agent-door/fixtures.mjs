@@ -22,7 +22,9 @@ export default async function agentDoorFixtures({ request, origin, cookie, fixtu
   const id = await add(input)
   const other = await add({ ...input, name: 'Synthetic store', origin: `https://store-${randomUUID().slice(0, 8)}.example` })
   const goalTarget = 'sha256:' + createHash('sha256').update(other).digest('hex')
-  const site = { id, other, goalTarget, from: new Date(now-86400000).toISOString().slice(0,10), to: new Date(now).toISOString().slice(0,10) }
+  // Longer than one apply or undo call holds, so the journey continues both.
+  const history = 'date,sessions\n' + Array.from({ length: 130 }, (_, n) => new Date(Date.UTC(2025, 0, 1 + n)).toISOString().slice(0, 10).replaceAll('-', '') + ',12\n').join('')
+  const site = { id, other, goalTarget, history, from: new Date(now-86400000).toISOString().slice(0,10), to: new Date(now).toISOString().slice(0,10) }
   if (tracking) {
     const page = { app: origin, id: site.id }
     fixtures.set(input.origin, { ...page, control: 'signup' })

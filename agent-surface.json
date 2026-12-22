@@ -250,6 +250,65 @@
         "TEAM-001",
         "API-004"
       ]
+    },
+    {
+      "name": "vane.history.read",
+      "scope": "vane:history",
+      "readOnly": true,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "IMPORT-002",
+        "IMPORT-007",
+        "TEAM-001",
+        "API-004"
+      ]
+    },
+    {
+      "name": "vane.history.preview",
+      "scope": "vane:history",
+      "readOnly": true,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "IMPORT-002",
+        "IMPORT-007",
+        "TEAM-001",
+        "API-004"
+      ]
+    },
+    {
+      "name": "vane.history.apply",
+      "scope": "vane:history",
+      "readOnly": false,
+      "classes": [
+        "standard",
+        "live"
+      ],
+      "clauses": [
+        "IMPORT-002",
+        "IMPORT-007",
+        "TEAM-001",
+        "API-004"
+      ]
+    },
+    {
+      "name": "vane.history.undo",
+      "scope": "vane:history",
+      "readOnly": false,
+      "classes": [
+        "standard",
+        "live",
+        "destructive"
+      ],
+      "clauses": [
+        "IMPORT-002",
+        "IMPORT-007",
+        "TEAM-001",
+        "API-004"
+      ]
     }
   ],
   "notTools": [
@@ -775,6 +834,186 @@
         },
         {
           "class": "destructive",
+          "facts": {
+            "measure": 1
+          }
+        }
+      ],
+      "target": {
+        "kind": "site",
+        "id": {
+          "$fixture": "site",
+          "pointer": "/goalTarget"
+        }
+      }
+    },
+    {
+      "id": "heldHistory",
+      "tool": "vane.history.read",
+      "args": {
+        "site_id": {
+          "$fixture": "site",
+          "pointer": "/other"
+        }
+      },
+      "expect": [
+        {
+          "class": "standard",
+          "facts": {
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "checkHistory",
+      "tool": "vane.history.preview",
+      "args": {
+        "site_id": {
+          "$fixture": "site",
+          "pointer": "/other"
+        },
+        "document": {
+          "$fixture": "site",
+          "pointer": "/history"
+        },
+        "ga4": {
+          "property": "properties/123",
+          "time_zone": "UTC",
+          "currency": "EUR"
+        }
+      },
+      "expect": [
+        {
+          "class": "standard",
+          "facts": {
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "bringHistory",
+      "tool": "vane.history.apply",
+      "args": {
+        "site_id": {
+          "$fixture": "site",
+          "pointer": "/other"
+        },
+        "document": {
+          "$fixture": "site",
+          "pointer": "/history"
+        },
+        "ga4": {
+          "property": "properties/123",
+          "time_zone": "UTC",
+          "currency": "EUR"
+        },
+        "fingerprint": {
+          "$from": "checkHistory",
+          "pointer": "/fingerprint"
+        }
+      },
+      "expect": [
+        {
+          "class": "live",
+          "facts": {
+            "measure": 1
+          }
+        }
+      ],
+      "target": {
+        "kind": "site",
+        "id": {
+          "$fixture": "site",
+          "pointer": "/goalTarget"
+        }
+      }
+    },
+    {
+      "id": "finishHistory",
+      "tool": "vane.history.apply",
+      "args": {
+        "site_id": {
+          "$fixture": "site",
+          "pointer": "/other"
+        },
+        "job_id": {
+          "$from": "bringHistory",
+          "pointer": "/job_id"
+        },
+        "fingerprint": {
+          "$from": "checkHistory",
+          "pointer": "/fingerprint"
+        }
+      },
+      "expect": [
+        {
+          "class": "standard",
+          "facts": {
+            "measure": 1
+          }
+        }
+      ],
+      "target": {
+        "kind": "site",
+        "id": {
+          "$fixture": "site",
+          "pointer": "/goalTarget"
+        }
+      }
+    },
+    {
+      "id": "undoHistory",
+      "tool": "vane.history.undo",
+      "args": {
+        "site_id": {
+          "$fixture": "site",
+          "pointer": "/other"
+        },
+        "job_id": {
+          "$from": "finishHistory",
+          "pointer": "/job_id"
+        }
+      },
+      "expect": [
+        {
+          "class": "live",
+          "facts": {
+            "measure": 1
+          }
+        },
+        {
+          "class": "destructive",
+          "facts": {
+            "measure": 1
+          }
+        }
+      ],
+      "target": {
+        "kind": "site",
+        "id": {
+          "$fixture": "site",
+          "pointer": "/goalTarget"
+        }
+      }
+    },
+    {
+      "id": "finishUndo",
+      "tool": "vane.history.undo",
+      "args": {
+        "site_id": {
+          "$fixture": "site",
+          "pointer": "/other"
+        },
+        "job_id": {
+          "$from": "undoHistory",
+          "pointer": "/job_id"
+        }
+      },
+      "expect": [
+        {
+          "class": "standard",
           "facts": {
             "measure": 1
           }

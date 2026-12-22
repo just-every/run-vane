@@ -6,18 +6,22 @@ import { normalizePlausibleHistory } from './plausible-history'
 import { normalizePlausible } from './plausible-definitions'
 import { normalizeMatomo } from './matomo'
 import { normalizeGa4 } from './ga4'
+import { looksLikeGa4Csv, normalizeGa4Csv } from './ga4-csv'
 import { fathomReportName, readFathomCsv, validateFathomRecord } from './fathom'
 import { isFathomDashboardReport, normalizeFathom } from './fathom-dashboard'
 import { namespace } from './policy'
 import type { AggregateRecord } from './aggregate-types'
 import { carriedSkips, type HeldDay } from './overlap'
 
+const GA4_WRAP='This is a Google Analytics 4 CSV, which does not name its property. As a JSON document, send {"format":"vane-ga4-csv/1","property":"properties/123","time_zone":"Europe/Lisbon","currency":"EUR","csv":"…"} with the property ID, reporting time zone and currency from GA4 Admin > Property details.'
+
 export function aggregateSource(document:unknown,site:ImportSite,policy:SitePolicy,skipped:HeldDay[]=[]) {
  let input:any=document
  let csv:AggregateRecord[]|null=null
- if(typeof input==='string'){try{input=JSON.parse(input)}catch{csv=readFathomCsv(input,policy);if(!csv)return null}}
+ if(typeof input==='string'){try{input=JSON.parse(input)}catch{csv=readFathomCsv(input,policy);if(!csv){if(looksLikeGa4Csv(input))throw new MoveinError('GA4_CSV_NEEDS_PROPERTY',400,GA4_WRAP);return null}}}
  const carry=input?.format==='vane-aggregate-preview/1'
- const parsed=csv??(carry?input.records:(normalizeFathom(input,policy)??normalizeGa4(input,site,policy)??normalizePlausibleHistory(input,site,policy)??normalizePlausible(input,site,policy)??normalizeMatomo(input,site,policy)))
+ const ga4Csv=normalizeGa4Csv(input,policy)
+ const parsed=csv??ga4Csv?.records??(carry?input.records:(normalizeFathom(input,policy)??normalizeGa4(input,site,policy)??normalizePlausibleHistory(input,site,policy)??normalizePlausible(input,site,policy)??normalizeMatomo(input,site,policy)))
  if(parsed===null||parsed===undefined)return null
  if(!Array.isArray(parsed)||!parsed.length||parsed.length>(parsed.every((r:any)=>r?.provider==='ga4')?20000:500))throw new MoveinError('IMPORT_REQUIRES_1_TO_500_REPORT_ROWS')
  let records:AggregateRecord[]=parsed.map((r:any)=>{
@@ -50,5 +54,5 @@ export function aggregateSource(document:unknown,site:ImportSite,policy:SitePoli
  const content=canonicalJson({records,policyHash:sha256(site.config_json),policyVersion:site.version}),artifactHash=sha256(content),name='normalized-'+records[0]!.provider+'-reports.json'
  const source:SourceBundle={artifacts:[{name,sha256:artifactHash,size:new TextEncoder().encode(content).length}],diagnostics:[],records:records.map((r,i)=>({namespace:namespace(site.id),kind:'aggregate',sourceId:r.id,payload:r as unknown as Json,payloadHash:sha256(canonicalJson(r)),artifactHash,location:{artifact:name,row:i+1}}))}
  // An aggregate is a report row, not a page load. Preview rows show the source measures separately.
- return {source,events:[],discarded:{},aggregates:records,candidates:{days:[...new Set([...all.map(r=>r.day),...declared])],provider:all[0]!.provider},skipped,carry:{format:'vane-aggregate-preview/1',records,skipped}}
+ return {source,events:[],discarded:ga4Csv?.notes??{},aggregates:records,candidates:{days:[...new Set([...all.map(r=>r.day),...declared])],provider:all[0]!.provider},skipped,carry:{format:'vane-aggregate-preview/1',records,skipped}}
 }

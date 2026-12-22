@@ -136,6 +136,23 @@ fingerprints, authority fences, ordinary journals and per-job undo still apply.
 
 `IMPORT-002` currently supports owner-uploaded daily source reports, with preview, exact-fingerprint approval, resumable application, journal and undo. The same reviewed import also accepts connected read-only Google reads, described below. Uploaded documents must never contain OAuth codes or tokens.
 
+For the whole move, including what to export and how to read the first weeks, see [Move from Google Analytics 4](move-from-google-analytics.md).
+
+A GA4 CSV with a date in every row works as it was exported from Explore or a Reports Builder sheet. Wrap its text in JSON, because the file does not name its property:
+
+```json
+{
+  "format": "vane-ga4-csv/1",
+  "property": "properties/123",
+  "time_zone": "Europe/Lisbon",
+  "currency": "EUR",
+  "columns": { "Sessões": "sessions" },
+  "csv": "date,Sessões\n20250901,12\n"
+}
+```
+
+`columns` is only for headings Vane does not know. Name the Data API field, or `skip`. Exact duplicate rows, repeated headings and totals rows are left out and counted. Labels that look personal are kept as `(withheld 1)`. A file whose figures differ from days already held is refused until you undo the earlier import. After an undo the same file can be reviewed and applied again.
+
 For GA4, wrap complete [Data API `runReport` responses](https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport) and optional [Admin API key events](https://developers.google.com/analytics/devguides/config/admin/v1/rest/v1beta/properties.keyEvents/list) in JSON:
 
 ```json

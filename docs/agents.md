@@ -91,6 +91,10 @@ of every call and revoking an agent.
 | [`vane.funnels.save`](signup-funnels.md) | Create, replace or retire one named funnel | live | CONV-005, TEAM-001, API-004 |
 | [`vane.goals.list`](campaign-goals.md) | Inspect one site's rules, revision dates and settings version | standard | CONV-001, CONV-002, TEAM-001, API-004 |
 | [`vane.goals.save`](campaign-goals.md) | Create or replace one goal, or retire it with explicit delegation | live | CONV-001, CONV-002, TEAM-001, API-004 |
+| [`vane.history.read`](move-from-google-analytics.md) | List imports, add up an earlier product's figures by day, week or month, or set Google Analytics beside Vane | standard | IMPORT-002, IMPORT-007, TEAM-001, API-004 |
+| [`vane.history.preview`](move-from-google-analytics.md) | Check one export file: rows, days, totals and what is left out. Saves nothing | standard | IMPORT-002, IMPORT-007, TEAM-001, API-004 |
+| [`vane.history.apply`](move-from-google-analytics.md) | Import a previewed file, about 100 rows a call | live to start, standard to continue | IMPORT-002, IMPORT-007, TEAM-001, API-004 |
+| [`vane.history.undo`](move-from-google-analytics.md) | Remove one finished import | live and destructive to start, standard to continue | IMPORT-002, IMPORT-007, TEAM-001, API-004 |
 | [`vane.management.inspect`](delegation.md) | Check this agent’s delegated goal and funnel rights on one site | standard | TEAM-001, API-004 |
 | [`vane.rollups.create`](#save-and-read-a-local-roll-up) | Save an ordered local multi-site report under separate delegation | standard | DASH-010, TEAM-001, API-004 |
 | `vane.rollups.list` | Find accessible reports, including owner-created views | standard | DASH-010, TEAM-001, API-004 |
@@ -117,6 +121,10 @@ one to correct in `problems`. A new write with an undeclared argument is refused
 with `undeclared_arguments` and changes nothing: correct it and keep the same
 idempotency key. A read still answers and names in `_notice` what it left out,
 so check that before you use the figures.
+
+To move a company's history from another product, an owner's agent requests
+additional `vane:history`. Follow [Move from Google Analytics 4](move-from-google-analytics.md).
+Imported figures keep the earlier product's name and never join Vane's totals.
 
 Read the refusal's `code`, `message` and `next`. Native validation can
 withhold selection details. Check `tools/list` for the argument schema and

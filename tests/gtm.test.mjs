@@ -46,6 +46,11 @@ test('INSTALL-005 template maps only selected scalar values, shares one script a
   loaded.resolve()
   assert.deepEqual(await Promise.all([purchase, pageview]), [true, true])
   assert.deepEqual(calls, [[url, 'Purchase', { currency: 'USD', order_value: 0 }]])
+  // An order's amount arrives as text in many shops. Half of a pair is no revenue.
+  for (const [revenueAmount, revenueCurrency, sent] of [['42.50', 'eur', [{ revenue: { amount: 42.5, currency: 'EUR' } }]], [42, undefined, []], ['free', 'EUR', []], [' ', 'EUR', []]]) {
+    assert.equal(await container.fire({ ...event, revenueAmount, revenueCurrency }), true)
+    assert.deepEqual(calls.pop(), [url, 'Purchase', { currency: 'USD', order_value: 0 }, ...sent])
+  }
   container.setConsent(false)
   assert.deepEqual(calls.at(-1), [url])
   assert.equal(globals.vaneGtmConfig.analytics, false)
@@ -73,7 +78,7 @@ test('INSTALL-005 a browser dataLayer purchase reaches the site report only with
   const origin = 'https://fern.example'
   const day = '2026-12-01', nextDay = '2026-12-02'
   await app.clock(Date.parse(day + 'T12:00:00Z'))
-  const siteId = await app.addSite({ origin, paths: [], consent: 'required', declinedCounter: true })
+  const siteId = await app.addSite({ origin, paths: [], consent: 'required', declinedCounter: true, customGoals: { order: { event: 'Purchase', revenue: true, currency: 'USD' } } })
   const other = await app.addSite({ origin: 'https://oak.example', paths: [] })
   const owner = { headers: { cookie: app.owner } }
   const download = await app.request(templatePath)
@@ -155,6 +160,7 @@ test('INSTALL-005 a browser dataLayer purchase reaches the site report only with
   assert.deepEqual(report.customEvents.map(row => [row.name, row.events]), [['Purchase', 1]])
   assert.deepEqual(report.eventProps.map(row => [row.key, row.value, row.events]).sort(),
     [['currency', 'USD', 1], ['order_value', '42', 1]])
+  assert.deepEqual([report.goals, report.revenue.total, report.revenue.currency], [1, 42, 'USD'])
   assert.deepEqual((await summary(other)).customEvents, [])
   const page = await app.request(`/app/sites/${siteId}?section=report&${dates}`, owner)
   assert.equal(page.status, 200)

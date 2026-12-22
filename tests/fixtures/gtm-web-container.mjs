@@ -20,6 +20,7 @@ export function gtmWebContainer(globals, runTag, loadScript, allowedPrefix, anal
       if (type !== 'analytics_storage') throw Error('Unexpected consent type')
       return analytics !== false
     },
+    makeNumber: value => Number(value),
     parseUrl(value) {
       try { return new URL(value) } catch { return undefined }
     },
@@ -62,6 +63,8 @@ export function purchaseFixture(container, settings) {
           { name: 'currency', value: entry.ecommerce?.currency },
           { name: 'order_value', value: entry.ecommerce?.value },
         ],
+        revenueAmount: entry.ecommerce?.value,
+        revenueCurrency: entry.ecommerce?.currency,
       })
     }
     return size

@@ -10,7 +10,7 @@ import type { MoveinEnvironment, MoveinActor } from './types.ts';
 import { MoveinError } from './types.ts';
 import { context, jobContext, loadSite, namespace, requireOwner } from './policy.ts';
 import { mapping, normalize } from './normalize.ts';
-import { heldByOthers } from './overlap.ts';
+import { heldByOthers, refuseChangedRows } from './overlap.ts';
 import { cutoverInput, cutoverSource, liveOverlap } from './cutover.ts';
 import { fathomNamedEventReports } from './fathom';
 import { canonicalJson } from '../../modules/import-kit/src/provenance/identity.ts';
@@ -53,18 +53,30 @@ async function planned(env: MoveinEnvironment, actor: MoveinActor, input: Docume
     if (conflict || mixedFormats) throw new MoveinError('FATHOM_CHANGED_GROUP_REQUIRES_UNDO', 409,
       'A Fathom row for the same day and breakdown already has different measures or values. Undo the earlier import, then upload a CSV with all the measures you want to keep.');
   }
+  if ('aggregates' in normalized && normalized.candidates.provider === 'ga4') await refuseChangedRows(env,site.id,normalized.aggregates);
   // A date cannot silently change the policy of records already held by a prior job.
   if(cutover){
     const ids=JSON.stringify(normalized.source.records.map(r=>r.sourceId));
     // Drive both lookups from this page, rather than scanning all destination history.
-    const conflict=await env.DB.prepare(`SELECT 1 FROM json_each(?2) wanted CROSS JOIN vane_import_events i ON i.id=wanted.value AND i.site_id=?1
+    const conflict=await env.DB.prepare(`SELECT held.cutover,MAX(held.day) AS last FROM (SELECT c.day AS cutover,i.day FROM json_each(?2) wanted CROSS JOIN vane_import_events i ON i.id=wanted.value AND i.site_id=?1
       LEFT JOIN vane_import_cutovers c ON c.site_id=i.site_id AND c.job_id=i.import_job WHERE c.day IS NOT ?3
       UNION ALL
-      SELECT 1 FROM json_each(?2) wanted CROSS JOIN vane_import_reports i ON i.id=wanted.value AND i.site_id=?1
-      LEFT JOIN vane_import_cutovers c ON c.site_id=i.site_id AND c.job_id=i.import_job WHERE c.day IS NOT ?3 LIMIT 1`).bind(site.id,ids,cutover).first();
-    if(conflict)throw new MoveinError('CUTOVER_CHANGE_REQUIRES_UNDO',409);
+      SELECT c.day,i.day FROM json_each(?2) wanted CROSS JOIN vane_import_reports i ON i.id=wanted.value AND i.site_id=?1
+      LEFT JOIN vane_import_cutovers c ON c.site_id=i.site_id AND c.job_id=i.import_job WHERE c.day IS NOT ?3) held GROUP BY held.cutover ORDER BY last DESC LIMIT 1`).bind(site.id,ids,cutover).first<{cutover:string|null;last:string}>();
+    if(conflict)throw new MoveinError('CUTOVER_CHANGE_REQUIRES_UNDO',409,`This file repeats days up to ${conflict.last} that an earlier import holds with ${conflict.cutover?`cut-over ${conflict.cutover}`:'no cut-over'}, and this one has cut-over ${cutover}. Send only days after ${conflict.last}, ${conflict.cutover?`send cut-over ${conflict.cutover} again, `:''}or undo the earlier import first.`);
   }
-  const plan = await planD1Import(cutoverSource(normalized.source,cutover,preferNew),mapping,context(env,actor,site));
+  const planFor = (again: number) => planD1Import(cutoverSource(normalized.source,cutover,preferNew,again),mapping,context(env,actor,site));
+  let plan = await planFor(0);
+  // A finished or undone job never runs again. After an undo took rows this review needs, its own or an overlapping
+  // import's, bringing them back is a new review with its own journal.
+  const spent = async (fingerprint: string) => {
+    const job = await env.DB.prepare("SELECT state FROM ik_jobs WHERE destination=? AND fingerprint=? AND state IN ('undone','completed')").bind(site.id,fingerprint).first<{state:string}>();
+    if (job?.state !== 'completed') return Boolean(job);
+    return Boolean(await env.DB.prepare(`SELECT 1 FROM json_each(?2) wanted WHERE NOT EXISTS(SELECT 1 FROM vane_import_reports r WHERE r.id=wanted.value AND r.site_id=?1)
+      AND NOT EXISTS(SELECT 1 FROM vane_import_events e WHERE e.id=wanted.value AND e.site_id=?1)
+      AND EXISTS(SELECT 1 FROM vane_import_approvals a JOIN ik_jobs j ON j.id=a.job_id WHERE a.site_id=?1 AND j.state='undone') LIMIT 1`).bind(site.id,JSON.stringify(normalized.source.records.map(r=>r.sourceId))).first());
+  };
+  for (let again=1; await spent(plan.fingerprint); again++) plan = await planFor(again);
   if (plan.counts.rejected || plan.counts.unmapped) throw new MoveinError('UNMAPPED_EVENTS');
   return { site, normalized, plan, cutover, preferNew };
 }
@@ -91,7 +103,7 @@ export async function apply(env: MoveinEnvironment, actor: MoveinActor, input: D
   // Creation and publication run in the same Worker invocation. Share their
   // measured statement budget, reserving room for the surrounding session,
   // policy, approval and audit queries outside the kit.
-  const base = reserveReturn(requestContext(context(env,actor,site)),32);
+  const base = reserveReturn(requestContext(context(env,actor,site)),actor.reserve??32);
   const created = await createD1ImportJob(plan,{ ...base,reviewedFingerprint: input.fingerprint });
   // Approval must exist before native publication. The first owner's decision is immutable.
   await env.DB.prepare(`INSERT INTO vane_import_approvals(job_id,site_id,owner_id,approved_at,fingerprint,discarded_json,policy_version,policy_json)
@@ -104,8 +116,8 @@ export async function apply(env: MoveinEnvironment, actor: MoveinActor, input: D
   await env.DB.prepare('INSERT INTO vane_import_sources(site_id,job_id,provider) VALUES(?,?,?) ON CONFLICT(site_id,job_id) DO NOTHING').bind(site.id,created.id,normalized.candidates.provider).run();
   if(preferNew)await env.DB.prepare(`INSERT INTO vane_import_day_choices(site_id,day,job_id,provider,precedence) SELECT ?1,value,?2,?3,COALESCE((SELECT MAX(precedence) FROM vane_import_day_choices WHERE site_id=?1 AND day=value),0)+1 FROM json_each(?4) WHERE 1 ON CONFLICT(site_id,day,job_id) DO NOTHING`).bind(site.id,created.id,normalized.candidates.provider,JSON.stringify(normalized.candidates.days)).run();
   // Let the kit fill a publication batch up to its measured D1 request budget,
-  // rather than ending every request after only 20 entries. Planning and undo
-  // keep their existing bounds; the kit retains all authority and custody fences.
+  // rather than ending every request after only 20 entries. Undo fills its
+  // request the same way; the kit retains all authority and custody fences.
   const publication = context(env,actor,site,created.id);
   const current = await applyD1ImportBatches(created.id,{ ...base,
     storage:{...publication.storage,database:base.storage.database},
@@ -128,7 +140,7 @@ export async function journal(env: MoveinEnvironment, actor: MoveinActor, input:
 export async function undo(env: MoveinEnvironment, actor: MoveinActor, input: JobInput) {
   requireOwner(actor);
   const { site } = await loadSite(env,actor,input.siteId);
-  const job = await undoD1Import(input.jobId,await jobContext(env,actor,site,input.jobId));
+  const job = await undoD1Import(input.jobId,{...reserveReturn(requestContext(await jobContext(env,actor,site,input.jobId)),actor.reserve??32),batchSize:100});
   return { job, complete:job.state === 'undone' };
 }
 

@@ -10,6 +10,7 @@ import { escape } from './views/html'
 import { mailStop, STOPS } from './mail-events'
 import { brandFor, emailBrand, reportOrigin } from './agency/branding'
 import { reportGenerated } from './webhooks'
+import { collectedBefore, lastYearLines } from './last-year'
 import { teamActor } from './team'
 import { resendLink, type GrowthOpportunity } from './agent/brief-view'
 // REPORT-001: daily, weekly and monthly email reports. Anyone who may open a site subscribes their own address; the
@@ -68,16 +69,16 @@ export async function unsubscribeResponse(request:Request,env:Env):Promise<Respo
  await env.DB.batch([statement(env,'DELETE FROM vane_report_subscriptions WHERE id=?',found.id),auditStatement(env,'unsubscribe-link','report.unsubscribe',found.site_id,`${found.frequency} report, by its one-click link`)])
  return page(200,`Unsubscribed: ${found.email} no longer gets this ${found.frequency} report.`)
 }
-function render(value:Site,s:Subscription,r:any,from:string,to:string,link:string,resends:string[]) {
- const change=(now:number,then:number)=>then?` (${now>=then?'+':''}${((now-then)/then*100).toFixed(1)}% from ${then.toLocaleString('en-US')})`:` (${then.toLocaleString('en-US')} the period before)`
+function render(value:Site,s:Subscription,r:any,from:string,to:string,link:string,resends:string[],lastYear:string[],known:boolean) {
+ const change=(now:number,then:number)=>!known?' (nothing was collected the period before)':then?` (${now>=then?'+':''}${((now-then)/then*100).toFixed(1)}% from ${then.toLocaleString('en-US')})`:` (${then.toLocaleString('en-US')} the period before)`
  const lines=[`${value.name}: ${FREQUENCIES[s.frequency].toLowerCase()} report, ${from} to ${shift(to,-1)} (${r.timeZone})${r.segment?`, segment ${r.segment.name}`:''}`,'',
-  `Visitors: ${r.visitors}${change(r.visitors,r.previousVisitors)}`,`Visits: ${r.visits}${change(r.visits,r.previousVisits)}`,`Pageviews: ${r.pageviews}${change(r.pageviews,r.previousPageviews)}`,`Bounce rate: ${r.bounceRate??'none'}${r.bounceRate===null?'':'%'} (${r.previousBounceRate??'none'}${r.previousBounceRate===null?'':'%'} the period before)`,
-  `Goal conversions: ${r.goals}${change(r.goals,r.previousGoals)}`,...(r.revenue?.total?[`Revenue: ${r.revenue.total} ${r.revenue.currency}`]:[]),'',
+  `Visitors: ${r.visitors}${change(r.visitors,r.previousVisitors)}`,`Visits: ${r.visits}${change(r.visits,r.previousVisits)}`,`Pageviews: ${r.pageviews}${change(r.pageviews,r.previousPageviews)}`,`Bounce rate: ${r.bounceRate??'none'}${r.bounceRate===null?'':'%'} (${known?`${r.previousBounceRate??'none'}${r.previousBounceRate===null?'':'%'}`:'nothing was collected'} the period before)`,
+  `Goal conversions: ${r.goals}${change(r.goals,r.previousGoals)}`,...(r.revenue?.total?[`Revenue: ${r.revenue.total} ${r.revenue.currency}`]:[]),'',...lastYear,
   'Top pages:',...(r.topPages??[]).slice(0,5).filter((p:any)=>p.pageviews).map((p:any)=>`- ${p.path}: ${p.pageviews} pageviews`),'','Top sources:',...(r.sourceVisits??[]).slice(0,5).map((p:any)=>`- ${p.label}: ${p.visits} visits`),'',
   'Goals:',...(Object.keys({...value.config.goals,...value.config.scrollGoals,...value.config.customGoals}).length?(r.goalBreakdown??[]).map((g:any)=>`- ${g.label}: ${g.count}`):['- none set']),'',
   `Coverage: ${r.complete===false?'partial; ':''}${(r.explain?.coverage??[]).filter((c:any)=>c.now||c.then).map((c:any)=>`${c.label} ${c.then} → ${c.now}`).join('; ')||'no coverage count changed'}.`,
   transportSummary(r.transport),
-  `What moved: ${(r.explain?.movers??[]).map(moverText).join('; ')||'no channel, page, campaign or device changed'}.`,'']
+  !known?'What moved: nothing to compare yet. Vane collected nothing the period before.':`What moved: ${(r.explain?.movers??[]).map(moverText).join('; ')||'no channel, page, campaign or device changed'}.`,'']
  const draftLabel='Review newsletter resend draft'
  const text=[...lines,...resends.map(url=>`${draftLabel}: ${url}`),`Unsubscribe with one click: ${link}`].join('\n')
  return {subject:`${value.name}: ${FREQUENCIES[s.frequency].toLowerCase()} report, ${from} to ${shift(to,-1)}`,text,html:`<!doctype html><html><body><pre style="font:14px/1.5 system-ui,sans-serif;white-space:pre-wrap">${escape(lines.join('\n'))}</pre>${resends.map(url=>`<p><a href="${escape(url)}">${draftLabel}</a></p>`).join('')}<p><a href="${escape(link)}">Unsubscribe with one click</a></p></body></html>`}
@@ -112,7 +113,9 @@ async function deliver(env:Env,send:{id:string,subscription_id:string,site_id:st
  const origin=await reportOrigin(env,send.site_id),brand=await brandFor(env,send.site_id)
  const token='vane_u_'+Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join(''),link=`${origin.replace(/\/$/,'')}/reports/unsubscribe/${token}`
  const resends=await weeklyResendLinks(env,s,send.period_from,send.period_to)
- const message=render(value,s,r,send.period_from,send.period_to,link,resends),mail=operatorMail(env)
+ // A saved segment has no counterpart in imported totals, so a segmented report makes no last-year claim.
+ const [lastYear,known]=await Promise.all([s.segment_id?[]:lastYearLines(env,value,s.frequency,send.period_from,send.period_to,now),collectedBefore(env,value.id,send.period_from)])
+ const message=render(value,s,r,send.period_from,send.period_to,link,resends,lastYear,known),mail=operatorMail(env)
  message.html=emailBrand(brand,origin,message.html)
  const writes=[statement(env,'UPDATE vane_report_subscriptions SET token_hash=? WHERE id=?',await digest(token),s.id)]
  if(send.attempts===0)writes.push(reportGenerated(env,send.site_id,send.id,{

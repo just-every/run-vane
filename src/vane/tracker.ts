@@ -62,10 +62,10 @@ let gtmCustom,gtmRevoke;
 
 const gtmRelay = `
 const ready=run().catch(()=>{});
-if(gtmSource)window.vaneGtm=(source,name,props)=>{
+if(gtmSource)window.vaneGtm=(source,name,props,options)=>{
  if(source!==gtmSource)return;
  if(name===undefined){(gtmRevoke||dropConsent)();return}
- if(gtmGranted())ready.then(()=>{if(gtmGranted())gtmCustom?.(name,props)});
+ if(gtmGranted())ready.then(()=>{if(gtmGranted())gtmCustom?.(name,props,options)});
 };
 `
 
