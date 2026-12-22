@@ -155,6 +155,24 @@ test('a new site gives an agent no false zero, and a goal comparison says when i
   const silent = await query({ from: '2026-03-16', to: '2026-03-23', metrics: ['visits'] })
   assert.deepEqual([silent.status, silent.reasons, silent.results.visits, silent.previous.visits, silent.compare.status], ['partial', ['no_page_loads'], 0, 20, 'recorded'])
 
+  // A better form in the week a post takes off: only the visits that saw the form can judge it.
+  for (const [day, converted, readers] of [['2026-03-31', 3, 0], ['2026-04-07', 12, 60]]) {
+    for (let n = 0; n < 20; n++) {
+      assert.equal(await send(day + 'T12:00Z', n + 1, '/'), 202)
+      assert.equal(await send(day + 'T12:01Z', n + 1, '/start'), 202)
+      if (n < converted) assert.equal(await send(day + 'T12:02Z', n + 1, '/thanks'), 202)
+    }
+    for (let n = 0; n < readers; n++) assert.equal(await send(day + 'T15:00Z', n + 101, '/post'), 202)
+  }
+  await a.clock(at('2026-04-14T12:00Z'))
+  const launch = { goal: 'inquiry', from: '2026-04-06', to: '2026-04-13', compare: 'previous' }
+  const diluted = await query(launch), form = await query({ ...launch, filters: ['page:is:/start'] })
+  assert.deepEqual([diluted.numerator, diluted.denominator, diluted.comparison.verdict], [12, 80, 'no_detectable_difference'])
+  assert.deepEqual([form.numerator, form.denominator, form.comparison.previous.denominator, form.comparison.verdict], [12, 20, 20, 'higher'])
+  const others = await query({ ...launch, filters: ['page:is_not:/start'] })
+  assert.deepEqual([others.numerator, others.denominator], [0, 60])
+  for (const args of [{ filters: ['page:is:/start?x=1'] }, { filters: ['page:contains:/start'] }]) assert.equal((await query({ ...launch, ...args })).error, 'filter')
+
   // Counting different activity in the two weeks is not a result.
   await a.clock(at('2026-03-15T12:00Z'))
   const proposed = await a.post('/api/vane/commands', { command: 'site.configure', input: { name: 'Fern Studio', origin: 'https://fern.example', consent: 'required', sampleRate: 100, retentionDays: 90, ...site, siteId: site_id } }, a.owner)

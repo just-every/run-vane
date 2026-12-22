@@ -15,7 +15,7 @@ async function body(response:Response) {
  try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>2_000_000)throw Error('Response exceeds scan capacity');parts.push(value)}}finally{await reader.cancel()}
  const bytes=new Uint8Array(size);let offset=0;for(const part of parts){bytes.set(part,offset);offset+=part.length}return new TextDecoder().decode(bytes);
 }
-export async function scan(env:Env,actor:Actor,input:{siteId:string,pageLimit:unknown},inspect?:(html:string)=>Promise<import('../instrumentation/page').NativePage>,transient=false,beforeFetch?:()=>Promise<void>):Promise<Scan> {
+export async function scan(env:Env,actor:Actor,input:{siteId:string,pageLimit:unknown,pages?:string[]},inspect?:(html:string)=>Promise<import('../instrumentation/page').NativePage>,transient=false,beforeFetch?:()=>Promise<void>):Promise<Scan> {
  allow(actor,'admin');inScope(actor,input.siteId);const current=await site(env,input.siteId),limit=Number(input.pageLimit);
  insist(Number.isInteger(limit)&&limit>=1&&limit<=500,'scan_limit','Choose a page limit from 1 to 500.');
  const result:Scan={id:uid(),site_id:current.id,actor_id:actor.id,at:clock(),page_limit:limit,fetched:0,refused:0,state:'running',pages:[]};
@@ -40,6 +40,17 @@ export async function scan(env:Env,actor:Actor,input:{siteId:string,pageLimit:un
   policy=robots(robotsResponse.status===404?'':await body(robotsResponse));
   const queue=policy.sitemaps.length?[...policy.sitemaps]:[origin+'/sitemap.xml'],seenMaps=new Set<string>(),seenPages=new Set<string>();
   const script=`<script defer src="${new URL('/vane.js',env.AUTH_ORIGIN).href}" data-site="${current.id}"></script>`;
+  const visit=async(url:URL)=>{
+   if(result.fetched>=limit||!policy.allows(url)){result.refused++;return}
+   result.fetched++;
+   try{const r=await load(url);if(!r.ok){await r.body?.cancel();result.refused++;if(inspect)result.pages.push({url:url.href,at:clock(),status:r.status,findings:[]});return}const html=await body(r);result.pages.push({url:url.href,at:clock(),findings:transient?[]:findings(html,script,current.config.currency??'USD'),...(inspect?{native:await inspect(html)}:{})})}catch{result.refused++}
+  };
+  // Pages Vane has counted come first: a sitemap often leaves out the campaign pages that paid traffic lands on.
+  // One that asks for a sign-in is no fault, so it stays unverified unless the sitemap lists it too.
+  for(const path of input.pages??[]) {
+   const url=valid(path);if(!url||seenPages.has(url.href))continue;await visit(url);
+   const last=result.pages.at(-1);if(last?.url===url.href&&(last.status===401||last.status===403))result.pages.pop();else seenPages.add(url.href);
+  }
   for(let index=0;index<queue.length&&seenMaps.size<30;index++) {
    const map=valid(queue[index]!);if(!map){result.refused++;continue}if(seenMaps.has(map.href))continue;seenMaps.add(map.href);
    let xml:string;try{const r=await load(map);if(!r.ok)throw Error('Sitemap unavailable');xml=await body(r)}catch{result.refused++;continue}
@@ -47,9 +58,7 @@ export async function scan(env:Env,actor:Actor,input:{siteId:string,pageLimit:un
    if(!/<urlset\b/i.test(xml)){result.refused++;continue}
    for(const raw of locations(xml)) {
     const url=valid(raw,map.href);if(!url){result.refused++;continue}url.hash='';if(seenPages.has(url.href))continue;seenPages.add(url.href);
-    if(result.fetched>=limit||!policy.allows(url)){result.refused++;continue}
-    result.fetched++;
-    try{const r=await load(url);if(!r.ok){await r.body?.cancel();result.refused++;if(inspect)result.pages.push({url:url.href,at:clock(),status:r.status,findings:[]});continue}const html=await body(r);result.pages.push({url:url.href,at:clock(),findings:transient?[]:findings(html,script,current.config.currency??'USD'),...(inspect?{native:await inspect(html)}:{})})}catch{result.refused++}
+    await visit(url);
    }
   }
   result.state='complete';

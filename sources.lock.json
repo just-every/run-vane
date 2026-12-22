@@ -155,7 +155,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "a16c34de7d2d73ac2580399f1ae10aea6dafc33cd747465ec7e8884050d56e78",
+      "sha256": "faa2043a0b8b2f933f1d28efd9c7037c09dea3ef47e915dbb1435469d6452e11",
       "executable": false
     },
     "agent-surface.json": {
@@ -211,7 +211,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "863cc1ebe187e71e035bcc5513b08a95cc3cf64645df41f59ee5ea25130c5011",
+      "sha256": "bf8ff2d241a2503acbf040be0c52f97d9c034a3158c7f4a94828baf640777f82",
       "executable": false
     },
     "CUSTOMIZING.md": {
@@ -243,7 +243,7 @@
       "executable": false
     },
     "docs/agents.md": {
-      "sha256": "1eeea39d7b2ff7820a65fd1e28837d9592c0dc00860aed96c193ff2e46935ad3",
+      "sha256": "d609c32630a31451e841f659b9afe990b45c22d552c0a81d54c37a91e745f43f",
       "executable": false
     },
     "docs/approvals.md": {
@@ -315,7 +315,7 @@
       "executable": false
     },
     "docs/instrumentation.md": {
-      "sha256": "334dc9df3c6bc592330b268b5a86ae047570b2ed5fc98c71f79044c75a04bb87",
+      "sha256": "f7499c6664972f376e79a449a4a978e556bfa312f3dad312243ff37ba31c4489",
       "executable": false
     },
     "docs/launch-notes.md": {
@@ -3815,7 +3815,7 @@
       "executable": false
     },
     "src/vane/acquisition.ts": {
-      "sha256": "7a9ba618fb40549226dd350a6ae3e39ca716e19023d7db52457617e7c9be3368",
+      "sha256": "dd8fd4c89c3d83e3633522136d538c980d862555a0873cd1ab8a541771c8aff3",
       "executable": false
     },
     "src/vane/actions.ts": {
@@ -3899,11 +3899,11 @@
       "executable": false
     },
     "src/vane/agent-door/tools.ts": {
-      "sha256": "00f9e14a0847bfecb8e46e2565b44f63dd05f9fcf5f391ce4e3873c07104fa30",
+      "sha256": "7fc15e2b53818b36118a91bf07fcb7ef6d34d4143ff9c0bb7832f02a55be2527",
       "executable": false
     },
     "src/vane/agent-door/tracking.ts": {
-      "sha256": "bd02d6405533356a6968d5d0526c59552925a41dff12160233b86693e1a3bfe3",
+      "sha256": "246f6b53c5b5e6420f288331453f4f5dce1de7fd58eff3e43a1948638c7afe3d",
       "executable": false
     },
     "src/vane/agent-door/write.ts": {
@@ -4275,7 +4275,7 @@
       "executable": false
     },
     "src/vane/cutover/scan.ts": {
-      "sha256": "720ecf55bfe3f2a18c94bdc08eba07c75cc318a8d903f15fa9315927e10f15ab",
+      "sha256": "6715a7ae3b1c0e0ba69602317514bb301504d427a493cde63aa63c60c36df177",
       "executable": false
     },
     "src/vane/definitions.ts": {
@@ -4335,7 +4335,7 @@
       "executable": false
     },
     "src/vane/funnel-loads.ts": {
-      "sha256": "23f03c56c4bae9aaa6bd1948a483f14bb7611c830508b8f2064cf41b2e49b310",
+      "sha256": "564bc8d2f3e3e0a325cf81a2d6eb022b97504b8e5946b50fab22f4ea2b6e232e",
       "executable": false
     },
     "src/vane/funnel-settings.ts": {
@@ -4375,11 +4375,11 @@
       "executable": false
     },
     "src/vane/goal-counts.ts": {
-      "sha256": "591431f506cd44fb9a1f3d3748498310073504bacac0f1af37be625232930c94",
+      "sha256": "84b38983105593d74ef4a8b29768cd0980fcc67753df271d860f4b90324789fc",
       "executable": false
     },
     "src/vane/goal-outcome.ts": {
-      "sha256": "d2bcf513525c0c9b94cca243066b45d46586f26dea4be4d77550069522e99f3e",
+      "sha256": "578c228775c3899bb90e034c20e118d68a2b7c07d93247b82a68e86a718366fd",
       "executable": false
     },
     "src/vane/goal-settings.ts": {
@@ -4455,7 +4455,7 @@
       "executable": false
     },
     "src/vane/instrumentation/index.ts": {
-      "sha256": "b6f21dc22bce1f772ae12fd246397f47bb2b2d5dd41f8c773c3fcff526bc8424",
+      "sha256": "bd05979d081877a0875f1d08530c02083dcfcb709cdc0d73572086368cc47f69",
       "executable": false
     },
     "src/vane/instrumentation/page.ts": {
@@ -4463,7 +4463,7 @@
       "executable": false
     },
     "src/vane/instrumentation/selector.ts": {
-      "sha256": "f6c0992a69af19eff07ed6f087e5094b6a483f2723a878bc37d7815c2c35d6a7",
+      "sha256": "bf967e75b7344e7af9325fa26afe9d9439edbb29b9cdb7fd89ef2e1508f8f3d3",
       "executable": false
     },
     "src/vane/inventory.ts": {
@@ -4639,7 +4639,7 @@
       "executable": false
     },
     "src/vane/movement/index.ts": {
-      "sha256": "e35e33be82e6713387e53d03cbdb5b8d9df1d086aab7ffd950cd1f4445a48fe2",
+      "sha256": "4699bafc23fef698d70bcca855f258ebd6d730d8a8e8a4a6d2ffadcc6cab78fe",
       "executable": false
     },
     "src/vane/movement/launch.ts": {
@@ -4911,7 +4911,7 @@
       "executable": false
     },
     "src/vane/segments.ts": {
-      "sha256": "9e447bb3a7680ce9317c31974e672d65fdc7330144e637a262a8810cad532170",
+      "sha256": "4ff38a9fc3689e96c4cc9b05274474894175e5abef80a804775f46b66e581fec",
       "executable": false
     },
     "src/vane/series.ts": {
@@ -5215,7 +5215,7 @@
       "executable": false
     },
     "src/vane/visits.ts": {
-      "sha256": "5d1a359405205a779dc60d04a6be563d7a934e23c9b55c8b7a249b2cd13c7083",
+      "sha256": "4acc6839872351ead5303ce0300a02d9709d17a00b609fac1cd4e00a62138467",
       "executable": false
     },
     "src/vane/warehouse.ts": {
@@ -5475,7 +5475,7 @@
       "executable": false
     },
     "tests/goal-outcome.test.mjs": {
-      "sha256": "673c35cf6874d953939a3a403f4e4b99570ab6602e2e27fcc5e9016b7d223cd8",
+      "sha256": "abe634baf9d7d181e62fc82f0c32552949c8b48d1ab2187f9c5337f3be2ab8bb",
       "executable": false
     },
     "tests/goal-retirement.test.mjs": {
@@ -5492,6 +5492,14 @@
     },
     "tests/goals-reversal.journey.mjs": {
       "sha256": "906e6c056d7c93caebbe306e33d8482aaabd08d8f40703a6b2b0e4c86f871818",
+      "executable": false
+    },
+    "tests/growth-week.journey.mjs": {
+      "sha256": "3cfa651cd2ebce13a8cfd041d910902dd1946e39e0df1222d5248f79b9883060",
+      "executable": false
+    },
+    "tests/growth-week.mjs": {
+      "sha256": "bbba04a4750b167c53cb4ce2c4351a2180ca59c0336f520b43e7703a3521b242",
       "executable": false
     },
     "tests/gtm.test.mjs": {
@@ -5735,7 +5743,7 @@
       "executable": false
     },
     "tests/tracking-agent.test.mjs": {
-      "sha256": "7c8ca3728a121e6c22dfe880c47475c1c430e35246ac93dcbc5028e8b25b41bb",
+      "sha256": "7fd565e4c09a37585025d52bc57c7062324d7e331ce87aa9f5e5caec409d05af",
       "executable": false
     },
     "tests/tracking-health.test.mjs": {
