@@ -16,10 +16,13 @@ export async function ownerMailProof() {
   RER_DEPLOY_FINGERPRINT: fingerprint, RER_VERSION: { id: versionId },
  } })
  const deliveries = []
+ let knowsKind = false // an older relay refuses a message that names its kind
  app.fixtureSites[new URL(relay).origin] = async request => {
   assert.equal(request.url, relay)
   assert.equal(request.method, 'POST')
-  deliveries.push(await request.json())
+  const message = await request.json()
+  if (message.kind && !knowsKind) return Response.json({ error: 'invalid_message' }, { status: 400 })
+  deliveries.push(message)
   return Response.json({ messageId: receipt }, { status: 202 })
  }
  async function proof() {
@@ -34,7 +37,8 @@ export async function ownerMailProof() {
   assert.equal((await (await before()).json()).status, 'unverified')
   assert.equal(deliveries.length, 0)
   assert.equal((await app.post('/auth/magic-link', { email })).status, 202)
-  assert.equal(deliveries.length, 1)
+  assert.equal(deliveries.length, 1, 'an older relay still delivers the sign-in link')
+  assert.equal(deliveries[0].kind, undefined)
   const href = deliveries[0].html.match(/href="([^"]*\/auth\/confirm\?token=[^"]+)"/)?.[1]
   assert.ok(href)
   const token = new URL(href.replaceAll('&amp;', '&')).searchParams.get('token')
@@ -49,6 +53,10 @@ export async function ownerMailProof() {
   assert.equal(deliveries[1].subject, 'Run Edit Run mail check')
   assert.equal((await send()).status, 403)
   assert.equal(deliveries.length, 2)
+  knowsKind = true
+  assert.equal((await app.post('/auth/magic-link', { email })).status, 202)
+  assert.equal((await app.post('/auth/invite', { email: 'analyst@example.test', role: 'member', displayName: 'Analyst' }, app.owner)).status, 202)
+  assert.deepEqual(deliveries.slice(2).map(({ to, kind }) => [to, kind]), [[email, 'auth'], ['analyst@example.test', undefined]])
   console.log('Owner mail: unverified before native confirmation, one managed-relay receipt after confirmation, both replays refused')
  } finally { await app.close() }
 }

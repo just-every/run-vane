@@ -1,28 +1,17 @@
+import { deny } from '../errors.mjs';
+import { auditDomainRule } from './domain-audit.mjs';
+import { policyActorFence } from '../scheduled/fence.mjs';
 import { providerPinFence, recordProviderPin } from './provider-pin.mjs';
+import { recordOwnerMailbox } from './owner-mailbox.mjs';
 // D1 batches are transactions. All decisions that grant a session or mutate
 // operator authority are repeated inside the same database transaction.
 // RETURNING keys witness each write; D1 meta.changes also counts trigger writes.
 export const operatorColumns = 'id, email, display_name AS displayName, role, status, version, created_at AS createdAt';
-
-function ownerMailboxWrites(sessionId, now, email) {
-  if (!email) return [];
-  // The live bootstrap owner must still match the native session and the
-  // magic link just consumed in this transaction.
-  const owner = `SELECT o.id,o.version,o.email FROM oa_sessions s
-    JOIN oa_mail_proof_owner o ON o.id=s.operator_id AND o.version=s.operator_version
-    JOIN oa_tokens t ON t.id=s.source_token_id AND t.operator_id=o.id AND t.operator_version=o.version
-    WHERE s.id=? AND s.kind='native' AND t.kind='magic' AND t.consumed_at=? AND o.email=?`;
-  const args = [sessionId, now, email];
-  return [[`INSERT INTO oa_owner_mailboxes(operator_id,operator_version,email)
-    ${owner}
-    ON CONFLICT(operator_id) DO UPDATE SET operator_version=excluded.operator_version,email=excluded.email`, args],
-  [`INSERT INTO oa_local_mail_authority(operator_id,operator_version)
-    SELECT id,version FROM (${owner}) WHERE true
-    ON CONFLICT(operator_id) DO UPDATE SET operator_version=excluded.operator_version`, args]];
-}
-
 export class AuthStore {
-  constructor(db) { this.db = db; }
+  constructor(db, ownerMailRestoreGenerationSql) {
+    this.db = db;
+    this.ownerMailRestoreGenerationSql = ownerMailRestoreGenerationSql;
+  }
   statement(sql, args = []) { return this.db.prepare(sql).bind(...args); }
   async first(sql, args = []) { return this.statement(sql, args).first(); }
   async run(sql, args = []) { return this.statement(sql, args).run(); }
@@ -47,6 +36,11 @@ export class AuthStore {
       ON CONFLICT(key) DO UPDATE SET window=excluded.window,count=CASE WHEN oa_limits.window=excluded.window THEN oa_limits.count+1 ELSE 1 END RETURNING count`, [key, window]]));
     return rows.map((r) => r.results[0].count);
   }
+  // A counter from an earlier window is reset on its next use; until then it
+  // only holds storage. A scheduled caller removes them.
+  async expireLimits(now, windowMs) {
+    await this.run('DELETE FROM oa_limits WHERE window<?', [Math.floor(now / windowMs)]);
+  }
   async bootstrap({ id, email, displayName, now, session }) {
     await this.batch([
       [`INSERT INTO oa_bootstrap(singleton,claim_id,claimed_at) SELECT 1,?,? WHERE NOT EXISTS(SELECT 1 FROM oa_operators) ON CONFLICT DO NOTHING`, [id, now]],
@@ -60,21 +54,29 @@ export class AuthStore {
   // Snapshot authorization fence: both actor session and operator authority must
   // still be valid when the SQL mutation executes, not merely when JS checked it.
   actorFence(actor, now) {
+    const policy = policyActorFence(actor);
+    if (policy) return policy;
     const pin = providerPinFence(actor.providerPin);
     return { sql: `${pin.sql} AND EXISTS(SELECT 1 FROM oa_sessions a JOIN oa_operators ao ON ao.id=a.operator_id
       WHERE a.token_hash=? AND a.revoked_at IS NULL AND a.expires_at>? AND ao.status='active'
       AND a.operator_version=ao.version AND ao.id=? AND ao.version=?
       AND (a.kind!='oidc' OR EXISTS(SELECT 1 FROM oa_provider_sessions p JOIN oa_auth_settings c ON c.singleton=1 AND c.idp_sign_in=1 AND c.generation=p.generation WHERE p.session_id=a.id)))`, args: [...pin.args, actor.hash, now, actor.operator.id, actor.operator.version] };
   }
-  async token(input, actor) {
+  async token(input, actor, ownerOnly = false) {
     let fence = { sql: '1', args: [] };
     if (actor) fence = this.actorFence(actor, input.now);
+    // A link's destination was authorized from one read of the operator: bind the
+    // insert to that exact address and version, so a link issued across an email
+    // change (which revokes earlier links) is never created for the old mailbox.
+    if (ownerOnly) fence = {sql: `id=(SELECT o.id FROM oa_operators o LEFT JOIN oa_bootstrap b ON b.claim_id=o.id
+      WHERE o.role='owner' AND o.status='active' ORDER BY b.claim_id IS NULL,o.created_at,o.id LIMIT 1)`, args: []};
+    const destination = input.email === undefined ? { sql: '', args: [] } : { sql: ' AND email=? AND version=?', args: [input.email, input.expectedVersion] };
     const result = await this.first(`INSERT INTO oa_tokens(id,token_hash,kind,operator_id,operator_version,return_to,created_at,expires_at)
-      SELECT ?,?,?,id,version,?,?,? FROM oa_operators WHERE id=? AND status='active' AND ${fence.sql} RETURNING id`,
-    [input.id, input.hash, input.kind, input.returnTo, input.now, input.expiresAt, input.operatorId, ...fence.args]);
+      SELECT ?,?,?,id,version,?,?,? FROM oa_operators WHERE id=? AND status='active'${destination.sql} AND ${fence.sql} RETURNING id`,
+    [input.id, input.hash, input.kind, input.returnTo, input.now, input.expiresAt, input.operatorId, ...destination.args, ...fence.args]);
     return result?.id === input.id;
   }
-  async invite({ operatorId, expectedVersion, reinviting = false, email, displayName, role, token, now }, actor) {
+  invitationStatements({ operatorId, expectedVersion, reinviting = false, email, displayName, role, token, now }, actor, audit) {
     const fence = this.actorFence(actor, now);
     // Only a witnessed cancellation may reopen an inactive identity. Keep its
     // durable admission guard until confirmation, including through pruning.
@@ -84,11 +86,11 @@ export class AuthStore {
         [displayName, operatorId, email, role, expectedVersion, operatorId, ...fence.args]]
       : [`INSERT INTO oa_operators(id,email,display_name,role,status,created_at)
           SELECT ?,?,?,?,'invited',? WHERE ${fence.sql} ON CONFLICT(email) DO NOTHING`, [operatorId, email, displayName, role, now, ...fence.args]];
-    const results = await this.batch([
+    return [
       prepare,
       [`INSERT INTO oa_tokens(id,token_hash,kind,operator_id,operator_version,issuer_id,issuer_version,return_to,created_at,expires_at)
         SELECT ?,?,'invite',id,version,?,?,?,?,? FROM oa_operators WHERE id=? AND status='invited' AND role=? AND version=?
-        ${reinviting ? 'AND changes()=1' : ''} AND ${fence.sql} RETURNING id`,
+        ${reinviting && !audit ? 'AND changes()=1' : ''} AND ${fence.sql} RETURNING id`,
       [token.id, token.hash, actor.operator.id, actor.operator.version, token.returnTo, now, token.expiresAt, operatorId, role, expectedVersion + (reinviting ? 1 : 0), ...fence.args]],
       // Bind revocation to this transaction's successful issuance, so a stale
       // reissue cannot invalidate the winner's link or send another credential.
@@ -97,8 +99,31 @@ export class AuthStore {
       // A link minted while using a dev session stays a dev credential.
       ...(actor.kind === 'dev' ? [[`INSERT INTO oa_dev_credentials(credential,id,created_at)
         SELECT 'oa_tokens',id,? FROM oa_tokens WHERE id=?`, [now, token.id]]] : []),
-    ]);
-    return results[1].results.some(row => row.id === token.id);
+    ];
+  }
+  async prepareInvitation(input, actor, audit) {
+    const statements = this.invitationStatements(input, actor, audit);
+    if (!audit) return { statements, mutationOffset: 0, mutationCount: statements.length };
+    const { operatorId, expectedVersion, reinviting = false, role, token, now } = input;
+    const fence = this.actorFence(actor, now);
+    const previousToken = await this.first('SELECT id FROM oa_tokens WHERE operator_id=? ORDER BY rowid DESC LIMIT 1', [operatorId]);
+    const extra = await audit({ action: 'operators.invite', actorId: actor.operator.id, subjectId: operatorId, detail: role, now });
+    const assertion = ({ sql, args }) => [
+      `SELECT CASE WHEN (${sql}) THEN 1 ELSE json_extract('[]', '$[oa_audit_refused') END`, args,
+    ];
+    const before = { sql: `${fence.sql} AND (NOT EXISTS(SELECT 1 FROM oa_operators WHERE id=?) OR EXISTS(SELECT 1 FROM oa_operators WHERE id=? AND version=?)) AND COALESCE((SELECT id FROM oa_tokens WHERE operator_id=? ORDER BY rowid DESC LIMIT 1),'')=?`, args: [...fence.args, operatorId, operatorId, expectedVersion, operatorId, previousToken?.id ?? ''] };
+    const after = { sql: 'EXISTS(SELECT 1 FROM oa_tokens WHERE id=? AND operator_id=? AND operator_version=?)', args: [token.id, operatorId, expectedVersion + (reinviting ? 1 : 0)] };
+    return { statements: [assertion(before), ...statements, assertion(after), ...extra], mutationOffset: 1, mutationCount: statements.length };
+  }
+  async invite(input, actor, prepared) {
+    const plan = prepared ?? await this.prepareInvitation(input, actor);
+    try {
+      const results = (await this.batch(plan.statements)).slice(plan.mutationOffset, plan.mutationOffset + plan.mutationCount);
+      return results[1].results.some(row => row.id === input.token.id);
+    } catch (error) {
+      if (String(error).includes('oa_audit_refused')) deny('authority_changed', 409);
+      throw error;
+    }
   }
   async preview(hash, now) {
     return this.first(`SELECT t.kind,t.expires_at AS expiresAt,t.return_to AS returnTo,o.email,o.role,t.issuer_id AS issuerId,t.issuer_version AS issuerVersion,
@@ -123,6 +148,7 @@ export class AuthStore {
         AND (o.status='active' OR (o.status='invited' AND t.kind='invite')) AND ${allow.sql}
         AND (t.kind='magic' OR (${authority.sql}))`,
       [session.id, session.hash, kind, now, session.expiresAt, hash, now, ...allow.args, ...authority.args]],
+      ...await recordOwnerMailbox(this, session.id, verifiedOwnerEmail),
       // Only the session just admitted by the full token/issuer/allow-list
       // predicate witnesses acceptance. Removing its cancellation guard and
       // activating the operator are atomic with that admission; failures roll
@@ -133,7 +159,6 @@ export class AuthStore {
         AND t.operator_id=o.id AND o.status='invited' AND t.operator_version=o.version AND s.operator_version=o.version+1)`, [session.id]],
       [`UPDATE oa_operators SET status='active' WHERE status='invited' AND id=(SELECT operator_id FROM oa_sessions WHERE id=?)`, [session.id]],
       [`UPDATE oa_tokens SET consumed_at=? WHERE id=(SELECT source_token_id FROM oa_sessions WHERE id=?)`, [now, session.id]],
-      ...ownerMailboxWrites(session.id, now, verifiedOwnerEmail),
     ]);
     const admitted = await this.session(session.hash, now);
     if (!admitted) return null;
@@ -169,7 +194,7 @@ export class AuthStore {
     return row?.operatorId === operatorId;
   }
   // A provider session exists only while its binding still names the operator.
-  async issueBound({ issuer, subject, sid = null, associated = false, establish = false, expectedGeneration = null, providerPin, operatorId, expectedVersion, session, now }) {
+  async issueBound({ issuer, subject, sid = null, associated = false, establish = false, expectedGeneration = null, providerPin, operatorId, expectedVersion, session, now, verifiedOwnerEmail }) {
     const pin = providerPinFence(providerPin);
     await this.batch([
       ...(establish ? [[`INSERT INTO oa_external_identities(issuer,subject,operator_id)
@@ -186,6 +211,7 @@ export class AuthStore {
         SELECT ?,?,?,?,generation FROM oa_auth_settings WHERE singleton=1 AND idp_sign_in=1
         AND EXISTS(SELECT 1 FROM oa_sessions WHERE id=?)`, [session.id, issuer, subject, sid, session.id]],
       ...recordProviderPin(providerPin, session.id),
+      ...await recordOwnerMailbox(this, session.id, verifiedOwnerEmail),
       [`UPDATE oa_sessions SET revoked_at=? WHERE operator_id=? AND kind='password' AND revoked_at IS NULL AND EXISTS(SELECT 1 FROM oa_sessions WHERE id=?)`,[now,operatorId,session.id]],
     ]);
     return this.session(session.hash, now);
@@ -227,7 +253,8 @@ export class AuthStore {
   }
   domainRule(domain) { return this.first('SELECT domain,provider_id AS providerId FROM oa_domain_rules WHERE domain=?', [domain]); }
   async domainRules() { return (await this.statement('SELECT domain,provider_id AS providerId,created_at AS createdAt FROM oa_domain_rules ORDER BY domain').all()).results; }
-  async setDomainRule({ domain, providerId, now }, actor) {
+  async setDomainRule({ domain, providerId, now }, actor, audit) {
+    if (audit) return auditDomainRule(this, { domain, providerId, now }, actor, audit);
     const fence = this.actorFence(actor, now);
     const result = providerId === null
       ? await this.run(`DELETE FROM oa_domain_rules WHERE domain=? AND ${fence.sql}`, [domain, ...fence.args])

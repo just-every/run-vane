@@ -1,6 +1,5 @@
 import { createOwnerMailProofHandler } from '@runeditrun/rer/modules/operator-auth'
 import { pendingSecurity, securityPolicy } from './vane/security/policy'
-import { createOwnerKeyHandler, OWNER_KEY_PATH, OWNER_KEY_SIGNIN_PATH } from './owner-key.mjs'
 import { securityResponse } from './vane/security/routes'
 import { samlResponse } from './vane/security/saml'
 import { scimResponse } from './vane/security/scim'
@@ -11,7 +10,7 @@ import { firstRunResponse } from './base/setup'
 import { completeSuppliedFirstRun, suppliedSiteForOpen } from './vane/first-run'
 import { siteLink } from './vane/views/html'
 import { fontDocumentResponse } from './base/font-response'
-import { AuthError, createOperatorAuth, createAuthHandler, createSignInHandler, defaultRolePolicy, devGate, devNotFound, securityHeaders, type AuthConfig, type PolicyInput } from './modules/operator-auth/index.mjs'
+import { AuthError, createOperatorAuth, createAuthHandler, createOwnerKeyHandler, OWNER_KEY_PATH, OWNER_KEY_SIGNIN_PATH, createSignInHandler, defaultRolePolicy, devGate, devNotFound, securityHeaders, type AuthConfig, type PolicyInput } from './modules/operator-auth/index.mjs'
 import { operatorMail } from './mail.server.mjs'
 import branding from './branding.json'
 
@@ -78,7 +77,12 @@ export const runtimeBindings = (env: Bindings): Bindings => env.RER_DEV_ORIGIN &
 // site-scoped team page (vane/team.ts), and reads or ends only their own sessions.
 const OWNER_DOORS = new Set(['/auth/invite', '/auth/invite/cancel', '/auth/operators', '/auth/operator/status', '/auth/operator/role'])
 const rolePolicy = (input: PolicyInput) => defaultRolePolicy(input) && (input.actor.role === 'owner' || !input.action.startsWith('sessions:') || input.target?.id === input.actor.id)
-export const authConfig = (env: Bindings): AuthConfig => ({ dependencies: true, origin: env.AUTH_ORIGIN, local: env.AUTH_LOCAL === 'true', OWNER_EMAIL: env.OWNER_EMAIL, SESSION_SECRET: env.SESSION_SECRET, SETUP_TOKEN: env.SETUP_TOKEN, MAIL_FROM: env.MAIL_FROM, providers: env.VANE_OIDC_PROVIDERS ? JSON.parse(env.VANE_OIDC_PROVIDERS) : [], OIDC_TRANSACTION_SECRET: env.OIDC_TRANSACTION_SECRET, sessionSeconds: 30 * 86400, branding: { productName: branding.name, accentColor: branding.primaryColor, signInPath: '/signin', theme: theme.href } })
+// Base lets the owner turn on provider sign-in only when a provider is configured, and Vane's SAML door is outside its
+// list. Name it by its host: an entity ID need not be a URL. SAML itself still checks the exact issuer.
+function samlProvider(value: string | undefined): string[] {
+ try { return value ? [`https://${new URL(JSON.parse(value).entryPoint).host}`] : [] } catch { return [] }
+}
+export const authConfig = (env: Bindings): AuthConfig => ({ dependencies: true, externalIssuers: samlProvider(env.VANE_SAML_CONFIG), origin: env.AUTH_ORIGIN, local: env.AUTH_LOCAL === 'true', OWNER_EMAIL: env.OWNER_EMAIL, SESSION_SECRET: env.SESSION_SECRET, SETUP_TOKEN: env.SETUP_TOKEN, MAIL_FROM: env.MAIL_FROM, providers: env.VANE_OIDC_PROVIDERS ? JSON.parse(env.VANE_OIDC_PROVIDERS) : [], OIDC_TRANSACTION_SECRET: env.OIDC_TRANSACTION_SECRET, sessionSeconds: 30 * 86400, branding: { productName: branding.name, accentColor: branding.primaryColor, signInPath: '/signin', theme: theme.href } })
 export function rawOperatorAuth(env: Bindings) {
  return createOperatorAuth({ db: env.DB, config: authConfig(env), mailSender: env.MAIL_PROVIDER === 'none' ? undefined : operatorMail(env), rolePolicy, hooks:{async afterConfirm({operator,session}){const pending=await pendingSecurity(env,{...session,operatorId:operator.id,operator});if(pending==='sso')throw new AuthError('sso_required',403);return pending?{returnTo:`/auth/security/${pending}`}:{}}}, clientIp: request => request.headers.get('CF-Connecting-IP') ?? '' })
 }
@@ -96,7 +100,6 @@ const ownerMailProof = createOwnerMailProofHandler((env: Bindings) => ({
 // The owner key (Base): the signed-in owner makes it at /auth/owner-key and signs in with it at /auth/owner-key/signin,
 // with mail off and no rer signin link, through the same owner grant /auth/owner-signin consumes. While the owner requires
 // single sign-on it signs no one in: outage recovery (break-glass) stays a deployment-issued rer signin link.
-const OWNER_KEY_LINK = `<p class="secondary-link"><a href="${OWNER_KEY_SIGNIN_PATH}">Sign in with your owner key</a></p>`
 async function ownerKeyResponse(request: Request, env: Bindings, raw: ReturnType<typeof rawOperatorAuth>): Promise<Response | null> {
  const path = new URL(request.url).pathname
  if (path !== OWNER_KEY_PATH && path !== OWNER_KEY_SIGNIN_PATH) return null
@@ -145,13 +148,7 @@ async function handleAuthResponse(request: Request, original: Bindings): Promise
    if(env.VANE_SAML_CONFIG&&request.method==='GET') {
     const cfg=JSON.parse(env.VANE_SAML_CONFIG),headers=new Headers(page.headers)
     headers.set('content-security-policy',(headers.get('content-security-policy')??'').replace("form-action 'self'",`form-action 'self' ${new URL(cfg.entryPoint).origin}`))
-    return fontDocumentResponse(new Response((await page.text()).replace('</main>','<h2>Organization sign-in</h2><div class="stack"><form method="post" action="/auth/saml/start"><button class="secondary" type="submit">Continue with SAML</button></form></div>'+OWNER_KEY_LINK+'</main>'),{status:page.status,headers}))
-   }
-   // The owner key: the owner's way in without mail or anyone else.
-   if (request.method === 'GET' && page.headers.get('content-type')?.startsWith('text/html')) {
-    const html = (await page.text()).replace('</main>', OWNER_KEY_LINK + '</main>')
-    const headers = new Headers(page.headers); headers.delete('content-length')
-    return fontDocumentResponse(new Response(html, { status: page.status, headers }))
+    return fontDocumentResponse(new Response((await page.text()).replace('</main>','<h2>Organization sign-in</h2><div class="stack"><form method="post" action="/auth/saml/start"><button class="secondary" type="submit">Continue with SAML</button></form></div></main>'),{status:page.status,headers}))
    }
    return fontDocumentResponse(page)
   }
