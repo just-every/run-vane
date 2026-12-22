@@ -42,7 +42,7 @@ export async function commitSelector(env:Env,actor:Actor,value:Site,plan:Awaited
   const pagesAtCapture=JSON.parse(retained[0]!.findings_json) as ScanPage[]
   const urls=await nativeScriptUrls(env,value)
   const check={...value,config:{...value.config,eventDefinitions:[...value.config.eventDefinitions!,plan.definition]}}
-  const fresh=await scan(env,actor,{siteId:value.id,pageLimit:retained[0]!.page_limit},
+  const fresh=await scan(env,actor,{siteId:value.id,pageLimit:retained[0]!.page_limit,pages:problems.flatMap(p=>p.page??[])},
    html=>inspectPage(html,check,urls),true)
   for(const problem of problems){
    const captured=pagesAtCapture.find(p=>redactPath(new URL(p.url).pathname)===problem.page)?.native

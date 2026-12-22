@@ -52,6 +52,11 @@ const credits = `, touches AS MATERIALIZED (
     json_extract(labels,'$[2]') AS utm_medium,COUNT(*) AS conversions
   FROM models GROUP BY model,labels ORDER BY model,conversions DESC,labels`
 
+// Visits that loaded one page, at any step.
+const loaded = `SELECT lg.visit_id FROM vane_raw_contexts lc JOIN vane_raw_sites ls ON ls.site=lc.site
+  CROSS JOIN vane_raw_groups lg ON lg.context=lc.context
+  WHERE ls.site_id=?1 AND lc.day>=?2 AND lc.day<?3 AND lc.kind='pageview' AND ${dimension('path', 'lc')}=? AND lg.visit_id IS NOT NULL`
+
 const rate = (n: number, d: number) => d ? Math.round(n / d * 10000) / 10000 : null
 
 export async function goalCounts(env: Env, value: Site, name: string, window: {start:number, end:number, from:number, to:number},
@@ -59,7 +64,10 @@ export async function goalCounts(env: Env, value: Site, name: string, window: {s
   const { start, end, from, to } = window
   const first = date(start - DAY), last = date(end + DAY)
   const bounds = [value.id, first, last, name]
-  const where = entryWhere(value, filters, 'a')
+  const paged = filters.filter(f => f.dimension === 'page')
+  const entry = entryWhere(value, filters.filter(f => f.dimension !== 'page'), 'a')
+  const where = { sql: [entry.sql, ...paged.map(f => `a.visit ${f.op === 'is' ? 'IN' : 'NOT IN'} (${loaded})`)].join(' AND '),
+    params: [...entry.params, ...paged.map(f => f.value)] }
   const cohort = `${visits}, eligible AS (SELECT * FROM entries a WHERE ${filters.length ? 'a.visit IS NOT NULL AND' : ''} ${where.sql})`
   const args = [...bounds, start, end, ...where.params]
   const attribution = field === 'consentedAttribution'

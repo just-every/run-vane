@@ -10,20 +10,21 @@ export function isPublicEntryLabel(label: string) {
   return keptValue(label) === label && redactPath(label) === label
 }
 
-export function entryFilters(value: Site, input: unknown, metric?: 'purchase_value') {
+export function entryFilters(value: Site, input: unknown, metric?: 'purchase_value' | 'goal') {
   // Goals and funnels have their own entry projections without utm_content.
   const fields = ['entry', 'device', ...acquisitionFields]
   if (metric === 'purchase_value') fields.push('utm_content')
+  if (metric === 'goal') fields.push('page')
   const filters = parseFilters(input)
   insist(!Array.isArray(input) || input.every(s => String(s).trim()), 'filter', 'Remove empty filters.')
   for (const f of filters) {
     insist(fields.includes(f.dimension) && (f.op === 'is' || f.op === 'is_not'),
       'filter', `Use ${fields.slice(0, -1).join(', ')} or ${fields.at(-1)} with is or is_not, for example entry:is:/offer.`)
-    if (f.dimension === 'entry') {
+    if (f.dimension === 'entry' || f.dimension === 'page') {
       // Collection stops at the first rewrite. A public output may itself match another rule.
       const publicOutput = value.config.rewrites?.some(rule => rule.to === f.value) && redactPath(f.value) === f.value
       insist(/^\/[A-Za-z0-9_./:-]*$/.test(f.value) && !f.value.includes('//') && !f.value.split('/').some(s => s === '.' || s === '..')
-        && (publicOutput || storedPath(value.config, f.value) === f.value), 'filter', 'Use an exact public entry path as stored, without a host, query, fragment or wildcard.')
+        && (publicOutput || storedPath(value.config, f.value) === f.value), 'filter', 'Use an exact public path as stored, without a host, query, fragment or wildcard.')
     } else if (f.dimension === 'device') {
       insist(['mobile', 'desktop', 'tablet'].includes(f.value), 'filter', 'Use mobile, desktop or tablet for device.')
     } else insist(isPublicEntryLabel(f.value), 'filter', 'Use a public acquisition label of up to 100 characters.')

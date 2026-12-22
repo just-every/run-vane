@@ -8,11 +8,11 @@ import { autonomousPolicy } from '../src/modules/agent-door/conformance/crypto.m
 const origin='https://fern.example', day=86400000, start=Date.parse('2026-03-02T12:00Z')
 const key=()=>({idempotency_key:crypto.randomUUID()})
 const html=(app,id,control)=>`<input value="private-body"><button id="${control}">Go</button><script defer src="${app}/vane.js" data-site="${id}"></script>`
-async function setup(t,team=false){
+async function setup(t,team=false,site={}){
  const ring=await businessRing(),a=await installation({vars:ring.vars})
  t.after(()=>a.close())
  await a.clock(start-day)
- const site_id=await a.addSite({goals:{},customGoals:{signup:{event:'Signup',revenue:false,currency:'USD'}},eventDefinitions:[{name:'Signup',kind:'click',target:'#join'}]})
+ const site_id=await a.addSite({goals:{},customGoals:{signup:{event:'Signup',revenue:false,currency:'USD'}},eventDefinitions:[{name:'Signup',kind:'click',target:'#join'}],...site})
  const other=await a.addSite({origin:'https://other.example'})
  const email='admin@example.test',reader='analyst@example.test'
  if(team){
@@ -385,4 +385,34 @@ test('A verified fix is read again under both credentials without a second verif
  assert.equal((await call(name,lookup,both)).error,'approval_authority_lost')
  assert.equal(a.egress.length,before)
  assert.equal(await a.inspectDb.prepare('SELECT count(*) n FROM vane_annotations WHERE id=?').bind(done.annotationId).first('n'),1)
+})
+
+test('A campaign page outside the sitemap that loses its tag is found and named',async t=>{
+ const {a,site_id,call,range}=await setup(t,false,{paths:[]}),lost=new Set(),asked=[]
+ const inner=a.fixtureSites[origin]
+ a.fixtureSites[origin]=async req=>{
+  const path=new URL(req.url).pathname;asked.push(path)
+  if(path==='/account')return new Response('Sign in',{status:403})
+  if(path==='/ended')return new Response('Gone',{status:404})
+  return lost.has(path)?new Response('<h1>Offer</h1>'):inner(req)
+ }
+ let at=start+10000
+ for(const [path,loads] of [['/offer',6],['/account',5],['/ended',5],['/draft',4]])for(let n=0;n<loads;n++){
+  await a.clock(at+=1000)
+  assert.equal((await a.collect(a.event(site_id,{path}))).status,202)
+ }
+ await a.clock(start+day)
+ const read=()=>call('vane.tracking.diagnose',{...range,page_limit:10})
+ const kinds=answer=>answer.problems.filter(p=>['missing-script','unreachable-page'].includes(p.kind)).map(p=>[p.kind,p.page])
+ const healthy=await read()
+ assert.equal(healthy.inspectedPages,2)
+ assert.deepEqual(kinds(healthy),[['unreachable-page','/ended']])
+ // A page that needs a sign-in is unverified, not broken. A rarely opened one is never requested.
+ assert.match(healthy.unknown.join(' '),/1 page\(s\) that Vane counted in the last 28 days were not inspected, busiest first: \/account\./)
+ assert.equal(asked.includes('/draft'),false)
+ lost.add('/offer')
+ const broken=await read(),problem=broken.problems.find(p=>p.kind==='missing-script')
+ assert.equal(problem.page,'/offer')
+ assert.match(problem.detail,/last counted this page on 2026-03-02/)
+ assert.deepEqual(broken.draft.changes.filter(c=>c.after.includes('/vane.js')).map(c=>c.page),['/offer'])
 })
