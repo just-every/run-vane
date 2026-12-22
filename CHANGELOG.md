@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.47 — 2026-12-22
+
+An agent on a new site can now tell not measured yet from nobody came, see when a goal has never worked, and ask whether a goal's rate differs after a change. Ordinary vane.stats.query reads carry status, reasons and coverage. A goal read with compare returns the difference, a 95% interval and a verdict, or inconclusive with reasons. It never claims a cause. vane.tracking.diagnose counts the page loads Vane left out, by reason. Some answers change on purpose. Where nothing was collected, figures that were 0 are now null. A goal whose rule has never matched, or an ended window without visits, now answers partial where it said complete. A goal window in which nothing could be counted now answers no_source with null where it said partial with 0.
+
+Refresh tools/list, then read From a new site to a first decision in docs/agents.md. In vane.stats.query answers check status before any figure, and treat null as unknown, never as 0. Update any script that does arithmetic on results, previous, breakdown or a goal's value, or that waits for complete. Read comparison.reasons and cautions with the verdict. The Stats API, /api/v1/mcp, dashboard, exports and email reports still show 0 for a site that is not measured. Calls that 0.1.46 accepted are still accepted. A goal read with compare previous or custom no longer refuses. Excluded counts that describe people are rounded down to fives and null below five. No migration, new scope or grant. Keep rer 0.2.262, migrations through 0136 and reporting off. The 0.1.46 holds still apply. Reload editors, hold affected approvals, actions and paid reads, and isolate affected reads and writes externally through Stop, undo and return, including independent keys and histories. Keep signed 0.1.46 and matching assets on the same stores for undo.
+
 ## 0.1.46 — 2026-12-21
 
 Each site can now track 50 active page and scroll goals combined, plus 30 custom goals. Owners can separately allow an agent to retire goals in Team. Existing grants keep their limits. Dated outcomes distinguish retired campaigns from later uses of the same name.
