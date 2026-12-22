@@ -52,6 +52,9 @@ export function foldCities(rows:(LocationRow&{previous?:number})[]):(LocationRow
   const key=JSON.stringify([r.country,r.region]),o=other.get(key)??{label:'Other cities',country:r.country,region:r.region,visitors:0,visits:0,bounceRate:null,medianDuration:null,averageDuration:null,conversions:0,conversionRate:null,revenue:0,previous:0}
   o.visitors+=r.visitors;o.visits+=r.visits;o.conversions+=r.conversions;o.revenue+=r.revenue;o.previous+=Number(r.previous??0);o.conversionRate=rate(o.conversions,o.visits);other.set(key,o)
  }
+ // The folded row knows no more than the rows in it.
+ const unknown=['conversions','revenue'].filter(name=>rows.some(r=>r[name as 'conversions']===null))
+ for(const o of other.values())for(const name of unknown)Object.assign(o,name==='conversions'?{conversions:null,conversionRate:null}:{revenue:null})
  return [...kept,...other.values()]
 }
 

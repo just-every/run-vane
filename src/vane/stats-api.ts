@@ -1,5 +1,6 @@
 import { insist, rows, site, sites, type Env, type Site } from './core'
 import { createInsightsService, type ValidateFilters } from './reports'
+import type { NotMeasured } from './measured'
 import { clock } from './clock'
 import { removedTags } from './exclusions'
 import { localMidnight, PERIODS } from './periods'
@@ -35,11 +36,16 @@ function breakdown(report:any,table:string,metrics:string[],hosts:boolean) {
    const count=field==='visitors'||field==='visits'||field==='pageviews'
    return [metric,compared?.[field]??(count&&Object.hasOwn(row,field)?0:null)]
   }))
+  // A figure that was asked for and is not in this row is unknown, so the row says null instead of leaving it out.
+  for(const metric of metrics)if(!Object.hasOwn(row,METRICS[metric]!))row[METRICS[metric]!]=null
   // Preserve the dashboard's visitor comparison for multi-metric clients.
   const previous=metrics.length===1?previousMetrics[metrics[0]!]:row.previous??null
   return {value:row.metro_code??label??path??key,...row,previous,previousMetrics}
  })
 }
+// The tables count different things: a browser row counts page loads, not visits. Name what was asked for and no row has.
+const lacking=(rows:any[],metrics:string[],dimension:string)=>rows.length?metrics.filter(metric=>!rows.some(row=>Object.hasOwn(row,METRICS[metric]!)))
+ .map(metric=>({metric,reason:`Vane does not break ${metric} down by ${dimension}, so it is null in every row. Ask without a dimension for the total.`})):[]
 // Use the report's parsed filters (including saved segments) and primary site dates.
 // A second filter can hide every conversion, so validate names independently of the kept visits.
 const requireExactGoals=(env:Env,value:Site):ValidateFilters=>async(filters,from,to,timeZone)=>{
@@ -72,15 +78,21 @@ export async function statsV1(env:Env,url:URL) {
  const table=dimension?BREAKDOWNS[dimension]:undefined
  const r=await report(env,value,query,table,requireExactGoals(env,value))
  const rowsOf=table?breakdown(r,table,metrics,Boolean(value.config.origins?.length)):[]
+ const lacks=table?lacking(r[table],metrics,dimension!):[]
+ const carries=(field:string)=>rowsOf.some(row=>Object.hasOwn(row,field))
+ const gaps=(why:NotMeasured,rows=true)=>{
+  const {conversions,revenue}=why,shown={...(conversions&&(metrics.includes('conversion_rate')||rows&&carries('conversions'))?{conversions}:{}),...(revenue&&rows&&carries('revenue')?{revenue}:{})}
+  return Object.keys(shown).length?{not_measured:shown}:{}
+ }
  // A visit without this tag has no row. Say how many, so the rows and the total agree.
  const tagged=dimension?.startsWith('utm_')?{
   untagged:{visits:Number(r.visits)-rowsOf.reduce((n,row)=>n+Number(row.visits??0),0)},
   removed_tags:await removedTags(env,value.id,dimension,r.from,r.to),
  }:{}
- return {site_id:value.id,from:r.from,to:r.to,time_zone:r.timeZone,compare:{mode:r.compare,from:r.previousFrom,to:r.previousTo},filters:r.filterParams,segment:r.segment,search_query:r.searchQuery,search_provider:r.searchProvider,
+ return {site_id:value.id,from:r.from,to:r.to,time_zone:r.timeZone,compare:{mode:r.compare,from:r.previousFrom,to:r.previousTo,...gaps(r.previousNotMeasured,false)},filters:r.filterParams,segment:r.segment,search_query:r.searchQuery,search_provider:r.searchProvider,
   results:Object.fromEntries(metrics.map(m=>[m,r[METRICS[m]!]??null])),previous:Object.fromEntries(metrics.filter(m=>PREVIOUS[m]).map(m=>[m,r[PREVIOUS[m]!]])),
   imported:!r.importedOff,transport:r.transport,
-  ...(table?{dimension,breakdown:rowsOf}:{}),...tagged};
+  ...gaps(r.notMeasured),...(table?{dimension,breakdown:rowsOf,...(lacks.length?{unavailable:lacks}:{})}:{}),...tagged};
 }
 // Plausible Stats API v2 compatibility: POST /api/v2/query with site_id (the site's ID or its hostname), metrics,
 // date_range, dimensions (at most one), filters ([op, dimension, [value]]) and include.comparisons.
@@ -122,7 +134,10 @@ export async function plausibleQuery(env:Env,body:any,canRead:(siteId:string)=>v
    comparison:{dimensions,metrics:figures(row.compared??emptyCounts)},
   }:{})};
  }):[{dimensions:[],metrics:figures(r),...(query.compare?{comparison:{dimensions:[],metrics:metrics.map(m=>PREVIOUS[m]?r[PREVIOUS[m]!]:null)}}:{})}];
- return {results,meta:{time_zone:r.timeZone,imports_included:!r.importedOff,transport:r.transport},query:{site_id:body.site_id,metrics,date_range:[r.from,before(r.to)],dimensions,filters:body.filters??[]}};
+ // Plausible's own field for why a metric is null.
+ const warnings=Object.fromEntries([...(table?lacking(r[table],metrics,dimension!):[]).map(({metric,reason})=>[metric,{code:'not_available',warning:reason}]),
+  ...(metrics.includes('conversion_rate')&&r.notMeasured.conversions?[['conversion_rate',{code:'not_measured',warning:r.notMeasured.conversions}]]:[])]);
+ return {results,meta:{time_zone:r.timeZone,imports_included:!r.importedOff,transport:r.transport,...(Object.keys(warnings).length?{metric_warnings:warnings}:{})},query:{site_id:body.site_id,metrics,date_range:[r.from,before(r.to)],dimensions,filters:body.filters??[]}};
 }
 export function openApi(origin:string) {
  const limits=`Per key: ${RATE_LIMITS.burst.requests} requests per ${RATE_LIMITS.burst.seconds}-second window and ${RATE_LIMITS.hourly.requests} per clock hour (UTC); over either, 429 with Retry-After.`;
@@ -137,8 +152,8 @@ export function openApi(origin:string) {
     {name:'from',in:'query',schema:{type:'string',format:'date'}},{name:'to',in:'query',schema:{type:'string',format:'date',description:'Exclusive, in the site time zone'}},
     {name:'compare',in:'query',schema:{type:'string',enum:['previous','year','custom']}},{name:'compare_from',in:'query',schema:{type:'string',format:'date'}},{name:'compare_to',in:'query',schema:{type:'string',format:'date'}},
     {name:'filter',in:'query',schema:{type:'array',items:{type:'string',description:`dimension:op:value, op among ${Object.keys(FILTER_OPS).join(', ')}. goal:is:name is case-sensitive. An unavailable exact goal returns 400 goal_not_configured without counts.`}},style:'form',explode:true},{name:'segment',in:'query',schema:{type:'string',description:'A saved segment ID'}},{name:'imported',in:'query',schema:{type:'string',enum:['on','off'],description:'off leaves imported history out of every figure'}}],
-    responses:{'200':{description:'Statistics. Each breakdown row has previousMetrics keyed by requested metric. A missing count is zero and an unavailable figure is null. For one metric, previous is its compared value. For multiple metrics, previous retains the dashboard visitor count. Pages include paths seen only in the compared period. With a UTM dimension, untagged.visits counts visits without that tag, so the rows and untagged add up to the visits. removed_tags.page_loads counts page loads across the site whose tag looked personal and was removed, or null when none was counted. Counts reflect observed activity only.'},'400':err,'401':err,'403':err,'429':err}}},
-   '/api/v2/query':{post:{summary:'Plausible Stats API v2-compatible query',requestBody:{content:{'application/json':{schema:{type:'object',required:['site_id','metrics','date_range'],properties:{site_id:{type:'string'},metrics:{type:'array',items:{type:'string',enum:Object.keys(METRICS)}},date_range:{oneOf:[{type:'string',enum:Object.keys(PLAUSIBLE_RANGES)},{type:'array',items:{type:'string',format:'date'},description:'First and last day, both included'}]},dimensions:{type:'array',maxItems:1,items:{type:'string',enum:Object.keys(PLAUSIBLE_DIMENSIONS)}},filters:{type:'array'},include:{type:'object',properties:{comparisons:{type:'object',required:['mode'],properties:{mode:{type:'string',enum:['previous_period','year_over_year']}}},imports:{type:'boolean',description:'false leaves imported history out of every figure'}}}}}}}},responses:{'200':{description:'Results. Source and UTM campaign rows include the compared metrics when requested.'},'400':err,'401':err,'403':err,'429':err}}},
+    responses:{'200':{description:'Statistics. Each breakdown row has previousMetrics keyed by requested metric. A count of nothing is zero and an unavailable figure is null. Conversions are null while the site has no goal, and revenue is null while no event sends an amount: not_measured says why, here and in compare. unavailable names each requested metric this dimension has no rows for. For one metric, previous is its compared value. For multiple metrics, previous retains the dashboard visitor count. Pages include paths seen only in the compared period. With a UTM dimension, untagged.visits counts visits without that tag, so the rows and untagged add up to the visits. removed_tags.page_loads counts page loads across the site whose tag looked personal and was removed, or null when none was counted. Counts reflect observed activity only.'},'400':err,'401':err,'403':err,'429':err}}},
+   '/api/v2/query':{post:{summary:'Plausible Stats API v2-compatible query',requestBody:{content:{'application/json':{schema:{type:'object',required:['site_id','metrics','date_range'],properties:{site_id:{type:'string'},metrics:{type:'array',items:{type:'string',enum:Object.keys(METRICS)}},date_range:{oneOf:[{type:'string',enum:Object.keys(PLAUSIBLE_RANGES)},{type:'array',items:{type:'string',format:'date'},description:'First and last day, both included'}]},dimensions:{type:'array',maxItems:1,items:{type:'string',enum:Object.keys(PLAUSIBLE_DIMENSIONS)}},filters:{type:'array'},include:{type:'object',properties:{comparisons:{type:'object',required:['mode'],properties:{mode:{type:'string',enum:['previous_period','year_over_year']}}},imports:{type:'boolean',description:'false leaves imported history out of every figure'}}}}}}}},responses:{'200':{description:'Results. Source and UTM campaign rows include the compared metrics when requested. A metric that is null throughout has its reason in meta.metric_warnings.'},'400':err,'401':err,'403':err,'429':err}}},
    '/api/v1/events':{post:{summary:`Server-side and mobile pageviews and custom events with a site's events token: one event, or {events:[...]} with up to 100, each with the script's fields, type pageview or event, and the visitor's client_ip and user_agent (used in memory only, never stored). An Idempotency-Key header makes a repeat within 24 hours answer the first results again. Per token: ${EVENT_LIMITS.burst.requests} requests per ${EVENT_LIMITS.burst.seconds} seconds and ${EVENT_LIMITS.events.events} events per clock hour (UTC); over either, 429 with Retry-After.`,parameters:[{name:'Idempotency-Key',in:'header',schema:{type:'string',maxLength:200}}],responses:{'200':{description:'Per-event results'},'400':err,'401':err,'403':err,'409':err,'413':err,'429':err}}},
    '/api/v1/mcp':{post:{summary:'Model Context Protocol (Streamable HTTP, one JSON-RPC message per request, JSON answers) with a Stats API key: list_sites and query_stats read; write tools need an agent grant',responses:{'200':{description:'JSON-RPC response'},'202':{description:'Notification accepted'},'401':err,'429':err}}},
    '/api/v1/export-schema.json':{get:{summary:'The scheduled warehouse export’s published schema (no key needed)',security:[],responses:{'200':{description:'Schema'}}}},

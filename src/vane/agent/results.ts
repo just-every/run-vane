@@ -172,7 +172,9 @@ export async function comparison(env: Env, actor: Actor, p: any) {
  if (deleted.length) coverageIssues.push('History was deleted from at least one window.')
 
  let before: Sample = {visitors: report.previousVisitors, conversions: baselineConverters.find(r => r.label === null)?.converters ?? 0}
- let after: Sample = {visitors: report.visitors, conversions: report.converters}
+ let after: Sample = {visitors: report.visitors, conversions: report.converters ?? 0}
+ const uncounted = report.notMeasured.conversions ?? report.previousNotMeasured.conversions
+ if (uncounted) coverageIssues.push(uncounted)
  let interval = matchedInterval(before, after)
  let sampleIssue = before.visitors < MIN_VISITORS || after.visitors < MIN_VISITORS ? 'At least 20 observed visitors are needed in each window.' : null
  let experiment: Measurement['experiment']

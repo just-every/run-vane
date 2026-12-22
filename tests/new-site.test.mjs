@@ -68,6 +68,11 @@ test('A new site without a sitemap is counted once its editor and its owner have
   assert.equal((await collected).status(), 202)
   const counted = await diagnose()
   assert.equal(counted.pageviews.count, 1)
+  // The agent recognises its own test visit: its page, to the minute and no finer.
+  assert.equal(tagged.pageviews.newest, null)
+  assert.equal(counted.pageviews.newest.page, '/')
+  assert.match(counted.pageviews.newest.at, /^\d{4}-\d\d-\d\dT\d\d:\d\dZ$/)
+  assert.ok(Math.abs(Date.now() - Date.parse(counted.pageviews.newest.at)) < 180000)
   assert.equal(counted.handover, undefined)
   assert.deepEqual(counted.problems, [])
 
@@ -81,6 +86,53 @@ test('A new site without a sitemap is counted once its editor and its owner have
   // Without any other script the tag is simply gone, although a visit arrived an hour ago.
   state.head = '<script type="application/ld+json">{}</script>'
   assert.deepEqual(missing(await diagnose()), ['public address', 'tag'])
+})
+
+// No goal is not no sales, and a goal on an address the website never made would count anybody who opened it.
+test('An agent sees what nobody measures as unknown, and learns that its goal address is no page of its own', async t => {
+  const ring = await businessRing(), a = await installation({ vars: ring.vars })
+  t.after(() => a.close())
+  const origin = 'https://fern.example', site_id = await a.addSite({ paths: [], goals: {} }), state = { own: false }
+  const call = await companyAgent(a, ring), scope = 'vane:read vane:goals', html = text => `<html><head><title>${text}</title></head><body>${text}</body></html>`
+  a.fixtureSites[origin] = async request => {
+    const { pathname } = new URL(request.url)
+    return pathname === '/robots.txt' ? new Response('No', { status: 404 }) : new Response(html(state.own && pathname === '/thanks' ? 'We got it' : 'Fern'))
+  }
+  assert.equal((await a.collect(a.event(site_id))).status, 202)
+  const query = (dimension, metrics) => call('vane.stats.query', { site_id, from: today(), to: tomorrow(), dimension, metrics }, { scope })
+  const figures = ({ conversions, conversionRate, revenue, revenuePerVisitor }) => ({ conversions, conversionRate, revenue, revenuePerVisitor })
+  for (const dimension of ['page', 'source', 'device']) {
+    const read = await query(dimension, ['visits', 'conversion_rate'])
+    assert.deepEqual(figures(read.breakdown[0]), { conversions: null, conversionRate: null, revenue: null, revenuePerVisitor: null }, dimension)
+    assert.equal(read.results.conversion_rate, null)
+    assert.match(read.not_measured.conversions, /No goal is set/)
+    assert.match(read.not_measured.revenue, /No event sent an amount/)
+  }
+  const dashboard = await (await a.request(`/app/sites/${site_id}`, { headers: { cookie: a.owner } })).text()
+  assert.match(dashboard, /No goal is set for this site, so nothing counts conversions\./)
+
+  // A breakdown without visits says so.
+  const browsers = await query('browser', ['visits', 'pageviews'])
+  assert.equal(browsers.breakdown[0].visits, null)
+  assert.equal(browsers.breakdown[0].pageviews, 1)
+  assert.deepEqual(browsers.unavailable.map(u => u.metric), ['visits'])
+
+  const save = async (mode, path) => {
+    const { origin, site_version } = await call('vane.goals.list', { site_id }, { scope })
+    return call('vane.goals.save', { site_id, origin, site_version, mode, goal: 'signup', rule: { kind: 'page', path }, idempotency_key: crypto.randomUUID() }, { scope })
+  }
+  const address = async () => (await call('vane.tracking.diagnose', { site_id, from: today(), to: tomorrow() }, { scope })).goals[0].address
+  assert.match((await save('create', '/thanks')).address.detail, /Call vane\.tracking\.diagnose/)
+  assert.deepEqual((await address()).looks_like, ['home page', 'invented address'])
+  state.own = true
+  assert.deepEqual((await address()).looks_like, [])
+  await save('replace', '/docs/*')
+  assert.equal((await address()).looks_like, null)
+
+  // With a goal, nobody converting is a real zero.
+  const now = await query('page', ['visits', 'conversion_rate'])
+  assert.deepEqual(figures(now.breakdown[0]), { conversions: 0, conversionRate: 0, revenue: null, revenuePerVisitor: null })
+  assert.equal(now.not_measured.conversions, undefined)
 })
 
 test('A page that passes the visitor consent on is counted with the setting unchanged', async t => {

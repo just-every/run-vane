@@ -1,13 +1,15 @@
 import { agentWrite } from './write'
 import { businessFence, type Recheck } from './business-fence'
 import type { JsonSchemaObject, ToolContext, ToolDefinition } from '../../modules/agent-door/index.ts'
-import { allow, inScope, insist, site, statement, type Actor, type Env, type Site } from '../core'
+import { goalAddresses } from '../cutover/address'
+import { allow, inScope, insist, rows, site, statement, type Actor, type Env, type Site } from '../core'
 import { investigateInstrumentation, verifyInstrumentationFix } from '../instrumentation'
 import { commitSelector, selectorPlan } from '../instrumentation/selector'
 import { agentHistoryStamp } from '../agent-fence'
 import { comparison } from '../agent/results'
 import { goalHistory, goalRule, ruleRevisions } from '../goal-outcome'
 import { localMidnight } from '../periods'
+import { namedPath } from '../paths'
 import { doorActor } from './people'
 import { excludedLoads } from './stats-status'
 import { handover } from './handover'
@@ -56,6 +58,14 @@ async function trackingFence(env:Env,ctx:ToolContext,actor:Actor,value:Site,rech
  return {check:fence,write:agentWrite(ctx),beforeFetch}
 }
 
+// The newest page load Vane counted, so that an agent can recognise its own test visit. To the minute and no finer: a
+// second would single out one visitor's load, and a private code in its path is only labelled.
+async function newestLoad(env:Env,siteId:string,from:string,to:string) {
+ const [load]=await rows<{at:number;path:string}>(env,`SELECT at,path FROM vane_events WHERE site_id=? AND day>=? AND day<?
+  AND kind='pageview' AND import_job IS NULL AND at IS NOT NULL ORDER BY day DESC,at DESC LIMIT 1`,siteId,from,to)
+ return load?{at:new Date(load.at).toISOString().slice(0,16)+'Z',page:namedPath(load.path)}:null
+}
+
 export function trackingTools(env:Env,recheck:Recheck,native:<T>(fn:()=>Promise<T>)=>Promise<T>):ToolDefinition[] {
  const base={scope:'vane:repair',readOnly:false,classes:['standard'] as ['standard'],clauses:['AGENT-001','API-004'],outputSchema:{type:'object'},untrusted:true,
   classify:async(args:Args,ctx:ToolContext)=>{
@@ -69,7 +79,7 @@ export function trackingTools(env:Env,recheck:Recheck,native:<T>(fn:()=>Promise<
    return [{class:'standard',facts:{measure:1}}]
   },
   name:capture?'vane.tracking.capture':'vane.tracking.diagnose',title:capture?'Save tracking evidence':'Diagnose tracking',
-  description:(capture?'With vane:read and vane:repair save structural evidence and a local draft. Capture a healthy baseline, then capture again after a rename. Use run_id for repair. Requires admin or owner.':'Read native arrivals, with excluded counting the page loads that reached Vane but were left out, by reason. Counts that describe people are rounded down to fives, null below five. Your own automated or headless check appears there as bot, never as a visit. Admins and owners also inspect public pages without saving a scan: the ones the sitemap lists, the busiest ones Vane counted in the last 28 days, which unlisted campaign pages often are, and the home page. When the tag or the visitor consent it needs is missing, handover.request is a message to send as it is: it holds the exact tag and says who does what. handover.check says how to confirm it. Read `unknown` for pages that were not inspected and why. Instead supply fix_id, compared_from and compared_to for matched weekdays before a verified fix against ended from/to after verification.')+
+  description:(capture?'With vane:read and vane:repair save structural evidence and a local draft. Capture a healthy baseline, then capture again after a rename. Use run_id for repair. Requires admin or owner.':'Read native arrivals, with excluded counting the page loads that reached Vane but were left out, by reason. pageviews.newest is the newest counted page load, with its page and its UTC minute (null when none arrived). To prove a test visit, read the count first, open the page once, then read again: the count is higher and newest names your page and minute. Another visitor on the same page in that minute looks the same. Counts that describe people are rounded down to fives, null below five. Your own automated or headless check appears there as bot, never as a visit. Admins and owners also inspect public pages without saving a scan: the ones the sitemap lists, the busiest ones Vane counted in the last 28 days, which unlisted campaign pages often are, and the home page. When the tag or the visitor consent it needs is missing, handover.request is a message to send as it is: it holds the exact tag and says who does what. handover.check says how to confirm it. For each page or scroll goal, address.looks_like says whether its address answers with the same page as the home page or as an invented address, where the goal counts anybody who opens it. Read `unknown` for pages that were not inspected and why. Instead supply fix_id, compared_from and compared_to for matched weekdays before a verified fix against ended from/to after verification.')+
    ' Use 1–31 site days, to exclusive. page_limit bounds the crawl (default 50), never the traffic totals. No connected source reads. Static matches cannot prove execution.',
   inputSchema:input(['from','to'],{from:date,to:date,page_limit:{type:'integer',minimum:1,maximum:500},...capture?{}:{fix_id:id,compared_from:date,compared_to:date}}),
   summary:!capture?undefined:async(args,ctx)=>native(async()=>{
@@ -96,14 +106,16 @@ export function trackingTools(env:Env,recheck:Recheck,native:<T>(fn:()=>Promise<
     return {name:g.name,count:count(g.count,report.pageviews.count,report.from,report.to),
      previous:count(g.previous,report.pageviews.previous,report.comparedFrom,report.comparedTo)}
    })
+   const opened=!capture&&(actor.access==='owner'||actor.access==='admin')?await goalAddresses(value,report.goals.map(({name})=>({name,rule:goalRule(value.config,name)})),fence.beforeFetch):undefined
+   const newest=await newestLoad(env,value.id,report.from,report.to)
    if(!capture)await fence.check()
    const {id,scanId,problems,unread,countedLately,taggedElsewhere,...detail}=report
    // An omitted field, not an empty one: no handover means nothing is known to be missing.
    const missing=handover(env,value,report,actor.access==='owner'||actor.access==='admin')
    const observed=report.pageviews.count>0,previous=report.pageviews.previous>0
    return {result:{...detail,...capture?{run_id:id,scan_id:scanId}:missing?{handover:missing}:{},consent:value.config.consent,time_zone:value.config.timeZone??'UTC',
-    pageviews:{count:observed?report.pageviews.count:null,previous:previous?report.pageviews.previous:null},excluded,
-    goals,funnels:report.funnels.map(f=>({...f,steps:f.steps.map(s=>({...s,visits:observed?s.visits:null,previous:previous?s.previous:null}))})),
+    pageviews:{count:observed?report.pageviews.count:null,previous:previous?report.pageviews.previous:null,newest},excluded,
+    goals:goals.map(g=>opened?.has(g.name)?{...g,address:opened.get(g.name)}:g),funnels:report.funnels.map(f=>({...f,steps:f.steps.map(s=>({...s,visits:observed?s.visits:null,previous:previous?s.previous:null}))})),
     problems:problems.filter(p=>p.kind!=='silent-goal'||goals.some(g=>g.name===p.name&&g.count===0)).map(p=>!capture&&p.evidence.includes('#scan-')?{...p,evidence:'Transient public page inspection'}:p)}}
   })
  })

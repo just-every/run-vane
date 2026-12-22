@@ -16,7 +16,7 @@ export async function lastYearLines(env:Env,value:Site,frequency:string,from:str
  if(cells!.days){
   const r=await createInsightsService(env,value,now,{from:then,to:until,imported:'off'}).list() as any
   const span=daysBetween(then,until),part=cells!.days<span?` Vane counted visits on ${cells!.days} of these ${span} days.`:''
-  native.push(`${head}: ${shown(r.visitors)} visitors, ${shown(r.visits)} visits, ${shown(r.pageviews)} pageviews, ${shown(r.goals)} goal conversions.${part}`,'')
+  native.push(`${head}: ${shown(r.visitors)} visitors, ${shown(r.visits)} visits, ${shown(r.pageviews)} pageviews, ${r.goals===null?'goal conversions not measured':`${shown(r.goals)} goal conversions`}.${part}`,'')
  }
  // Days Vane counted itself never come from an import, so both lines can stand together.
  return native.concat((await importedTotals(env,value.id,then,until)).flatMap(({source,property,currency,days_held,days_in_window,totals,measures_missing_on_some_days},_,all)=>{

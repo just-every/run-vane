@@ -71,7 +71,7 @@ export function rollupTools(env: Env, recheck: Recheck, native: <T>(fn: () => Pr
     }),
   }, {
     ...base, name: 'vane.rollups.read', title: 'Read combined roll-up totals', readOnly: true,
-    description: 'Read dashboard totals and the preceding period for [from,to) in first-site dates. Each event keeps its site-local date. Visitors and visits sum per site. Rates and durations use combined observations. Requires vane:read and vane:rollup and admin or owner access to every site.',
+    description: 'Read dashboard totals and the preceding period for [from,to) in first-site dates. Each event keeps its site-local date. Visitors and visits sum per site. Rates and durations use combined observations. A null goals or revenue figure is unknown, not zero: not_measured says why. Requires vane:read and vane:rollup and admin or owner access to every site.',
     inputSchema: schema({ rollup_id: id, from: date, to: date }),
     classify: (args, ctx) => native(async () => { await open(args, ctx); return standard() }),
     summary: async args => ({ items: [
@@ -97,7 +97,9 @@ export function rollupTools(env: Env, recheck: Recheck, native: <T>(fn: () => Pr
         visits: r.visits, previousVisits: r.previousVisits, pageviews: r.pageviews, previousPageviews: r.previousPageviews,
         goals: r.goals, previousGoals: r.previousGoals, conversionRate: r.conversionRate,
         bounceRate: r.bounceRate, averageDuration: r.averageDuration, medianDuration: r.medianDuration,
-        revenue: { currency, total, previous, unconverted }, imported: r.imported, unknownCoverage: r.unknownCoverage,
+        revenue: { currency, total, previous, unconverted },
+        ...(Object.keys(r.notMeasured).length ? { not_measured: r.notMeasured } : {}),
+        ...(Object.keys(r.previousNotMeasured).length ? { previous_not_measured: r.previousNotMeasured } : {}), imported: r.imported, unknownCoverage: r.unknownCoverage,
         complete: r.complete, explanation: r.explanation,
         aggregation: 'Visitors and visits summed per site. One person on two sites counts once per site.',
       } }

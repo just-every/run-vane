@@ -9,17 +9,17 @@ export interface Scan {id:string;site_id:string;actor_id:string;at:number;page_l
 /** `to` is the other origin the address sends its visitors to. */
 export interface UnreadAddress {url:string;why:string;to?:string}
 // Why an address was not read, in words a person can act on.
-class Unread extends Error {constructor(message:string,readonly to?:string){super(message)}}
-const reason=(e:unknown)=>e instanceof Unread?e.message:(e as Error)?.name==='TimeoutError'?'did not answer in time':'could not be reached'
+export class Unread extends Error {constructor(message:string,readonly to?:string){super(message)}}
+export const reason=(e:unknown)=>e instanceof Unread?e.message:(e as Error)?.name==='TimeoutError'?'did not answer in time':'could not be reached'
 // Only the origin of an address and the plain part of its path are ever named.
 const web=(raw:string,base?:string)=>{try{const u=new URL(raw,base);return ['http:','https:'].includes(u.protocol)?u:null}catch{return null}}
-const named=(raw:string,base?:string)=>{const u=web(raw,base);return u?(u.origin+namedPath(u.pathname)).slice(0,200):'an unreadable address'}
+export const named=(raw:string,base?:string)=>{const u=web(raw,base);return u?(u.origin+namedPath(u.pathname)).slice(0,200):'an unreadable address'}
 export async function scans(env:Env,actor:Actor,siteId:string):Promise<Scan[]> {
  allow(actor,'viewer');inScope(actor,siteId);
  return (await rows<any>(env,'SELECT * FROM vane_cutover_scans WHERE site_id=? ORDER BY at DESC,id LIMIT 20',siteId)).map(({findings_json,...scan})=>({...scan,pages:JSON.parse(findings_json)}));
 }
 const locations=(xml:string)=>[...xml.matchAll(/<loc\b[^>]*>\s*(?:<!\[CDATA\[([\s\S]*?)\]\]>|([^<]*))\s*<\/loc>/gi)].map(m=>(m[1]??m[2]??'').trim().replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'"));
-async function body(response:Response) {
+export async function body(response:Response) {
  const reader=response.body?.getReader();if(!reader)return '';const parts:Uint8Array[]=[];let size=0;
  try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>2_000_000)throw new Unread('is larger than this check reads');parts.push(value)}}finally{await reader.cancel()}
  const bytes=new Uint8Array(size);let offset=0;for(const part of parts){bytes.set(part,offset);offset+=part.length}return new TextDecoder().decode(bytes);
