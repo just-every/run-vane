@@ -13,7 +13,7 @@ import type { CoverageChange } from '../explain'
 import { agentSite, saveWork } from './drafts'
 
 const DAY = 86400000
-const MIN_VISITORS = 20
+export const MIN_VISITORS = 20
 
 type Interval = [number, number]
 type Sample = {visitors: number; conversions: number}
@@ -67,8 +67,13 @@ async function comparisonSettings(env: Env, value: Site, start: number, end: num
  })
 }
 
-const consentSettings = (c: Config) => JSON.stringify([
+const consentSettings = (c: Partial<Config>) => JSON.stringify([
  c.consent, c.sampleRate, c.consentAdapter ?? null, [...(c.consentRegions ?? [])].sort(), c.declinedCounter === true,
+])
+// Everything but the goal rules that decides which activity is counted, and how it forms visits.
+export const collectionSettings = (c: Partial<Config>) => JSON.stringify([
+ consentSettings(c), c.timeZone ?? 'UTC', visitTimeout(c),
+ c.paths, c.excludePaths ?? [], c.rewrites ?? [], c.excludeIps ?? [], c.excludeCountries ?? [], c.origins ?? [],
 ])
 const metricSettings = (c: Config) => JSON.stringify([
  c.timeZone ?? 'UTC', visitTimeout(c), c.consentedVisitors === true, c.consentLifetimeMonths ?? 13,
@@ -88,7 +93,7 @@ function observedConsent(configs: Config[], before: Rate, after: Rate): Consent 
 }
 
 // Newcombe's interval for a difference in two proportions combines the Wilson score bounds.
-function matchedInterval(before: Sample, after: Sample): Interval | null {
+export function matchedInterval(before: Sample, after: Sample): Interval | null {
  const p = rate(before.conversions, before.visitors), q = rate(after.conversions, after.visitors)
  if (p === null || q === null || p > 1 || q > 1) return null
  const [pl, ph] = wilson(before.conversions, before.visitors)!

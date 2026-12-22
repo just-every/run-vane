@@ -96,7 +96,7 @@ of every call and revoking an agent.
 | `vane.rollups.list` | Find accessible reports, including owner-created views | standard | DASH-010, TEAM-001, API-004 |
 | `vane.rollups.read` | Compare aggregate totals across all members of one saved view | standard | DASH-010, TEAM-001, API-004 |
 | `vane.sites.list` | The sites the sponsor may open: id, name, origin, time zone and whether the first event has arrived | standard | TEAM-001, API-004 |
-| `vane.stats.query` | Totals and an optional breakdown for one site and range as shown on the dashboard, checkout amounts by campaign or entry page, ordered funnels over site dates, or a goal outcome over UTC dates with status, rule revision, coverage and numerator/denominator | standard | API-001, API-004 |
+| `vane.stats.query` | Totals and an optional breakdown for one site and range with status and coverage, checkout amounts by campaign or entry page, ordered funnels over site dates, or a goal outcome over UTC dates with status, rule revision, coverage and numerator/denominator, optionally compared with an earlier window | standard | API-001, API-004 |
 | `vane.growth.preview` | Read up to five supported opportunities and the total eligible candidate count without saving owner work | standard | AGENT-006, API-004 |
 | `vane.tracking.diagnose` | Read native arrivals, inspect public pages with site admin access, or compare matched windows after verification | standard | AGENT-001, API-004 |
 | `vane.tracking.capture` | Save a scan, evidence and a local repair draft | standard | AGENT-001, API-004 |
@@ -860,6 +860,60 @@ exact responses before resuming. Rehearse on one synthetic installation
 by saving the untouched .34 build outside the checkout, rebuilding .35
 and running `VANE_34_DIST=/path/to/saved/dist node --test tests/recheck-reversal.journey.mjs`.
 
+### From a new site to a first decision
+
+Follow these steps once per site with `vane:read` and `vane:goals`. The owner
+adds the site and puts the tag on its pages. Everything else is yours, under
+company policy. In the examples `call` returns a successful result's
+structured content.
+
+1. **Find the site.** `vane.sites.list` must show the exact origin. An empty
+   list means the owner has not added it. There is no tool for that.
+2. **Check that visits arrive.** Call `vane.tracking.diagnose` for today, with
+   tomorrow as `to`. With a site admin or owner sponsor a `missing-script`
+   problem comes with the exact tag in `draft.changes`. Give that to whoever
+   edits the site. A null `pageviews.count` means nothing has arrived.
+   `excluded` counts page loads that reached Vane and were left out. Your own
+   headless check appears there as `bot`, which proves the tag runs and sends.
+   A check in an ordinary browser counts as a visit, so first open the site
+   once there with `#vane-ignore=on`. It then appears as `own-browser`.
+3. **Set the goal that earns.** Prefer the page that only a completed sign-up,
+   inquiry or paid start reaches, such as `/thanks`, with
+   `vane.goals.save` and a `page` rule. If no page marks it, use an `event`
+   rule and have the site call `vane('Signup')` on completion. Saving a goal
+   adds nothing to the site.
+4. **Prove the goal once.** `goal_never_recorded` on a goal read means it has
+   never matched. Its 0 can be a wrong path, a page without the tag or an
+   event nobody sends. Resolve that before reporting a conversion rate.
+5. **Read what brought results.** After at least one whole week, ask for the
+   goal with `dimension: "source"` or `"utm_campaign"`. Compare `numerator`
+   with `denominator` on each row. A source with few visits proves little.
+6. **Change one thing, then compare.** Wait for a whole week after the change.
+
+```js
+const outcome = await call("vane.stats.query", { site_id, goal: "inquiry",
+  from: "2026-03-10", to: "2026-03-17", compare: "previous" })
+const { verdict, reasons, difference, interval_95 } = outcome.comparison
+```
+
+`higher` or `lower` means the 95% interval of the difference in converting
+visits per visit excludes zero. `no_detectable_difference` is not proof of no
+effect. `inconclusive` names why in `reasons`: `too_few_visits` (under 20 in a
+window), `window_open`, `weekdays_differ`, `collection_settings_changed`,
+`rule_changed`, `goal_recorded_later` (the goal first worked after a baseline
+of zero) or a reason from either goal read. If the change came mid-week, use
+`compare: "custom"` with `compare_from` and `compare_to` for whole weeks on
+either side. The same filters apply to both windows. No verdict establishes
+what caused a difference.
+
+**Ordinary reads** (without `goal`) also carry `status`, `reasons` and
+`coverage`. `no_source` has null figures because Vane collected nothing in the
+window. `partial` lists limits such as `window_open` for any range including
+today, `collection_started` or `no_page_loads` (the site worked before but
+recorded nothing here). `recorded` describes observed traffic only. Check
+`compare.status` too. A previous period before collection is null, so there
+is no growth to report. The Stats API and dashboard still show such counts as 0.
+
 ### Choose a growth action
 
 1. Call `vane.sites.list` and match the site's origin. If `awaitingFirstEvent` is
@@ -961,7 +1015,9 @@ Call `vane.stats.query` with `site_id`, `goal` and `from`/`to` as UTC dates
   zero. `partial` gives the counted value, and its `reasons` name what is
   missing: `window_open`, `collection_started`, `rule_started`,
   `rule_changed`, `rule_removed`, `history_erased`, `tracking_outage`, `sampled`,
-  `consent_required`, `imported_untimed` or `rule_history_unknown`.
+  `consent_required`, `imported_untimed`, `rule_history_unknown`, `no_page_loads` or
+  `goal_never_recorded` (the goal has never matched, so its 0 is unproven).
+  `coverage.first_recorded_day` dates the first retained match.
   `no_source` has no figure: `goal_not_configured`, `collection_not_started` or
   `rule_after_window`. A gap after retirement gives `rule_inactive`.
   A failed read gives `read_failed` and no figure.

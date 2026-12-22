@@ -60,7 +60,12 @@ test('a company agent reads goal outcomes with an honest status over a UTC windo
     const first = await read('first-result', '2026-03-03', '2026-03-05')
     assert.deepEqual([first.status, first.value], ['complete', 1])
     const exports = await read('export', '2026-03-03', '2026-03-05')
-    assert.deepEqual([exports.status, exports.value, exports.numerator, exports.denominator, codes(exports)], ['complete', 0, 0, 3, []]) // a real zero
+    assert.deepEqual([exports.status, exports.value, exports.denominator, codes(exports)], ['partial', 0, 3, ['goal_never_recorded']]) // nothing shows the product sends it
+    await a.clock(at('2026-03-05T00:01:00Z'))
+    assert.equal(await happen('2026-03-05T00:01:00Z', c, 'Export completed'), 202)
+    await a.clock(at('2026-03-10T08:00:00Z'))
+    const zero = await read('export', '2026-03-03', '2026-03-05')
+    assert.deepEqual([zero.status, zero.value, zero.numerator, zero.denominator, codes(zero), zero.coverage.first_recorded_day], ['complete', 0, 0, 3, [], '2026-03-05']) // a real zero
 
     answer = await read('trial', '2026-03-03', '2026-03-05')
     assert.deepEqual([answer.status, answer.value, codes(answer)], ['no_source', null, ['goal_not_configured']])
@@ -90,6 +95,52 @@ test('a company agent reads goal outcomes with an honest status over a UTC windo
     await a.inspectDb.prepare('ALTER TABLE vane_admission_away RENAME TO vane_admission').run()
     assert.equal((await read('signup', '2026-03-03', '2026-03-05')).status, 'complete')
   } finally { await a.close() }
+})
+
+test('a new site gives an agent no false zero, and a goal comparison says when it can answer', async t => {
+  const ring = await businessRing(), a = await installation({ vars: ring.vars })
+  t.after(() => a.close())
+  await a.clock(at('2026-03-01T12:00Z'))
+  const site = { paths: [], goals: { inquiry: '/thanks' }, timeZone: 'UTC' }, site_id = await a.addSite(site)
+  const call = await companyAgent(a, ring), query = args => call('vane.stats.query', { site_id, ...args })
+  const send = async (when, visitor, path, agent = browser) => {
+    await a.clock(at(when))
+    return (await a.post('/api/vane/collect', a.event(site_id, { path }), '', { origin: 'https://fern.example',
+      'user-agent': agent, 'cf-connecting-ip': '203.0.113.' + visitor })).status
+  }
+  assert.equal(await send('2026-03-01T12:01Z', 9, '/', 'HeadlessChrome/140'), 403)
+  const empty = await query({ period: 'today', metrics: ['visits'] })
+  assert.deepEqual([empty.status, empty.results.visits, empty.previous.visits, empty.compare.status], ['no_source', null, null, 'no_source'])
+  const checked = await call('vane.tracking.diagnose', { site_id, from: '2026-03-01', to: '2026-03-02' })
+  assert.deepEqual([checked.pageviews.count, checked.excluded], [null, [{ reason: 'bot', count: 1 }]])
+
+  // 20 visits in each week. Two reach the goal in the first and fifteen in the second.
+  for (const [day, converted] of [['2026-03-03', 2], ['2026-03-10', 15]]) for (let n = 0; n < 20; n++) {
+    assert.equal(await send(day + 'T12:00Z', n + 1, '/'), 202)
+    if (n < converted) assert.equal(await send(day + 'T12:01Z', n + 1, '/thanks'), 202)
+  }
+  await a.clock(at('2026-03-24T12:00Z'))
+  const week = { goal: 'inquiry', from: '2026-03-09', to: '2026-03-16', compare: 'previous' }
+  const helped = await query(week)
+  assert.deepEqual([helped.value, helped.comparison.previous.value, helped.comparison.verdict, helped.comparison.difference], [15, 2, 'higher', 0.65])
+  assert.ok(helped.comparison.interval_95[0] > 0)
+  const verdict = async args => { const { comparison } = await query({ ...week, ...args }); return [comparison.verdict, comparison.reasons] }
+  assert.deepEqual(await verdict({ filters: ['entry:is:/missing'] }), ['inconclusive', ['too_few_visits']])
+  assert.deepEqual(await verdict({ from: '2026-03-10', to: '2026-03-16', compare: 'custom', compare_from: '2026-03-03', compare_to: '2026-03-09' }), ['higher', []])
+  assert.deepEqual(await verdict({ from: '2026-03-23', to: '2026-03-30' }), ['inconclusive', ['no_page_loads', 'window_open', 'too_few_visits']])
+  for (const args of [{ compare: 'year' }, { compare_from: '2026-03-02' }, { period: '7d' }]) assert.equal((await query({ ...week, ...args })).error, 'dimension')
+
+  // The tag stopped sending: an ordinary zero on a site that used to work, against a week with traffic.
+  const silent = await query({ from: '2026-03-16', to: '2026-03-23', metrics: ['visits'] })
+  assert.deepEqual([silent.status, silent.reasons, silent.results.visits, silent.previous.visits, silent.compare.status], ['partial', ['no_page_loads'], 0, 20, 'recorded'])
+
+  // Counting different activity in the two weeks is not a result.
+  await a.clock(at('2026-03-15T12:00Z'))
+  const proposed = await a.post('/api/vane/commands', { command: 'site.configure', input: { name: 'Fern Studio', origin: 'https://fern.example', consent: 'required', sampleRate: 100, retentionDays: 90, ...site, siteId: site_id } }, a.owner)
+  assert.equal(proposed.status, 201, await proposed.clone().text())
+  assert.equal((await a.form({ operation: 'proposal.approve', id: (await proposed.json()).id }, a.owner)).status, 303)
+  await a.clock(at('2026-03-24T12:00Z'))
+  assert.deepEqual(await verdict({}), ['inconclusive', ['collection_settings_changed']])
 })
 
 test('a company agent separates entry campaigns, consented return steps and completed actions', async t => {

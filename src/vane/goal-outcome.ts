@@ -82,11 +82,13 @@ export async function goalOutcome(env: Env, args: { site_id: string, goal: strin
   }
   const reasons: { code: string, detail: string }[] = []
   try {
-    const [history, first, deletions, outages] = await Promise.all([
+    const [history, first, deletions, outages, recorded] = await Promise.all([
       goalHistory(env, value),
       rows<{ day: string | null }>(env, 'SELECT MIN(day) AS day FROM vane_admission WHERE site_id=?', value.id),
       rows<{ before_day: string, reason: string }>(env, 'SELECT before_day,reason FROM vane_deletions WHERE site_id=? AND before_day>? ORDER BY before_day DESC LIMIT 1', value.id, date(from - DAY)),
       trackingOutagesFor(env, JSON.stringify([value.id]), from, to),
+      // Native matches only: an import cannot show that this site's own tag or event works.
+      rows<{ day: string | null }>(env, 'SELECT MIN(day) AS day FROM vane_analytics_cells WHERE site_id=? AND kind=? AND n>0', value.id, name),
     ])
     // The revision in effect at the window's end (the latest one overlapping it) is the one counted.
     const revisions = ruleRevisions(history, name, rule)
@@ -124,9 +126,14 @@ export async function goalOutcome(env: Env, args: { site_id: string, goal: strin
     const c = await goalCounts(env, value, name, { start, end, from, to }, filters, dimension, unit)
     if (c.untimed) reasons.push({ code: 'imported_untimed', detail: `${c.untimed} imported conversion(s) on these days carry no time and cannot be placed in a UTC window; they are not counted.` })
     if ((unit === 'visits' || filters.length) && c.unlinked) reasons.push({ code: 'visit_unlinked', detail: `${c.unlinked} conversion(s) are not linked to a visit and are excluded from visit counts and filtered outcomes.` })
-    const count = c.numerator
+    const count = c.numerator, recordedDay = recorded[0]?.day ?? null
+    // An untouched goal and an unwired one both count zero. Only a recorded match tells them apart.
+    if (!recordedDay) reasons.push({ code: 'goal_never_recorded', detail: measured.kind === 'event'
+      ? `No retained event has ever met this goal on this site, so a zero cannot tell "nobody did it" from "the site does not send it". Check that the site calls vane(${JSON.stringify(measured.event)}) or sends that event through the Events API on completion, with this spelling.`
+      : `No retained page load has ever met this goal on this site, so a zero cannot tell "nobody reached it" from a wrong path or a page without the tag. Check that ${measured.path} exists and carries the tag.` })
+    if (!filters.length && now >= to && start < end && !c.denominator) reasons.push({ code: 'no_page_loads', detail: 'No visit at all was recorded in the counted window. Check that the tag is still installed before reading this as no interest.' })
     return { ...head, status: (reasons.length ? 'partial' : 'complete') as Status, value: count, definition: ruled,
-      coverage: { counted: { from: iso(start), to: iso(Math.max(start, end)) }, first_collected_day: firstDay, sample_rate: value.config.sampleRate, consent: value.config.consent, tracking_outages: outages.map(o => ({ from: iso(o.start_at), to: iso(o.end_at) })) },
+      coverage: { counted: { from: iso(start), to: iso(Math.max(start, end)) }, first_collected_day: firstDay, first_recorded_day: recordedDay, sample_rate: value.config.sampleRate, consent: value.config.consent, tracking_outages: outages.map(o => ({ from: iso(o.start_at), to: iso(o.end_at) })) },
       numerator: count, denominator: c.denominator, rate: c.rate, by_source: c.by_source,
       ...(c.breakdown ? { breakdown: c.breakdown } : {}), ...(c.attribution ? { attribution: c.attribution } : {}), reasons }
   } catch (error) {
