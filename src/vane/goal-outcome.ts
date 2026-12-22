@@ -66,8 +66,8 @@ export async function goalOutcome(env: Env, args: { site_id: string, goal: strin
   const value = await site(env, args.site_id), name = args.goal, { from, to } = windowOf(args), now = clock()
   insist(args.unit === undefined || args.unit === 'visits' || args.unit === 'events', 'unit', 'Count visits or events.')
   const filters = entryFilters(value, args.filters)
-  insist(args.dimension === undefined || args.dimension === 'consentedAttribution' || acquisitionFields.some(d => d === args.dimension),
-    'dimension', 'With goal use source, utm_campaign, utm_source, utm_medium or consentedAttribution. Filter entry paths with entry:is:/offer and devices with device:is:mobile.')
+  insist(args.dimension === undefined || args.dimension === 'consentedAttribution' || args.dimension === 'entry_page' || acquisitionFields.some(d => d === args.dimension),
+    'dimension', 'With goal use source, utm_campaign, utm_source, utm_medium, entry_page or consentedAttribution. Filter entry paths with entry:is:/offer and devices with device:is:mobile.')
   const dimension = args.dimension as GoalDimension | undefined
   const rule = goalRule(value.config, name)
   const head = { site_id: value.id, goal: name, filters: filters.map(encodeFilter), ...(dimension ? { dimension } : {}), window: { from: iso(from), to: iso(to), time_zone: 'UTC', end: 'exclusive' }, as_of: iso(now) }
@@ -109,6 +109,8 @@ export async function goalOutcome(env: Env, args: { site_id: string, goal: strin
     if (inWindow && !counted) return { ...head, status: 'no_source' as Status, value: null, definition: ruled, reasons: [{ code: 'rule_after_window', detail: `No revision of this goal was in effect during the window; it took effect ${iso(revisions!.at(-1)!.since)}.` }] }
     const firstDay = first[0]?.day ?? null
     if (!firstDay) return { ...head, status: 'no_source' as Status, value: null, definition: ruled, reasons: [{ code: 'collection_not_started', detail: 'No page load has been accepted for this site, so nothing is collected yet. Verify the installation in Settings.' }] }
+    // A window that has not begun has nothing to count, which is not a count of zero.
+    if (now <= from) return { ...head, status: 'no_source' as Status, value: null, definition: ruled, reasons: [{ code: 'window_open', detail: `The window begins ${iso(from)}; nothing can be counted yet.` }] }
     // What is actually counted: rows under that revision, from the first collected day, up to now.
     const collecting = localMidnight(firstDay, value.config.timeZone ?? 'UTC')
     const start = Math.max(from, counted?.since ?? from, collecting), end = Math.min(to, now, counted?.until ?? Infinity)

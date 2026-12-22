@@ -903,7 +903,8 @@ window), `window_open`, `weekdays_differ`, `collection_settings_changed`,
 `rule_changed`, `goal_recorded_later` (the goal first worked after a baseline
 of zero) or a reason from either goal read. If the change came mid-week, use
 `compare: "custom"` with `compare_from` and `compare_to` for whole weeks on
-either side. The same filters apply to both windows. No verdict establishes
+either side, or give `compare: "change"` the instant it went live as in
+[Measure a website change](website-change.md). The same filters apply to both windows. No verdict establishes
 what caused a difference.
 
 **Ordinary reads** (without `goal`) also carry `status`, `reasons` and
@@ -1141,8 +1142,8 @@ await q({ goal: "signup", dimension: "consentedAttribution",
 ```
 
 **Which visits converted?** Goal filters apply to both the numerator and
-denominator. Goal breakdowns support `source`, `utm_campaign`, `utm_source`
-and `utm_medium`. Filter by any of these, `device` or `entry`. Combine exact `is`
+denominator. Goal breakdowns support `entry_page`, `source`, `utm_campaign`,
+`utm_source` and `utm_medium`. Filter by any of these, `device` or `entry`. Combine exact `is`
 and `is_not` filters with AND. A breakdown includes zero-conversion groups and uses null
 for an absent tag. Direct traffic can include an untagged return. A direct
 completion can therefore coexist with zero completions on winter visits.
