@@ -80,8 +80,8 @@ export async function goalOutcome(env: Env, args: { site_id: string, goal: strin
   const value = await site(env, args.site_id), name = args.goal, { from, to } = windowOf(args), now = clock()
   insist(args.unit === undefined || args.unit === 'visits' || args.unit === 'events', 'unit', 'Count visits or events.')
   const filters = entryFilters(value, args.filters)
-  insist(args.dimension === undefined || args.dimension === 'consentedAttribution' || acquisitionFields.some(d => d === args.dimension),
-    'dimension', 'With goal use source, utm_campaign, utm_source, utm_medium or consentedAttribution. Filter entry paths with entry:is:/offer and devices with device:is:mobile.')
+  insist(args.dimension === undefined || args.dimension === 'consentedAttribution' || args.dimension === 'entry_page' || acquisitionFields.some(d => d === args.dimension),
+    'dimension', 'With goal use source, utm_campaign, utm_source, utm_medium, entry_page or consentedAttribution. Filter entry paths with entry:is:/offer and devices with device:is:mobile.')
   const dimension = args.dimension as GoalDimension | undefined
   const rule = goalRule(value.config, name)
   const head = { site_id: value.id, goal: name, filters: filters.map(encodeFilter), ...(dimension ? { dimension } : {}), window: { from: iso(from), to: iso(to), time_zone: 'UTC', end: 'exclusive' }, as_of: iso(now) }
@@ -130,7 +130,7 @@ export async function goalOutcome(env: Env, args: { site_id: string, goal: strin
       : { code: 'rule_changed', detail: `Revision ${counted.revision} of this rule took effect ${iso(counted.since)}; only rows from then are counted.` })
     if (counted?.until && counted.until < to) reasons.push({ code: 'rule_removed', detail: `This rule stopped applying ${iso(counted.until)}; rows after that are not counted.` })
     if (collecting > from) reasons.push({ code: 'collection_started', detail: `Collection began on ${firstDay} (site time); earlier days have no data.` })
-    if (now < to) reasons.push({ code: 'window_open', detail: `The window has not ended; counted up to ${iso(now)}.` })
+    if (now < to) reasons.push({ code: 'window_open', detail: now <= from ? `The window begins ${iso(from)}; nothing can be counted yet.` : `The window has not ended; counted up to ${iso(now)}.` })
     if (deletions[0]) reasons.push({ code: 'history_erased', detail: `History before ${deletions[0].before_day} was erased (${deletions[0].reason}).` })
     if (outages.length) reasons.push({ code: 'tracking_outage', detail: `${outages.length} recorded tracking outage(s) overlap the window.` })
     if (value.config.sampleRate < 100) reasons.push({ code: 'sampled', detail: `The site collects ${value.config.sampleRate}% of page loads; counts are of the sample.` })

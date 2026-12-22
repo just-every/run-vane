@@ -134,6 +134,27 @@ test('a new site gives an agent no false zero, and a goal comparison says when i
   assert.deepEqual(await verdict({ from: '2026-03-23', to: '2026-03-30' }), ['inconclusive', ['no_page_loads', 'window_open', 'too_few_visits']])
   for (const args of [{ compare: 'year' }, { compare_from: '2026-03-02' }, { period: '7d' }]) assert.equal((await query({ ...week, ...args })).error, 'dimension')
 
+  // A page changed mid-week in another tool. Vane picks whole weeks around the instant it went live and leaves that
+  // day out. What the website accepted is judged apart from the attempts the goal counts.
+  const around = (changed_at, more) => query({ goal: 'inquiry', compare: 'change', changed_at, ...more })
+  const live = '2026-03-08T22:10:00-07:00', changed = (await around(live, { received: { measured: 3, compared: 2 } })).comparison
+  assert.deepEqual([changed.verdict, changed.reasons, changed.previous.window.from.slice(0, 10), changed.previous.window.to.slice(0, 10), changed.change.at, changed.change.judgeable_from],
+    ['inconclusive', ['weekdays_differ'], '2026-03-02', '2026-03-09', '2026-03-09T05:10:00.000Z', '2026-03-17T00:00:00.000Z']) // collection began on the baseline's second day
+  // Its visits cannot carry a count of the whole week either.
+  assert.deepEqual([changed.received.verdict, changed.received.reasons], ['inconclusive', ['weekdays_differ', 'collection_started']])
+  const midnight = received => around('2026-03-10T00:00:00Z', { received }).then(r => r.comparison)
+  const accepted = await midnight({ measured: 3, compared: 2 })
+  assert.deepEqual([accepted.verdict, accepted.received.verdict, accepted.received.difference], ['higher', 'no_detectable_difference', 0.05])
+  assert.deepEqual((await midnight({ measured: 21, compared: 2 })).received.reasons, ['received_exceeds_visits'])
+  assert.equal((await around('2026-02-30T00:00:00Z')).error, 'changed_at')
+  const early = await around('2026-03-24T05:00:00Z')
+  assert.deepEqual([early.status, early.value, early.comparison.verdict, early.comparison.reasons.includes('window_open'), early.comparison.change.judgeable_from], ['no_source', null, 'inconclusive', true, '2026-04-01T00:00:00.000Z'])
+  assert.equal((await around('2026-03-25T00:00:00Z')).error, 'changed_at')
+  assert.equal((await around(live, { filters: ['entry:is:/'], received: { measured: 3, compared: 2 } })).error, 'received')
+  assert.equal((await around(live, { from: '2026-03-10', to: '2026-03-17' })).error, 'dimension')
+  assert.equal((await query({ compare: 'change', changed_at: live })).error, 'compare')
+  assert.deepEqual((await query({ goal: 'inquiry', from: '2026-03-09', to: '2026-03-16', dimension: 'entry_page' })).breakdown, [{ value: '/', numerator: 15, denominator: 20, rate: 0.75 }])
+
   // The tag stopped sending: an ordinary zero on a site that used to work, against a week with traffic.
   const silent = await query({ from: '2026-03-16', to: '2026-03-23', metrics: ['visits'] })
   assert.deepEqual([silent.status, silent.reasons, silent.results.visits, silent.previous.visits, silent.compare.status], ['partial', ['no_page_loads'], 0, 20, 'recorded'])

@@ -915,9 +915,10 @@ why in `reasons`:
   inside it, so the counts are not a share of its visits.
 - Any other reason comes from one of the goal reads.
 
-If the change came mid-week, or a window started late, use `compare: "custom"`
-with `compare_from` and `compare_to` for the same weekdays on either side. The
-same filters apply to both windows. `cautions` do not withhold the verdict.
+If you know the instant the change went live, give it to `compare: "change"` as
+in [Measure a website change](website-change.md). If a window started late, use
+`compare: "custom"` with `compare_from` and `compare_to` for whole weeks on
+either side. The same filters apply to both windows. `cautions` do not withhold the verdict.
 Check `goal_first_recorded_in_baseline` yourself: the goal first matched partway
 through the baseline, so if it was only wired then, the baseline is too low.
 Before acting on a fall to zero, run `vane.tracking.diagnose`.
@@ -1159,8 +1160,8 @@ await q({ goal: "signup", dimension: "consentedAttribution",
 ```
 
 **Which visits converted?** Goal filters apply to both the numerator and
-denominator. Goal breakdowns support `source`, `utm_campaign`, `utm_source`
-and `utm_medium`. Filter by any of these, `device` or `entry`. Combine exact `is`
+denominator. Goal breakdowns support `entry_page`, `source`, `utm_campaign`,
+`utm_source` and `utm_medium`. Filter by any of these, `device` or `entry`. Combine exact `is`
 and `is_not` filters with AND. A breakdown includes zero-conversion groups and uses null
 for an absent tag. Direct traffic can include an untagged return. A direct
 completion can therefore coexist with zero completions on winter visits.

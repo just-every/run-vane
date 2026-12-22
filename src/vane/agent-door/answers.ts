@@ -6,6 +6,8 @@ const argumentCodes = ['day', 'note', 'funnels', 'period', 'range', 'compare', '
 
 export const vaneAnswers: Record<string, AnswerEntry> = {
   ...Object.fromEntries(argumentCodes.map(code => [code, corrected])),
+  changed_at: { message: 'The change needs the exact past instant it went live.', next: 'Send changed_at with a UTC offset, such as 2026-03-04T15:30:00Z, from the publishing system. Until it is live there is nothing to compare.' },
+  received: { message: 'Received counts cover the whole site.', next: 'Send received with a goal comparison and no filters, or omit received to compare one entry page.' },
   forbidden: { message: 'The sponsor lacks current access.', next: 'Check current role and site access. Ask the owner to reconcile any unresolved action.' },
   annotation_conflict: { message: 'Note selection is invalid or has changed.', next: 'Restart vane.annotations.list without a cursor. Check the site, date and current revision before a new decision.' },
   funnel_conflict: { message: 'Funnel or site changed.', next: 'Refresh vane.funnels.list and check origin, site_version, mode and exact name. Reconcile the original effect before proposing a correction.' },
