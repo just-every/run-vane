@@ -243,7 +243,7 @@
       "executable": false
     },
     "docs/agents.md": {
-      "sha256": "c83a346a867d8c93139c8459fac890ce8e6083ff6abc094225bacbec560ed0d7",
+      "sha256": "58ca18bfdbeb6e695ccd10c1229f8fa82eacb3af7ab1b06865cf5393b1c13d55",
       "executable": false
     },
     "docs/approvals.md": {
@@ -323,7 +323,7 @@
       "executable": false
     },
     "docs/move-from-google-analytics.md": {
-      "sha256": "5a12fb7aa5eb2a9a013ec61b1e1a2eb44fe821a86702e8bbed374b732e91e9b3",
+      "sha256": "cd4c1bf50381884ec4b4baf7fc1afa1fb013acece73bca4313353fe8dce09038",
       "executable": false
     },
     "docs/movement.md": {
@@ -4027,7 +4027,7 @@
       "executable": false
     },
     "src/vane/agent-door/history.ts": {
-      "sha256": "85def32de5dfed4e34d629a30598cb088ecb2fbbeec112c3da1516f0471beea3",
+      "sha256": "bd2c7cb0ca34e9ffeb32600f3f5806c055664057b77e7fab59bf86c86dbb57db",
       "executable": false
     },
     "src/vane/agent-door/index.ts": {
@@ -4695,7 +4695,7 @@
       "executable": false
     },
     "src/vane/movein/batches.ts": {
-      "sha256": "ed240f9f27d05e598506b79fc54896d003a62ac799031943119d2a12e2746eb4",
+      "sha256": "0c1138e1807b2e78f840ae99cabc929827eb6daf5e56e868dd448505c0d82363",
       "executable": false
     },
     "src/vane/movein/carry.ts": {

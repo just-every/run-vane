@@ -40,11 +40,11 @@ Signed-in owners can also read a property directly under **History → Connect G
 
 ## Bring the history in
 
-1. Call `vane.history.preview` with the file's text as `document` and `ga4` holding `property`, `time_zone` and `currency`. Nothing is saved. `document` holds 3,000,000 characters and an import about 9,000 rows. About 1,000 rows per file runs fastest: three years of daily totals, or a quarter of a breakdown. For a later top-up send only the new days: rows the site already holds are checked one by one, and `held_rows` says which days to send.
+1. Call `vane.history.preview` with the file's text as `document` and `ga4` holding `property`, `time_zone` and `currency`. Nothing is saved. Files of about 1,000 rows work best: three years of daily totals, or a quarter of a breakdown. Split a longer export by date first. See [When a file is too large](#when-a-file-is-too-large). For a later top-up send only the new days: rows the site already holds are checked one by one, and `held_rows` says which days to send.
 2. Compare `reports[].totals` with the same dates in Google Analytics. Read `left_out`: duplicate rows, totals rows, repeated columns and labels that looked personal. If it has `retention`, tell the owner how many rows would be erased and let them choose before you apply. Users of several channels or days are added up in these totals, so they come out higher than Google's own total.
 3. If headings are in another language, send `ga4.columns`, such as `{"Sessões": "sessions"}`. Use `"skip"` for a column you do not need. If that leaves several rows with the same date and labels, the file is refused: export it again without that column.
-4. Call `vane.history.apply` with the same arguments and the `fingerprint`. Use the first day Vane counts as `cutover` for every file. If a person must approve the start, the call can hold 1.8 MB. Vane drops the file and the call's details once the call has run, is refused or expires.
-5. While `complete` is false, call again with only `site_id`, `job_id` and `fingerprint`, and a new `idempotency_key` each time. One call works for about 10 to 20 seconds and saves up to about 1,000 rows, fewer from a long file. `apply_calls` in the preview says how many calls to expect.
+4. Call `vane.history.apply` with the same arguments and the `fingerprint`. Use the first day Vane counts as `cutover` for every file. If company policy holds the start for a person, wait for the decision. Vane drops the file and the call's details once the call has run, is refused or expires.
+5. Repeat `vane.history.apply` until it answers `complete: true`. Each time send only `site_id`, `job_id` and `fingerprint`, with a new `idempotency_key`. One call saves up to about 1,000 rows and can take 20 seconds. A longer file saves fewer rows a call: about 600 at 5,000 rows. `apply_calls` in the preview says how many calls to expect.
 6. Read the figures back with `vane.history.read` and compare them once more.
 
 Finish every import before you save goals. A settings change stops an unfinished import, and you then have to preview the file again. Nothing already saved is lost or counted twice. If the change makes Vane keep a label it withheld before, or the other way round, the file is refused with `import_labels_changed` until you undo the earlier import.
@@ -54,6 +54,19 @@ Sending the same file again adds nothing. `vane.history.undo` removes one import
 If a call's answer is lost, send the same call with the same `idempotency_key`. You can also read the job's `rows_done` with `vane.history.read` and go on from there. Neither adds a row twice.
 
 Days with no row are unknown. Google leaves out combinations that did not happen, so a key-event file has no row for a day without one. `status`, `days_held` and `measures_missing_on_some_days` say what is missing.
+
+### When a file is too large
+
+These answers all mean that nothing was saved:
+
+| Answer | What was too large |
+| --- | --- |
+| `import_file_too_large` | More rows than one import can hold: at most about 9,000, and fewer when labels are long |
+| `invalid_arguments` for `document` | More than 3,000,000 characters |
+| `body_too_large` | A request of more than 8 MB |
+| `held_call_too_large` | A start of more than 1.8 MB that a person must approve. Nobody was asked |
+
+Split the file by date into parts of about 1,000 rows and repeat the heading line in each. Keep the same `ga4` details and `cutover`. Preview one part, apply it until `complete` is true, then go on with the next. If company policy holds imports, each part asks for its own approval.
 
 ## Carry key events over as goals
 

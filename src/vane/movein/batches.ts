@@ -11,7 +11,7 @@ const REQUEST_BYTES = 21_000_000;
 // Each batch checks the whole import again, so a batch of a long file takes seconds. A Worker gets 30 seconds of computing
 // for one request by default: start no further batches after this long, and let the next call go on.
 const CALL_MS = 10_000;
-const planBytes =(job: string) =>`COALESCE((SELECT SUM(LENGTH(CAST(c.body AS BLOB))) FROM ik_d1_plan_chunks c WHERE c.job_id=${job}),(SELECT LENGTH(CAST(o.plan_json AS BLOB)) FROM ik_jobs o WHERE o.id=${job}))`;
+const planBytes = (job: string) =>`COALESCE((SELECT SUM(LENGTH(CAST(c.body AS BLOB))) FROM ik_d1_plan_chunks c WHERE c.job_id=${job}),(SELECT LENGTH(CAST(o.plan_json AS BLOB)) FROM ik_jobs o WHERE o.id=${job}))`;
 
 /** Save batches until the import is done or this call has done its share. */
 export async function applyBatches(jobId: string, context: D1ImportContext): Promise<ImportJob> {
