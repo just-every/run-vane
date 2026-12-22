@@ -31,6 +31,13 @@ export function storedPath(config:Config,path:string):string {
  const redacted=redactPath(path);
  return (config.rewrites??[]).find(rule=>goalMatches(rule.from,redacted))?.to??redacted;
 }
+// A stored path Vane may request from the site itself. A redacted or rewritten path is a label rather than an address.
+// One the owner has since excluded or rewritten is no longer read. A short code of mixed letters and digits, such as
+// /invite/x7Kp9Q, can be one person's link although it is too short to redact.
+export function publicAddress(config:Config,path:string) {
+ const code=(s:string)=>s.length>=6&&(/\d\D+\d/.test(s)||/\d/.test(s)&&/[a-z]/.test(s)&&/[A-Z]/.test(s))&&!s.split(/[-_.]/).some(part=>/^[A-Za-z]{3,}$/.test(part))
+ return publicSearchPath(path)&&storedPath(config,path)===path&&!config.rewrites?.some(rule=>rule.to===path)&&pathAllowed(config,path)&&!path.split('/').some(code)
+}
 // The include list is optional (empty: every path); an excluded path is never collected.
 export const pathAllowed=(config:Config,path:string)=>((config.paths??[]).length===0||config.paths.some(p=>goalMatches(p,path)))&&!(config.excludePaths??[]).some(p=>goalMatches(p,path))
 

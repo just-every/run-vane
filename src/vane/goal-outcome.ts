@@ -8,7 +8,7 @@ import { visitTimeout } from './definitions'
 import { localDay } from './visitors'
 import { trackingOutagesFor } from './tracking-outages'
 
-// A goal's outcome over a [from,to) UTC window, for an agent that must tell a real zero from a missing, partial or
+// A goal's outcome over a [from,to) window of UTC dates, or of the site's own dates when asked, for an agent that must tell a real zero from a missing, partial or
 // failed read. A page or scroll goal counts distinct visits with a qualifying page load; an event goal counts each
 // accepted producer event once (its event ID is the dedupe key, so a retried send never counts twice). The answer
 // names its rule revision, coverage and numerator/denominator. Nothing here reads or stores a visitor identifier.
@@ -67,30 +67,38 @@ async function firstRecordedDay(env: Env, siteId: string, name: string, from: st
   return first?.day ?? null
 }
 
-function windowOf(args: { from?: unknown, to?: unknown }) {
+/** The zone whose midnights bound a goal read: UTC unless the caller asks for the site's own dates, as other statistics use. */
+export function goalZone(value: Site, dates: unknown) {
+  insist(dates === undefined || dates === 'utc' || dates === 'site', 'window', 'Read a goal over utc or site dates.')
+  return dates === 'site' ? value.config.timeZone ?? 'UTC' : 'UTC'
+}
+
+function windowOf(args: { from?: unknown, to?: unknown }, zone: string) {
   const parse = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? Date.parse(v + 'T00:00:00Z') : NaN
   const from = parse(args.from), to = parse(args.to)
-  insist(Number.isFinite(from) && Number.isFinite(to) && date(from) === args.from && date(to) === args.to && from < to, 'window', 'A goal read needs from and to as UTC dates, from before to (to is exclusive).')
+  insist(Number.isFinite(from) && Number.isFinite(to) && date(from) === args.from && date(to) === args.to && from < to, 'window', 'A goal read needs from and to as dates, from before to (to is exclusive).')
   insist(to - from <= 366 * DAY, 'window', 'A goal read covers at most 366 days.')
-  return { from, to }
+  return { from: localMidnight(date(from), zone), to: localMidnight(date(to), zone), days: { from: date(from), to: date(to) } }
 }
 
 /** The goal outcome answer; the caller has already checked the sponsor may read this site. */
-export async function goalOutcome(env: Env, args: { site_id: string, goal: string, from?: unknown, to?: unknown, unit?: unknown, filters?: unknown, dimension?: unknown }) {
-  const value = await site(env, args.site_id), name = args.goal, { from, to } = windowOf(args), now = clock()
+export async function goalOutcome(env: Env, args: { site_id: string, goal: string, from?: unknown, to?: unknown, unit?: unknown, filters?: unknown, dimension?: unknown, dates?: unknown }) {
+  const value = await site(env, args.site_id), name = args.goal, zone = goalZone(value, args.dates), { from, to, days } = windowOf(args, zone), now = clock()
+  const own = args.dates === 'site'
   insist(args.unit === undefined || args.unit === 'visits' || args.unit === 'events', 'unit', 'Count visits or events.')
   const filters = entryFilters(value, args.filters, 'goal')
   insist(args.dimension === undefined || args.dimension === 'consentedAttribution' || args.dimension === 'entry_page' || acquisitionFields.some(d => d === args.dimension),
     'dimension', 'With goal use source, utm_campaign, utm_source, utm_medium, entry_page or consentedAttribution. Filter entry paths with entry:is:/offer and devices with device:is:mobile.')
   const dimension = args.dimension as GoalDimension | undefined
   const rule = goalRule(value.config, name)
-  const head = { site_id: value.id, goal: name, filters: filters.map(encodeFilter), ...(dimension ? { dimension } : {}), window: { from: iso(from), to: iso(to), time_zone: 'UTC', end: 'exclusive' }, as_of: iso(now) }
+  const head = { site_id: value.id, goal: name, filters: filters.map(encodeFilter), ...(dimension ? { dimension } : {}), dates: own ? 'site' : 'utc',
+    window: { from: iso(from), to: iso(to), time_zone: zone, end: 'exclusive', ...(own ? { from_day: days.from, to_day: days.to } : {}) }, as_of: iso(now) }
   const describe = (rule: Rule) => {
     const unit: GoalUnit = (args.unit as GoalUnit | undefined) ?? (rule.kind === 'event' ? 'events' : 'visits')
     return { rule, unit, counts: unit === 'visits'
       ? 'Distinct visits with at least one page load or event meeting the rule inside the window.'
       : 'Each accepted event meeting the rule inside the window, once per event ID; a repeated send of the same ID is acknowledged and not counted again. Vane cannot see clicks, failures or retries the producer does not send; the producer decides what one completion is.',
-      denominator: 'Distinct visits matching all filters with a page load in the counted UTC window, whether or not they entered a funnel. Event rate is actions per visit and may exceed one.',
+      denominator: 'Distinct visits matching all filters with a page load in the counted window, whether or not they entered a funnel. Event rate is actions per visit and may exceed one.',
       acquisition: 'Entry path, device and acquisition filters apply to both counts using the first page of the visit, which also sets source credit. A page filter keeps the visits that loaded that page. Visits end at local midnight or after the configured inactivity gap.',
       site_time_zone: value.config.timeZone ?? 'UTC', current_timeout_minutes: visitTimeout(value.config) }
   }
@@ -99,7 +107,7 @@ export async function goalOutcome(env: Env, args: { site_id: string, goal: strin
     const [history, first, deletions, outages] = await Promise.all([
       goalHistory(env, value),
       rows<{ day: string | null }>(env, 'SELECT MIN(day) AS day FROM vane_admission WHERE site_id=?', value.id),
-      rows<{ before_day: string, reason: string }>(env, 'SELECT before_day,reason FROM vane_deletions WHERE site_id=? AND before_day>? ORDER BY before_day DESC LIMIT 1', value.id, date(from - DAY)),
+      rows<{ before_day: string, reason: string }>(env, 'SELECT before_day,reason FROM vane_deletions WHERE site_id=? AND before_day>? ORDER BY before_day DESC LIMIT 1', value.id, own ? days.from : date(from - DAY)),
       trackingOutagesFor(env, JSON.stringify([value.id]), from, to),
     ])
     // The revision in effect at the window's end (the latest one overlapping it) is the one counted.
@@ -137,13 +145,13 @@ export async function goalOutcome(env: Env, args: { site_id: string, goal: strin
     if (value.config.consent === 'required') reasons.push({ code: 'consent_required', detail: 'Only page loads with granted consent are collected.' })
     // Nothing in this window could have been counted, so there is no figure. The reasons above say why.
     if (start >= end) return { ...head, status: 'no_source' as Status, value: null, definition: ruled, reasons }
-    const zone = value.config.timeZone ?? 'UTC'
+    const siteZone = value.config.timeZone ?? 'UTC'
     const [c, recordedDay] = await Promise.all([
-      goalCounts(env, value, name, { start, end, from, to }, filters, dimension, unit),
+      goalCounts(env, value, name, { start, end, days }, filters, dimension, unit),
       // Native matches of the counted rule only. An import, or the rule before an edit, cannot show that this one works.
-      firstRecordedDay(env, value.id, name, counted ? localDay(counted.since, zone) : '0000', localDay(Math.min(counted?.until ?? now, now), zone)),
+      firstRecordedDay(env, value.id, name, counted ? localDay(counted.since, siteZone) : '0000', localDay(Math.min(counted?.until ?? now, now), siteZone)),
     ])
-    if (c.untimed) reasons.push({ code: 'imported_untimed', detail: `${c.untimed} imported conversion(s) on these days carry no time and cannot be placed in a UTC window; they are not counted.` })
+    if (c.untimed) reasons.push({ code: 'imported_untimed', detail: `${c.untimed} imported conversion(s) on these days carry no time or visit, so they are not counted.` })
     if ((unit === 'visits' || filters.length) && c.unlinked) reasons.push({ code: 'visit_unlinked', detail: `${c.unlinked} conversion(s) are not linked to a visit and are excluded from visit counts and filtered outcomes.` })
     const count = c.numerator
     // An untouched goal and an unwired one both count zero. Only a recorded match tells them apart.

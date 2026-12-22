@@ -118,7 +118,8 @@ midnight splits visits even within a UTC day. The same date in Los Angeles
 contains only one of those spring visits. To reproduce the local count
 use ordinary `vane.stats.query` with `metrics: ["visits"]`, `imported: "off"`
 and `filters: ["goal:is:order", "utm_campaign:is:spring"]` in place of
-the UTC goal argument and filter. This counts visits under the rules at
+the UTC goal argument and filter, or add `dates: "site"` to the goal read to
+keep its status and one rule revision. The ordinary read counts visits under the rules at
 collection and can span revisions. March 3 UTC has one matching
 visit and zero conversions. The East site in Tokyo initially has no
 collection and returns `no_source` with a null value. Later its own
@@ -130,7 +131,8 @@ converting visits request `unit: "visits"`. Browser revenue is unconfirmed.
 Check `metrics: ["visits","purchase_value"]` separately with site-local dates
 and no goal to see recorded checkout payments apart from browser amounts.
 
-Goal windows use UTC dates with an exclusive end. The filter applies to
+Goal windows use UTC dates with an exclusive end, or site dates with
+`dates: "site"`. The filter applies to
 both counts at visit entry. A window spanning both revisions reports only
 the latest overlapping rule and marks the result partial. Read
 `definition`, `coverage.counted`, `reasons` and the denominator. Keep

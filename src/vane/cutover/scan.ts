@@ -46,10 +46,11 @@ export async function scan(env:Env,actor:Actor,input:{siteId:string,pageLimit:un
    try{const r=await load(url);if(!r.ok){await r.body?.cancel();result.refused++;if(inspect)result.pages.push({url:url.href,at:clock(),status:r.status,findings:[]});return}const html=await body(r);result.pages.push({url:url.href,at:clock(),findings:transient?[]:findings(html,script,current.config.currency??'USD'),...(inspect?{native:await inspect(html)}:{})})}catch{result.refused++}
   };
   // Pages Vane has counted come first: a sitemap often leaves out the campaign pages that paid traffic lands on.
-  // One that asks for a sign-in is no fault, so it stays unverified unless the sitemap lists it too.
+  // One that asks for a sign-in is no fault, so it stays unverified unless the sitemap lists it too. No page is asked twice.
+  const signIn=new Map<string,ScanPage>();
   for(const path of input.pages??[]) {
-   const url=valid(path);if(!url||seenPages.has(url.href))continue;await visit(url);
-   const last=result.pages.at(-1);if(last?.url===url.href&&(last.status===401||last.status===403))result.pages.pop();else seenPages.add(url.href);
+   const url=valid(path);if(!url||seenPages.has(url.href))continue;seenPages.add(url.href);await visit(url);
+   const last=result.pages.at(-1);if(last?.url===url.href&&(last.status===401||last.status===403))signIn.set(url.href,result.pages.pop()!);
   }
   for(let index=0;index<queue.length&&seenMaps.size<30;index++) {
    const map=valid(queue[index]!);if(!map){result.refused++;continue}if(seenMaps.has(map.href))continue;seenMaps.add(map.href);
@@ -57,7 +58,7 @@ export async function scan(env:Env,actor:Actor,input:{siteId:string,pageLimit:un
    if(/<sitemapindex\b/i.test(xml)){queue.push(...locations(xml));continue}
    if(!/<urlset\b/i.test(xml)){result.refused++;continue}
    for(const raw of locations(xml)) {
-    const url=valid(raw,map.href);if(!url){result.refused++;continue}url.hash='';if(seenPages.has(url.href))continue;seenPages.add(url.href);
+    const url=valid(raw,map.href);if(!url){result.refused++;continue}url.hash='';const listed=signIn.get(url.href);if(listed){signIn.delete(url.href);result.pages.push(listed)}if(seenPages.has(url.href))continue;seenPages.add(url.href);
     await visit(url);
    }
   }

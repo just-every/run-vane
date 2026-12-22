@@ -59,9 +59,9 @@ const loaded = `SELECT lg.visit_id FROM vane_raw_contexts lc JOIN vane_raw_sites
 
 const rate = (n: number, d: number) => d ? Math.round(n / d * 10000) / 10000 : null
 
-export async function goalCounts(env: Env, value: Site, name: string, window: {start:number, end:number, from:number, to:number},
+export async function goalCounts(env: Env, value: Site, name: string, window: {start:number, end:number, days:{from:string, to:string}},
   filters: Filter[], field: GoalDimension | undefined, unit: GoalUnit) {
-  const { start, end, from, to } = window
+  const { start, end, days } = window
   const first = date(start - DAY), last = date(end + DAY)
   const bounds = [value.id, first, last, name]
   const paged = filters.filter(f => f.dimension === 'page')
@@ -80,7 +80,7 @@ export async function goalCounts(env: Env, value: Site, name: string, window: {s
     env.DB.prepare(group).bind(...args),
     env.DB.prepare(`WITH goals AS (${occurrences('goal')})
       SELECT COUNT(*) FILTER (WHERE at IS NULL AND day>=?7 AND day<?8) AS untimed,
-        COUNT(*) FILTER (WHERE visit IS NULL AND at>=?5 AND at<?6) AS unlinked FROM goals`).bind(...bounds, start, end, date(from), date(to)),
+        COUNT(*) FILTER (WHERE visit IS NULL AND at>=?5 AND at<?6) AS unlinked FROM goals`).bind(...bounds, start, end, days.from, days.to),
     ...(attribution && value.config.consentedVisitors ? [env.DB.prepare(cohort + credits).bind(...args)] : []),
   ]) : []
   let numerator = 0, denominator = 0, converted = 0
