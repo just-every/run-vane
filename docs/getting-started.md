@@ -25,7 +25,9 @@ In **Add a site**, type the website's domain. For a website named Fern:
 | Site name | Fern (leave empty to use the domain) |
 | Website | `fern.example` (its www address counts too) |
 | Goals | `signup=/thanks` (optional) |
-| Consent | Consent not required, unless the site has a consent banner |
+| Consent | Your company's legal choice, explained below |
+
+**Consent required** counts nothing until your page tells the script that the visitor agreed, so a site without a consent banner stays at zero even with the tag in place. **Consent not required** counts eligible page loads without asking. The form starts on **Consent required**, so nothing is counted before you have decided. Vane cannot tell you which one the law asks of your company.
 
 Everything else (currency, include and exclude paths, rewrite rules, funnels, split tests, privacy options, the public page) sits under **More settings** with defaults that suit most sites. Emails, UUIDs, long numbers and tokens in paths are replaced before storage, and query strings are dropped except UTM fields, `ref`, `source` and the parameters you keep.
 
@@ -55,15 +57,17 @@ The plugin uses Vane's usual consent and exclusion rules. For a test order, visi
 
 Owners and administrators can then choose **Verify installation**. Enter a path on your registered site or leave the default `/` for the homepage. Vane checks the script, its site ID, your origin, your Content Security Policy, the consent flag and the path. It then waits up to 60 seconds for a tracked pageview, so open the page in another tab while it waits. Until a first page load arrives, the site shows **Awaiting first event** on the sites overview.
 
+Your agent can do this too: `vane.tracking.diagnose` returns one message with the exact tag, any open consent choice and who does each. See [From a new site to a first decision](agents.md#from-a-new-site-to-a-first-decision).
+
 The **Static site setup** links in Settings show how to install the tag and count form submissions on Netlify, Vercel and GitHub Pages. For a GitHub Pages project at `https://you.github.io/repository/`, register `https://you.github.io` and verify `/repository/`.
 
 Visit a page, then `/thanks?utm_campaign=launch`. A load of `/thanks` counts as the `signup` goal. You do not need a second event script.
 
 ## Read the report
 
-**Report** places the current seven UTC days beside the preceding seven. Read **Visits (page loads)** and **Goal conversions**, followed by the source, campaign, page and goal tables. Change **From** and **Until (exclusive)** to inspect a different period.
+**Report** places the last seven days in the site's time zone, including today, beside the preceding seven. Read **Unique visitors**, **Visits**, **Pageviews** and the goal conversions, followed by the source, campaign, page and goal tables. Change **From** and **Until (exclusive)** to inspect a different period.
 
-Visits count accepted page loads. Reloading a page counts again. They do not measure unique people or sessions. See [Collection and coverage](collection.md) for the limits behind the numbers.
+A pageview is one accepted page load, and reloading a page counts again. A visit is a run of page loads from one visitor with no gap over 30 minutes, unless the owner approved another timeout, and it ends at midnight in the site's time zone. One visit can therefore hold several pageviews. Neither is a count of people. See [Collection and coverage](collection.md) for the limits behind the numbers.
 
 ## Bring history with you
 

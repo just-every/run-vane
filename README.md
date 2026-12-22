@@ -76,8 +76,9 @@ folder outside this checkout and serve it with
 `http://127.0.0.1:8098`. Add `thanks/index.html`, approve `/thanks/` and
 `signup=/thanks/`, and visit those pages. Vane starts empty; no sample data loads.
 
-**Visits means accepted page loads, not unique people or sessions.** Reloads
-count again. A goal is a load of its configured path. DNT and Global Privacy
+**A pageview is an accepted page load. A visit is a run of them from one visitor
+with no gap over 30 minutes by default.** Neither counts people. Reloads count as
+new pageviews. A goal is a load of its configured path. DNT and Global Privacy
 Control suppress collection. The script uses no cookies or browser storage.
 It sends approved paths/labels, a fresh event ID and consent state. Analytics
 stores no IP address, user agent, visitor ID, full URL or arbitrary properties.

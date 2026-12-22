@@ -10,6 +10,7 @@ import { goalHistory, goalRule, ruleRevisions } from '../goal-outcome'
 import { localMidnight } from '../periods'
 import { doorActor } from './people'
 import { excludedLoads } from './stats-status'
+import { handover } from './handover'
 
 type Args=Record<string,unknown>
 const id={type:'string',minLength:1,maxLength:100}
@@ -68,7 +69,7 @@ export function trackingTools(env:Env,recheck:Recheck,native:<T>(fn:()=>Promise<
    return [{class:'standard',facts:{measure:1}}]
   },
   name:capture?'vane.tracking.capture':'vane.tracking.diagnose',title:capture?'Save tracking evidence':'Diagnose tracking',
-  description:(capture?'With vane:read and vane:repair save structural evidence and a local draft. Capture a healthy baseline, then capture again after a rename. Use run_id for repair. Requires admin or owner.':'Read native arrivals, with excluded counting the page loads that reached Vane but were left out, by reason. Counts that describe people are rounded down to fives, null below five. Your own automated or headless check appears there as bot, never as a visit. Admins and owners also inspect public pages without saving a scan: the ones the sitemap lists and the busiest ones Vane counted in the last 28 days, which unlisted campaign pages often are. Read `unknown` for counted pages that were not inspected. Instead supply fix_id, compared_from and compared_to for matched weekdays before a verified fix against ended from/to after verification.')+
+  description:(capture?'With vane:read and vane:repair save structural evidence and a local draft. Capture a healthy baseline, then capture again after a rename. Use run_id for repair. Requires admin or owner.':'Read native arrivals, with excluded counting the page loads that reached Vane but were left out, by reason. Counts that describe people are rounded down to fives, null below five. Your own automated or headless check appears there as bot, never as a visit. Admins and owners also inspect public pages without saving a scan: the ones the sitemap lists, the busiest ones Vane counted in the last 28 days, which unlisted campaign pages often are, and the home page. When the tag or the visitor consent it needs is missing, handover.request is a message to send as it is: it holds the exact tag and says who does what. handover.check says how to confirm it. Read `unknown` for pages that were not inspected and why. Instead supply fix_id, compared_from and compared_to for matched weekdays before a verified fix against ended from/to after verification.')+
    ' Use 1–31 site days, to exclusive. page_limit bounds the crawl (default 50), never the traffic totals. No connected source reads. Static matches cannot prove execution.',
   inputSchema:input(['from','to'],{from:date,to:date,page_limit:{type:'integer',minimum:1,maximum:500},...capture?{}:{fix_id:id,compared_from:date,compared_to:date}}),
   summary:!capture?undefined:async(args,ctx)=>native(async()=>{
@@ -96,9 +97,11 @@ export function trackingTools(env:Env,recheck:Recheck,native:<T>(fn:()=>Promise<
      previous:count(g.previous,report.pageviews.previous,report.comparedFrom,report.comparedTo)}
    })
    if(!capture)await fence.check()
-   const {id,scanId,problems,...detail}=report
+   const {id,scanId,problems,unread,countedLately,...detail}=report
+   // An omitted field, not an empty one: no handover means nothing is known to be missing.
+   const missing=handover(env,value,report,actor.access==='owner'||actor.access==='admin')
    const observed=report.pageviews.count>0,previous=report.pageviews.previous>0
-   return {result:{...detail,...capture?{run_id:id,scan_id:scanId}:{},consent:value.config.consent,time_zone:value.config.timeZone??'UTC',
+   return {result:{...detail,...capture?{run_id:id,scan_id:scanId}:missing?{handover:missing}:{},consent:value.config.consent,time_zone:value.config.timeZone??'UTC',
     pageviews:{count:observed?report.pageviews.count:null,previous:previous?report.pageviews.previous:null},excluded,
     goals,funnels:report.funnels.map(f=>({...f,steps:f.steps.map(s=>({...s,visits:observed?s.visits:null,previous:previous?s.previous:null}))})),
     problems:problems.filter(p=>p.kind!=='silent-goal'||goals.some(g=>g.name===p.name&&g.count===0)).map(p=>!capture&&p.evidence.includes('#scan-')?{...p,evidence:'Transient public page inspection'}:p)}}

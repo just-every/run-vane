@@ -21,5 +21,7 @@ export function consentRequired(config:Config,request:Request):boolean {
  if(!/^[A-Z]{2}$/.test(country)||country==='XX'||country==='T1')return true
  return regions.some(r=>REGION_GROUPS[r]?.includes(country)||r===country||r===`${country}-${region}`)
 }
+// Whether a page's HTML hands the script a consent choice of its own. A banner added by another script does not show here.
+export const passesConsent=(html:string)=>html.includes('vaneConsent')||html.includes('analytics_storage')
 // The consent value a collection request must carry: granted where consent is required, otherwise either.
 export const consentAccepted=(config:Config,request:Request,value:unknown)=>consentRequired(config,request)?value==='granted':value==='granted'||value==='not-required'

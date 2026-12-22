@@ -1,6 +1,6 @@
 # Collection and coverage
 
-Vane records accepted page loads for the paths you approve. A goal is a load of its configured path. Reports show recorded counts, with the previous period alongside them.
+Vane records accepted page loads for the paths you approve. A goal is a load of its configured path. Reports show recorded counts, with the previous period alongside them. A pageview is one accepted page load. A visit is a run of page loads from one visitor with no gap over the site's visit timeout, 30 minutes by default, so it can hold several pageviews.
 
 ## What is collected
 
@@ -53,7 +53,7 @@ and full-scale latency remain workload-dependent and unproven; see
 
 With **Count declined consent** on (consent-required sites only), a page load without consent sends one empty count, so the report can show the declined share; page loads refused on an excluded path are counted the same way. Each count holds only the site, the day and the reason.
 
-Choose **Consent required** or **Consent not required** in collection settings. For consent-required sites, load the script only after consent and set `window.vaneConsent = true` before it runs.
+Choose **Consent required** or **Consent not required** in collection settings. Which one applies is your company's legal choice. For consent-required sites, load the script only after consent and set `window.vaneConsent = true` before it runs.
 
 Unique visitors are counted without cookies. For each page load the Worker hashes a random daily salt with the site ID, the visitor's IP address and user agent; it stores only the hash, never the IP address or user agent. Each site's salt rotates at midnight in the site's time zone (set in **Settings**) and is deleted after 24 hours, so a visitor cannot be followed across days or sites. A range of several days shows the sum of its daily unique visitors. Reports use the site's local dates.
 
@@ -81,7 +81,7 @@ Imported activity has unknown consent and sampling. Vane keeps those values unkn
 
 Every report compares the selected period against its preceding period. The default is the current seven UTC days against the seven before. The **Weekly explanation** gives both counts and the difference, with evidence tables below.
 
-Changes in recorded activity alone do not establish why people acted. Counts are page loads, rather than people or sessions. Non-browser senders can spoof the public collector. There is no fixed daily page-load admission ceiling. History publishes the D1 store capacity and every app page warns from 80%, naming a shorter raw retention window or scheduled warehouse export. Full-volume and dashboard latency proof remain pending; see [collection scale](collection-scale.md).
+Changes in recorded activity alone do not establish why people acted. Pageviews are page loads and visits are runs of them, rather than people. Non-browser senders can spoof the public collector. There is no fixed daily page-load admission ceiling. History publishes the D1 store capacity and every app page warns from 80%, naming a shorter raw retention window or scheduled warehouse export. Full-volume and dashboard latency proof remain pending; see [collection scale](collection-scale.md).
 
 ## Change collection settings
 
