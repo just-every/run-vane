@@ -159,13 +159,19 @@ test('DASH-001 in a browser the real-time view shows current visitors, pageviews
  const text=selector=>tab.evaluate(s=>document.querySelector(s)?.textContent??null,selector),rowsOf=title=>tab.evaluate(t=>[...document.querySelectorAll(`table[data-live="${t}"] tbody tr`)].map(r=>[...r.children].map(c=>c.textContent)),title)
  assert.equal(await text('[data-current-visitors]'),'0');assert.deepEqual(await rowsOf('Live pages'),[['/pricing','0','1','-1 (-100.0%)']])
  await tab.evaluate(()=>{window.vaneSameDocument=true})
- await load(T,2,{path:'/',referrer:'https://news.ycombinator.com/item?id=1'});await load(T,3,{path:'/pricing',referrer:'https://www.google.com/'});await load(T+20000,2,{path:'/pricing'})
+ await load(T,2,{path:'/',referrer:'https://news.ycombinator.com/item?id=1'});await load(T,3,{path:'/pricing',referrer:'https://www.google.com/'});const began=Date.now();await load(T+20000,2,{path:'/pricing'})
  const sent=Date.now();await tab.waitForFunction(()=>document.querySelector('[data-current-visitors]')?.textContent==='2',null,{timeout:15000});assert.ok(Date.now()-sent<=15000)
  assert.equal(await tab.evaluate(()=>window.vaneSameDocument),true,'the view refreshed without a reload')
  assert.deepEqual(await rowsOf('Live pages'),[['/pricing','2','1','+1 (+100.0%)']])
  assert.deepEqual(await rowsOf('Live sources'),[['Google','1','1','0 (0.0%)'],['Hacker News','1','0','+1 (new)']])
- assert.equal(await text('[data-live-pageviews]'),'3');assert.deepEqual(await tab.evaluate(()=>[...document.querySelectorAll('[data-minute-pageviews]')].map(c=>c.textContent).slice(-2)),['0','3'])
- const live=await (await a.request('/api/vane/realtime?siteId='+id,owner)).json();assert.deepEqual([live.currentVisitors,live.previousCurrentVisitors,live.pageviews,live.previousPageviews,live.minutes.length,live.minutes.at(-1).label,live.minutes.at(-1).pageviews],[2,1,3,1,30,'15:00',3])
+ // The site's clock runs on from 15:00:50, so a later minute can be the running one. The last cell is the minute the view
+ // says it was updated in, and the three page loads stay in 15:00.
+ const minutesTo=now=>Array.from({length:30},(_,i)=>{const label=new Date(now-(29-i)*60000).toISOString().slice(11,16);return [label,label==='15:00'?3:0]})
+ const ranOn=now=>assert.ok(now>=T+20000&&now<=T+20000+Date.now()-began,'the view shows the present: '+new Date(now).toISOString())
+ assert.equal(await text('[data-live-pageviews]'),'3');const shown=await tab.evaluate(()=>({updated:document.querySelector('[data-updated]').textContent,minutes:[...document.querySelectorAll('[data-minute-pageviews]')].map(c=>[c.parentElement.firstElementChild.textContent,Number(c.textContent)])}))
+ const updated=Date.parse('2026-03-02T'+shown.updated.match(/^Updated (\d\d:\d\d:\d\d) UTC/)[1]+'Z');ranOn(updated);assert.deepEqual(shown.minutes,minutesTo(updated))
+ const live=await (await a.request('/api/vane/realtime?siteId='+id,owner)).json();assert.deepEqual([live.currentVisitors,live.previousCurrentVisitors,live.pageviews,live.previousPageviews],[2,1,3,1])
+ ranOn(live.now);assert.deepEqual(live.minutes.map(m=>[m.label,m.pageviews]),minutesTo(live.now))
  assert.equal((await a.request('/api/vane/realtime?siteId='+id)).status,401)
  // An engagement ping keeps visitor 3 current; at 5 minutes idle the others drop.
  await a.clock(T+4*60000);assert.equal((await a.post('/api/vane/engage',{siteId:id,id:loads[3],scroll:40},'',{origin:'https://fern.example'})).status,202)
