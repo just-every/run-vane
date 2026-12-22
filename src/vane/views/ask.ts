@@ -15,12 +15,13 @@ function answer(a:Extract<AskResult,{kind:'answer'}>):string {
  const s=a.stats,rows:any[]=s.breakdown??[],keys=a.query.metrics.filter(m=>rows.some(r=>r[METRICS[m]!]!==undefined))
  const columns=keys.length?keys:rows[0]?Object.keys(rows[0]).filter(k=>typeof rows[0][k]==='number'&&k!=='previous').slice(0,4):[]
  const field=(m:string)=>keys.length?METRICS[m]!:m
- const shown=rows.slice(0,10),first=columns[0]
- const chart=shown.length&&first?bars(shown.map(r=>({value:r.value,n:Number(r[field(first)])||0})),first):''
+ const first=columns.find(c=>rows.some(r=>typeof r[field(c)]==='number')),shown=first?rows.filter(r=>typeof r[field(first)]==='number').slice(0,10):[]
+ const chart=first?bars(shown.map(r=>({value:r.value,n:Number(r[field(first)])})),first):''
+ const missing=[...(s.unavailable??[]).map((u:any)=>u.reason),...(s.not_measured?.conversions?[s.not_measured.conversions]:[])].map(reason=>`<p data-ask-missing>${escape(reason)}</p>`).join('')
  const table=rows.length?`<div class="vane-table-scroll"><table><caption>${escape(a.query.dimension??'')} · ${escape(a.range.from)} to ${escape(a.range.to)}</caption><thead><tr><th scope="col">${escape(a.query.dimension??'')}</th>${columns.map(c=>`<th scope="col" class="vane-number">${escape(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr><th scope="row">${escape(r.value)}</th>${columns.map(c=>`<td class="vane-number">${figure(r[field(c)])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:a.query.dimension?'<p>No rows in this range.</p>':''
  const totals=`<div class="vane-table-scroll"><table><caption>Totals · ${escape(a.range.from)} to ${escape(a.range.to)}</caption><thead><tr>${a.query.metrics.map(m=>`<th scope="col" class="vane-number">${escape(m)}</th>`).join('')}</tr></thead><tbody><tr>${a.query.metrics.map(m=>`<td class="vane-number" data-ask-total="${escape(m)}">${figure(s.results[m])}</td>`).join('')}</tr></tbody></table></div>`
  const used=`<dl data-ask-query><dt>Metrics</dt><dd>${escape(a.query.metrics.join(', '))}</dd><dt>Breakdown</dt><dd>${escape(a.query.dimension??'none')}</dd><dt>Range</dt><dd>${escape(a.range.from)} to ${escape(a.range.to)} (end excluded), ${escape(a.range.timeZone)}${a.query.compare?`, compared with the ${a.query.compare==='year'?'same dates a year earlier':'previous period'}`:''}</dd><dt>Filters</dt><dd>${a.filters.length?escape(a.filters.join('; ')):'none'}</dd><dt>Stats API query</dt><dd><code data-ask-api>${escape(a.api)}</code></dd></dl>`
- return panel('Answer',`${used}${chart}${table}${totals}<p class="vane-help">These are the Stats API’s figures for the query above, the same as the dashboard shows for it.</p>`)
+ return panel('Answer',`${used}${chart}${table}${totals}${missing}<p class="vane-help">These are the Stats API’s figures for the query above, the same as the dashboard shows for it.</p>`)
 }
 export function askPage(data:ViewData&{ask?:{setting:AskSetting;result?:AskResult}}):string {
  const a=data.ask;if(!a)return panel('Ask','<p>Questions are not available here.</p>')

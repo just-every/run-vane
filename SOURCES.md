@@ -31,7 +31,7 @@ The exact published RER 0.2.17 package supplies bounded, nonblocking macOS liste
 
 ## Mail kinds and sign-in (2026-12-22)
 
-Vane 0.1.51 starts at `c2c94bce7f474e0faba6a0a18fa3e99814ffd3ba`.
+Vane 0.1.51 starts at `5413e1f8d35ef8852b99c985c00ad59c7669601e`.
 The exact rer pin moves from 0.2.262 to 0.2.273. The npm tarball SHA-256 is
 `b9d3545fc9d8398117f32cfa607bb2f4587544f76a0ea35a5f4dffca69405c60`.
 Public Base tag `rer-v0.2.273` peels to

@@ -24,7 +24,7 @@ export interface MovementInvestigation {
 const DAY=86400000
 const dates=(from:string,to:string)=>Array.from({length:(Date.parse(to)-Date.parse(from))/DAY},(_,i)=>new Date(Date.parse(from)+i*DAY).toISOString().slice(0,10))
 const rate=(a:number,b:number)=>b?a/b:null
-const change=(a:number,b:number)=>b?(a-b)/b:null
+const change=(a:number|null,b:number|null)=>a!==null&&b?(a-b)/b:null
 const scalar=(n:unknown)=>Number(n??0)
 const comparable=(list:AggregateEvidence[],metric:EvidenceMetric,wanted:string[])=>{
  const selected=list.filter(r=>r.metric===metric&&wanted.includes(r.day))
@@ -67,6 +67,8 @@ export async function investigateMovement(env:Env,actor:Actor,p:any,attach?:(res
  const ordersKnown=orders.complete&&priorOrders.complete,errorsKnown=errors.complete&&priorErrors.complete
  const accepted=cite('Accepted native page loads','pageviews',report.pageviews,report.previousPageviews,report.pageviews,report.previousPageviews,base+'#pages')
  const goals=cite('Native goal events (not server orders)','goal events',report.goals,report.previousGoals,report.pageviews,report.previousPageviews,base+'#goals')
+ const uncounted=report.notMeasured.conversions??report.previousNotMeasured.conversions
+ if(uncounted)unknown.push(uncounted)
  const excluded=(reason:string,dates:string[])=>exclusions.filter(r=>r.reason===reason&&dates.includes(r.day)).reduce((a,r)=>a+r.n,0)
  const refused=excluded('collection-error',days),priorRefused=excluded('collection-error',beforeDays),declined=excluded('consent-declined',days),priorDeclined=excluded('consent-declined',beforeDays)
  const consentMeasured=value.config.consent==='required'&&value.config.declinedCounter===true&&value.config.sampleRate===100&&await comparableConsentHistory(env,siteId,comparedFrom,to,value.config.timeZone??'UTC')

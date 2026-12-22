@@ -60,7 +60,7 @@ export function ruleRevisions(history: Approval[], name: string, current: Rule |
 
 /** The first site-local day in [from, to] with a retained native match, or null. It seeks once per day with data: a goal
  * that never matched would otherwise read every cell the site has. */
-async function firstRecordedDay(env: Env, siteId: string, name: string, from: string, to: string) {
+export async function firstRecordedDay(env: Env, siteId: string, name: string, from: string, to: string) {
   const [first] = await rows<{ day: string }>(env, `WITH RECURSIVE days(day) AS (
       SELECT MIN(day) FROM vane_analytics_cells WHERE site_id=?1 AND day>=?3 AND day<=?4
       UNION ALL SELECT (SELECT MIN(c.day) FROM vane_analytics_cells c WHERE c.site_id=?1 AND c.day>days.day AND c.day<=?4) FROM days WHERE days.day IS NOT NULL

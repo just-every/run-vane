@@ -79,7 +79,7 @@ Imported activity has unknown consent and sampling. Vane keeps those values unkn
 
 ## Reading changes
 
-Every report compares the selected period against its preceding period. The default is the current seven UTC days against the seven before. The **Weekly explanation** gives both counts and the difference, with evidence tables below.
+Every report compares the selected period against its preceding period. The default is the current seven days, today included, against the seven before. Days are the site's own, in the time zone chosen in its settings (UTC if none was chosen). The **Weekly explanation** gives both counts and the difference, with evidence tables below.
 
 Changes in recorded activity alone do not establish why people acted. Pageviews are page loads and visits are runs of them, rather than people. Non-browser senders can spoof the public collector. There is no fixed daily page-load admission ceiling. History publishes the D1 store capacity and every app page warns from 80%, naming a shorter raw retention window or scheduled warehouse export. Full-volume and dashboard latency proof remain pending; see [collection scale](collection-scale.md).
 

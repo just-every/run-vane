@@ -23,6 +23,8 @@ export interface SettingTools {
   inputSchema: JsonSchemaObject
   inspect: (env: Env, value: Site) => Promise<Args> | Args
   change: (value: Site, args: Args) => SettingChange
+  /** What the agent should still check about a saved change. */
+  note?: (change: SettingChange) => Args
   conflict: string
 }
 
@@ -138,7 +140,7 @@ export function settingTools(spec: SettingTools, env: Env, recheck: Recheck, nat
       insist(owner, 'forbidden', 'Site analysts and administrators need approval by the current owner.', 403)
       await requireCurrent(env, recheck, ctx, fence)
       const guard = policyGuard(env, ctx, fence)
-      return { result: await applySetting(env, actor, value, change, { owner, delegation: grant?.revision, agent: ctx.agent.id, operation: ctx.operationId, approvers }, guard, agentWrite(ctx)) }
+      return { result: { ...await applySetting(env, actor, value, change, { owner, delegation: grant?.revision, agent: ctx.agent.id, operation: ctx.operationId, approvers }, guard, agentWrite(ctx)), ...spec.note?.(change) } }
     }),
   }]
 }

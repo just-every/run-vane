@@ -900,20 +900,49 @@ on its pages. Everything else is yours, under company policy. In the examples
    change or decide it yourself. If no page could be read, the request still has
    the tag and says which address failed and why. Pages are read only with a
    site admin or owner sponsor.
-   Then follow `handover.check`: only an arrived visit shows that it worked.
-   A null `pageviews.count` means nothing has arrived.
+   Then prove it with one visit of your own, whether or not there was a
+   `handover`. Only an arrived visit shows that it works:
+   1. Call `vane.tracking.diagnose` for today and note `pageviews.count` and
+      `pageviews.newest`. A null count means nothing has arrived yet.
+   2. Open one page of the site once in an ordinary browser without a content
+      blocker, agree if it asks, and note the UTC minute.
+   3. Call it again. Your visit arrived when the count is one higher (1 after
+      null) and `newest` names your page and that minute. `newest.at` is the
+      time of the newest counted page load, to the minute. If other people are
+      on the site the count can rise by more, and one of them on the same page
+      in that minute looks the same. Then test a page few people open, or a
+      quieter minute.
+   4. If nothing changed after a minute, look at `excluded`, `handover` and
+      `problems` before trying again.
+
+   Vane may label part of your page's path, such as `/news/:number`. A
+   site with a sample rate below 100% can leave your visit out.
    `excluded` counts page loads that reached Vane and were left out. Your own
    headless check appears there as `bot`, which proves the tag runs and sends.
    `bot`, `own-browser` and `collection-error` are exact. Every other reason
    describes people, so its count is rounded down to a multiple of five and is
    null below five.
-   A check in an ordinary browser counts as a visit, so first open the site
-   once there with `#vane-ignore=on`. It then appears as `own-browser`.
+   Your test counts as one real visit. For later checks that should not count,
+   first open the site once there with `#vane-ignore=on`. They then appear as
+   `own-browser`.
+
+   Send reads one at a time. A read refused with `decision_busy` changed
+   nothing, so wait a moment and send it again.
 3. **Set the goal that earns.** Prefer the page that only a completed sign-up,
    inquiry or paid start reaches, such as `/thanks`, with
    `vane.goals.save` and a `page` rule. If no page marks it, use an `event`
    rule and have the site call `vane('Signup')` on completion. Saving a goal
    adds nothing to the site.
+   Then call `vane.tracking.diagnose` and read `address` on that goal. Many
+   sites answer any address with the same page. `address.looks_like` names
+   `home page` or `invented address` when the goal's address does that, and
+   then the goal counts anybody who opens it.
+   Open the address yourself: a site that draws its pages in the browser looks
+   the same to this check. If it is not a page of its own, use an `event` goal.
+   An empty list means that it answers with a page of its own. Null means that
+   Vane could not tell, and `detail` says why. The save itself opens nothing.
+   Without a site admin or owner sponsor no address is opened, so open it
+   yourself.
 4. **Prove the goal once.** `goal_never_recorded` on a goal read means its
    current rule has never matched, even if an earlier rule did. Its 0 can be a wrong path, a page without the tag or an
    event nobody sends. Resolve that before reporting a conversion rate.
@@ -981,7 +1010,17 @@ today, `collection_started` or `no_page_loads` (the site worked before but
 recorded nothing here). `recorded` describes observed traffic only. Check
 `compare.status` too. A previous period before collection is null, so there
 is no growth to report. Treat null as unknown, never as 0, and do no arithmetic
-with it. The Stats API and dashboard still show such counts as 0.
+with it. The Stats API and dashboard still show the traffic counts of such a
+window as 0.
+
+Conversions and revenue are null wherever nothing counts them, in every report,
+export and screen, and `not_measured` says why. `conversions` is there while no
+goal is set, `revenue` while no event has sent an amount in the window or the one
+it is compared with. On a site with a goal, 0 conversions means that nobody
+converted. `compare.not_measured` says the same of the compared window.
+A breakdown answers only what its rows count. `unavailable` names each metric
+you asked for that this dimension does not have, such as `visits` by `browser`,
+and it is null in every row.
 
 With a UTM dimension, `untagged.visits` counts visits without that tag, so the
 rows and `untagged` add up to `results.visits`. `removed_tags.page_loads` says how

@@ -14,7 +14,7 @@ import { outageRange } from './tracking-outages'
 const W = 1000, H = 220, TOP = 12, BOTTOM = 8
 // METRIC-004: a visit-definition version changes visits, bounce rate and visit duration, so it annotates those charts.
 const VISIT_METRICS: Metric[] = ['visits', 'bounceRate', 'duration']
-type ChartBucket = Omit<Bucket, 'conversions'> & { conversions: number | null }
+type ChartBucket = Omit<Bucket, 'conversions' | 'revenue'> & { conversions: number | null; revenue: number | null }
 const COVERAGE_GAP = 'Coverage gap'
 const shown = (metric: Metric, value: number | null, currency = 'USD') => value === null ? '—' : metric === 'bounceRate' ? percent(value) : metric === 'duration' ? duration(value) : metric === 'revenue' ? money(value, currency) : count(value)
 const compact = (metric: Metric, value: number, currency: string) => metric === 'bounceRate' ? `${value}%` : metric === 'duration' ? duration(value) : metric === 'revenue' ? money(value, currency).replace(/\.00$/, '') : value >= 1000 ? `${Number((value / 1000).toFixed(1))}K` : String(value)
@@ -49,8 +49,10 @@ export function chartPanel(report: any, companions = ''): string {
   const slots = Math.max(buckets.length, before.length), x = (i: number) => slots < 2 ? W / 2 : (i * W) / (slots - 1)
   const y = (v: number) => H - BOTTOM - (v / top) * (H - TOP - BOTTOM)
   // COVERAGE-001: shade the hours with missing goal coverage. The compared series has its own times and markers.
+  // Without a goal there is no coverage to miss.
+  const uncounted = (compared: boolean) => Boolean((compared ? report.previousNotMeasured : report.notMeasured)?.conversions)
   const gaps = (series: ChartBucket[], compared = false) => series.map((bucket, i) => {
-    if (ahead(i) || bucket.conversions !== null) return ''
+    if (ahead(i) || bucket.conversions !== null || uncounted(compared)) return ''
     const half = W / Math.max(1, slots - 1) / 2
     const left = Math.max(0, x(i) - half), right = Math.min(W, x(i) + half)
     return `<rect class="vane-chart-outage${compared ? ' vane-chart-outage-compared' : ''}" x="${left}" width="${right-left}" y="${compared ? H - BOTTOM - 5 : 0}" height="${compared ? 5 : H - BOTTOM}" data-bucket="${escape(bucket.label)}"><title>${COVERAGE_GAP}${compared ? ' (compared period)' : ''} · ${escape(bucketText(interval, bucket.label))}</title></rect>`
@@ -86,12 +88,12 @@ export function chartPanel(report: any, companions = ''): string {
   const xAxis = `<div class="vane-chart-x" aria-hidden="true">${buckets.map((b, i) => `<span${flagged.has(b.key) ? ' class="is-flagged"' : ''}>${xLabel(b, i)}${running && i === now ? '<br>so far' : ''}</span>`).join('')}</div>`
   const scale = `<p class="vane-help">Scale 0 to ${escape(shown(metric, max, currency))}. ${buckets.length ? `${escape(bucketText(interval, buckets[0]!.label))} to ${escape(bucketText(interval, buckets[buckets.length - 1]!.label))}.` : ''}${now >= 0 ? ` Both lines stop at the ${interval === 'hour' ? 'hour' : interval} still running, counted to the same time.` : ''}${interval === 'hour' ? ' Hours are real hours from local midnight, labelled with the zone in effect; imported history has no time of day and appears in daily, weekly and monthly charts.' : interval === 'week' ? ' Weeks start on Monday; the first and last weeks are cut to the range.' : interval === 'month' ? ' The first and last months are cut to the range.' : ''}</p>`
   const head = (Object.keys(METRICS) as Metric[]).map(m => `<th scope="col" class="vane-number">${escape(METRICS[m])}</th>`).join('')
-  const cell = (m: Metric, b: ChartBucket | undefined, i: number) =>
-    !b || ahead(i) ? '—' : m === 'conversions' && b.conversions === null ? COVERAGE_GAP : escape(shown(m, b[m], currency))
+  const cell = (m: Metric, b: ChartBucket | undefined, i: number, compared = false) =>
+    !b || ahead(i) ? '—' : m === 'conversions' && b.conversions === null && !uncounted(compared) ? COVERAGE_GAP : escape(shown(m, b[m], currency))
   const body = Array.from({ length: slots }, (_, i) => {
     const b = buckets[i], c = before[i]
     const metrics = (Object.keys(METRICS) as Metric[]).map(m => `<td class="vane-number"${b ? ` data-metric="${m}"` : ''}>${cell(m, b, i)}</td>`).join('')
-    return `<tr><th scope="row">${b ? escape(bucketText(interval, b.label)) : '—'}</th>${metrics}<td>${c ? escape(bucketText(interval, c.label)) : '—'}</td><td class="vane-number"${c ? ' data-compare="1"' : ''}>${cell(metric, c, i)}</td></tr>`
+    return `<tr><th scope="row">${b ? escape(bucketText(interval, b.label)) : '—'}</th>${metrics}<td>${c ? escape(bucketText(interval, c.label)) : '—'}</td><td class="vane-number"${c ? ' data-compare="1"' : ''}>${cell(metric, c, i, true)}</td></tr>`
   }).join('')
   const legend = `<p class="vane-help vane-chart-dates"><span class="vane-chart-key"></span> ${escape(usRange(report.from, report.to))} · <span class="vane-chart-key vane-chart-key-compare"></span> compared with ${escape(usRange(report.previousFrom, report.previousTo))}${report.weekdays ? ', matching weekdays' : ''}</p>`
   const table = `<details class="vane-chart-data"><summary>Data table and notes</summary>${legend}${scale}<p class="vane-help">Visitors are each bucket’s daily unique visitors summed over its days (an hour counts its distinct visitor hashes). A visit, its bounce and its duration belong to the bucket of its first page load; pageviews and goal conversions count where they happened. Revenue counts in the bucket of the page load it was sent on, in the site currency.</p><div class="vane-table-scroll" role="region" aria-label="Chart data" tabindex="0"><table><caption>${escape(title)}</caption><thead><tr><th scope="col">${escape(INTERVALS[interval].replace(/ \(.*\)/, ''))}</th>${head}<th scope="col">Compared with</th><th scope="col" class="vane-number">${escape(METRICS[metric])} then</th></tr></thead><tbody>${body}</tbody></table></div></details>`

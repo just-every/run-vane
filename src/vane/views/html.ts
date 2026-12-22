@@ -6,7 +6,8 @@ export const operation = (name: string, siteId?: unknown) => hidden('operation',
 export const canPrepare = (role: string) => role === 'owner' || role === 'admin'
 // TEAM-001: an analyst also saves segments, previews no-code events and proposes goal, funnel and event changes.
 export const canAnalyze = (actor: { role: string; access?: string }) => canPrepare(actor.role) || actor.access === 'analyst'
-export const count = (value: unknown) => Number.isFinite(Number(value)) ? Number(value).toLocaleString('en-US') : '0'
+// Null is a figure nobody measured, so it never shows as 0.
+export const count = (value: unknown) => value === null ? '—' : Number.isFinite(Number(value)) ? Number(value).toLocaleString('en-US') : '0'
 
 export function date(value: unknown): string {
   if (!value) return '—'
@@ -28,6 +29,7 @@ export function textarea(label: string, name: string, value: unknown, help: stri
 
 // DASH-008: a row's change against the compared period, absolute and in percent (none when it had nothing then).
 export function changeText(current: unknown, previous: unknown, format = count): string {
+  if (current === null || previous === null) return '—'
   const now = Number(current) || 0, then = Number(previous) || 0, difference = now - then
   const percent = then ? `${difference > 0 ? '+' : ''}${((difference / then) * 100).toFixed(1)}%` : now ? 'new' : 'no change'
   return `${difference > 0 ? '+' : ''}${format(difference)} (${percent})`

@@ -43,7 +43,8 @@ async function queue(env:Env,now:number) {
 type GeneratedReport =
  | {kind:'chat'}
  | {kind:'email'; period:{from:string; to:string; time_zone:string}; figures:{
-     visitors:number; visits:number; pageviews:number; goals:number; bounce_rate:number|null; revenue:number; currency:string
+     // null is unknown: no goal is set, or nothing sent an amount.
+     visitors:number; visits:number; pageviews:number; goals:number|null; bounce_rate:number|null; revenue:number|null; currency:string
    }}
 
 // Each report and endpoint pair has one immutable payload throughout mail and webhook retries.
