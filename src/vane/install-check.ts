@@ -1,5 +1,6 @@
 import { inScope, role, rows, site, type Actor, type Env } from './core'
 import { pathAllowed, storedPath } from './paths'
+import { passesConsent } from './consent'
 // Verify installation (INSTALL-001): load a page of the site server-side, find this
 // installation's script and name the exact cause of any failure, then wait up to
 // 60 seconds for a first event from that page.
@@ -68,7 +69,7 @@ export async function verifyInstallation(env:Env,actor:Actor,siteId:string,pageP
  }
  const path=storedPath(value.config,page.pathname);
  if(!pathAllowed(value.config,path))return fail('path_excluded',`The ${page.pathname==='/'?'homepage':'page'} path ${page.pathname} is left out by this site's include or exclude paths, so its page loads are not collected.`);
- if(value.config.consent==='required'&&!value.config.consentAdapter&&!html.includes('vaneConsent')&&!html.includes('analytics_storage'))return fail('consent_missing',`This site requires consent, but ${page.href} never sets window.vaneConsent, so no page load is sent.`);
+ if(value.config.consent==='required'&&!value.config.consentAdapter&&!passesConsent(html))return fail('consent_missing',`This site requires consent, but ${page.href} never sets window.vaneConsent, so no page load is sent.`);
  // Only a live pageview can prove collection. A pre-hostname pageview is
  // usable when the site has just one origin to which it can be attributed.
  const arrived=()=>env.DB.prepare(`SELECT 1 FROM vane_events

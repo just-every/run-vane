@@ -243,7 +243,7 @@
       "executable": false
     },
     "docs/agents.md": {
-      "sha256": "7357df780bfb38a978d2f8ae3c98bbfa41323346dd3c443fda0748fe6a968f2d",
+      "sha256": "4efe6d98ac2bd6f62929111f679654f317054721a7c65a6bacc208273655b852",
       "executable": false
     },
     "docs/approvals.md": {
@@ -271,7 +271,7 @@
       "executable": false
     },
     "docs/collection.md": {
-      "sha256": "ee9ff369bd271631ef2f11f7eb088dcc1cf6d346e248537af864a16b91aacb74",
+      "sha256": "9a19d7672c1efad11b7b5cb2f34040bd59aa4ec54d957516d6a363d629893009",
       "executable": false
     },
     "docs/commands.md": {
@@ -295,7 +295,7 @@
       "executable": false
     },
     "docs/getting-started.md": {
-      "sha256": "00e37818c56db709ca6c0ba09e2ae6591822495d50bdef64be17d919d0f7075b",
+      "sha256": "601166ae5ba7c0fb500d46a6617b3740ca2714dbfd7eb1f9efcabec0f5c6bddc",
       "executable": false
     },
     "docs/goal-capacity.md": {
@@ -315,7 +315,7 @@
       "executable": false
     },
     "docs/instrumentation.md": {
-      "sha256": "134fffb32f81cb1515db570802ea76235a9112698d9a0b56e413eeed0b5147f5",
+      "sha256": "f59fc045b337304390ccf41573889bda92d948998768137af244d0cf65751630",
       "executable": false
     },
     "docs/launch-notes.md": {
@@ -1207,7 +1207,7 @@
       "executable": false
     },
     "README.md": {
-      "sha256": "46d1e7345cd20db389f1daa919e84e6c259c654f9d270ff332220ec7df60e4ed",
+      "sha256": "443b6f45fec9fb01f95c6d67a85782eec5a91191f89e38a2ff3e220cb9d81b12",
       "executable": false
     },
     "RELEASE.json": {
@@ -3874,8 +3874,12 @@
       "sha256": "0f02dd9ad6f776a6293b25bae7eeccd30a23a27bad23c3fb4969b685804ca7d1",
       "executable": false
     },
+    "src/vane/agent-door/handover.ts": {
+      "sha256": "06c4ef47203c88f9477699f18b0e0da2d37da2cc1968d95551fb97c505552960",
+      "executable": false
+    },
     "src/vane/agent-door/index.ts": {
-      "sha256": "850042eb4d5a0e1006a77fb280de66a1bf9a5ef6ac0f15abeed4d1d64874d80d",
+      "sha256": "694a223e4dbfcbb1155332dee5c3c3175aad3b019937e2e69f6e1565102307d0",
       "executable": false
     },
     "src/vane/agent-door/maintenance.ts": {
@@ -3915,7 +3919,7 @@
       "executable": false
     },
     "src/vane/agent-door/tracking.ts": {
-      "sha256": "f01f66c407aec2a5d5891910b35468e23a2911912ea284596cf47e88ac934414",
+      "sha256": "5f5f819ba892591ec0f070a723692242f854d28b7fa329a8c898461839c3ceb0",
       "executable": false
     },
     "src/vane/agent-door/write.ts": {
@@ -4243,7 +4247,7 @@
       "executable": false
     },
     "src/vane/consent.ts": {
-      "sha256": "6491bcec108197dea3aa4f97a865735523aa9aa004459e036094ea5d810efd80",
+      "sha256": "99a97807ce4722324bce71f2e0419be24966cde4ff19155065aaa81f2b7ce68e",
       "executable": false
     },
     "src/vane/consented.ts": {
@@ -4287,7 +4291,7 @@
       "executable": false
     },
     "src/vane/cutover/scan.ts": {
-      "sha256": "4a0581a6771c550a4ea9ea2e93b6f75eb3e6937a7dcf22ee7931273bde215c58",
+      "sha256": "b5f050d568e7c344fc220ab18b6de78e457f5873a27ef8110b546fb76aacf2ee",
       "executable": false
     },
     "src/vane/definitions.ts": {
@@ -4451,7 +4455,7 @@
       "executable": false
     },
     "src/vane/install-check.ts": {
-      "sha256": "9932e5373703bc2a20ab3412e9c31e245d2c9ffd3c92b8997a8d351bbde6d781",
+      "sha256": "0ba95b80e3eaa43e072b3ef3a603c9752e3cd46e628a38abe4a4b00353c512bf",
       "executable": false
     },
     "src/vane/installed-brand.ts": {
@@ -4467,11 +4471,11 @@
       "executable": false
     },
     "src/vane/instrumentation/index.ts": {
-      "sha256": "ded3bda864ab65eae23b723d4741fd5ec5163ee570517a3337d9a15672e67df4",
+      "sha256": "f4973b5bceff0c3395291f0662145976cb2f4a2bce7d40ff13158f2d39838da7",
       "executable": false
     },
     "src/vane/instrumentation/page.ts": {
-      "sha256": "7f041828b1ce144ff247aad0fb4e78b743330d4c8fd98b3f1136e1e9c7b9318d",
+      "sha256": "08bbe468b5e74d99f7ef6a5b4d8677935120e721656c0f81cbe57b573f6608e7",
       "executable": false
     },
     "src/vane/instrumentation/selector.ts": {
@@ -4479,7 +4483,7 @@
       "executable": false
     },
     "src/vane/inventory.ts": {
-      "sha256": "9530da1a8ec86d1fa489e3adde6d5403f5145ccd24c3167191b411ed62c8f56a",
+      "sha256": "8f6f67aaf8ae0658b6786ca1ed0e7fe3a929efb9813b1bac8323b8ec4d212c40",
       "executable": false
     },
     "src/vane/join-source.ts": {
@@ -5171,7 +5175,7 @@
       "executable": false
     },
     "src/vane/views/settings.ts": {
-      "sha256": "cb7c0d22ba961956e33c0ba6e9a713097bd49903af6c258aeaa3ee0886e5193d",
+      "sha256": "b63f85684672027827fadfafaffaa7701ca5aa5be67520300f3db53677e9bc22",
       "executable": false
     },
     "src/vane/views/share-settings.ts": {
@@ -5632,6 +5636,10 @@
     },
     "tests/movement.test.mjs": {
       "sha256": "abadcbc534517a4a023e2d6fc2ee63b1ae657b4edd8818b68515662abfe6df9d",
+      "executable": false
+    },
+    "tests/new-site.test.mjs": {
+      "sha256": "f8677c4da87463510f31745c71dd1a681e3c51c15efd49de957eb2e7d77e5c90",
       "executable": false
     },
     "tests/note-pages-reversal.journey.mjs": {

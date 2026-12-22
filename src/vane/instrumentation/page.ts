@@ -1,10 +1,12 @@
 import { rows, type Env, type Site } from '../core'
 import type { EventDefinition } from '../event-definitions'
 import { redactPath } from '../paths'
+import { passesConsent } from '../consent'
 export interface NativePage {
  scripts:number
  selectors:(EventDefinition&{matches:number|null})[]
  controls:{tag:string;ordinal:number;selector:string}[]
+ consent?:boolean // absent from scans saved before it was looked for
 }
 // Keep structural evidence only: no page body, element text, input value, link destination or script contents.
 // Candidate IDs contain words only; identifier-looking values never become a suggested selector.
@@ -13,7 +15,7 @@ export async function nativeScriptUrls(env:Env,value:Site):Promise<string[]> {
  return [new URL('/vane.js',env.AUTH_ORIGIN).href,...connections.map(c=>`https://${c.hostname}${c.public_prefix}/script.js`)]
 }
 export async function inspectPage(html:string,value:Site,scriptUrls:string[]):Promise<NativePage> {
- const native:NativePage={scripts:0,selectors:[],controls:[]},counts=new Map<string,number>()
+ const native:NativePage={scripts:0,selectors:[],controls:[],consent:passesConsent(html)},counts=new Map<string,number>()
  const output=new HTMLRewriter().on('script[src]',{element(el){
   try {const u=new URL(el.getAttribute('src')!,value.origin)
    if(!u.username&&!u.password&&scriptUrls.includes(u.origin+u.pathname)&&el.getAttribute('data-site')===value.id)native.scripts++
