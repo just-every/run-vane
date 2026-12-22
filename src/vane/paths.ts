@@ -48,6 +48,22 @@ export function keptValue(value:unknown):string|null {
  const text=value.trim().slice(0,100);
  return !text||/@|\d[\d\s().-]{5,}\d|https?:|www\./i.test(text)?null:text;
 }
+// A link's author writes its tags (the UTM fields, ref and source), so a tag may also hold a date or a hexadecimal
+// label, which the phone rule above would take for a number. Set those aside, then apply that rule to the rest. Eight
+// bare digits count as a hexadecimal label; with a +, a separator beside more digits, or any other length they do not.
+const DATE=/(?<![\d+])(?:20\d\d([-._])(?:0[1-9]|1[0-2])\1(?:0[1-9]|[12]\d|3[01])|(?:0[1-9]|[12]\d|3[01])([-._])(?:0[1-9]|[12]\d|3[01])(?:\2)20\d\d)(?!\d)/g
+const DIGITS=/(?<![A-Za-z0-9+]|[+\d][\s().-]+)\d{8}(?![A-Za-z0-9]|[\s().-]+\d)/g
+const HEX=/(?<![A-Za-z0-9])(?![a-f]?\d{9,15}[a-f]?(?![A-Za-z0-9]))(?=\d*[a-f])[0-9a-f]{8,64}(?![A-Za-z0-9])/gi
+export function keptTag(value:unknown):string|null {
+ if(typeof value!=='string')return null;
+ const text=value.trim().slice(0,100);
+ return text&&keptValue(text.replace(DATE,'x').replace(DIGITS,'x').replace(HEX,'x'))!==null?text:null;
+}
+/** Whether an agent may read a stored tag: one collection would keep, with no UUID, long number or long token in it. */
+export function publicTag(tag:string):boolean {
+ const rest=tag.replace(DATE,'x').replace(DIGITS,'x').replace(HEX,label=>label.length<16?'x':label);
+ return keptTag(tag)===tag&&!tag.split('/').some(part=>UUID.test(part))&&redactPath(rest)===rest;
+}
 // A visit's source: utm_source, else the ref or source parameter, else the referring hostname, else direct.
 // A referrer on one of the site's own hostnames is an internal navigation, so it counts as direct.
 export function visitSource(utmSource:string|null,ref:string|null,referrer:unknown,own:string[]):string {

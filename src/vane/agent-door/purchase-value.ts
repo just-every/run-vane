@@ -3,38 +3,41 @@ import { refreshVisitFacts } from '../analytics/visits'
 import { dimension } from '../analytics/visits/sql'
 import { clock } from '../clock'
 import { insist, rows, site, type Env } from '../core'
-import { firstReceipt, minorDigits } from '../ecommerce'
+import { creditedFrom, creditKey, firstReceipt, minorDigits, paymentOf, renewalGap, renewedOrder, uncreditedRenewal, type RenewalGap } from '../ecommerce'
+import { removedTags } from '../exclusions'
 import { localMidnight } from '../periods'
 import { packedIdSql } from '../raw/schema'
 import { MICROS } from '../revenue'
 import { encodeFilter } from '../segments'
 import { trackingOutagesFor } from '../tracking-outages'
 
-const purchases = `WITH purchases AS (
+const purchases = (keptFrom: string) => `WITH purchases AS (
   SELECT ce.page_id, ce.day, o.currency, o.gross_minor AS amount, o.refunded_minor AS refunds,
-    CASE WHEN ce.id IS NULL THEN 'server_only' ELSE 'confirmed' END AS kind
+    CASE WHEN ${renewedOrder} IS NOT NULL THEN 'renewals' WHEN ce.id IS NULL THEN 'server_only' ELSE 'confirmed' END AS kind,
+    CASE WHEN ${renewedOrder} IS NOT NULL AND ce.id IS NULL THEN ${uncreditedRenewal(renewedOrder)} END AS gap,
+    ${renewedOrder} IS NOT NULL AND ROW_NUMBER() OVER (PARTITION BY ${renewedOrder} ORDER BY o.day,o.order_key)=1 AS renewed
   FROM vane_checkout_orders o LEFT JOIN vane_custom_events ce ON ce.id=(${firstReceipt('o')})
+    AND (${renewedOrder} IS NULL OR ce.day>='${keptFrom}')
   WHERE o.site_id=?1 AND o.day>=?2 AND o.day<?3 AND o.gross_minor IS NOT NULL
   UNION ALL
   SELECT ce.page_id, ce.day, ce.currency, ce.revenue_micros, NULL,
     CASE WHEN ce.revenue_micros IS NULL THEN 'missing_value'
       WHEN EXISTS (SELECT 1 FROM vane_ecommerce_lines l WHERE l.event_id=ce.id) THEN 'with_items'
-      ELSE 'unconfirmed' END
+      ELSE 'unconfirmed' END, NULL, 0
   FROM vane_custom_events ce
   WHERE ce.site_id=?1 AND ce.day>=?2 AND ce.day<?3 AND ce.name='Purchase'
     AND (ce.order_key IS NULL OR ce.id=(${firstReceipt('ce')}))
-    AND NOT EXISTS (SELECT 1 FROM vane_checkout_orders o
-      WHERE o.site_id=?1 AND o.order_key=ce.order_key AND o.gross_minor IS NOT NULL)
+    AND NOT EXISTS (${paymentOf('ce.order_key')})
 )`
 
 // Visits and orders are independent observations. Joining orders directly to
 // the denominator would multiply visits with multiple purchases.
-const activity = `${purchases}, activity AS (
-  SELECT f.visit, 'visits' AS kind, NULL AS currency, NULL AS amount, NULL AS refunds, 0 AS outside
+const activity = (keptFrom: string) => `${purchases(keptFrom)}, activity AS (
+  SELECT f.visit, 'visits' AS kind, NULL AS currency, NULL AS amount, NULL AS refunds, NULL AS gap, 0 AS renewed, 0 AS outside
   FROM vane_visit_facts f JOIN vane_raw_sites s ON s.site=f.site
   WHERE s.site_id=?1 AND f.day>=?2 AND f.day<?3
   UNION ALL
-  SELECT g.visit_id, p.kind, p.currency, p.amount, p.refunds, COALESCE(p.day<?2 OR p.day>=?3,0)
+  SELECT g.visit_id, p.kind, p.currency, p.amount, p.refunds, p.gap, p.renewed, p.kind!='renewals' AND COALESCE(p.day<?2 OR p.day>=?3,0)
   FROM purchases p LEFT JOIN vane_raw_sites s ON s.site_id=?1
   LEFT JOIN vane_raw_occurrences e ON e.site=s.site AND e.token=${packedIdSql('p.page_id','s.site_id')}
   LEFT JOIN vane_raw_groups g ON g.group_id=e.group_id
@@ -50,28 +53,39 @@ const activity = `${purchases}, activity AS (
 interface Group {
   label: string | null
   linked: number
-  kind: 'visits' | 'confirmed' | 'server_only' | 'unconfirmed' | 'missing_value' | 'with_items'
+  kind: 'visits' | 'confirmed' | 'server_only' | 'renewals' | 'unconfirmed' | 'missing_value' | 'with_items'
   currency: string | null
   n: number
   amount: number
   refunds: number
+  gap: RenewalGap | null
+  renewed: number
   outside: number
 }
 
+type Paid = Map<string, { orders: number, gross: number, refunds: number }>
+const amounts = (paid: Paid) => paid.size ? [...paid].map(([currency, { orders, gross, refunds }]) => {
+  const unit = 10 ** minorDigits(currency)
+  return { currency, orders, gross: gross / unit, refunds: refunds / unit, net: (gross - refunds) / unit }
+}) : null
+
 function summarize(groups: Group[]) {
-  const counts = { visits: 0, confirmed: 0, server_only: 0, unconfirmed: 0, missing_value: 0, with_items: 0, outside_window: 0 }
-  const paid = new Map<string, { orders: number, gross: number, refunds: number }>()
+  const counts = { visits: 0, confirmed: 0, server_only: 0, renewals: 0, renewed_orders: 0, unconfirmed: 0, missing_value: 0, with_items: 0, outside_window: 0 }
+  const paid: Paid = new Map(), first: Paid = new Map(), repeat: Paid = new Map()
   const browser = new Map<string, { orders: number, micros: number }>()
   for (const g of groups) {
     counts[g.kind] += g.n
     counts.outside_window += g.outside
+    counts.renewed_orders += g.renewed
     if (!g.currency) continue
-    if (g.kind === 'confirmed' || g.kind === 'server_only') {
-      const row = paid.get(g.currency) ?? { orders: 0, gross: 0, refunds: 0 }
-      row.orders += g.n
-      row.gross += g.amount
-      row.refunds += g.refunds
-      paid.set(g.currency, row)
+    if (g.kind === 'confirmed' || g.kind === 'server_only' || g.kind === 'renewals') {
+      for (const list of [paid, g.kind === 'renewals' ? repeat : first]) {
+        const row = list.get(g.currency) ?? { orders: 0, gross: 0, refunds: 0 }
+        row.orders += g.n
+        row.gross += g.amount
+        row.refunds += g.refunds
+        list.set(g.currency, row)
+      }
     } else if (g.kind === 'unconfirmed') {
       const row = browser.get(g.currency) ?? { orders: 0, micros: 0 }
       row.orders += g.n
@@ -82,10 +96,7 @@ function summarize(groups: Group[]) {
   counts.unconfirmed += counts.missing_value + counts.with_items
   return {
     ...counts,
-    purchase_value: paid.size ? [...paid].map(([currency, { orders, gross, refunds }]) => {
-      const unit = 10 ** minorDigits(currency)
-      return { currency, orders, gross: gross / unit, refunds: refunds / unit, net: (gross - refunds) / unit }
-    }) : null,
+    purchase_value: amounts(paid), first_value: amounts(first), renewal_value: amounts(repeat),
     unconfirmed_value: browser.size ? [...browser].map(([currency, { orders, micros }]) =>
       ({ currency, orders, amount: micros / MICROS })) : null,
   }
@@ -120,15 +131,15 @@ export async function queryPurchaseValue(env: Env, args: Record<string, unknown>
       EXISTS (SELECT 1 FROM vane_checkout_orders WHERE site_id=?1 AND day>=?2 AND day<?3 AND gross_minor IS NULL) AS pending,
       EXISTS (SELECT 1 FROM vane_signals WHERE site_id=?1 AND day>=?2 AND day<?3 AND count>0) AS signals,
       MIN(ce.day) AS earliest, date(MAX(ce.day),'+1 day') AS until
-    FROM vane_checkout_orders o JOIN vane_custom_events ce ON ce.site_id=o.site_id AND ce.order_key=o.order_key
+    FROM vane_checkout_orders o JOIN vane_custom_events ce ON ce.site_id=o.site_id AND ce.order_key=${creditKey}
     WHERE o.site_id=?1 AND o.day>=?2 AND o.day<?3 AND o.gross_minor IS NOT NULL`, id, from, to)
   await refreshVisitFacts(env, scope, coverage.earliest && coverage.earliest < from ? coverage.earliest : from,
     coverage.until && coverage.until > to ? coverage.until : to)
-  const groups = await rows<Group>(env, `${activity}
+  const groups = await rows<Group>(env, `${activity(creditedFrom(value))}
     SELECT ${label} AS label, first_raw IS NOT NULL AS linked, kind, currency,
-      COUNT(*) AS n, SUM(CASE WHEN kind!='with_items' THEN amount END) AS amount, SUM(refunds) AS refunds, SUM(outside) AS outside
+      COUNT(*) AS n, SUM(CASE WHEN kind!='with_items' THEN amount END) AS amount, SUM(refunds) AS refunds, gap, SUM(renewed) AS renewed, SUM(outside) AS outside
     FROM entries a WHERE ${filters.length ? 'first_raw IS NOT NULL AND' : ''} ${where.sql}
-    GROUP BY label,linked,kind,currency ORDER BY currency,label`, id, from, to, ...where.params)
+    GROUP BY label,linked,kind,currency,gap ORDER BY currency,label`, id, from, to, ...where.params)
   const buckets = new Map<string | null, Group[]>()
   for (const g of groups) {
     if (!field || !g.linked) continue
@@ -148,18 +159,24 @@ export async function queryPurchaseValue(env: Env, args: Record<string, unknown>
   if ((await trackingOutagesFor(env, scope, start, end)).length) reasons.push('tracking_outage')
   if (coverage.signals) reasons.push('privacy_signals')
   if (coverage.pending && !filters.length) reasons.push('refund_without_payment')
-  if (unlinked.length) reasons.push('visit_unlinked')
+  const gaps = new Map<RenewalGap, number>()
+  for (const g of unlinked) if (g.kind === 'renewals') gaps.set(g.gap ?? 'visit_unlinked', (gaps.get(g.gap ?? 'visit_unlinked') ?? 0) + g.n)
+  const uncredited = await Promise.all([...gaps].map(async ([gap, renewals]) => ({ renewals, ...await renewalGap(env, id, gap) })))
+  if (unlinked.some(g => g.kind !== 'renewals')) reasons.push('visit_unlinked')
+  if (uncredited.length) reasons.push('renewal_unattributed')
   if (results.unconfirmed) reasons.push('unconfirmed')
   if (results.outside_window) reasons.push('receipt_outside_window')
   if (!results.purchase_value) reasons.push('no_checkout_payment')
   const hasHistory = coverage.first && coverage.first < to && (!coverage.erased || coverage.erased < to) && start < now
   return {
     site_id: id, from, to, time_zone: zone, as_of: new Date(now).toISOString(), filters: filters.map(encodeFilter),
-    definition: 'Recorded checkout payments by original order day and currency, net of cumulative refunds. The first retained Purchase receipt identifies the visit. Its first page sets the entry labels. A tag alone cannot establish who visited, which post they followed or whether they saw a creative. Unconfirmed browser amounts exclude item events and never enter checkout totals. Collection completeness is unknown.',
+    definition: 'Recorded checkout payments by original order day and currency, net of cumulative refunds. The first retained Purchase receipt identifies the visit. Its first page sets the entry labels. A renewal counts on its own day under the labels of the subscription\'s first order. purchase_value is first_value plus renewal_value. first_value holds every payment not sent as a renewal, so a renewal sent without renewalOf is in it. A tag alone cannot establish who visited, which post they followed or whether they saw a creative. Unconfirmed browser amounts exclude item events and never enter checkout totals. Collection completeness is unknown.',
     status: !results.purchase_value && !results.unconfirmed_value ? 'no_source' : reasons.length ? 'partial' : 'recorded',
     reasons, coverage: { first_collected_day: coverage.first, sample_rate: config.sampleRate, consent: config.consent },
     results: { ...results, visits: hasHistory || results.visits ? results.visits : null },
     ...(unlinked.length ? { unattributed: summarize(unlinked) } : {}),
+    ...(uncredited.length ? { renewals_unattributed: uncredited } : {}),
+    ...(field?.startsWith('utm_') ? { removed_tags: await removedTags(env, id, field, from, to) } : {}),
     ...(field ? { dimension: field, breakdown: [...buckets].map(([value, group]) => ({ value, ...summarize(group) })) } : {}),
   }
 }

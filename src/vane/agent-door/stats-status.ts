@@ -1,4 +1,5 @@
 import { rows, site, type Env } from '../core'
+import { REMOVED_TAG } from '../exclusions'
 import { clock } from '../clock'
 import { localMidnight } from '../periods'
 import type { statsV1 } from '../stats-api'
@@ -11,10 +12,10 @@ type Coverage = { admitted: string | null, retained: string | null, last: string
 const exact = ['bot', 'own-browser', 'collection-error']
 
 /** Page loads Vane refused to count over site-local dates, by reason. A reason that describes a person is rounded down to
- * a multiple of five, or null below five, so an answer never singles out one visitor. Dropped properties are not loads. */
+ * a multiple of five, or null below five, so an answer never singles out one visitor. Dropped properties and removed tags are not loads left out. */
 export async function excludedLoads(env: Env, siteId: string, from: string, to: string) {
   const counts = await rows<{ reason: string, count: number }>(env, `SELECT reason,SUM(count) AS count FROM vane_exclusions
-    WHERE site_id=? AND day>=? AND day<? AND reason<>'dropped-property' GROUP BY reason ORDER BY reason`, siteId, from, to)
+    WHERE site_id=? AND day>=? AND day<? AND reason<>'dropped-property' AND substr(reason,1,${REMOVED_TAG.length})<>'${REMOVED_TAG}' GROUP BY reason ORDER BY reason`, siteId, from, to)
   return counts.map(({ reason, count }) => ({ reason, count: exact.includes(reason) ? count : Math.floor(count / 5) * 5 || null }))
 }
 
@@ -63,6 +64,7 @@ export async function qualifiedStats(env: Env, stats: Stats) {
     coverage: { first_collected_day: first, last_collected_day: last, sample_rate: config.sampleRate, consent: config.consent, excluded },
     compare: { ...stats.compare, status: status(previous.collected, figures, previous.reasons), reasons: previous.reasons },
     results, previous: figures,
+    ...(stats.untagged && !current.collected ? { untagged: unknownZeros(stats.untagged) } : {}),
     ...(stats.breakdown ? { breakdown: stats.breakdown.map(row => ({
       ...(current.collected ? row : unknownZeros(row)),
       ...(previous.collected ? { previous: row.previous, previousMetrics: row.previousMetrics }

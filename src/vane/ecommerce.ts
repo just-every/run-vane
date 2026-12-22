@@ -1,6 +1,9 @@
 import { digest, insist, rows, statement, type Env, type Site } from './core'
 import type { Funnel } from './funnels'
+import { clock } from './clock'
 import { nativePageJoinSql } from './raw/page-joins'
+import { retentionCutoff } from './retention'
+import { localDay } from './visitors'
 import { sourceNameSql } from './sources'
 // CONV-007: the standard ecommerce events are custom events (CONV-002) with these names. Each may carry up to 50
 // product lines (items) with one ISO 4217 currency for the event: a line is a SKU (1 to 64 characters), a name
@@ -54,10 +57,45 @@ export function checkoutOrderKey(siteId: string, id: unknown) {
  return digest(JSON.stringify(['vane-checkout-order-v1', siteId, id]))
 }
 
+// A renewal's order_key is OWN:FIRST, the digests of its own order ID and of the subscription's first order. It is
+// credited to the first order's receipt; every other order to its own. A digest is 64 hexadecimal digits, so the
+// keys of one order ID, linked or not, are the range from OWN up to OWN; (the character after the colon).
+export const renewedOrder = `NULLIF(substr(o.order_key,66),'')`
+export const creditKey = `COALESCE(${renewedOrder},o.order_key)`
+export const paymentOf = (key: string) => `SELECT 1 FROM vane_checkout_orders o WHERE o.site_id=?1
+  AND o.order_key>=${key} AND o.order_key<${key}||';' AND o.gross_minor IS NOT NULL`
+// Why a renewal has no receipt to take credit from, when its first order has none.
+export const uncreditedRenewal = (first: string) => `CASE
+  WHEN EXISTS (SELECT 1 FROM vane_custom_events r WHERE r.site_id=?1 AND r.order_key=${first} AND r.name='Purchase') THEN 'original_outside_retention'
+  WHEN EXISTS (SELECT 1 FROM vane_checkout_orders f WHERE f.site_id=?1 AND f.order_key>=${first}||':' AND f.order_key<${first}||';') THEN 'original_is_renewal'
+  WHEN EXISTS (SELECT 1 FROM vane_checkout_orders f WHERE f.site_id=?1 AND f.order_key=${first}) THEN 'original_without_receipt'
+  ELSE 'original_unknown' END`
+/** Retention is applied by hand, so a first receipt past the limit can still be stored. It earns a renewal no credit. */
+export const creditedFrom = (site: Site) => retentionCutoff(site.config, localDay(clock(), site.config.timeZone ?? 'UTC')) ?? ''
+export type RenewalGap = 'original_unknown' | 'original_outside_retention' | 'original_is_renewal' | 'original_without_receipt' | 'visit_unlinked'
+
+/** Explains a gap. Erasure removes the digest too, so once history was erased an unknown order may be an erased one. */
+export async function renewalGap(env: Env, siteId: string, gap: RenewalGap) {
+ if (gap === 'visit_unlinked') return {reason: gap, detail: 'The first order was seen in a browser, but its page load is not linked to a visit.'}
+ if (gap === 'original_is_renewal') return {reason: gap, detail: 'renewalOf names another renewal. Send this renewal again: Vane then follows that renewal to its first order.'}
+ if (gap === 'original_without_receipt') return {reason: gap, detail: 'The first order is recorded, but no browser Purchase event with its order ID is kept, so its campaign is unknown.'}
+ if (gap === 'original_outside_retention') return {reason: gap, detail: 'The browser purchase of the first order is older than this site keeps history, so it no longer credits a campaign.'}
+ const [erased] = await rows<{before_day: string}>(env, 'SELECT before_day FROM vane_deletions WHERE site_id=? ORDER BY before_day DESC LIMIT 1', siteId)
+ return erased
+  ? {reason: 'original_unknown_or_erased' as const, detail: `No order or browser purchase with this ID is kept. History before ${erased.before_day} was erased or passed the retention limit, so it may have been removed with it. Otherwise the ID is wrong or not yet received.`}
+  : {reason: gap, detail: 'No order or browser purchase with this ID has been received for this site. Check that renewalOf is the orderId sent with the first payment.'}
+}
+
+export async function renewalMatch(env: Env, site: Site, first: string) {
+ const [found] = await rows<{gap: RenewalGap | null}>(env, `SELECT CASE WHEN (SELECT MIN(r.day) FROM vane_custom_events r
+  WHERE r.site_id=?1 AND r.order_key=?2 AND r.name='Purchase')>=?3 THEN NULL ELSE ${uncreditedRenewal('?2')} END AS gap`, site.id, first, creditedFrom(site))
+ return found!.gap ? {matched: false, ...await renewalGap(env, site.id, found!.gap)} : {matched: true}
+}
+
 // Pick the receipt before filtering. Replaying an order on another visit or
 // day cannot move its credit. A paid order always belongs to its order day.
 export const firstReceipt = (alias: 'o' | 'ce') => `SELECT r.id FROM vane_custom_events r
-  WHERE r.site_id=${alias}.site_id AND r.order_key=${alias}.order_key AND r.name='Purchase'
+  WHERE r.site_id=${alias}.site_id AND r.order_key=${alias === 'o' ? creditKey : 'ce.order_key'} AND r.name='Purchase'
   ORDER BY r.day,r.at,r.id LIMIT 1`
 
 // A filtered report needs the whole visits behind both periods' payments,
@@ -72,7 +110,7 @@ export async function checkoutVisitRange(env: Env, siteId: string, from: string,
 }
 
 interface CheckoutOutcome {
- status: 'confirmed' | 'serverOnly' | 'unconfirmed'
+ status: 'confirmed' | 'serverOnly' | 'unconfirmed' | 'renewal'
  currency: string | null
  source: string | null
  orders: number
@@ -96,46 +134,50 @@ export async function checkoutReport(env: Env, site: Site, from: string, to: str
  // With traffic filters, require a matching page load in the filtered set.
  const outcomes = await rows<CheckoutOutcome>(env, `
   WITH paid AS (
-   SELECT site_id, order_key, currency, gross_minor, refunded_minor FROM vane_checkout_orders
-   WHERE site_id=?4 AND day>=?2 AND day<?3 AND gross_minor IS NOT NULL
+   SELECT o.site_id, o.order_key, ${creditKey} AS credit_key, ${renewedOrder} IS NOT NULL AS renewal,
+    o.currency, o.gross_minor, o.refunded_minor FROM vane_checkout_orders o
+   WHERE o.site_id=?4 AND o.day>=?2 AND o.day<?3 AND o.gross_minor IS NOT NULL
   ), candidates AS (
-   SELECT ce.id, ce.page_id, ce.order_key FROM vane_custom_events ce
+   SELECT ce.id, ce.page_id, ce.order_key, ce.day, 1 AS inside FROM vane_custom_events ce
    WHERE ce.site_id=?4 AND ce.day>=?2 AND ce.day<?3 AND ce.name='Purchase'
     AND (ce.order_key IS NULL OR ce.id=(${firstReceipt('ce')}))
-   UNION ALL
-   SELECT ce.id, ce.page_id, ce.order_key FROM paid o
+   UNION
+   SELECT ce.id, ce.page_id, ce.order_key, ce.day, 0 FROM paid o
    JOIN vane_custom_events ce ON ce.id=(${firstReceipt('o')})
    WHERE ce.day<?2 OR ce.day>=?3
   ), browser AS (
-   SELECT ce.id, ce.order_key, ${sourceNameSql(site.config.sourceRules, 'p.source')} AS source
+   SELECT ce.id, ce.order_key, ce.day, ce.inside, ${sourceNameSql(site.config.sourceRules, 'p.source')} AS source
    FROM candidates ce ${pageJoin}
   ), outcomes AS (
-   SELECT CASE WHEN b.id IS NULL THEN 'serverOnly' ELSE 'confirmed' END AS status,
+   SELECT CASE WHEN o.renewal THEN 'renewal' WHEN b.id IS NULL THEN 'serverOnly' ELSE 'confirmed' END AS status,
     o.currency, b.source, o.gross_minor, o.refunded_minor
-   FROM paid o LEFT JOIN browser b ON b.order_key=o.order_key
+   FROM paid o LEFT JOIN browser b ON b.order_key=o.credit_key AND (NOT o.renewal OR b.day>=?6)
    WHERE ?5=1 OR b.id IS NOT NULL
    UNION ALL
    SELECT 'unconfirmed', NULL, NULL, 0, 0 FROM browser b
-   WHERE NOT EXISTS (
-    SELECT 1 FROM vane_checkout_orders o WHERE o.site_id=?4 AND o.order_key=b.order_key AND o.gross_minor IS NOT NULL
-   )
+   WHERE b.inside AND NOT EXISTS (${paymentOf('b.order_key').replace('?1', '?4')})
   )
   SELECT status,currency,source,COUNT(*) AS orders,SUM(gross_minor) AS gross,SUM(refunded_minor) AS refunded
   FROM outcomes GROUP BY status,currency,source ORDER BY currency,source
- `, JSON.stringify([site.id]), from, to, site.id, Number(wholeSite))
+ `, JSON.stringify([site.id]), from, to, site.id, Number(wholeSite), creditedFrom(site))
 
  const totals = {browserReported: 0, confirmed: 0, unconfirmed: 0, serverOnly: 0}
  const byCurrency = new Map<string, {currency: string; gross: number; refunds: number}>()
  const sources: {source: string; currency: string; orders: number; net: number}[] = []
+ const renewals = {orders: 0, uncredited: 0, sources: [] as {source: string | null; currency: string; renewals: number; net: number}[]}
  for (const outcome of outcomes) {
-  totals[outcome.status] += outcome.orders
+  if (outcome.status !== 'renewal') totals[outcome.status] += outcome.orders
   if (!outcome.currency) continue
   const {currency, gross, refunded} = outcome
   const row = byCurrency.get(currency) ?? {currency, gross: 0, refunds: 0}
   row.gross += gross
   row.refunds += refunded
   byCurrency.set(currency, row)
-  if (outcome.source !== null) {
+  if (outcome.status === 'renewal') {
+   renewals.orders += outcome.orders
+   if (outcome.source === null) renewals.uncredited += outcome.orders
+   renewals.sources.push({source: outcome.source, currency, renewals: outcome.orders, net: (gross - refunded) / 10 ** minorDigits(currency)})
+  } else if (outcome.source !== null) {
    sources.push({source: outcome.source, currency, orders: outcome.orders, net: (gross - refunded) / 10 ** minorDigits(currency)})
   }
  }
@@ -144,7 +186,7 @@ export async function checkoutReport(env: Env, site: Site, from: string, to: str
   const divisor = 10 ** minorDigits(currency)
   return {currency, gross: gross / divisor, refunds: refunds / divisor, net: (gross - refunds) / divisor}
  })
- return {totals, revenue, sources}
+ return {totals, revenue, sources, ...(renewals.orders ? {renewals} : {})}
 }
 
 type CheckoutReport = NonNullable<Awaited<ReturnType<typeof checkoutReport>>>
@@ -170,5 +212,10 @@ export function checkoutTables(report: CheckoutComparison) {
    source: (now ?? then)!.source, currency: (now ?? then)!.currency, orders: now?.orders ?? 0, net: now?.net ?? 0,
    previousOrders: then?.orders ?? 0, previousNet: then?.net ?? 0,
   }))
- return {checkoutCounts, checkoutRevenue, checkoutSources}
+ const checkoutRenewals = compareRows(report.renewals?.sources ?? [], previous?.renewals?.sources ?? [], row => JSON.stringify([row.source, row.currency]))
+  .map(([now, then]) => ({
+   source: (now ?? then)!.source, currency: (now ?? then)!.currency, renewals: now?.renewals ?? 0, net: now?.net ?? 0,
+   previousRenewals: then?.renewals ?? 0, previousNet: then?.net ?? 0,
+  }))
+ return {checkoutCounts, checkoutRevenue, checkoutSources, checkoutRenewals}
 }

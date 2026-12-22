@@ -1,3 +1,4 @@
+import { REMOVED_TAG } from '../exclusions'
 import { site, statement, uid, VaneError, type Env } from '../core'
 import { prepareRawBatch, rawInsertManyStatements, rawNormalizeStatements } from '../raw'
 import { bulkOccurrences } from '../analytics/bulk'
@@ -72,7 +73,7 @@ export async function admitPageviews(request: Request, env: Env, validated: Vali
  statements.push(statement(env, 'DELETE FROM vane_collection_batch_contexts'))
  statements.push(...bulkOccurrences(env), ...finishBulkVisits(env))
  statements.push(...pageGoalStatements(env, batchId, prepared, pages))
- const metadata = JSON.stringify(prepared.map((plan, index) => ({ index, site: plan.value.id, day: plan.today, dropped: plan.props.dropped })))
+ const metadata = JSON.stringify(prepared.map((plan, index) => ({ index, site: plan.value.id, day: plan.today, dropped: plan.props.dropped, tags: plan.removedTags })))
  // Visit each bounded input once, then seek its reserved key. Letting SQLite
  // put the scratch table first scans the complete JSON array for every row.
  const admitted = `FROM json_each(?) row CROSS JOIN vane_collection_batch_admitted a ON a.batch_id=? AND a.record_index=json_extract(row.value,'$.index')`
@@ -86,6 +87,10 @@ export async function admitPageviews(request: Request, env: Env, validated: Vali
  if (prepared.some(plan => plan.props.dropped)) statements.push(statement(env, `INSERT INTO vane_exclusions(site_id,day,reason,count)
   SELECT json_extract(row.value,'$.site'),json_extract(row.value,'$.day'),'dropped-property',SUM(json_extract(row.value,'$.dropped'))
   ${admitted} WHERE json_extract(row.value,'$.dropped')>0 GROUP BY 1,2
+  ON CONFLICT(site_id,day,reason) DO UPDATE SET count=count+excluded.count`, metadata, batchId))
+ if (prepared.some(plan => plan.removedTags.length)) statements.push(statement(env, `INSERT INTO vane_exclusions(site_id,day,reason,count)
+  SELECT json_extract(row.value,'$.site'),json_extract(row.value,'$.day'),'${REMOVED_TAG}'||tag.value,COUNT(*)
+  ${admitted} CROSS JOIN json_each(row.value,'$.tags') tag WHERE 1 GROUP BY 1,2,3
   ON CONFLICT(site_id,day,reason) DO UPDATE SET count=count+excluded.count`, metadata, batchId))
  const resultIndex = statements.length
  statements.push(statement(env, 'SELECT record_index FROM vane_collection_batch_admitted WHERE batch_id=? ORDER BY record_index', batchId),

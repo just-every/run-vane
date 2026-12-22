@@ -1,17 +1,15 @@
 import { insist, type Site } from './core'
 import { dimensionOf, parseFilters, type Filter } from './segments'
-import { keptValue, redactPath, storedPath } from './paths'
+import { publicTag, redactPath, storedPath } from './paths'
 import { sourceNameSql } from './sources'
 
 export const acquisitionFields = ['source', 'utm_campaign', 'utm_source', 'utm_medium'] as const
 export type Acquisition = typeof acquisitionFields[number]
 
-export function isPublicEntryLabel(label: string) {
-  return keptValue(label) === label && redactPath(label) === label
-}
+export const isPublicEntryLabel = publicTag
 
 export function entryFilters(value: Site, input: unknown, metric?: 'purchase_value' | 'goal') {
-  // Goals and funnels have their own entry projections without utm_content.
+  // Goal and funnel filters do not take utm_content; a goal breaks down by it.
   const fields = ['entry', 'device', ...acquisitionFields]
   if (metric === 'purchase_value') fields.push('utm_content')
   if (metric === 'goal') fields.push('page')

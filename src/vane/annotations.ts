@@ -4,7 +4,7 @@ import { auditStatement } from './audit'
 import { clock } from './clock'
 import { definitionAnnotations, type Annotation } from './definitions'
 import { localDay } from './visitors'
-import { keptValue, visitSource } from './paths'
+import { keptTag, visitSource } from './paths'
 // DASH-009: the dated annotations of a set of sites over local dates [from, to): team members' notes,
 // launch posts and integration events in vane_annotations, approved settings changes and completed imports and undos from the
 // audit trail, and visit-definition versions (METRIC-004). Every kind marks every chart of its site except a
@@ -73,7 +73,7 @@ export async function addLaunch(env:Env,actor:Actor,input:any) {
  insist(dimension==='source'||dimension==='campaign','launch','Match traffic by source or UTM campaign.')
  const match=plainText(input.match,dimension==='source'?253:100,'launch','Enter the exact source or UTM campaign value. Campaign values can have up to 100 characters.')
  const referrer=dimension==='source'&&visitSource(null,null,match,[])===match
- insist((referrer||keptValue(match)===match)&&match!==(dimension==='source'?'direct':'none'),'launch','Use a named source or campaign value collected by Vane.')
+ insist((referrer||keptTag(match)===match)&&match!==(dimension==='source'?'direct':'none'),'launch','Use a named source or campaign value collected by Vane.')
  const id=uid()
  await atomic(env,actor,[
   statement(env,'INSERT INTO vane_guard(value) SELECT EXISTS(SELECT 1 FROM vane_sites WHERE id=?)',value.id),

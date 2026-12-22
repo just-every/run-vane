@@ -2,7 +2,7 @@ import { allow, atomic, inScope, insist, rows, site, statement, VaneError, type 
 import { auditStatement } from './audit'
 import { localDate } from './annotations'
 import { clock } from './clock'
-import { checkoutOrderKey, cleanCurrency, minorDigits } from './ecommerce'
+import { checkoutOrderKey, cleanCurrency, minorDigits, renewalMatch } from './ecommerce'
 import { retentionCutoff } from './retention'
 import { seal, unseal } from './sealed'
 import { localDay } from './visitors'
@@ -77,11 +77,23 @@ export async function checkoutWebhook(request: Request, env: Env): Promise<Respo
    throw new VaneError('invalid_delivery', 'Send valid UTF-8 JSON.')
   }
   insist(payload && typeof payload === 'object' && !Array.isArray(payload) &&
-   Object.keys(payload).every(key => ['type', 'orderId', 'orderDay', 'currency', 'amountMinor'].includes(key)),
-   'fields', 'Send only type, orderId, orderDay, currency and amountMinor.')
-  const {type, orderId, orderDay, currency: inputCurrency, amountMinor} = payload
+   Object.keys(payload).every(key => ['type', 'orderId', 'orderDay', 'currency', 'amountMinor', 'renewalOf'].includes(key)),
+   'fields', 'Send only type, orderId, orderDay, currency and amountMinor, and for a renewal renewalOf, the random orderId of the first order. Never send a customer or subscription ID.')
+  const {type, orderId, orderDay, currency: inputCurrency, amountMinor, renewalOf} = payload
   insist(type === 'purchase' || type === 'refund', 'type', 'Choose purchase or refund.')
   const orderKey = await checkoutOrderKey(siteId, orderId)
+  // A renewal's key is its own digest, a colon and the first order's digest, so the link needs no other field.
+  // Naming a known renewal links to that renewal's first order.
+  let linked: string | null = null, named: string | null = null, first: string | null = null
+  if (renewalOf !== undefined) {
+   const given = await checkoutOrderKey(siteId, renewalOf)
+   const [known] = await rows<{first: string}>(env, `SELECT substr(order_key,66) AS first FROM vane_checkout_orders
+    WHERE site_id=?1 AND order_key>=?2||':' AND order_key<?2||';'`, siteId, given)
+   first = known?.first ?? given
+   insist(first !== orderKey && given !== orderKey, 'renewal', 'An order cannot renew itself. Give the renewal its own random orderId and name the first order in renewalOf.')
+   linked = orderKey + ':' + first
+   named = orderKey + ':' + given
+  }
   insist(typeof orderDay === 'string' && typeof inputCurrency === 'string', 'fields', 'Send orderDay and currency as strings.')
   const day = localDate(orderDay), currency = cleanCurrency(inputCurrency)
   insist(Number.isSafeInteger(amountMinor) && amountMinor >= 0 && amountMinor <= 1e9 * 10 ** minorDigits(currency),
@@ -96,21 +108,24 @@ export async function checkoutWebhook(request: Request, env: Env): Promise<Respo
   // Cumulative refunds converge even when a retry arrives after a later refund.
   const result = await statement(env, `
    INSERT INTO vane_checkout_orders(site_id,order_key,day,currency,gross_minor,refunded_minor)
-   SELECT ?,?,?,?,?,?
-   WHERE EXISTS (SELECT 1 FROM vane_checkout_keys WHERE site_id=? AND sealed_key=?)
-     AND EXISTS (SELECT 1 FROM vane_sites WHERE id=? AND version=?)
-     AND NOT EXISTS (SELECT 1 FROM vane_deletions WHERE site_id=? AND before_day>?)
+   SELECT ?1,COALESCE((SELECT order_key FROM vane_checkout_orders WHERE site_id=?1 AND order_key>=?2 AND order_key<?2||';'),?9,?2),?3,?4,?5,?6
+   WHERE EXISTS (SELECT 1 FROM vane_checkout_keys WHERE site_id=?1 AND sealed_key=?7)
+     AND EXISTS (SELECT 1 FROM vane_sites WHERE id=?1 AND version=?8)
+     AND NOT EXISTS (SELECT 1 FROM vane_deletions WHERE site_id=?1 AND before_day>?3)
    ON CONFLICT(site_id,order_key) DO UPDATE SET
+     order_key=COALESCE(?9,vane_checkout_orders.order_key),
      gross_minor=COALESCE(vane_checkout_orders.gross_minor,excluded.gross_minor),
      refunded_minor=MAX(vane_checkout_orders.refunded_minor,excluded.refunded_minor)
-   WHERE vane_checkout_orders.day=excluded.day AND vane_checkout_orders.currency=excluded.currency
+   WHERE (?9 IS NULL OR vane_checkout_orders.order_key IN (?2,?9,?10))
+     AND vane_checkout_orders.day=excluded.day AND vane_checkout_orders.currency=excluded.currency
      AND (excluded.gross_minor IS NULL OR vane_checkout_orders.gross_minor IS NULL OR vane_checkout_orders.gross_minor=excluded.gross_minor)
      AND COALESCE(vane_checkout_orders.gross_minor,excluded.gross_minor,MAX(vane_checkout_orders.refunded_minor,excluded.refunded_minor))
          >= MAX(vane_checkout_orders.refunded_minor,excluded.refunded_minor)
   `, siteId, orderKey, day, currency, type === 'purchase' ? amountMinor : null, type === 'refund' ? amountMinor : 0,
-  siteId, stored.sealed_key, siteId, value.version, siteId, day).run()
-  insist(result.meta.changes === 1, 'conflict', 'The delivery conflicts with the order or site settings, or the order date was erased.', 409)
-  return Response.json({accepted: true}, {status: 202, headers})
+  stored.sealed_key, value.version, linked, named).run()
+  insist(result.meta.changes === 1, 'conflict', 'The delivery conflicts with the order, the first order it already renews or the site settings, or the order date was erased.', 409)
+  // The sender alone can correct a wrong first order, so say at once whether this one can be credited.
+  return Response.json({accepted: true, ...(first ? {renewal: await renewalMatch(env, value, first)} : {})}, {status: 202, headers})
  } catch (error) {
   const failure = error instanceof VaneError ? error : new VaneError('checkout_unavailable', 'The checkout delivery could not be processed. Retry later.', 500)
   return Response.json({error: failure.code, message: failure.message}, {status: failure.status, headers})
