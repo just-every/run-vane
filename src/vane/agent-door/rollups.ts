@@ -3,6 +3,7 @@ import type { JsonSchemaObject, ToolContext, ToolDefinition } from '../../module
 import { allow, digest, insist, statement, type Env } from '../core'
 import { rollup, rollupInput, rollupReport, saveRollup, visibleRollups } from '../rollups'
 import { businessFence, type Recheck } from './business-fence'
+import { ownKeyCall } from './own-key'
 import { doorActor } from './people'
 
 type Args = Record<string, unknown>
@@ -19,7 +20,7 @@ const selection = async (values: unknown[]) => 'Selection SHA-256 ' + await dige
 async function manager(env: Env, ctx: ToolContext) {
   const actor = await doorActor(env, ctx.person)
   allow(actor, 'admin')
-  insist(ctx.consent && ctx.scopes.includes('vane:read') && ctx.scopes.includes('vane:rollup'),
+  insist((ctx.consent || ownKeyCall(ctx)) && ctx.scopes.includes('vane:read') && ctx.scopes.includes('vane:rollup'),
     'insufficient_scope', 'Request vane:read and vane:rollup together.', 403)
   return actor
 }
