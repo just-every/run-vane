@@ -274,7 +274,9 @@ this: that loses everything since. Do not use `git revert`: the next update woul
 leave the reverted changes out.
 
 1. Read the `Undo` part of the newer release's `agentUpdateInstructions`. If the
-   newer release brought migrations, they stay in place.
+   newer release brought migrations, they stay in place, in the database and as files:
+   without the files the older release runs, but **refuses every backup** with
+   `migration_ledger:unknown`.
 2. Make a backup and leave Vane stopped. Then move the branch back to the commit you
    wrote down. The older release has its own, shorter copy of this file: read this one
    with `git show before-going-back:OPERATIONS.md`.
@@ -283,10 +285,12 @@ leave the reverted changes out.
    rer dev --stop
    git branch before-going-back
    git reset --keep COMMIT_BEFORE_THE_UPDATE
+   git checkout before-going-back -- migrations
+   git diff --cached --quiet || git commit -m "Keep the migrations that the database already has"
    rer install
    rer dev --detach --idle-timeout 31536000
    ```
-3. Make the same checks as after an update. Tell the owner what `Undo` says will look
+3. Make the same checks as after an update, and a new backup. Tell the owner what `Undo` says will look
    different again, and that no visits were counted while Vane was stopped.
 
 ## Mend an installation that stopped working
@@ -311,7 +315,9 @@ Look in this order. Do not start Vane or run `rer setup` before step 1 is answer
    was stopped under a site's **Settings → Tracking outages**, so that the missing
    visits show as not measured.
 4. **Did an update stop half way?** `rer doctor` does not notice it. Run
-   `rer dev --detach` again and it applies the migrations that are left.
+   `rer dev --detach` again and it applies the migrations that are left. When Vane runs,
+   but pages fail since an update, [go back to the release before](#go-back-to-the-release-before):
+   a restore would lose everything since the backup.
 5. **Has a provider refused a key?** **Settings** shows the last result of the
    scheduled export and of Bing, Google and GitHub. HTTP 401 or 403 means a wrong or
    expired key. Only the owner can make a new one, at the provider; enter it on the
@@ -382,7 +388,8 @@ Use the folder that Vane was deployed from. Give `CLOUDFLARE_ACCOUNT_ID` and
 - **Restore:** see [Restore onto Cloudflare](#restore-onto-cloudflare) below.
 - **Update:** back up, merge as above, then `rer deploy --dry-run` and `rer deploy`
   with the same `--env-file`. The database stays; new migrations are applied.
-- **Go back:** move the branch back as above and run `rer deploy` again.
+- **Go back:** move the branch back as above, with the migrations kept, and run
+  `rer deploy` again.
 - **A setting is missing after a deploy:** `rer deploy --set-secret NAME` with the
   value from the backup in the private environment. Never `--rotate-secret
   SESSION_SECRET`: that locks every stored connection.
