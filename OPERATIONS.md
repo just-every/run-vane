@@ -123,6 +123,11 @@ Restore into a new folder and keep the old one until the owner has checked the n
    rer import --input exports/vane.rer --journal exports/later.rer --yes
    ```
 
+   If it is cut off, by a power cut for example, run the same `rer import` again in the
+   same folder: it starts over, or finishes what was left. Do not start a copy whose
+   import never said `Restored the local copy`: whoever left since the backup is back in
+   it, and it could send what was already sent.
+
    A backup folder made before this release has no `source.bundle` and its program may
    be older. Then clone the newest folder you have: an older archive restores into a
    newer release.
