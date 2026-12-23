@@ -72,7 +72,7 @@ export async function sendPush(env:Env,operatorIds:string[],alert:PushAlert):Pro
  const payload=utf8.encode(JSON.stringify({title:alert.title,site:alert.site,link:alert.link}))
  let accepted=0
  for(const target of targets){
-  let status=0;try{status=(await fetch(target.endpoint,{method:'POST',headers:{authorization:await vapidHeader(env,target.endpoint),'content-encoding':'aes128gcm','content-type':'application/octet-stream',ttl:'86400',urgency:'high'},body:await encrypt(payload,target.p256dh,target.auth),redirect:'manual'})).status}catch{status=0}
+  let status=0;try{status=(await fetch(target.endpoint,{method:'POST',headers:{authorization:await vapidHeader(env,target.endpoint),'content-encoding':'aes128gcm','content-type':'application/octet-stream',ttl:'86400',urgency:'high'},body:await encrypt(payload,target.p256dh,target.auth),redirect:'manual',signal:AbortSignal.timeout(15000)})).status}catch{status=0}
   if(status>=200&&status<300)accepted++
   // The push service says the subscription is gone: forget it.
   if(status===404||status===410)await env.DB.prepare('DELETE FROM vane_push_subscriptions WHERE id=?').bind(target.id).run()

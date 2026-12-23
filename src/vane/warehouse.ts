@@ -73,7 +73,7 @@ async function put(config:ExportConfig,secret:string,key:string,body:string) {
  let signing:ArrayBuffer=await hmac(utf8.encode('AWS4'+secret),date);for(const part of [config.region,'s3','aws4_request'])signing=await hmac(signing,part)
  const signature=hex(await hmac(signing,['AWS4-HMAC-SHA256',stamp,scope,await sha256(canonical)].join('\n')))
  const {host:_,...sent}=headers
- return fetch(url.origin+path,{method:'PUT',redirect:'manual',headers:{...sent,authorization:`AWS4-HMAC-SHA256 Credential=${config.access_key_id}/${scope}, SignedHeaders=${signed}, Signature=${signature}`},body})
+ return fetch(url.origin+path,{method:'PUT',redirect:'manual',headers:{...sent,authorization:`AWS4-HMAC-SHA256 Credential=${config.access_key_id}/${scope}, SignedHeaders=${signed}, Signature=${signature}`},body,signal:AbortSignal.timeout(120000)})
 }
 // Exports each ended site-local date after last_day, at most seven per run; a refused upload stops the run, is audited
 // and holds the export back for an hour. Returns the dates sent.

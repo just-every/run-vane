@@ -273,5 +273,15 @@ test('API-003 a signed webhook receives a goal burst as per-minute counts once e
  await a.clock(T+600000);await a.scheduled();assert.equal(received.length,3,'each delivery succeeds once')
  const log=await (await a.request(`/app/sites/${id}?section=settings`,owner)).text();assert.match(log,/<td class="vane-number">500<\/td><td>HTTP 500; retry in 1 min<\/td>/);assert.equal((log.match(/<td>delivered<\/td>/g)??[]).length,2)
  assert.ok(a.egress.every(url=>url.startsWith('https://hooks.fixture.example/')||url.includes('resend')),'deliveries go only to the endpoint')
+ // An endpoint that accepts the call and never answers holds the job for one call only: the same run still sends the owner's report.
+ let waiting=0;const release=[];a.fixtureSites['https://hooks.fixture.example']=()=>{waiting++;return new Promise(done=>release.push(()=>done(new Response(null,{status:204}))))}
+ assert.equal((await a.form({operation:'report.subscribe',siteId:id,frequency:'daily',hour:'11'},a.owner)).status,303)
+ for(const [n,s] of [[5,2400],[6,2460]])await load(T+s*1000,n)
+ const mails=a.sentMail.length;await a.clock(T+3660000);await a.scheduled();for(const done of release)done()
+ assert.equal(waiting,1);assert.equal(a.sentMail.length,mails+1)
+ assert.deepEqual((await a.dump()).vane_webhook_attempts.map(r=>r.outcome).filter(o=>o.includes('no answer')),['no answer in 15 seconds; retry in 1 min'])
+ // The delivery it was not called for keeps all its attempts, and both arrive once the endpoint answers.
+ let answered=0;a.fixtureSites['https://hooks.fixture.example']=()=>{answered++;return new Response(null,{status:204})}
+ await a.clock(T+3960000);await a.scheduled();assert.equal(answered,2);assert.deepEqual((await a.dump()).vane_webhook_deliveries.filter(d=>d.state==='pending'),[])
  const hook=(await a.dump()).vane_webhooks[0].id;assert.equal((await a.form({operation:'webhook.delete',id:hook},a.owner)).status,303);assert.ok((await a.dump()).vane_audit.some(e=>e.action==='webhook.delete'))
 })

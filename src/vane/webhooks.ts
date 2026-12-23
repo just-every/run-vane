@@ -61,19 +61,23 @@ export function reportGenerated(env:Env, siteId:string, reportId:string, report:
    AND EXISTS(${claim})
   ON CONFLICT(id) DO NOTHING`, reportId,payload,now,now,siteId,reportId)
 }
+// Returns whether the endpoint kept the job waiting until the time limit.
 async function deliver(env:Env,hook:Webhook,delivery:{id:string,event:string,payload:string,attempts:number},now:number) {
- let status:number|null=null,outcome='delivered'
+ let status:number|null=null,outcome='delivered',silent=false
  try{
   const secret=await unseal(env,PURPOSE,hook.id,hook.sealed_secret),t=Math.floor(Date.now()/1000)
   const signature=hex(await crypto.subtle.sign('HMAC',await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']),new TextEncoder().encode(`${t}.${delivery.payload}`)))
-  const r=await fetch(hook.url,{method:'POST',redirect:'manual',headers:{'content-type':'application/json','user-agent':'Vane-Webhooks/1','vane-event':delivery.event,'vane-delivery':delivery.id,'vane-signature':`t=${t},v1=${signature}`},body:delivery.payload})
+  const r=await fetch(hook.url,{method:'POST',redirect:'manual',headers:{'content-type':'application/json','user-agent':'Vane-Webhooks/1','vane-event':delivery.event,'vane-delivery':delivery.id,'vane-signature':`t=${t},v1=${signature}`},body:delivery.payload,signal:AbortSignal.timeout(15000)})
   status=r.status;if(!r.ok)outcome=`HTTP ${r.status}`
- }catch{outcome='no answer'}
+ }catch(error){silent=(error as Error)?.name==='TimeoutError';outcome=silent?'no answer in 15 seconds':'no answer'}
  const attempt=delivery.attempts+1,ok=outcome==='delivered',state=ok?'delivered':attempt>BACKOFF.length?'failed':'pending'
  await env.DB.batch([statement(env,'UPDATE vane_webhook_deliveries SET state=?,attempts=?,next_at=? WHERE id=?',state,attempt,ok||state==='failed'?now:now+BACKOFF[attempt-1]!,delivery.id),statement(env,'INSERT INTO vane_webhook_attempts(delivery_id,attempt,site_id,at,status,outcome) VALUES(?,?,?,?,?,?)',delivery.id,attempt,hook.site_id,now,status,ok?'delivered':state==='failed'?`${outcome}; failed after ${attempt} attempts`:`${outcome}; retry in ${BACKOFF[attempt-1]!/60000} min`)])
+ return silent
 }
 export async function runWebhooks(env:Env,now=clock()) {
  await queue(env,now)
- const hooks=new Map((await rows<Webhook>(env,'SELECT * FROM vane_webhooks')).map(h=>[h.id,h]))
- for(const d of await rows<{id:string,webhook_id:string,event:string,payload:string,attempts:number}>(env,"SELECT id,webhook_id,event,payload,attempts FROM vane_webhook_deliveries WHERE state='pending' AND next_at<=? ORDER BY created_at LIMIT 200",now)){const hook=hooks.get(d.webhook_id);if(hook)await deliver(env,hook,d,now)}
+ const hooks=new Map((await rows<Webhook>(env,'SELECT * FROM vane_webhooks')).map(h=>[h.id,h])),silent=new Set<string>()
+ // An endpoint that kept the job waiting gets no further call in this run: its other deliveries stay due, with no attempt
+ // counted, and the longest due goes first next time. Endpoints take turns, so one long queue leaves room for the rest.
+ for(const d of await rows<{id:string,webhook_id:string,event:string,payload:string,attempts:number}>(env,"SELECT id,webhook_id,event,payload,attempts FROM vane_webhook_deliveries WHERE state='pending' AND next_at<=? ORDER BY ROW_NUMBER() OVER (PARTITION BY webhook_id ORDER BY next_at,created_at),created_at LIMIT 200",now)){const hook=hooks.get(d.webhook_id);if(hook&&!silent.has(hook.id)&&await deliver(env,hook,d,now))silent.add(hook.id)}
 }
