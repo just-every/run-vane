@@ -97,6 +97,11 @@ test('TEAM-001 an analyst invited to one site and a viewer invited to two act on
  assert.equal((await a.form({operation:'team.grant',operatorId:leadId,role:'viewer',scope:'chosen',['site_'+A]:'on'},a.owner)).status,303)
  assert.equal((await a.dump()).oa_operators.find(p=>p.id===leadId).role,'member');assert.notEqual((await a.request('/app?section=team',{headers:{cookie:lead}})).status,200)
  assert.equal((await a.post('/auth/magic-link',{email:'lead@example.test'})).status,202);assert.deepEqual(await sitesOf(await a.accept('lead@example.test')),[A])
+ // Somebody invited as an admin who has not accepted yet needs a new invitation when their role changes, and the page says so.
+ const invited={email:'soon@example.test',scope:'chosen',['site_'+A]:'on'};assert.equal((await a.form({operation:'team.invite',role:'admin',...invited},a.owner)).status,303)
+ const soon=(await a.dump()).oa_operators.find(p=>p.email===invited.email).id,narrowedTo=await a.form({operation:'team.grant',operatorId:soon,role:'viewer',scope:'chosen',['site_'+A]:'on'},a.owner)
+ assert.match(new URL(narrowedTo.headers.get('location'),'https://vane.example').searchParams.get('notice'),/no longer works: invite this person again/)
+ assert.equal((await a.form({operation:'team.invite',role:'viewer',...invited},a.owner)).status,303);assert.deepEqual(await sitesOf(await a.accept(invited.email)),[A])
  // Ownership moves only with the current owner's typed confirmation: the admin cannot take it, and a wrong confirmation changes nothing.
  assert.equal((await a.form({operation:'team.transfer',operatorId:id('admin@example.test'),confirm:'admin@example.test'},admin)).status,403)
  assert.equal((await a.form({operation:'team.transfer',operatorId:id('admin@example.test'),confirm:'someone@example.test'},a.owner)).status,400)

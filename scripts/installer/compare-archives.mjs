@@ -19,6 +19,8 @@ const EXPECTED = {
  rer_dependency_link: 'the company’s connection is linked again by the owner',
  vane_restore: 'the restore itself',
  vane_scim_users: 'team members wait for a new invitation',
+ vane_grants: 'people whose access had already ended keep no sites',
+ vane_agency_members: 'people whose access had already ended keep no place with a client',
  vane_security_management: 'an agent’s delegation ends while its sponsor waits for a new invitation',
 };
 // Which secret each stored credential was sealed for and with (src/vane/sealed.ts); a new table is named as not checked.

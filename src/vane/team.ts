@@ -50,6 +50,9 @@ export async function invite(env:Env,actor:Actor,request:Request,input:any) {
  // somebody a restore keeps waiting with their sites, too.
  const waiting=(await rows<{id:string}>(env,"SELECT o.id FROM oa_operators o LEFT JOIN vane_grants g ON g.operator_id=o.id WHERE o.email=? AND (o.status='invited' OR o.status='inactive' AND g.operator_id IS NOT NULL AND g.site_ids IS NOT '[]')",email))[0];
  if(waiting)await person(env,actor,waiting.id);
+ // Somebody who was removed starts afresh: until 0.1.54 a client user's place with the client outlasted the removal, and
+ // it would decide their sites instead of what is chosen here.
+ await statement(env,"DELETE FROM vane_agency_members WHERE operator_id IN (SELECT o.id FROM oa_operators o JOIN vane_grants g ON g.operator_id=o.id WHERE o.email=? AND o.status='inactive' AND g.site_ids='[]')",email).run();
  // When the mail provider refuses the message the person is saved all the same. Their role and sites are saved with them,
  // so whoever invited them can do it again, and the page says that no email went out.
  let mailed=true;
@@ -78,7 +81,10 @@ export async function regrant(env:Env,actor:Actor,request:Request,input:any) {
  const ids=await chosenSites(env,actor,input);
  await env.DB.batch([grantSql(env,actor,found.id,role,ids),auditStatement(env,actor.id,'team.grant',found.id,`${role} for ${scopeText(ids)}`)]);
  // Base holds who is an admin. The narrower grant is written first, so nothing is wider in between.
- if(ROLES[role]!.base!==found.role)await operatorAuth(env).setRole(request,found.id,ROLES[role]!.base);
+ if(ROLES[role]!.base===found.role)return {uninvited:false};
+ await operatorAuth(env).setRole(request,found.id,ROLES[role]!.base);
+ // Base ends every open link of a person whose role changes, also an invitation they have not accepted yet.
+ return {uninvited:found.status==='invited'};
 }
 // Removal is Base's deactivation: every session and sign-in link of the person ends at once.
 export async function remove(env:Env,actor:Actor,request:Request,operatorId:string) {

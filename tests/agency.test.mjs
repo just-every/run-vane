@@ -77,7 +77,10 @@ test('AGENCY-001 two clients isolate every site door; agency and client brands r
  // Someone first invited as a client user by mistake, then removed and invited to the team, opens the team's site only.
  const mistaken='mistaken@example.test',opens=async cookie=>(await(await a.request('/api/vane/sites',{headers:{cookie}})).json()).map(s=>s.id)
  assert.equal((await op('agency.invite',{email:mistaken,clientId:fern.id})).status,303)
- assert.equal((await op('team.remove',{operatorId:(await a.dump()).oa_operators.find(p=>p.email===mistaken).id})).status,303)
+ const mistakenId=(await a.dump()).oa_operators.find(p=>p.email===mistaken).id
+ assert.equal((await op('team.remove',{operatorId:mistakenId})).status,303)
+ // Earlier releases left the place with the client behind.
+ await a.inspectDb.prepare('INSERT INTO vane_agency_members VALUES(?,?)').bind(mistakenId,fern.id).run()
  assert.equal((await op('team.invite',{email:mistaken,role:'analyst',scope:'chosen',['site_'+B]:'on'})).status,303)
  assert.deepEqual(await opens(await a.accept(mistaken)),[B])
  // Moving a site revokes the old client's live reads and due mail; an empty client never means all sites.

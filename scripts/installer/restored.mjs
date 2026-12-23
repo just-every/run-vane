@@ -12,10 +12,21 @@ const ENDED = {
  vane_push_subscriptions: 'id', vane_share_links: 'id', vane_api_keys: 'id', vane_exports: 'site_id', vane_mail_stops: 'email', vane_alerts: 'id',
  // Making a new annotation secret ends the one before it.
  vane_annotation_hooks: 'site_id,secret_hash',
+ // A site that left a client is no longer that client's to see.
+ vane_agency_sites: 'site_id,client_id',
  rer_mail_event_states: 'provider,tenant_id,event_namespace,provider_message_id,recipient', rer_mail_event_receipts: 'provider,tenant_id,event_namespace,event_id',
 };
 // Rows that stay and say something else afterwards.
-const CHANGED = ['vane_grants', 'vane_follow_policy', 'vane_sites'];
+const CHANGED = ['vane_follow_policy', 'vane_sites'];
+// Who may look, and where. NOTHING is what somebody removed holds (remove in src/vane/team.ts).
+const PEOPLE = ['oa_operators', 'oa_invitation_cancellations', 'vane_grants', 'vane_agency_members'];
+const NOTHING = { role: 'viewer', site_ids: '[]' };
+// Access ended for everybody inactive, except those an earlier restore keeps waiting, with their sites, for a new invitation.
+// Until 0.1.54 a directory ended access without taking the sites.
+function endedPeople(rows) {
+ const waiting = new Set(rows.oa_invitation_cancellations.map(row => row.operator_id)), grants = new Map(rows.vane_grants.map(row => [row.operator_id, row]));
+ return new Set(rows.oa_operators.filter(row => row.status === 'inactive' && !(waiting.has(row.id) && (grants.get(row.id) ?? NOTHING).site_ids !== '[]')).map(row => row.id));
+}
 const RANK = { viewer: 0, analyst: 1, admin: 2 }, sitesOf = row => row.site_ids === null ? null : JSON.parse(row.site_ids);
 const narrower = (now, was) => RANK[now.role] < RANK[was.role] || sitesOf(now) !== null && (sitesOf(was) === null || sitesOf(was).some(id => !sitesOf(now).includes(id)));
 const keyOf = (row, key) => `(${key.split(',').map(column => text(row[column])).join(',')})`;
@@ -34,27 +45,42 @@ async function archive(path, tables) {
 }
 
 /** The statements that finish a restore: the mark the first scheduled run settles (src/vane/after-restore.ts) and,
- * with a later archive of the same installation, everything that was stopped, revoked or erased since the backup. */
+ * with a later archive of the same installation, everything that was stopped, revoked or erased since the backup.
+ * People whose access had ended keep no sites, with or without a later archive. */
 export async function restoredStatements(path, journal) {
- const older = await archive(path, journal ? [...Object.keys(ENDED), ...CHANGED] : []), statements = [], ended = {}, changed = [];
+ const older = await archive(path, [...PEOPLE, ...journal ? [...Object.keys(ENDED), ...CHANGED] : []]), statements = [], ended = {}, changed = [];
  statements.push(`INSERT INTO vane_restore(id,digest,restored_by,at) VALUES(${text(`unsettled:${Date.parse(older.manifest.exportedAt)}:${randomUUID()}`)},${text(older.contentHash)},'rer import',${Date.now()})`);
- if (journal) {
-  const later = await archive(journal, [...Object.keys(ENDED), ...CHANGED, 'oa_operators', 'vane_audit']);
+ const later = journal ? await archive(journal, [...PEOPLE, ...Object.keys(ENDED), ...CHANGED, 'vane_audit']) : undefined;
+ // Access that was taken away stays away. Somebody removed keeps an empty grant; before 0.1.53 they kept none. Here they
+ // get the empty one: without a grant a later invitation or reactivation would open every site. An active person without
+ // a grant was not removed: they became the owner.
+ const latest = (later ?? older).rows, gone = endedPeople(latest), people = new Map(latest.oa_operators.map(row => [row.id, row]));
+ const access = new Map(latest.vane_grants.map(row => [row.operator_id, row]));
+ for (const was of older.rows.vane_grants) {
+  const id = was.operator_id, now = gone.has(id) || !people.has(id) ? NOTHING : access.get(id) ?? (people.get(id).status === 'active' ? was : NOTHING);
+  if (!narrower(now, was)) continue;
+  ended.vane_grants = (ended.vane_grants ?? 0) + 1;
+  statements.push(`UPDATE vane_grants SET role=${text(now.role)},site_ids=${literal(now.site_ids)} WHERE operator_id=${text(id)}`);
+ }
+ // A client user sees that client's sites, whatever their grant says, so the place with a client is the latest one or none.
+ const place = new Map(latest.vane_agency_members.filter(row => !gone.has(row.operator_id)).map(row => [row.operator_id, row.client_id]));
+ const placed = new Map(older.rows.vane_agency_members.map(row => [row.operator_id, row.client_id]));
+ for (const { id, role } of older.rows.oa_operators) {
+  if (place.get(id) !== placed.get(id)) {
+   ended.vane_agency_members = (ended.vane_agency_members ?? 0) + 1;
+   statements.push(place.has(id) ? `INSERT OR REPLACE INTO vane_agency_members(operator_id,client_id) VALUES(${text(id)},${text(place.get(id))})` : `DELETE FROM vane_agency_members WHERE operator_id=${text(id)}`);
+  }
+  // An admin who was made a member since comes back as a member.
+  if (role === 'admin' && people.get(id)?.role === 'member') {
+   ended.oa_operators = (ended.oa_operators ?? 0) + 1;
+   statements.push(`UPDATE oa_operators SET role='member' WHERE id=${text(id)} AND role='admin'`);
+  }
+ }
+ if (later) {
   for (const [table, key] of Object.entries(ENDED)) {
    const kept = new Set(later.rows[table].map(row => keyOf(row, key))), gone = older.rows[table].map(row => keyOf(row, key)).filter(id => !kept.has(id));
    if (gone.length) ended[table] = gone.length;
    for (let at = 0; at < gone.length; at += 200) statements.push(`DELETE FROM ${table} WHERE (${key}) IN (VALUES ${gone.slice(at, at + 200).join(',')})`);
-  }
-  // Access that was taken away since stays away. Somebody removed keeps an empty grant (remove in src/vane/team.ts); before
-  // 0.1.53 they kept none. Here they get the empty one: without a grant a later invitation or reactivation would open
-  // every site. An active person without a grant was not removed: they became the owner.
-  const access = new Map(later.rows.vane_grants.map(row => [row.operator_id, row]));
-  const active = new Set(later.rows.oa_operators.filter(row => row.status === 'active').map(row => row.id));
-  for (const was of older.rows.vane_grants) {
-   const now = access.get(was.operator_id) ?? (active.has(was.operator_id) ? was : { role: 'viewer', site_ids: '[]' });
-   if (!narrower(now, was)) continue;
-   ended.vane_grants = (ended.vane_grants ?? 0) + 1;
-   statements.push(`UPDATE vane_grants SET role=${text(now.role)},site_ids=${literal(now.site_ids)} WHERE operator_id=${text(was.operator_id)}`);
   }
   // Follow-up reminders that were switched off since.
   const off = new Set(older.rows.vane_follow_policy.filter(row => row.ended).map(row => row.site_id)), known = new Set(older.rows.vane_sites.map(row => row.id));

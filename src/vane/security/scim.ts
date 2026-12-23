@@ -39,13 +39,18 @@ async function bySubject(env:Env,issuer:string,subject:string) {
 async function deactivate(env:Env,authority:Authority,person:Person) {
  const now=Date.now(),transition=uid(),guard="EXISTS(SELECT 1 FROM vane_scim_users s JOIN oa_operators o ON o.id=s.operator_id WHERE o.id=? AND o.role!='owner' AND s.transition_id=?)"
  await env.DB.batch([...credentialGuard(env,authority),
-  statement(env,`UPDATE vane_scim_users SET deactivated_at=?,transition_id=? WHERE operator_id=? AND issuer=? AND EXISTS(SELECT 1 FROM oa_operators WHERE id=? AND role!='owner' AND (status!='inactive' OR vane_scim_users.deactivated_at IS NULL))`,now,transition,person.id,authority.issuer,person.id),
+  statement(env,`UPDATE vane_scim_users SET deactivated_at=?,transition_id=? WHERE operator_id=? AND issuer=? AND EXISTS(SELECT 1 FROM oa_operators WHERE id=? AND role!='owner' AND (status!='inactive' OR vane_scim_users.deactivated_at IS NULL
+   OR EXISTS(SELECT 1 FROM vane_grants g WHERE g.operator_id=oa_operators.id AND g.site_ids IS NOT '[]')))`,now,transition,person.id,authority.issuer,person.id),
   statement(env,`UPDATE oa_operators SET status='inactive' WHERE id=? AND role!='owner' AND status!='inactive' AND ${guard}`,person.id,person.id,transition),
   statement(env,`UPDATE oa_sessions SET revoked_at=? WHERE operator_id=? AND revoked_at IS NULL AND ${guard}`,now,person.id,person.id,transition),
   statement(env,`UPDATE oa_tokens SET revoked_at=? WHERE (operator_id=? OR issuer_id=?) AND revoked_at IS NULL AND ${guard}`,now,person.id,person.id,person.id,transition),
   statement(env,`UPDATE oa_credentials SET revoked_at=? WHERE operator_id=? AND revoked_at IS NULL AND ${guard}`,now,person.id,person.id,transition),
   statement(env,`UPDATE oa_step_up_challenges SET expires_at=0 WHERE operator_id=? AND expires_at!=0 AND ${guard}`,person.id,person.id,transition),
   statement(env,`UPDATE vane_api_keys SET revoked_at=? WHERE created_by=? AND revoked_at IS NULL AND ${guard}`,now,person.id,person.id,transition),
+  // As when the owner removes somebody (remove in src/vane/team.ts): the sites go with the access. A restore, which keeps
+  // people waiting with their sites, then does not offer them for a new invitation.
+  statement(env,`UPDATE vane_grants SET role='viewer',site_ids='[]',granted_by='scim',granted_at=? WHERE operator_id=? AND ${guard}`,now,person.id,person.id,transition),
+  statement(env,`DELETE FROM vane_agency_members WHERE operator_id=? AND ${guard}`,person.id,person.id,transition),
   statement(env,`DELETE FROM vane_push_subscriptions WHERE operator_id=? AND ${guard}`,person.id,person.id,transition),
   statement(env,`INSERT INTO vane_audit(id,at,actor,action,subject,detail) SELECT ?,?,'scim','team.scim.deactivate',?,'access ended' WHERE ${guard}`,uid(),now,person.id,person.id,transition),
   statement(env,'DELETE FROM vane_guard'),

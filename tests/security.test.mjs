@@ -135,6 +135,7 @@ test('SCIM deactivation ends native and federated sessions, API keys and push to
   for(const cookie of [native,federated])for(const path of ['/auth/session','/api/vane/sites'])assert.equal((await a.request(path,{headers:{cookie}})).status,401)
   assert.equal((await stats()).status,401);assert.equal((await events()).status,401);assert.equal((await a.post('/auth/confirm',{token:pending})).status,400)
   let dump=await a.dump();assert.equal(dump.vane_push_subscriptions.some(s=>s.operator_id===person.id),false)
+  const kept=dump.vane_grants.find(g=>g.operator_id===person.id);assert.deepEqual([kept.role,kept.site_ids],['viewer','[]'],'the sites end with the access')
   const before={person:dump.oa_operators.find(p=>p.id===person.id),scim:dump.vane_scim_users,audit:dump.vane_audit,keys:dump.vane_api_keys}
   assert.equal((await send('Users/'+person.id,'DELETE')).status,204)
   assert.equal((await send('Users/'+person.id,'PATCH',{schemas:[patch],Operations:[{op:'replace',path:'active',value:false}]})).status,200)

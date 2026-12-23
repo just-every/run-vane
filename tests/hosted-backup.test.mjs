@@ -98,6 +98,17 @@ test('a hosted installation is backed up without its GitHub release key, and an 
     assert.equal((await owner({ operation: 'team.invite', email, role: 'analyst', scope: 'chosen', ['site_' + id]: 'on', ['site_' + second]: 'on' })).status, 303)
     await app.accept(email)
   }
+  for (const [email, role] of [['directory@example.test', 'viewer'], ['lead@example.test', 'admin']]) {
+    assert.equal((await owner({ operation: 'team.invite', email, role, scope: 'chosen', ['site_' + id]: 'on' })).status, 303)
+    await app.accept(email)
+  }
+  assert.equal((await owner({ operation: 'agency.client.create', name: 'Elm' })).status, 303)
+  const client = (await app.dump()).vane_agency_clients[0].id
+  for (const siteId of [id, second]) assert.equal((await owner({ operation: 'agency.site.assign', siteId, clientId: client })).status, 303)
+  for (const email of ['client@example.test', 'former-client@example.test']) {
+    assert.equal((await owner({ operation: 'agency.invite', email, clientId: client })).status, 303)
+    await app.accept(email)
+  }
   const older = join(folder, 'older.rer'), later = join(folder, 'later.rer')
   assert.match(await backup(api, older), /Hosted backup complete: \d+ rows[\s\S]*Not in it: the GitHub release key of 1 site\./)
 
@@ -114,6 +125,11 @@ test('a hosted installation is backed up without its GitHub release key, and an 
   assert.equal((await owner({ operation: 'apikey.revoke', id: dump.vane_api_keys[0].id })).status, 303)
   assert.equal((await owner({ operation: 'team.remove', operatorId: person('removed@example.test') })).status, 303)
   assert.equal((await owner({ operation: 'team.grant', operatorId: person('narrowed@example.test'), role: 'viewer', scope: 'chosen', ['site_' + id]: 'on' })).status, 303)
+  assert.equal((await owner({ operation: 'team.remove', operatorId: person('former-client@example.test') })).status, 303)
+  assert.equal((await owner({ operation: 'team.grant', operatorId: person('lead@example.test'), role: 'analyst', scope: 'chosen', ['site_' + id]: 'on' })).status, 303)
+  assert.equal((await owner({ operation: 'agency.site.assign', siteId: second, clientId: '' })).status, 303)
+  // Until 0.1.54 a company directory ended somebody's access and left their sites in place.
+  await app.inspectDb.prepare("UPDATE oa_operators SET status='inactive' WHERE email='directory@example.test'").run()
   assert.equal((await owner({ operation: 'alert.delete', id: dump.vane_alerts.find(row => row.site_id === id).id })).status, 303)
   assert.equal((await owner({ operation: 'annotation-hook.revoke', siteId: id })).status, 303)
   assert.equal((await owner({ operation: 'follow.policy', siteId: second, remind: '2', escalate: '4', start: '9', end: '17', ended: 'on' })).status, 303)
@@ -128,13 +144,29 @@ test('a hosted installation is backed up without its GitHub release key, and an 
   const restored = await restore(t, older, later)
   assert.deepEqual((await restored.all('SELECT email FROM vane_report_subscriptions')).map(row => row.email), ['stays@client.example'])
   assert.ok((await restored.all('SELECT revoked_at FROM vane_api_keys'))[0].revoked_at)
-  const grants = Object.fromEntries((await restored.all('SELECT operator_id,role,site_ids FROM vane_grants')).map(row => [row.operator_id, [row.role, row.site_ids]]))
-  assert.deepEqual(grants, { [person('removed@example.test')]: ['viewer', '[]'], [person('member@example.test')]: ['analyst', JSON.stringify([id, second])], [person('narrowed@example.test')]: ['viewer', JSON.stringify([id])] }, 'the removed person opens nothing, the narrowed one only what was left; the member keeps their sites')
+  const held = async copy => Object.fromEntries((await copy.all('SELECT o.email,o.role AS account,o.status,g.role,g.site_ids,m.client_id FROM oa_operators o JOIN vane_grants g ON g.operator_id=o.id LEFT JOIN vane_agency_members m ON m.operator_id=o.id')).map(row => {
+    assert.equal(row.status, 'inactive', 'everybody but the owner waits for a new invitation')
+    return [row.email.split('@')[0], [row.account, row.role, JSON.parse(row.site_ids).map(site => site === id ? 'first' : 'second').sort().join(), row.client_id === client]]
+  }))
+  const expected = {
+    removed: ['member', 'viewer', '', false], directory: ['member', 'viewer', '', false], 'former-client': ['member', 'viewer', '', false],
+    member: ['member', 'analyst', 'first,second', false], narrowed: ['member', 'viewer', 'first', false], lead: ['member', 'analyst', 'first', false], client: ['member', 'viewer', 'first', true],
+  }
+  assert.deepEqual(await held(restored), expected, 'whoever was removed, also by the directory, opens nothing; the others open what they were left with')
+  assert.deepEqual(await restored.all('SELECT site_id FROM vane_agency_sites'), [{ site_id: id }])
+  // The newest backup alone says who had left before it was made, and a copy of a restored installation still knows who waits.
+  const alone = await restore(t, later)
+  assert.deepEqual(await held(alone), expected)
+  assert.deepEqual(alone.ended, { vane_grants: 1 }, 'only the sites that the directory left in place')
+  const again = join(folder, 'again.rer')
+  await backup(await cloudflare(t, restored.db), again)
+  assert.deepEqual(await held(await restore(t, again)), expected)
+  assert.deepEqual((await restoredStatements(later, again)).ended.vane_grants, 1, 'nobody who waits for an invitation loses their sites')
   assert.deepEqual((await restored.all('SELECT site_id FROM vane_alerts')).map(row => row.site_id), [second])
   assert.deepEqual(await restored.all('SELECT * FROM vane_annotation_hooks'), [], 'the revoked annotation secret opens nothing')
   assert.deepEqual(await restored.all('SELECT site_id,ended FROM vane_follow_policy'), [{ site_id: second, ended: 1 }])
   assert.deepEqual(restored.changed, ['Oak Bakery'], 'settings go back to the backup, and the owner is told of which site')
-  assert.deepEqual(restored.ended, { vane_report_subscriptions: 2, vane_alerts: 1, vane_annotation_hooks: 1, vane_grants: 2, vane_follow_policy: 1, vane_api_keys: 1 })
+  assert.deepEqual(restored.ended, { vane_report_subscriptions: 2, vane_alerts: 1, vane_annotation_hooks: 1, vane_agency_sites: 1, vane_grants: 6, vane_agency_members: 1, oa_operators: 1, vane_follow_policy: 1, vane_api_keys: 1 })
   await refuseEarlierJournal(older, later)
   await assert.rejects(refuseEarlierJournal(later, older), error => error.exitCode === 4 && /made before the one given with --input/.test(error.message))
   for (const { name } of await restored.all("SELECT name FROM sqlite_master WHERE type='table' AND (name GLOB 'vane_*' OR name GLOB 'rer_portability_*')")) assert.ok(!JSON.stringify(await restored.all(`SELECT * FROM "${name}"`)).includes('erased@client.example'), name)
