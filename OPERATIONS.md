@@ -147,7 +147,8 @@ Restore into a new folder and keep the old one until the owner has checked the n
    It also names a site where an import of older figures was undone since, because those
    figures are back: undo the import again under **Data history**. And it names the sites
    that were added since: after step 4, **Data history** on the company's page transfers in
-   the archive you downloaded in step 1. Other things added since, such as a report
+   the archive you downloaded in step 1. Without that archive add the site anew: it gets a
+   new number, so its website needs the new script. Other things added since, such as a report
    subscription, are not named; `compare-archives.mjs exports/later.rer exports/restored.rer`
    counts them for each table, and the owner or the old audit history knows what they were.
 
@@ -156,10 +157,16 @@ Restore into a new folder and keep the old one until the owner has checked the n
    to the last command: it then tells what was kept ended apart from what is missing.
 
    Leave out `--journal …` only when no later export exists. Then ask the owner who
-   was deleted, unsubscribed or lost access since the backup, and which agent was
-   withdrawn, and end those again by hand before step 4. An import that refuses the
-   journal with a later deletion means that a site's history was erased since: use a
-   backup made after that.
+   was deleted, unsubscribed or lost access since the backup, which agent was withdrawn
+   and which keys were revoked. That can only be ended again in Vane while it runs, so
+   have the list ready before step 4 and do it as the first thing afterwards, before the
+   next report is due. The start itself sends no report that was due before the restore.
+   Reports and people are under a site's **Settings → Email reports**, keys under
+   **Settings**, members under **Team**; stop an agent with **Pause agents** at `/agents`
+   and revoke the key it used. The old address then stays in unused space of this
+   database file: see [Delete a person](#delete-a-person), 5.
+   An import that refuses the journal with a later deletion means that a site's history
+   was erased since: use a backup made after that.
    The import's last lines may say that the "readability of any restored factors is
    unverified". The comparison above answers that: it tries the `SESSION_SECRET` on
    everything that is stored sealed.
