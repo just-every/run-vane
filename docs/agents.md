@@ -189,7 +189,14 @@ To check back later, call again with a fresh bearer and the same
 `idempotency_key`. That returns the same request while it waits and its one
 receipt after it ran. It never starts a second request.
 
-On a pending reply, show the approval link and wait. Keep the original
+On a pending reply, show the approval link. When the reply carries
+`business_request` (also in `_meta`), pass its `arguments` unchanged to the
+Business tool it names, `native_approval.reference`, once. The request then
+shows on the owner's Today in their Business until they answer it here, it is
+withdrawn or its time is up. It holds ids, digests and policy classes, not
+your arguments. The field is absent when somebody other than the owner has to
+answer. If the Business does not know the tool, send the owner the link: the
+request waits in Vane either way. Then wait. Keep the original
 arguments private. Use a new RPC ID for an authorized status check.
 
 - For a read, send the returned `requestState` alongside `arguments`.
