@@ -32,6 +32,13 @@ and Teams addresses, the scheduled export's bucket keys, Bing, Google and GitHub
 connections, and authenticator sign-in. Without it the figures are all there, but
 each of those connections must be entered again. No one can recover it.
 
+The unsubscribe link in report emails is made from it too. With a new secret, the links
+in emails already sent work until that reader's next report goes out. After that they
+say that the link has ended and point to the newest email, and nobody is unsubscribed
+by them. A reader who has only an old email asks the owner, who ends the subscription
+in the site's settings. With the old secret back, the old links work again after the
+reader's next report.
+
 A local installation cannot send email. Its reports are prepared, and marked as
 having reached nobody. An invited member signs in on this computer through
 `rer dev --as THEIR_EMAIL`. Webhooks, Slack, Teams and the scheduled export do work.
@@ -123,7 +130,9 @@ Restore into a new folder and keep the old one until the owner has checked the n
    At its end the import says when the backup was made and what `--journal` kept ended:
    deleted people, unsubscribes, mail stops, revoked keys and secrets, deleted alerts,
    connections and share links, access that was taken away, and reminders that were
-   switched off. Check that date: a folder's name can be wrong. An import with the two
+   switched off. Access counts as taken away whether you removed the person, your
+   company directory ended it, a client user or a client's site was removed, or an admin
+   was made a member. Check that date: a folder's name can be wrong. An import with the two
    archives swapped is refused.
 
    Settings of a site go back to what they were at the backup. The import names each site
@@ -153,7 +162,9 @@ Restore into a new folder and keep the old one until the owner has checked the n
    - **Team:** every member but the owner waits. Press **Invite again** for those who
      should still have access. Their own report subscriptions wait for that, and so do
      the API keys they made: a program that uses such a key is refused until then.
-     Somebody who was removed is not listed.
+     Somebody who was removed, or whose access your directory ended, is not listed. When
+     the page says that an email could not be sent, mend the mail settings and invite
+     the person again.
    - **GitHub releases:** a hosted backup does not hold the key that GitHub signs its
      release messages with. Where a site used one, create it again and put it in GitHub.
    - **Checkout:** turn each site's checkout webhook on again and give the shop the
@@ -308,7 +319,10 @@ Backups made before still hold the site, and an import refuses them together wit
 ## Hosted on Cloudflare
 
 Use the folder that Vane was deployed from. Give `CLOUDFLARE_ACCOUNT_ID` and
-`CLOUDFLARE_API_TOKEN` in the private environment, never on a command line.
+`CLOUDFLARE_API_TOKEN` in the private environment, never on a command line. A backup
+needs a token with the permission **D1: Edit** for that account. A token or connection
+that may only read D1, or only deploy Workers, is refused, and no backup is made: ask
+the owner to add the permission, and do not take the refusal for a finished backup.
 
 - **Back up:** `rer export --target remote --output exports/DATE.rer`.
   Vane answers nothing while Cloudflare makes the copy, usually a few seconds. Copy

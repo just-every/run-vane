@@ -57,7 +57,8 @@ export async function installation({initialRoot='.',setup=true,vars:extra={},ori
  Object.assign(application,{outboundService:mailEdge,bindings:vars,d1Databases:{DB:'test-vane'}})
  // Reload only the built application. Keep D1, bindings, network boundary and native sessions.
  const edge={isolated:false}
- const restart=async({installationId}={})=>{
+ const restart=async({installationId,sessionSecret}={})=>{
+  if(sessionSecret)vars.SESSION_SECRET=sessionSecret
   if(installationId)vars.RER_OWNER_CLAIM_INSTALLATION_ID=installationId
   await worker.restart()
   db=await mf.getD1Database('DB','app')

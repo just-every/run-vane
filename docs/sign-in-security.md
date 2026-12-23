@@ -67,8 +67,12 @@ credential’s issuer, and unfiltered directory enumeration is refused. `PATCH
 /Users/<id>` with `replace active: false` (including the pathless object form),
 or `DELETE /Users/<id>`, deactivates a provisioned non-owner and ends their
 sessions, outstanding sign-in links, custodial API keys and push tokens by the
-next request. Repeated deactivation does not produce another mutation or audit
-event. A deactivated or owner-removed identity stays deactivated even if an old
+next request. Their sites go too, so an owner who lets them in again chooses the
+sites anew, and a restored backup does not offer them for a new invitation.
+The text `"False"` that some directories send counts as `false`; any other value is
+refused. Repeated deactivation does not produce another mutation or audit
+event. Someone whom the owner let in again is active for the directory too, which
+can end their access again. A deactivated or owner-removed identity stays deactivated even if an old
 create arrives later. SCIM never reactivates a person, raises a role, grants a
 site, touches an owner or sends an invitation email.
 
