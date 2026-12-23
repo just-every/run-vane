@@ -507,8 +507,9 @@ test('A campaign page outside the sitemap that loses its tag is found and named'
   if(path==='/sitemap.xml')return new Response(`<urlset><url><loc>${origin}/</loc></url><url><loc>${origin}/members</loc></url></urlset>`)
   if(path==='/account'||path==='/members')return new Response('Sign in',{status:403})
   if(path==='/ended')return new Response('Gone',{status:404})
-  return lost.has(path)?new Response('<h1>Offer</h1>'):inner(req)
+  return lost.has(path)?new Response(head+'<h1>Offer</h1>'):inner(req)
  }
+ let head=''
  let at=start+10000
  for(const [path,loads] of [['/offer',6],['/account',5],['/ended',5],['/draft',4],['/members',9],['/invite/x7Kp9Q',8],['/join/ref-x7Kp9Q',7],['/join/kqzwpf12',6]])for(let n=0;n<loads;n++){
   await a.clock(at+=1000)
@@ -533,6 +534,11 @@ test('A campaign page outside the sitemap that loses its tag is found and named'
  assert.equal(problem.page,'/offer')
  assert.match(problem.detail,/last counted this page on 2026-03-02/)
  assert.deepEqual(broken.draft.changes.filter(c=>c.after.includes('/vane.js')).map(c=>c.page),['/offer'])
+ assert.doesNotMatch(broken.handover.request,/restore it there/)
+ // A tag manager is still on the page and nothing has arrived for a day. A second tag would double the count once the first is back.
+ head='<script src="/tags.js"></script>'
+ await a.clock(start+3*day)
+ assert.match((await read()).handover.request,/Vane counted these pages until 2026-03-02\. If a tag manager added the tag, restore it there/)
 })
 
 test('A page known only by its redacted label is repaired from the sitemap address, which is requested once',async t=>{
