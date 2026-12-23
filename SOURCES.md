@@ -54,7 +54,9 @@ with the other door tables. The Vane history archive leaves all of them out.
 `src/vane/agent-door/index.ts` routes on Base's `isAgentDoorPath` and the three
 Business settings paths. See `tests/agent-receipts.test.mjs` and, for the
 update, undo and return with waiting requests, `tests/door-return.journey.mjs`
-with `VANE_52_ROOT` set to a clean built 0.1.52 tree.
+with `VANE_52_ROOT` set to a clean built 0.1.52 tree. The same way from and
+back to 0.1.55, with a filled store, is `tests/update-55.journey.mjs` with
+`VANE_55_ROOT` set to a clean built 0.1.55 tree.
 
 `scripts/delivery/base/native-export.mjs` is no longer Base's bytes, so
 `base-copies.json` no longer lists it. Its path check could take exponential

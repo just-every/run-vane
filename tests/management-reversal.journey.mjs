@@ -8,7 +8,7 @@ import { ownerRead, receipt, withheld } from './agent-door/decisions.mjs'
 import { autonomousPolicy } from '../src/modules/agent-door/conformance/crypto.mjs'
 
 const { unstable_splitSqlQuery: split } = createRequire(import.meta.url)('wrangler')
-const directory = 'migrations/core', delta = '0136_vane_management.sql'
+const directory = 'migrations/core', added = ['0136_vane_management.sql', '0137_agent_standing_approvals.sql']
 const files = async root => (await readdir(join(root, directory))).filter(file => file.endsWith('.sql')).sort()
 
 test('0.1.40 → .41 → retained .40 → .41 keeps settings, restrictions, reviews, counts and original receipts', async t => {
@@ -16,7 +16,7 @@ test('0.1.40 → .41 → retained .40 → .41 keeps settings, restrictions, revi
   assert.ok(parent, 'Supply the unchanged .40 build, package.json and migrations in VANE_40_ROOT')
   assert.equal(JSON.parse(await readFile(join(parent, 'package.json'))).version, '0.1.40')
   const oldFiles = await files(parent)
-  assert.deepEqual(await files('.'), [...oldFiles, delta])
+  assert.deepEqual(await files('.'), [...oldFiles, ...added])
   for (const name of oldFiles) assert.deepEqual(await readFile(join(parent, directory, name)), await readFile(join(directory, name)))
   const { app, company, client, old, sponsor, rights, site_id, optIn, revoke, goal, funnel, counts, visit, history } =
     await fixture(t, { initialRoot: parent })
@@ -41,8 +41,10 @@ test('0.1.40 → .41 → retained .40 → .41 keeps settings, restrictions, revi
     assert.deepEqual(await names(old), original)
   }
   await pause()
-  const migration = split(await readFile(join(directory, delta), 'utf8'))
-  await app.inspectDb.batch(migration.map(sql => app.inspectDb.prepare(sql)))
+  for (const name of added) {
+    const migration = split(await readFile(join(directory, name), 'utf8'))
+    await app.inspectDb.batch(migration.map(sql => app.inspectDb.prepare(sql)))
+  }
   await load('dist', autonomousPolicy())
   assert.ok((await names(client)).includes(inspect))
   assert.equal((await rights()).delegation_revision, null)

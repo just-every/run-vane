@@ -3,11 +3,15 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFile, readdir } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { refuseRoundedDelivery } from './agent-door/policy-input.mjs'
 import { installation } from './harness.mjs'
 import { businessRing, companyAgent } from './agent-door/business.mjs'
 import { approvalId, decide, decision, ownerRead, policy, receipt, withheld } from './agent-door/decisions.mjs'
+
+const { unstable_splitSqlQuery: split } = createRequire(import.meta.url)('wrangler')
+const delta = '0137_agent_standing_approvals.sql'
 
 test('Populated .44 Stats candidate retains read withdrawal, Pause, Stop and a completed mutation through isolated undo and matched return', async t => {
   await retained(t, process.env.VANE_STATS_ROOT, '8ae3ebff1156f656e145c5cca60bdee754186ceb')
@@ -22,9 +26,10 @@ async function retained(t, parent, revision) {
   assert.equal(git('status', '--porcelain'), '')
   const migrations = 'migrations/core'
   const files = (await readdir(migrations)).sort()
-  assert.equal(files.at(-1), '0136_vane_management.sql')
-  assert.deepEqual((await readdir(join(parent, migrations))).sort(), files)
-  for (const name of files) assert.ok((await readFile(join(migrations, name))).equals(await readFile(join(parent, migrations, name))), name)
+  const oldFiles = (await readdir(join(parent, migrations))).sort()
+  assert.equal(oldFiles.at(-1), '0136_vane_management.sql')
+  assert.deepEqual(files, [...oldFiles, delta])
+  for (const name of oldFiles) assert.ok((await readFile(join(migrations, name))).equals(await readFile(join(parent, migrations, name))), name)
   const ring = await businessRing(), app = await installation({ initialRoot: parent, vars: ring.vars })
   t.after(() => app.close())
   await app.clock(Date.parse('2026-03-02T12:00Z'))
@@ -62,6 +67,8 @@ async function retained(t, parent, revision) {
     return digest.digest('hex')
   }
   const before = await stored()
+  await app.inspectDb.batch(split(await readFile(join(migrations, delta), 'utf8')).map(sql => app.inspectDb.prepare(sql)))
+  assert.equal(await stored(), before)
   await app.switchBuild('dist')
   assert.equal(await stored(), before)
   const reread = () => call(current, sites, read.requestState)

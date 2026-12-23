@@ -2,9 +2,13 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { readFile, readdir } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { fixture, goalSave, key, live, scope, stats } from './agent-door/management.mjs'
 import { ownerRead, receipt, withheld } from './agent-door/decisions.mjs'
+
+const { unstable_splitSqlQuery: split } = createRequire(import.meta.url)('wrangler')
+const delta = '0137_agent_standing_approvals.sql'
 
 test('Isolated .44 keeps more than twenty active rules, retired results and original decisions through return', async t => {
   const parent = process.env.VANE_STATS_ROOT
@@ -14,11 +18,14 @@ test('Isolated .44 keeps more than twenty active rules, retired results and orig
   assert.equal(git('status', '--porcelain'), '')
   const directory = 'migrations/core'
   const files = (await readdir(directory)).sort()
-  assert.equal(files.at(-1), '0136_vane_management.sql')
-  assert.deepEqual((await readdir(join(parent, directory))).sort(), files)
-  for (const file of files) assert.deepEqual(await readFile(join(parent, directory, file)), await readFile(join(directory, file)))
+  const oldFiles = (await readdir(join(parent, directory))).sort()
+  assert.equal(oldFiles.at(-1), '0136_vane_management.sql')
+  assert.deepEqual(files, [...oldFiles, delta])
+  for (const file of oldFiles) assert.deepEqual(await readFile(join(parent, directory, file)), await readFile(join(directory, file)))
   const { app, client, sponsor, company, site_id, origin, rights, optIn, revoke, goal, visit, history, range } =
     await fixture(t, { initialRoot: parent })
+  // The newer build needs this table. The older one never reads it.
+  await app.inspectDb.batch(split(await readFile(join(directory, delta), 'utf8')).map(sql => app.inspectDb.prepare(sql)))
   const current = async () => (await ownerRead(app, '/api/vane/sites')).find(s => s.id === site_id)
   const input = { siteId: site_id, origin, name: 'Fern Studio', consent: 'not-required',
     goals: Object.fromEntries(Array.from({ length: 20 }, (_, i) => ['page-' + i, '/private-done'])) }
