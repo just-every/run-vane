@@ -121,3 +121,30 @@ test('IMPORT-007 owner compares 14 live overlap days with paginated Plausible qu
  await tab.goto(`${a.origin}/app/sites/${siteId}?section=history`);assert.equal(await tab.locator('[data-parallel-report]').count(),0,'report and evidence are request-local')
  assert.deepEqual(await domainTables(a),before,'browser report forms save no domain data')
 })
+
+// A tag says google where a referrer is Google, and people write Newsletter and newsletter. Each is one source.
+test('IMPORT-007 sources that differ only by letter case are one row of the comparison, with every spelling and the evidence for each',async t=>{
+ const a=await installation();t.after(()=>a.close())
+ const origin='https://synthetic-vane-10.example',siteId=await a.addSite({name:'synthetic-vane-10',origin,paths:[],goals:{},timeZone,retainForever:true})
+ const agents=[120,121,122].map(n=>`Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${n}.0.0.0 Safari/537.36`)
+ const came=async(agent,extra)=>assert.equal((await a.post('/api/vane/collect',a.event(siteId,extra),'',{origin,'user-agent':agent})).status,202)
+ await a.clock(Date.parse(from+'T09:00:00Z'))
+ await came(agents[0],{utm:{source:'google'}});await came(agents[1],{source:'www.google.com'});await came(agents[2],{utm:{source:'newsletter'}})
+ // The first visitor comes back hours later, now by a plain search.
+ await a.clock(Date.parse(from+'T15:00:00Z'));await came(agents[0],{source:'www.google.com'})
+ await a.clock(Date.parse(to+'T12:00:00Z'))
+ const document=structuredClone(exported);document.queries[1].results=[['Google',2],['Newsletter',3],['newsletter',1]].map(([label,n])=>({dimensions:[from,label],metrics:[n]}));document.queries[1].meta.total_rows=3
+ document.queries[2].results=['Signup','signup'].map(label=>({dimensions:[from,label],metrics:[1]}));document.queries[2].meta.total_rows=2
+ const read=list=>a.post('/api/vane/parallel-run',{siteId,sourceSite,from,to,timeZone,document,evidence:list},a.owner),[first]=(await json(await read([]))).days
+ assert.deepEqual(first.sources.map(r=>[r.label,r.spellings,r.vane,r.plausible,r.material]),[['Newsletter',['Newsletter','newsletter'],1,4,true],['Google',['Google','google'],2,2,false]],'a visitor of both spellings is one')
+ assert.deepEqual(first.goals.map(r=>[r.label,r.spellings]).sort(),[['Signup',undefined],['signup',undefined]],'goals keep their exact names')
+ // Evidence for either spelling is still taken, also where the difference is gone now. A name nobody sent is still refused.
+ const about=label=>({...evidence[3],label}),[{sources}]=(await json(await read([about('newsletter'),about('Newsletter'),about('google')]))).days
+ assert.deepEqual([sources[0].status,sources[0].evidence.label,sources[0].otherEvidence.map(e=>e.label),sources[1].evidence],['owner evidence','Newsletter',['newsletter'],undefined])
+ assert.equal((await read([about('NEWSLETTER')])).status,400)
+ // The page shows both spellings, and every other report keeps the names as they were sent.
+ const page=await(await a.form({operation:'import.parallel',siteId,sourceSite,from,to,timeZone,document:JSON.stringify(document),evidence:'[]'},a.owner)).text()
+ assert.match(page,/Google <span class="vane-help">with google<\/span>/)
+ const summary=await json(await a.request(`/api/vane/summary?siteId=${siteId}&from=${from}&to=${to}&imported=off`,{headers:{cookie:a.owner}}))
+ for(const name of ['Google','google'])assert.ok(JSON.stringify(summary).includes(`"${name}"`),name)
+})

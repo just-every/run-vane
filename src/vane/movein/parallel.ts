@@ -13,7 +13,8 @@ export interface ParallelEvidence { day:string; metric:Metric; label?:string; ca
 export interface ParallelDifference {
  day:string; metric:Metric; label?:string; vane:number|null; plausible:number|null
  percent:number|null; material:boolean; status:'within threshold'|'owner evidence'|'unmeasured'
- evidence?:ParallelEvidence
+ /** Every spelling of a source whose names differ only by letter case, and the owner's evidence for the others. */
+ spellings?:string[]; evidence?:ParallelEvidence; otherEvidence?:ParallelEvidence[]
 }
 export interface ParallelReport {
  siteId:string; sourceSite:string; from:string; to:string; timeZone:string; importedOff:true
@@ -147,29 +148,40 @@ export async function parallelRun(env:Env,actor:Actor,input:unknown):Promise<Par
  for(const group of source){const seen=new Set<string>();for(const row of group){const id=JSON.stringify([row.day,row.label]);insist(!seen.has(id),'parallel_query','A source query repeats a day and dimension.');seen.add(id)}}
  const scope=JSON.stringify([siteId])
  const [nativeSources,nativeGoals]=await Promise.all([
-  rows<{day:string,label:string,n:number}>(env,`${timedFrom('vane_events')} SELECT day,${sourceNameSql(value.config.sourceRules)} AS label,COUNT(DISTINCT visitor) AS n FROM q WHERE starts=1 GROUP BY day,label ORDER BY day,n DESC,label`,scope,from,to,null),
+  // A tag says google where a referrer is named Google. A visitor who came by both is still one.
+  rows<{day:string,labels:string,n:number}>(env,`${timedFrom('vane_events')} SELECT day,json_group_array(DISTINCT label) AS labels,COUNT(DISTINCT visitor) AS n FROM (SELECT day,visitor,${sourceNameSql(value.config.sourceRules)} AS label FROM q WHERE starts=1) GROUP BY day,lower(label) ORDER BY day,n DESC,lower(label)`,scope,from,to,null),
   // Like reports.ts goalBreakdown and series.ts conversions: collect/engage/customEventResponse
   // materialize every matched page, scroll, custom-event and revenue goal here. Raw custom
   // events are a separate report; counting them again would double-count matches and admit non-goals.
   rows<{day:string,label:string,n:number}>(env,"SELECT day,kind AS label,COUNT(*) AS n FROM vane_events WHERE site_id=? AND day>=? AND day<? AND kind!='pageview' GROUP BY day,kind ORDER BY day,kind",siteId,from,to),
  ])
  const used=new Set<string>()
- function compare(d:string,metric:Metric,vane:number|null,plausible:number|null,label?:string):ParallelDifference {
+ function compare(d:string,metric:Metric,vane:number|null,plausible:number|null,label?:string,spellings:(string|undefined)[]=[label]):ParallelDifference {
   const percent=vane===null||plausible===null?null:plausible===0?(vane===0?0:null):Math.round((vane-plausible)/plausible*10000)/100
   const material=vane!==null&&plausible!==null&&(plausible===0?vane!==0:Math.abs(vane-plausible)/plausible>0.05)
-  const id=key(d,metric,label),entry=evidence.get(id)
-  insist(!entry||material,'parallel_evidence','Evidence must identify an actual difference over 5%.')
-  if(entry)used.add(id)
-  return {day:d,metric,...(label===undefined?{}:{label}),vane,plausible,percent,material,status:vane===null||plausible===null?'unmeasured':!material?'within threshold':entry?'owner evidence':'unmeasured',...(entry?{evidence:entry}:{})}
+  const ids=spellings.map(name=>key(d,metric,name)).filter(id=>evidence.has(id)),several=spellings.length>1
+  // Evidence written for one spelling can meet a difference that is gone once the spellings are one source.
+  insist(!ids.length||material||several,'parallel_evidence','Evidence must identify an actual difference over 5%.')
+  for(const id of ids)used.add(id)
+  const [entry,...others]=material?ids.map(id=>evidence.get(id)!):[]
+  return {day:d,metric,...(label===undefined?{}:{label}),...(several?{spellings:spellings as string[]}:{}),...(others.length?{otherEvidence:others}:{}),vane,plausible,percent,material,status:vane===null||plausible===null?'unmeasured':!material?'within threshold':entry?'owner evidence':'unmeasured',...(entry?{evidence:entry}:{})}
  }
  // With no goal in Vane and no conversion at the source there is nothing to compare, and nothing to attribute.
  const goalTotal=(d:string,vane:number|null,plausible:number)=>vane===null&&native.notMeasured.conversions&&!plausible?[]:[compare(d,'goalConversions',vane,plausible)]
  const days=native.series.map(bucket=>{
   const d=bucket.key,summary=source[0]!.find(r=>r.day===d),goals=source[2]!.filter(r=>r.day===d),sources=source[1]!.filter(r=>r.day===d)
-  const pairs=(metric:'sourceVisitors'|'goalConversions',a:{label:string,n:number}[],b:Aggregate[])=>[...new Set([...a.map(r=>r.label),...b.map(r=>r.label!)])].map(label=>compare(d,metric,Number(a.find(r=>r.label===label)?.n??0),b.find(r=>r.label===label)?.metrics[0]??0,label)).sort((a,b)=>(b.plausible??0)-(a.plausible??0)||(b.vane??0)-(a.vane??0)||a.label!.localeCompare(b.label!))
-  return {day:d,metrics:[compare(d,'visitors',bucket.visitors,summary?.metrics[0]??0),compare(d,'visits',bucket.visits,summary?.metrics[1]??0),compare(d,'pageviews',bucket.pageviews,summary?.metrics[2]??0),compare(d,'bounceRate',bucket.bounceRate,summary?.metrics[3]??null),...goalTotal(d,bucket.conversions,goals.reduce((sum,r)=>sum+Number(r.metrics[0]),0))],sources:pairs('sourceVisitors',nativeSources.filter(r=>r.day===d),sources),goals:pairs('goalConversions',nativeGoals.filter(r=>r.day===d),goals)}
+  const pairs=(metric:'sourceVisitors'|'goalConversions',a:{labels:string[],n:number}[],b:Aggregate[])=>{
+   // Goals are matched by their exact name, sources whatever their letter case. Plausible's spelling comes first.
+   const groups=new Map<string,{labels:Set<string>,vane:number,plausible:number}>()
+   for(const {labels,vane,plausible} of [...b.map(r=>({labels:[r.label!],vane:0,plausible:r.metrics[0]??0})),...a.map(r=>({labels:r.labels,vane:Number(r.n),plausible:0}))]) {
+    const name=metric==='sourceVisitors'?labels[0]!.toLowerCase():labels[0]!,group=groups.get(name)??{labels:new Set<string>(),vane:0,plausible:0}
+    labels.forEach(label=>group.labels.add(label));group.vane+=vane;group.plausible+=plausible;groups.set(name,group)
+   }
+   return [...groups.values()].map(({labels,vane,plausible})=>compare(d,metric,vane,plausible,[...labels][0],[...labels])).sort((a,b)=>(b.plausible??0)-(a.plausible??0)||(b.vane??0)-(a.vane??0)||a.label!.localeCompare(b.label!))
+  }
+  return {day:d,metrics:[compare(d,'visitors',bucket.visitors,summary?.metrics[0]??0),compare(d,'visits',bucket.visits,summary?.metrics[1]??0),compare(d,'pageviews',bucket.pageviews,summary?.metrics[2]??0),compare(d,'bounceRate',bucket.bounceRate,summary?.metrics[3]??null),...goalTotal(d,bucket.conversions,goals.reduce((sum,r)=>sum+Number(r.metrics[0]),0))],sources:pairs('sourceVisitors',nativeSources.filter(r=>r.day===d).map(r=>({labels:(JSON.parse(r.labels) as string[]).sort(),n:r.n})),sources),goals:pairs('goalConversions',nativeGoals.filter(r=>r.day===d).map(r=>({labels:[r.label],n:r.n})),goals)}
  })
  insist(used.size===evidence.size,'parallel_evidence','An evidence entry does not match a material difference in this report.')
  const unresolved=days.flatMap(d=>[...d.metrics,...d.sources,...d.goals]).filter(r=>r.status==='unmeasured').length
- return {siteId,sourceSite,from,to,timeZone,importedOff:true,source:p.document?'Plausible Stats API export':'Plausible Stats API',complete:unresolved===0,unresolved,days,coverage:'Collection coverage, blockers, consent loss and proxy reach are unmeasured. Owner evidence is attributed, not independently verified. Source aggregates are separate; no credentials, evidence or source responses are saved.',definitions:['Differences are (Vane − Plausible) / Plausible; a nonzero Vane value against source zero is material. Bounce rates use relative percent difference, not percentage points.','Vane visitors are daily distinct visitor hashes. Visits use the site’s dated timeout and end at local midnight. Sources use visit-entry visitors and retain each system’s exact labels.','Goal conversions count Vane goal matches and Plausible events grouped by goal. Different goal definitions can count the same underlying event more than once. A missing source dimension in a complete query counts as zero; a missing bounce rate stays unmeasured.','Only explicit owner evidence can explain a difference over 5%. Without it the cause stays unmeasured; no cause is inferred from the counts.']}
+ return {siteId,sourceSite,from,to,timeZone,importedOff:true,source:p.document?'Plausible Stats API export':'Plausible Stats API',complete:unresolved===0,unresolved,days,coverage:'Collection coverage, blockers, consent loss and proxy reach are unmeasured. Owner evidence is attributed, not independently verified. Source aggregates are separate; no credentials, evidence or source responses are saved.',definitions:['Differences are (Vane − Plausible) / Plausible; a nonzero Vane value against source zero is material. Bounce rates use relative percent difference, not percentage points.','Vane visitors are daily distinct visitor hashes. Visits use the site’s dated timeout and end at local midnight. Sources use visit-entry visitors and retain each system’s own labels. Labels that differ only by letter case are one source, and its row names every spelling. Plausible’s visitors for them are added up, so somebody who came under two spellings can count twice there. Vane counts them once, unless the letter that differs has an accent.','Goal conversions count Vane goal matches and Plausible events grouped by goal. Different goal definitions can count the same underlying event more than once. A missing source dimension in a complete query counts as zero; a missing bounce rate stays unmeasured.','Only explicit owner evidence can explain a difference over 5%. Without it the cause stays unmeasured; no cause is inferred from the counts.']}
 }
