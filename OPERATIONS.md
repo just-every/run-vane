@@ -23,7 +23,7 @@ An installation is four things. A backup needs all four.
 | What | Where | In the `.rer` archive |
 | --- | --- | --- |
 | Records: sites, visits, goals, reports, team, audit history | `.wrangler/state`, or D1 when hosted | yes |
-| Private settings, above all `SESSION_SECRET` | `.dev.vars`; hosted: `.rer/deploy/production.secrets.env` | **no** |
+| Private settings, above all `SESSION_SECRET` | `.dev.vars`; hosted: the file ending in `.secrets.env` in `.rer/deploy/` | **no** |
 | The company's name, colours and first answers | commits on the `company` branch | **no** |
 | Which release it runs | the same Git history | **no** |
 
@@ -252,7 +252,7 @@ Look in this order. Do not start Vane or run `rer setup` before step 1 is answer
    the backup's (`cmp`). `rer dev` and `rer setup` write a new secret when none is there
    and say nothing, and `rer doctor` advises just that; every connection is then locked
    and says so in **Settings**. Stop Vane, put the line back from the backup's
-   `.dev.vars` (hosted: `.rer/deploy/production.secrets.env`) and start: everything opens
+   `.dev.vars` (hosted: the `.secrets.env` file in `.rer/deploy/`) and start: everything opens
    again, and webhook messages that were held go out. Only when the old value is gone,
    enter each connection again.
 2. **Back up what is there** before you change anything else: the export, `.dev.vars` and
@@ -319,16 +319,28 @@ Backups made before still hold the site, and an import refuses them together wit
 ## Hosted on Cloudflare
 
 Use the folder that Vane was deployed from. Give `CLOUDFLARE_ACCOUNT_ID` and
-`CLOUDFLARE_API_TOKEN` in the private environment, never on a command line. A backup
-needs a token with the permission **D1: Edit** for that account. A token or connection
-that may only read D1, or only deploy Workers, is refused, and no backup is made: ask
-the owner to add the permission, and do not take the refusal for a finished backup.
+`CLOUDFLARE_API_TOKEN` in the private environment, never on a command line. For a backup
+the token or connection must be allowed to export the database. The permission **D1: Edit**
+for that account covers it, and a connection that may export needs nothing wider. If
+Cloudflare refuses the right, the export says so and no backup is made: ask the owner for
+it, and do not take the refusal for a finished backup. After any other failure it gives
+Wrangler's own words and what to try next.
+
+The export finds the database in the record of the deployment, a `.json` file in
+`.rer/deploy/`. A deployment made through a Business has a record under another name than
+`production.json`, and that is found too. If the folder holds the records of several
+databases, the export names them and copies nothing: ask the owner which one, and set
+`VANE_REMOTE_DATABASE_ID` to its id. Without a record, set that and `CLOUDFLARE_ACCOUNT_ID`.
+The id is `id` under `owned.d1` in the record, and Cloudflare shows it under **D1** on
+the page of the database.
 
 - **Back up:** `rer export --target remote --output exports/DATE.rer`.
   Vane answers nothing while Cloudflare makes the copy, usually a few seconds. Copy
-  `.rer/deploy/` with it, which holds `SESSION_SECRET` and the record of what was
-  deployed. Prove the copy locally as above. The SQL file that `wrangler d1 export`
-  writes does not load again with `wrangler d1 execute`; use the archive.
+  `.rer/deploy/` with it, which holds the record of what was deployed and, when Vane was
+  deployed from this folder, `SESSION_SECRET` in a file ending in `.secrets.env`. If no
+  such file is there, ask whoever deployed Vane where the secret is kept. Prove the copy
+  locally as above. The SQL file that `wrangler d1 export` writes does not load again
+  with `wrangler d1 execute`; use the archive.
   The archive holds every record: visits, goals, settings, the team's and report
   readers' names and addresses, and the audit history. Connections are in it sealed with
   `SESSION_SECRET`, API keys and share links only as hashes. Not in it: `SESSION_SECRET`,

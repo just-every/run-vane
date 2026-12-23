@@ -11,6 +11,7 @@ import { exportArchive } from '@runeditrun/rer/modules/portability/files';
 import { migrationReplay } from '@runeditrun/rer/modules/portability/migration-history';
 import { appliedMigrations, platformMigrationDeclaration } from '@runeditrun/rer/portability-migrations';
 import { portabilityPlan, ensurePortabilitySchema } from '@runeditrun/rer/internal/modules/container/portability-schema.mjs';
+import { copyFailure, hostedDatabase } from './hosted-record.mjs';
 import { installationPolicy } from './portability-policy.mjs';
 
 // `rer export --target remote` runs this. Cloudflare writes one consistent SQL copy of the hosted database; it is
@@ -49,12 +50,8 @@ function load(copy, sql, split) {
  copy.exec('COMMIT');
 }
 
-const record = await readFile(join(root, '.rer/deploy', `${values.environment}.json`), 'utf8').then(JSON.parse, error => { if (error.code === 'ENOENT') return null; throw error; });
-const databases = Object.entries(record?.owned?.d1 ?? {}).filter(([, entry]) => entry.status === 'created');
-const account = process.env.CLOUDFLARE_ACCOUNT_ID || record?.accountId, id = process.env.VANE_REMOTE_DATABASE_ID || (databases.length === 1 ? databases[0][1].id : undefined);
-if (!/^[a-f0-9]{32}$/.test(account ?? '') || !/^[a-f0-9-]{36}$/.test(id ?? '')) {
- fail(`This checkout has no record of the hosted database (.rer/deploy/${values.environment}.json). Run the export in the folder you deployed from, or set CLOUDFLARE_ACCOUNT_ID and VANE_REMOTE_DATABASE_ID.`);
-}
+const { account, id, name, record, secrets } = await hostedDatabase(root, process.env, values.environment).catch(error => fail(error.message));
+if (record) console.log(`Backing up the database ${name}, as recorded in ${record}.`);
 
 const config = parseJsonc(await readFile(join(root, 'wrangler.jsonc'), 'utf8'));
 await mkdir(join(root, '.wrangler'), { recursive: true });
@@ -66,12 +63,11 @@ let proxy;
 try {
  const configPath = join(work, 'wrangler.json'), sql = join(work, 'hosted.sql'), state = join(work, 'state/v3');
  await writeFile(configPath, JSON.stringify({ name: config.name, account_id: account, compatibility_date: config.compatibility_date, compatibility_flags: config.compatibility_flags,
-  d1_databases: [{ binding: 'DB', database_name: databases[0]?.[0] ?? 'foundation', database_id: id }] }), { mode: 0o600 });
+  d1_databases: [{ binding: 'DB', database_name: name, database_id: id }] }), { mode: 0o600 });
  const hosted = (verb, ...args) => {
   const ran = spawnSync('pnpm', ['exec', 'wrangler', 'd1', verb, 'DB', '--remote', '--config', configPath, ...args],
    { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', env: { ...process.env, CLOUDFLARE_ACCOUNT_ID: account, WRANGLER_SEND_METRICS: 'false' } });
-  // Wrangler prints a download link to the whole database: it never reaches this output or its kept log.
-  if (ran.status !== 0) throw new Error(`Cloudflare did not hand over the hosted database, so there is no backup. CLOUDFLARE_API_TOKEN needs D1 edit permission for this account. Wrangler said: ${`${ran.stdout}${ran.stderr}`.replaceAll(/https?:\/\/\S+/g, '[link]').trim().slice(-1500)}`);
+  if (ran.status !== 0) throw new Error(copyFailure(`${ran.stdout ?? ''}${ran.stderr ?? ''}${ran.error?.message ?? ''}`));
  };
  hosted('execute', '--yes', '--command', `INSERT OR IGNORE INTO rer_portability_state(id,source_identity) VALUES(1,'${randomUUID()}')`);
  console.log('Copying the hosted database. It answers no visits or pages while Cloudflare makes the copy, usually a few seconds.');
@@ -98,7 +94,8 @@ try {
  const rows = receipt.tables.reduce((sum, table) => sum + table.count, 0);
  console.log(`Hosted backup complete: ${rows} rows in ${receipt.tables.length} tables. SHA-256 ${createHash('sha256').update(await readFile(resolve(root, values.out))).digest('hex')}`);
  if (githubKeys) console.log(`Not in it: the GitHub release key of ${githubKeys} site${githubKeys === 1 ? '' : 's'}. Create it again after a restore.`);
- console.log(`Keep .rer/deploy/${values.environment}.secrets.env with it: without its SESSION_SECRET the restored connections stay locked.`);
+ console.log(secrets ? `Keep ${secrets} with it: without its SESSION_SECRET the restored connections stay locked.`
+  : 'Keep the SESSION_SECRET of this deployment with it: without it the restored connections stay locked. This folder holds no file with it, so ask whoever deployed Vane where it is kept.');
 } catch (error) {
  console.error(error.message);
  process.exitCode = 1;
