@@ -74,6 +74,8 @@ If the website and the app get the tag on different days, reports show Vane alon
 
 Once a week, export from Plausible again and send only the new days of `visitors` and `custom_events`, without `cutover`. Then call `vane.history.read` with `side_by_side: true` and up to 31 days. It gives each day, the totals, each goal in both products, outbound links, downloads and forms under `automatic_events` when the export has any, and the causes Vane can measure.
 
+`revenue` has the money of both, per currency. The export has none, so send a Stats API answer for the same days with the dimensions `time:day` and `event:goal` and the metrics `events` and `total_revenue`. Its amounts then stand beside Vane's under `events`, by the goal's name. Plausible has no revenue for the whole site, so `plausible_total` is `null`, which means unknown and not zero. Vane never converts amounts here or adds two currencies up.
+
 Page views should match within a few percent. A gap on one hostname usually means that its tag went missing. The cause `hostname_without_page_loads` names the hostname and its empty days. Use `vane.tracking.diagnose` and look at the page.
 
 If a tag was missing for a time, ask the owner to record it under **Settings → Tracking outages**. What Vane missed then is unknown, so the comparison names those days under `tracking_outage` and leaves them out of its totals. Read them in Plausible.

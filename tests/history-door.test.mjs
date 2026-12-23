@@ -166,6 +166,51 @@ test('IMPORT-002 overlapping and repeated Google files never count a day twice o
   assert.deepEqual([relabelled.status, (await relabelled.json()).error], [409, 'IMPORT_LABELS_CHANGED'])
 })
 
+test('IMPORT-007 the money of Google Analytics stands beside Vane\'s by currency, and what one side does not hold is unknown', async t => {
+  const ring = await businessRing(), app = await installation({ vars: ring.vars })
+  t.after(() => app.close())
+  await app.clock(Date.parse('2026-03-02T09:00Z'))
+  const site_id = await app.addSite({ paths: [], goals: {}, timeZone: 'America/Los_Angeles', currency: 'EUR', retainForever: true, customGoals: { purchase: { event: 'purchase', revenue: true, currency: 'EUR' } } })
+  const { call } = await (await companyAgent(app, ring)).connect({ scope: 'vane:read vane:history' })
+  const visit = async (day, ...sales) => {
+    await app.clock(Date.parse(day + 'T20:00Z'))
+    const page = app.event(site_id)
+    assert.equal((await app.collect(page)).status, 202)
+    for (const [name, amount, currency] of sales) assert.equal((await app.post('/api/vane/custom', { id: key(), siteId: site_id, page: page.id, name, revenue: { amount, currency }, consent: 'not-required' }, '', { origin: 'https://fern.example' })).status, 202)
+  }
+  const bring = async (document, details = ga4) => {
+    const { fingerprint } = await call('vane.history.preview', { site_id, document, ga4: details })
+    assert.equal((await call('vane.history.apply', { site_id, document, ga4: details, fingerprint, idempotency_key: key() })).complete, true)
+  }
+  const beside = async (from, to) => (await call('vane.history.read', { site_id, side_by_side: true, from, to })).revenue
+
+  // Google sold something and Vane never received an amount: its side is unknown, not nothing.
+  await visit('2026-03-02')
+  await visit('2026-03-03', ['purchase', 40, 'EUR'], ['purchase', 25.5, 'EUR'], ['gift', 10, 'USD'])
+  await visit('2026-03-04')
+  await visit('2026-03-05', ['purchase', 12, 'EUR'])
+  await app.clock(Date.parse('2026-03-09T20:00Z'))
+  await bring('date,sessions,totalRevenue\n20260302,3,20\n20260303,4,80\n20260304,2,5\n')
+  await bring('date,sessions\n20260305,4\n')
+  await bring('date,eventName,eventCount,totalRevenue\n20260303,purchase,2,80\n20260303,scroll,9,0\n20260304,purchase,1,5\n')
+  assert.deepEqual((await beside('2026-03-02', '2026-03-03')).totals, [{ currency: 'EUR', google: 'totalRevenue', vane_total: null, google_total: 20, difference: null, percent: null }])
+  const week = await beside('2026-03-02', '2026-03-06')
+  assert.deepEqual(week.totals, [
+    { currency: 'EUR', days_compared: 3, google: 'totalRevenue', vane_total: 65.5, google_total: 105, difference: -39.5, percent: -37.6 },
+    { currency: 'USD', google: null, vane_total: 10, google_total: null, difference: null, percent: null },
+  ], 'a day without Google\'s money is compared on neither side')
+  assert.deepEqual(week.events, [{ event: 'purchase', currency: 'EUR', vane: 65.5, google: 85 }, { event: 'gift', currency: 'USD', vane: 10, google: null }].sort((a, b) => a.event < b.event ? -1 : 1))
+  assert.deepEqual(week.events_compared, { from_day: '2026-03-03', to_day: '2026-03-04' })
+  // A shop that counts money and sold nothing that day has a real zero.
+  assert.deepEqual((await beside('2026-03-04', '2026-03-05')).totals, [{ currency: 'EUR', google: 'totalRevenue', vane_total: 0, google_total: 5, difference: -5, percent: -100 }])
+
+  // Google's dollars never meet Vane's euros.
+  await visit('2026-03-10', ['purchase', 30, 'EUR'])
+  await app.clock(Date.parse('2026-03-12T20:00Z'))
+  await bring('date,sessions,purchaseRevenue\n20260310,4,33\n', { ...ga4, currency: 'USD' })
+  assert.deepEqual((await beside('2026-03-10', '2026-03-11')).totals.map(r => [r.currency, r.google, r.vane_total, r.google_total, r.difference]), [['EUR', null, 30, null, null], ['USD', 'purchaseRevenue', null, 33, null]])
+})
+
 test('IMPORT-002 a long import can overlap another, stop half way and be taken back', async t => {
   const ring = await businessRing(), app = await installation({ vars: ring.vars })
   t.after(() => app.close())
@@ -283,6 +328,21 @@ test('IMPORT-003 an owner\'s agent brings the files of Plausible\'s export and i
   assert.deepEqual(both.goals.map(({ goal, vane, plausible, vane_counts_only }) => [goal, vane, plausible, vane_counts_only]).sort(), [['team-upgrade', 0, null, { props: { plan: 'team' } }], ['upgrade', 0, 4, undefined]], 'every goal of the event, and which of them count part of it')
   assert.deepEqual(both.automatic_events, [{ event: 'File Download', vane: 1, plausible: 3 }, { event: 'Outbound Link: Click', vane: null, plausible: 5 }], 'links the site does not count are unknown, not zero')
   assert.equal(JSON.stringify(both).includes('Google') || JSON.stringify(both).includes('google'), false)
+
+  // Money stands per goal and currency. What only one side holds is unknown on the other, and two currencies stay apart.
+  assert.equal(both.revenue, undefined, 'no amount on either side is no figure')
+  const answer = { results: [{ dimensions: ['2026-03-03', 'Upgrade'], metrics: [4, { value: 116, currency: 'EUR', short: '€116', long: '€116.00' }] }, { dimensions: ['2026-03-03', 'Workshop'], metrics: [1, { value: 200, currency: 'EUR', short: '€200', long: '€200.00' }] }, { dimensions: ['2026-03-03', 'Signup'], metrics: [2, null] }], meta: { imports_included: false },
+    query: { ...revenue.query, date_range: ['2026-03-03T00:00:00+01:00', '2026-03-03T23:59:59+01:00'], dimensions: ['time:day', 'event:goal'] } }
+  const split = { ...answer, results: [{ ...answer.results[0], dimensions: ['2026-03-03', 'Upgrade', 'launch_week'] }], query: { ...answer.query, dimensions: ['time:day', 'event:goal', 'visit:utm_campaign'] } }
+  await app.clock(Date.parse('2026-03-03T10:00Z'))
+  const buyer = app.event(site_id), pay = (name, amount, currency) => app.post('/api/vane/custom', { id: key(), siteId: site_id, page: buyer.id, name, revenue: { amount, currency }, consent: 'not-required' }, '', { origin: 'https://fern.example' })
+  assert.equal((await app.collect(buyer)).status, 202)
+  for (const sale of [['Upgrade', 29, 'EUR'], ['Upgrade', 29.5, 'EUR'], ['Upgrade', 300, 'SEK']]) assert.equal((await pay(...sale)).status, 202)
+  await app.clock(Date.parse('2026-03-04T09:00Z'))
+  for (const document of [answer, split].map(value => JSON.stringify(value))) { const { fingerprint } = await call('vane.history.preview', { site_id, document }); assert.equal((await call('vane.history.apply', { site_id, document, fingerprint, idempotency_key: key() })).complete, true) }
+  const money = (await call('vane.history.read', { site_id, side_by_side: true, from: '2026-03-03', to: '2026-03-04' })).revenue
+  assert.deepEqual(money.totals, [['EUR', 58.5], ['SEK', 300]].map(([currency, vane_total]) => ({ currency, plausible: null, vane_total, plausible_total: null, difference: null, percent: null })), JSON.stringify(money))
+  assert.deepEqual(money.events.map(e => [e.event, e.currency, e.vane, e.plausible]).sort(), [['Upgrade', 'EUR', 58.5, 116], ['Upgrade', 'SEK', 300, null], ['Workshop', 'EUR', null, 200]], 'the same sales by campaign are not added again')
 
   // The owner records that the tag was down that day. What Vane counted of it is unknown from then on, never a loss against Plausible.
   assert.equal((await app.form({ operation: 'tracking-outage.record', siteId: site_id, start: '2026-03-03T10:00', end: '2026-03-03T12:00' }, app.owner)).status, 303)

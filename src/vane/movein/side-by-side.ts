@@ -8,21 +8,50 @@ import { unmeasured } from '../tracking-outages'
 import { daysBetween } from './imported-totals'
 import { MoveinError } from './types'
 import { oneCopy } from './overlap'
+import { amountSql, MICROS } from '../revenue'
 
-interface Source { key: string; totals: string; events: string; event: string; measures: ['visits' | 'pageviews' | 'visitors', string][]; zone: string; excluded: string; consent: [string, string]; definition: string }
+interface Source { key: string; totals: string; events: string; event: string; money: string[]; paid: string; measures: ['visits' | 'pageviews' | 'visitors', string][]; zone: string; excluded: string; consent: [string, string]; definition: string; revenue: string }
 const SOURCES: Record<string, Source> = {
-  ga4: { key: 'google', totals: 'GA4.totals', events: 'GA4.eventName', event: 'eventName', measures: [['visits', 'sessions'], ['pageviews', 'screenPageViews'], ['visitors', 'totalUsers'], ['visitors', 'activeUsers']],
+  ga4: { key: 'google', totals: 'GA4.totals', events: 'GA4.eventName', event: 'eventName', money: ['totalRevenue', 'purchaseRevenue', 'grossPurchaseRevenue'], paid: 'eventName', measures: [['visits', 'sessions'], ['pageviews', 'screenPageViews'], ['visitors', 'totalUsers'], ['visitors', 'activeUsers']],
     zone: 'The export did not carry its time zone. Check Admin > Property details.', excluded: 'Google may have counted some of these. Its own bot filter does not say how many it removed.',
     consent: ['Vane counts nobody before consent on this site. Google can add modelled figures for people who declined.', 'Vane counts cookie-free visits here without asking. A Google tag held back by a consent banner never sees people who decline. The consent manager knows that share. Vane does not. Vane event tags in Tag Manager also wait for consent, so goals sent that way miss the same people.'],
-    definition: 'A Vane visit ends at local midnight and after its inactivity limit. A Google session runs on past midnight. Google total users share an ID across days. Vane visitors without consent are counted per day.' },
-  plausible: { key: 'plausible', totals: 'Plausible.visitors', events: 'Plausible.events', event: 'name', measures: [['visits', 'visits'], ['pageviews', 'pageviews'], ['visitors', 'visitors']],
+    definition: 'A Vane visit ends at local midnight and after its inactivity limit. A Google session runs on past midnight. Google total users share an ID across days. Vane visitors without consent are counted per day.',
+    revenue: 'Google turns every amount into the property\'s currency and takes refunds off, except in grossPurchaseRevenue.' },
+  plausible: { key: 'plausible', totals: 'Plausible.visitors', events: 'Plausible.events', event: 'name', money: ['total_revenue'], paid: 'goal', measures: [['visits', 'visits'], ['pageviews', 'pageviews'], ['visitors', 'visitors']],
     zone: 'A Plausible export does not carry its time zone. Check the time zone in Plausible under Site settings.', excluded: 'Plausible may have counted some of these. Its export does not say what it removed.',
     consent: ['Vane counts nobody before consent on this site. Plausible counts without asking unless the site holds its script back.', 'Both count without cookies here, unless the site holds one of the scripts back.'],
-    definition: 'A Vane visit ends at local midnight and after its inactivity limit. Each script loads and is blocked on its own.' },
+    definition: 'A Vane visit ends at local midnight and after its inactivity limit. Each script loads and is blocked on its own.',
+    revenue: 'Plausible turns every amount into the goal\'s currency. It has money per goal and no total, and two goals of one event hold the same money twice, so do not add them up.' },
 }
+interface Held { day: string; report: string; dimensions: Record<string, string>; metrics: Record<string, number> }
+interface Paid { day: string; event: string; currency: string; amount: number }
 
 /** Plausible's names for what Vane counts as automatic events. */
 const AUTOMATIC: Record<string, string> = { 'Outbound Link: Click': 'outbound', 'File Download': 'download', 'Form: Submission': 'form', '404': '404' }
+
+/** Money of both products, each currency by itself and as it was sent. A side that holds no amount is null: nobody can tell that from a missing file or tag. */
+async function revenueBeside(env: Env, siteId: string, { key, totals, money, paid, revenue }: Source, held: Held[], both: string[], counting: boolean) {
+  const own = await rows<Paid>(env, `SELECT day,name AS event,currency,SUM(${amountSql('revenue_micros')})/${MICROS} AS amount FROM vane_custom_events WHERE site_id=? AND day IN (SELECT value FROM json_each(?)) AND revenue_micros IS NOT NULL GROUP BY 1,2,3 ORDER BY 1,2,3`, siteId, JSON.stringify(both))
+  const sum = (list: Paid[]) => list.length ? Math.round(list.reduce((n, r) => n + r.amount, 0) * 1e6) / 1e6 : null
+  const amounts = (of: (r: Held) => boolean) => {
+    const found = held.filter(r => of(r) && both.includes(r.day) && r.dimensions.currency), measure = money.find(m => found.some(r => r.metrics[m] !== undefined))
+    return { measure, list: found.filter(r => measure && r.metrics[measure] !== undefined).map((r): Paid => ({ day: r.day, event: r.dimensions[paid] ?? '', currency: r.dimensions.currency!, amount: r.metrics[measure!]! })) }
+  }
+  const whole = amounts(r => r.report === totals)
+  const byCurrency = [...new Set([...whole.list, ...own].map(r => r.currency))].sort().flatMap(currency => {
+    const theirs = whole.list.filter(r => r.currency === currency), on = theirs.length ? both.filter(day => theirs.some(r => r.day === day)) : both, mine = own.filter(r => r.currency === currency)
+    // Nothing in this currency is a real zero only where Vane counts money and holds none in another currency.
+    const vane = mine.length ? sum(mine.filter(r => on.includes(r.day))) ?? 0 : own.length || !counting ? null : 0, old = sum(theirs), known = vane !== null && old !== null
+    return vane === null && !old ? [] : [{ currency, ...(on.length < both.length ? { days_compared: on.length } : {}), [key]: theirs.length ? whole.measure : null, vane_total: vane, [`${key}_total`]: old, difference: known ? Math.round((vane - old) * 1e6) / 1e6 : null, percent: known && old > 0 ? Math.round((vane - old) / old * 1000) / 10 : null }]
+  })
+  // Several reports can hold the same sales, by goal and again by campaign. The one with the most days speaks alone.
+  const spread = (list: Paid[]) => new Set(list.map(r => r.day)).size, reports = new Set(held.filter(r => r.dimensions[paid] !== undefined).map(r => r.report))
+  const sold = [...reports].map(report => amounts(r => r.report === report).list).sort((a, b) => spread(b) - spread(a))[0] ?? [], days = sold.length ? both.filter(day => day >= sold[0]!.day && day <= sold.at(-1)!.day) : both, sent = own.filter(r => days.includes(r.day))
+  const nameOf = (r: Paid) => JSON.stringify([r.event.toLowerCase(), r.currency]), names = new Map([...sent, ...sold].map(r => [nameOf(r), r]))
+  const events = [...names].map(([name, { event, currency }]) => ({ event, currency, vane: sum(sent.filter(r => nameOf(r) === name)), [key]: sum(sold.filter(r => nameOf(r) === name)) })).filter(r => r.vane || r[key])
+  return byCurrency.length || events.length ? { revenue: { totals: byCurrency, events, ...(days.length < both.length ? { events_compared: { from_day: days[0], to_day: days.at(-1) } } : {}),
+    detail: `${revenue} Vane shows each amount as the site sent it and never converts or adds up currencies here. null means that this side holds no amount in that currency, which is not zero.` } } : {}
+}
 
 /** The old product against Vane on days both collected, with each cause Vane can measure. The rest is named as unexplained, never assigned. */
 export async function sideBySide(env: Env, value: Site, from: string, to: string) {
@@ -30,7 +59,7 @@ export async function sideBySide(env: Env, value: Site, from: string, to: string
   const [first, second] = await rows<{ provider: string }>(env, `SELECT DISTINCT provider FROM vane_import_reports WHERE site_id=? AND report IN (${Object.values(SOURCES).map(s => `'${s.totals}'`).join(',')}) AND day>=? AND day<? ORDER BY provider`, value.id, from, to)
   const source = SOURCES[first?.provider ?? 'ga4']!, { key } = source
   const held = oneCopy((await rows<{ day: string; report: string; dimensions_json: string; metrics_json: string }>(env,
-    "SELECT day,report,dimensions_json,metrics_json FROM vane_import_reports WHERE site_id=? AND provider=? AND report IN (?,?) AND day>=? AND day<? ORDER BY day", value.id, first?.provider ?? 'ga4', source.totals, source.events, from, to))
+    "SELECT day,report,dimensions_json,metrics_json FROM vane_import_reports WHERE site_id=? AND provider=? AND (report IN (?,?) OR json_extract(dimensions_json,'$.goal') IS NOT NULL) AND day>=? AND day<? ORDER BY day", value.id, first?.provider ?? 'ga4', source.totals, source.events, from, to))
     .map(r => ({ ...r, dimensions: JSON.parse(r.dimensions_json) as Record<string, string> }))).map(r => ({ ...r, metrics: JSON.parse(r.metrics_json) as Record<string, number> }))
   const properties = [...new Set(held.map(r => r.dimensions.sourceProperty))]
   if (properties.length > 1) throw new MoveinError('TWO_SOURCE_PROPERTIES', 409, `These days hold ${properties.length} Google Analytics properties (${properties.join(', ')}), so there is no one count to compare. Read each with vane.history.read and its report.`)
@@ -104,6 +133,6 @@ export async function sideBySide(env: Env, value: Site, from: string, to: string
   const collects = (kind: string) => value.config.autoEvents?.includes(kind) || value.config.incumbentCompatibility === true && kind !== '404'
   const automatic_events = automatic.map(([event, theirs]) => ({ event, vane: loads.get(AUTOMATIC[event]!) ?? (collects(AUTOMATIC[event]!) ? 0 : null), [key]: theirs })).sort((a, b) => a.event < b.event ? -1 : 1)
   return { status: missing[`days_only_in_${key}`] || missing.days_only_in_vane || unknown.length ? 'partial' as const : 'complete' as const, common_days: both.length, days_in_window: daysBetween(from, to), ...missing, ...other,
-    measures, days: days.map(({ metrics, ...day }) => day), goals, ...(eventDays.length && (eventDays.length < both.length || without) ? { goals_compared: { from_day: eventDays[0], to_day: eventDays.at(-1), ...(without ? { [`days_without_${key}_event_rows`]: without, detail: 'No event on those days, or days the file left out. Vane counts them in goals.' } : {}) } } : {}), ...(key === 'google' ? { google_key_events_without_a_goal: eventRows.some(r => r.metrics.keyEvents !== undefined) ? [...keyEvents].filter(event => !goalOf.has(event.toLowerCase())) : null } : { ...(automatic.length ? { automatic_events } : {}), events_without_a_goal: [...events.keys()].filter(event => !goalOf.has(event.toLowerCase()) && !AUTOMATIC[event]) }), causes,
+    measures, ...await revenueBeside(env, value.id, source, held, both, !report.notMeasured.revenue), days: days.map(({ metrics, ...day }) => day), goals,...(eventDays.length && (eventDays.length < both.length || without) ? { goals_compared: { from_day: eventDays[0], to_day: eventDays.at(-1), ...(without ? { [`days_without_${key}_event_rows`]: without, detail: 'No event on those days, or days the file left out. Vane counts them in goals.' } : {}) } } : {}), ...(key === 'google' ? { google_key_events_without_a_goal: eventRows.some(r => r.metrics.keyEvents !== undefined) ? [...keyEvents].filter(event => !goalOf.has(event.toLowerCase())) : null } : { ...(automatic.length ? { automatic_events } : {}), events_without_a_goal: [...events.keys()].filter(event => !goalOf.has(event.toLowerCase()) && !AUTOMATIC[event]) }), causes,
     unexplained: 'Whatever the measured causes leave over is unexplained. Blocked scripts, tag order and consent timing leave no count in either tool.' }
 }

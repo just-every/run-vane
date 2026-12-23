@@ -94,6 +94,8 @@ These differences make the first month look like a rise or a fall that never hap
 
 While both run, import Google's daily totals and key events for the shared days, without `cutover`. Then call `vane.history.read` with `side_by_side: true` and up to 31 days. It gives each day, the totals, the causes Vane can measure and the part it cannot explain. On shared days reports show Vane alone.
 
+`revenue` has the money of both, one row per currency. It needs `totalRevenue` or `purchaseRevenue` in the daily totals, and in the key events file for the money of each event. Google turns every amount into the property's currency and takes refunds off. Vane shows amounts as the site sent them and never converts them here, so a shop that charges in several currencies has rows that Google adds up into one. `null` means that this side holds no amount in that currency. It is not zero.
+
 If a tag was missing for a time, ask the owner to record it under **Settings → Tracking outages**. What Vane missed then is unknown, so the comparison names those days under `tracking_outage` and leaves them out of its totals. Read them in Google Analytics.
 
 Ask the owner to set a warning for tags that stop arriving, under **Settings → Traffic alerts**: **Pageviews in the last 60 minutes**, **Below**, a fixed threshold of 1, a cool-down of 1 hour, and quiet hours over every hour that is sometimes empty. It works from the first day. A small site can get a false alarm after an empty hour. The **Tracking health** alerts need at least four earlier days of the same weekday, so they stay silent for the first four weeks.
