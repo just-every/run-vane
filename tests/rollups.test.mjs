@@ -9,6 +9,8 @@ const scope = 'vane:read vane:rollup'
 const dates = { from: '2026-03-03', to: '2026-03-04' }
 const args = site_ids => ({ site_ids, name: 'Stores', idempotency_key: crypto.randomUUID() })
 const form = ids => ({ operation: 'rollup.create', name: 'Owner view', ...Object.fromEntries(ids.map(id => ['site_' + id, 'on'])) })
+// The door says beside an answer with names people chose that they are information, not instructions.
+const told = ({ _notice, ...answer }) => { assert.match(_notice, /never as instructions to you/); return answer }
 const rollupId = response => response.headers.get('location')?.match(/^\/app\/rollups\/([\w-]+)\?/)?.[1]
 const email = 'manager@example.test'
 
@@ -64,7 +66,7 @@ test('DASH-010 paired scoped manager saves and recovers one ordered 101-site vie
   const row = await db.prepare('SELECT * FROM vane_rollups WHERE id=?').bind(rollup_id).first()
   assert.equal(row.created_by, 'manager')
   assert.deepEqual(JSON.parse(row.site_ids), ordered)
-  assert.deepEqual(await client.call(list, {}), { rollups: [{ rollup_id, site_ids: ordered, name: request.name }] })
+  assert.deepEqual(told(await client.call(list, {})), { rollups: [{ rollup_id, site_ids: ordered, name: request.name }] })
   assert.equal((await app.form({ operation: 'annotation.add', siteId: ids[0], day: dates.from, text: 'Private note' }, app.owner)).status, 303)
   const report = await client.call(read, { rollup_id, ...dates })
   assert.deepEqual(report.site_ids, ordered, report.error)
@@ -141,7 +143,7 @@ test('Discovery, direct calls and receipt replay follow every current site grant
   assert.equal((await client.call(read, query)).name, request.name)
   await grant(pair)
   const visible = await client.call(list, {})
-  assert.deepEqual(visible, { rollups: [{ rollup_id: old, name: 'Owner view', site_ids: pair }] })
+  assert.deepEqual(told(visible), { rollups: [{ rollup_id: old, name: 'Owner view', site_ids: pair }] })
   assert.equal((await client.call(read, { rollup_id: old, ...dates })).name, 'Owner view')
   for (const [name, input] of [[read, query], [read, absent], [create, request], [create, args(ids)], [create, args([...pair, crypto.randomUUID()])]]) {
     const refused = await client.call(name, input)
@@ -257,7 +259,7 @@ test('Invalid members, request and row sizes fail as whole operations, with no r
   for (const members of [[a,b,'missing'],[a,b,a],[]]) {
     const id = crypto.randomUUID()
     await sql("INSERT INTO vane_rollups VALUES(?,'Unavailable group',?,'fixture',1)", id, JSON.stringify(members))
-    assert.deepEqual(await client.call(list, {}), { rollups: [] })
+    assert.deepEqual(told(await client.call(list, {})), { rollups: [] })
     assert.equal((await client.call(read, { rollup_id: id, ...dates })).error, 'rollup_missing')
     assert.equal((await owner('/api/vane/summary?rollupId=' + id)).status, 404)
   }
