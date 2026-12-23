@@ -70,10 +70,11 @@ having reached nobody. An invited member signs in on this computer through
    The last command compares every row of every table. It ends with
    `0 differ unexpectedly` and exit 0 when the copy is complete. It names the tables
    that a restore changes on purpose, such as team members who need a new invitation.
-3. Check that `.dev.vars` in the backup is the same file as in the installation
-   (`cmp`), and that `git bundle verify` accepts the source.
-4. Delete `../vane-proof`. Move the backup folder off this computer to a private,
-   encrypted place; a copy on the same disk is lost with it. Never commit it.
+3. Check that `.dev.vars` in the backup is the same file as in the installation (`cmp`)
+   and holds a `SESSION_SECRET=` line, and that `git bundle verify` accepts the source.
+4. Delete `../vane-proof` and the archive in the installation's `exports/`. Move the
+   backup folder off this computer to a private, encrypted place; a copy on the same
+   disk is lost with it. Never commit it.
 
 Tell the owner the date, the number of rows compared, where the copy is, and that
 whoever holds the folder can read everything in it.
@@ -196,28 +197,33 @@ leave the reverted changes out.
 
 ## Mend an installation that stopped working
 
-Take a backup before you change anything, also of a broken installation, and look in
-this order.
+Look in this order. Do not start Vane or run `rer setup` before step 1 is answered.
 
-1. **Is it running?** Open `/health`. A local Vane stops after 12 hours without a
+1. **Is `SESSION_SECRET` missing or new?** Look for the name in `.dev.vars` without
+   printing the value (`grep -c '^SESSION_SECRET=' .dev.vars`), and compare the file with
+   the backup's (`cmp`). `rer dev` and `rer setup` write a new secret when none is there
+   and say nothing, and `rer doctor` advises just that; every connection is then locked
+   and says so in **Settings**. Stop Vane, put the line back from the backup's
+   `.dev.vars` (hosted: `.rer/deploy/production.secrets.env`) and start: everything opens
+   again, and webhook messages that were held go out. Only when the old value is gone,
+   enter each connection again.
+2. **Back up what is there** before you change anything else: the export, `.dev.vars` and
+   the source bundle, without the last line that starts Vane.
+3. **Is it running?** Open `/health`. A local Vane stops after 12 hours without a
    request and does not start again with the computer. Reports, exports and webhooks
    run only while it runs. Start it with
    `rer dev --detach --idle-timeout 31536000`, which lets it run for a year. What was
-   overdue goes out at the start: each webhook message, and the last due report of each
-   subscription once. Periods missed in between are not sent; the figures are in Vane.
-2. **Did an update stop half way?** `rer doctor` does not notice it. Run
+   overdue goes out at the start, however old: each webhook message, and the last due
+   report of each subscription once. Periods missed in between are not sent; the figures
+   are in Vane. Record the time it was stopped under a site's **Settings → Tracking
+   outages**, so that the missing visits show as not measured.
+4. **Did an update stop half way?** `rer doctor` does not notice it. Run
    `rer dev --detach` again and it applies the migrations that are left.
-3. **Is `SESSION_SECRET` missing or new?** Then connections say that their stored
-   secret is locked. Stop Vane and look for the old value first: the backup's
-   `.dev.vars`, and hosted `.rer/deploy/production.secrets.env`. Put it back and start:
-   everything opens again. `rer dev` and `rer setup` write a new secret when none is
-   there, so a secret in the file is not yet the right one. Only when the old value is
-   gone, enter each connection again. Waiting webhook messages are held meanwhile.
-4. **Has a provider refused a key?** **Settings** shows the last result of the
+5. **Has a provider refused a key?** **Settings** shows the last result of the
    scheduled export and of Bing, Google and GitHub. HTTP 401 or 403 means a wrong or
    expired key. Only the owner can make a new one, at the provider; enter it on the
    same form. The export then sends the days it missed.
-5. **Did one scheduled job fail?** `RER_SCHEDULED` lines and `rer logs` name it. The
+6. **Did one scheduled job fail?** `RER_SCHEDULED` lines and `rer logs` name it. The
    other jobs go on.
 
 Tell the owner what was not sent and which days were not measured. Do not say a
