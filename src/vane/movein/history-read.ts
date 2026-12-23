@@ -12,14 +12,15 @@ const bucketOf: Record<Bucket, (day: string) => string> = {
 
 /** Every import this site has recorded, and what it still holds. */
 export async function heldImports(env: Env, siteId: string) {
-  const jobs = await rows<{ job_id: string; provider: string | null; state: string; rows_done: number; rows_total: number; approved_at: string; cutover: string | null; rows_no_longer_held: number; from_day: string | null; to_day: string | null; fingerprint: string }>(env, `SELECT j.id AS job_id,
+  const jobs = await rows<{ job_id: string; provider: string | null; state: string; rows_done: number; rows_total: number; approved_at: string; cutover: string | null; rows_no_longer_held: number; fingerprint: string }>(env, `SELECT j.id AS job_id,
       (SELECT provider FROM vane_import_sources s WHERE s.site_id=a.site_id AND s.job_id=a.job_id) AS provider,j.state,j.checkpoint AS rows_done,j.total AS rows_total,a.approved_at,a.fingerprint,
       (SELECT day FROM vane_import_cutovers c WHERE c.site_id=a.site_id AND c.job_id=a.job_id) AS cutover,
-      CASE j.state WHEN 'completed' THEN ${rowsGone('j.id', 'a.site_id')} ELSE 0 END AS rows_no_longer_held,
-      (SELECT MIN(day) FROM vane_import_reports r WHERE r.site_id=a.site_id AND r.import_job=a.job_id) AS from_day,
-      (SELECT MAX(day) FROM vane_import_reports r WHERE r.site_id=a.site_id AND r.import_job=a.job_id) AS to_day
+      CASE j.state WHEN 'completed' THEN ${rowsGone('j.id', 'a.site_id')} ELSE 0 END AS rows_no_longer_held
     FROM vane_import_approvals a JOIN ik_jobs j ON j.id=a.job_id AND j.destination=a.site_id WHERE a.site_id=? ORDER BY a.approved_at DESC,a.job_id LIMIT 50`, siteId)
-  return jobs.map(({ provider, rows_no_longer_held, ...job }) => ({ ...job, ...(rows_no_longer_held ? { rows_no_longer_held } : {}), source: provider && (PROVIDERS[provider] ?? provider) }))
+  // One pass for all of them: no index leads from an import to its days, and one search each would walk the whole history every time.
+  const days = new Map((await rows<{ job_id: string; from_day: string; to_day: string }>(env, `SELECT import_job AS job_id,MIN(day) AS from_day,MAX(day) AS to_day FROM vane_import_reports
+    WHERE site_id=? AND import_job IN (SELECT value FROM json_each(?)) GROUP BY import_job`, siteId, JSON.stringify(jobs.map(job => job.job_id)))).map(row => [row.job_id, row]))
+  return jobs.map(({ provider, rows_no_longer_held, ...job }) => ({ ...job, from_day: days.get(job.job_id)?.from_day ?? null, to_day: days.get(job.job_id)?.to_day ?? null, ...(rows_no_longer_held ? { rows_no_longer_held } : {}), source: provider && (PROVIDERS[provider] ?? provider) }))
 }
 
 /** Rows a finished import says it saved and the site no longer holds, so that "complete" never hides a missing day. */

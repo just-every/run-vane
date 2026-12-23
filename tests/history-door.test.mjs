@@ -188,6 +188,7 @@ test('IMPORT-002 a long import can overlap another, stop half way and be taken b
   assert.equal(await held(), 140)
   const { imports } = await call('vane.history.read', { site_id })
   assert.equal(imports.find(i => i.job_id === second.job_id).rows_no_longer_held, 160)
+  assert.deepEqual(imports.map(i => [i.job_id === second.job_id, Boolean(i.from_day && i.from_day < i.to_day)]), [[true, true], [false, false]], 'an import names the days it still holds, and one taken back names none')
 
   // A settings change stops an unfinished import. What it saved can still be taken back, and the file can come again.
   // One call checks fewer than 140 rows of another import, so this one stops after saving the 160 missing days.
