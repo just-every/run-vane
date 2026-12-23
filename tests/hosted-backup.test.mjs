@@ -160,7 +160,8 @@ test('history brought from Google Analytics and Plausible comes back from a back
 
   // Beside a later archive, what the owner ended stays ended. History is the site's own record and goes back with the backup, undone imports too.
   const restored = await restore(t, older, later)
-  assert.deepEqual(restored.ended, { agent_door_standing_approvals: 1 })
+  assert.deepEqual(restored.ended, { agent_door_agents: 1, agent_door_standing_approvals: 1 })
+  assert.deepEqual(await restored.all('SELECT id FROM agent_door_agents WHERE revoked<>0'), [{ id: work.key.agent }])
   assert.deepEqual(await restored.all('SELECT id,revoked_at,revoked_by FROM agent_door_standing_approvals ORDER BY id'), [{ id: 'ended', revoked_at: '2026-03-05T10:00:00.000Z', revoked_by: 'owner' }, { id: 'kept', revoked_at: null, revoked_by: null }])
   for (const table of Object.keys(rows).filter(name => /^(ik_|vane_import)/.test(name))) assert.equal((await restored.all(`SELECT COUNT(*) AS n FROM "${table}"`))[0].n, rows[table].length, table)
 })
