@@ -2,6 +2,20 @@ import test from 'node:test'
 import { mkdir } from 'node:fs/promises'
 import { assert, withApp, browse } from './vane-helpers.mjs'
 
+test('a day of 4,000 different pages is reported without comparing every page with every other',async t=>{
+ const a=await withApp(t),id=await a.addSite({paths:[],retainForever:true,timeZone:'UTC'})
+ for(let done=0;done<4000;done+=500)await a.inspectDb.prepare(`WITH RECURSIVE i(x) AS (SELECT ?2 UNION ALL SELECT x+1 FROM i WHERE x<?2+499)
+  INSERT INTO vane_events(id,site_id,day,kind,path,source,campaign,consent,sample_rate,visitor,at)
+  SELECT 'p'||x,?1,'2026-06-01','pageview','/product/'||x,'direct','none','not-required',100,'v'||x,unixepoch('2026-06-01')*1000+x*1000 FROM i`).bind(id,done).run()
+ await a.clock(Date.parse('2026-06-02T12:00:00Z'))
+ const read=async()=>{const r=await a.request(`/api/vane/summary?siteId=${id}&from=2026-06-01&to=2026-06-02`,{headers:{cookie:a.owner}});assert.equal(r.status,200);return r.json()}
+ await read()
+ const start=performance.now(),report=await read(),took=performance.now()-start
+ assert.deepEqual([report.visits,report.topPages[0].averageTimeOnPage],[4000,null],'one page load leaves no known time on page')
+ // It takes well under a second. With one scan of all pages for each page it took fifteen.
+ assert.ok(took<8000,`${Math.round(took)} ms`)
+})
+
 test('native visit facts keep reverse arrivals, tied IDs, a late bridge, engagement, performance replacement, restore and erasure exact through the summary door',async t=>{
  const a=await withApp(t),headers={cookie:a.owner},date='2026-06-01',origin='https://fern.example'
  await a.clock(Date.parse(date+'T10:00:00Z'))

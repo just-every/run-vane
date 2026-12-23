@@ -36,7 +36,8 @@ function allPagesTable(env: Env, args: (string | null)[], groups: PageGroup[], h
   FROM vane_visit_page_frequencies p JOIN v ON v.visit=p.visit JOIN cl ON cl.context=p.context),
  u AS (SELECT cl.label,COUNT(*) AS n FROM v JOIN vane_raw_events e ON e.raw_id=v.last_raw JOIN cl ON cl.context=e.context
   LEFT JOIN vane_raw_details d ON d.raw_id=e.raw_id WHERE d.engaged_at IS NULL GROUP BY cl.label),
- t AS (SELECT x.label,x.on_page,SUM(x.n)-CASE WHEN x.on_page=0 THEN COALESCE((SELECT u.n FROM u WHERE u.label=x.label),0) ELSE 0 END AS n FROM x GROUP BY x.label,x.on_page),
+ t AS (SELECT z.label,z.on_page,z.n-CASE WHEN z.on_page=0 THEN COALESCE(u.n,0) ELSE 0 END AS n
+  FROM (SELECT label,on_page,SUM(n) AS n FROM x GROUP BY label,on_page) z LEFT JOIN u ON u.label=z.label),
  tr AS (SELECT *,SUM(n) OVER (PARTITION BY label ORDER BY on_page ROWS UNBOUNDED PRECEDING) AS r,SUM(n) OVER (PARTITION BY label) AS c FROM t),
  vd AS (SELECT DISTINCT cl.label,v.day,cl.identity,v.visit,v.bounce,v.visit_converted,v.visit_revenue,v.duration
   FROM (SELECT visit,context FROM vane_visit_page_frequencies GROUP BY visit,context) p JOIN v ON v.visit=p.visit JOIN cl ON cl.context=p.context),
