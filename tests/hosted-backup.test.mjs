@@ -1,13 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { createServer } from 'node:http'
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { readArchive, createPortability } from '@runeditrun/rer/modules/portability'
-import { fileRecords, importArchive } from '@runeditrun/rer/modules/portability/files'
+import { exportArchive, fileRecords, importArchive } from '@runeditrun/rer/modules/portability/files'
 import { migrationReplay } from '@runeditrun/rer/modules/portability/migration-history'
 import { appliedMigrations, platformMigrationDeclaration } from '@runeditrun/rer/portability-migrations'
 import { installationPolicy } from '../scripts/installer/portability-policy.mjs'
@@ -82,7 +82,7 @@ async function restore(t, path, journal) {
   const { statements, ended, changed } = await restoredStatements(path, journal)
   await db.batch(statements.map(sql => db.prepare(sql)))
   assert.equal(await unfinished(), undefined)
-  return { db, ended, changed, all: async sql => (await db.prepare(sql).all()).results }
+  return { db, ended, changed, archive: out => exportArchive(service, out, []), all: async sql => (await db.prepare(sql).all()).results }
 }
 
 test('a hosted installation is backed up without its GitHub release key, and an older hosted backup restored beside a later one keeps the unsubscribed, erased and removed people and the withdrawn agents out', async t => {
@@ -169,6 +169,18 @@ test('a hosted installation is backed up without its GitHub release key, and an 
   assert.deepEqual(await restored.all('SELECT site_id,ended FROM vane_follow_policy'), [{ site_id: second, ended: 1 }])
   assert.deepEqual(restored.changed, ['Oak Bakery'], 'settings go back to the backup, and the owner is told of which site')
   assert.deepEqual(restored.ended, { vane_report_subscriptions: 2, vane_alerts: 1, vane_annotation_hooks: 1, vane_grants: 2, vane_follow_policy: 1, vane_api_keys: 1, agent_door_agents: 2, agent_door_state: 1, vane_heat_pages: 1, vane_ask_sites: 1, vane_proxy_connections: 2 })
+  // The proof of the copy counts what the later export kept ended apart from what is really missing.
+  const copy = join(folder, 'copy.rer')
+  await restored.archive(copy)
+  const compare = (...more) => { const ran = spawnSync(process.execPath, ['scripts/installer/compare-archives.mjs', older, copy, ...more], { encoding: 'utf8' }); return [ran.status, ran.stdout] }
+  const [plain, said] = compare(), [proven, told] = compare('--journal', later)
+  assert.deepEqual([plain, /, 0 differ unexpectedly/.test(said)], [1, false], said)
+  assert.deepEqual([proven, /, 0 differ unexpectedly/.test(told)], [0, true], told)
+  assert.match(told, /vane_report_subscriptions: 2 rows only in the backup, 0 only in the restored copy \(expected: ended since, and kept so from the later export\)/)
+  await restored.db.prepare('DELETE FROM vane_report_subscriptions').run()
+  await restored.archive(join(folder, 'short.rer'))
+  const short = spawnSync(process.execPath, ['scripts/installer/compare-archives.mjs', older, join(folder, 'short.rer'), '--journal', later], { encoding: 'utf8' })
+  assert.equal(short.status, 1, 'a subscription that nobody ended is missed')
   await refuseEarlierJournal(older, later)
   await assert.rejects(refuseEarlierJournal(later, older), error => error.exitCode === 4 && /made before the one given with --input/.test(error.message))
   for (const { name } of await restored.all("SELECT name FROM sqlite_master WHERE type='table' AND (name GLOB 'vane_*' OR name GLOB 'rer_portability_*')")) assert.ok(!JSON.stringify(await restored.all(`SELECT * FROM "${name}"`)).includes('erased@client.example'), name)
