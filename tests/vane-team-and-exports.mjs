@@ -66,6 +66,9 @@ test('TEAM-001 an analyst invited to one site and a viewer invited to two act on
  assert.equal((await a.request(`/api/vane/summary?siteId=${A}`,{headers:{cookie:viewer}})).status,403)
  assert.equal((await a.form({operation:'team.remove',operatorId:id('viewer@example.test')},a.owner)).status,303)
  assert.equal((await a.request('/api/vane/sites',{headers:{cookie:viewer}})).status,401)
+ // Reactivated, the person opens nothing until someone grants them sites again.
+ assert.equal((await a.post('/auth/operator/status',{operatorId:id('viewer@example.test'),status:'active'},a.owner)).status,200)
+ assert.equal((await a.post('/auth/magic-link',{email:'viewer@example.test'})).status,202);assert.deepEqual(await sitesOf(await a.accept('viewer@example.test')),[])
  // Ownership moves only with the current owner's typed confirmation: the admin cannot take it, and a wrong confirmation changes nothing.
  assert.equal((await a.form({operation:'team.transfer',operatorId:id('admin@example.test'),confirm:'admin@example.test'},admin)).status,403)
  assert.equal((await a.form({operation:'team.transfer',operatorId:id('admin@example.test'),confirm:'someone@example.test'},a.owner)).status,400)
