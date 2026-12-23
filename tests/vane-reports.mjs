@@ -161,6 +161,9 @@ test('SHARE-001 a password-protected link that hides revenue and a dark segment 
  // Ten wrong passwords in 15 minutes lock the link until the window ends.
  for(let i=0;i<9;i++)assert.equal((await unlock('wrong horse')).status,401)
  assert.equal((await unlock('correct horse')).status,429);await a.clock(start+16*60000);assert.equal((await unlock('correct horse')).status,303)
+ // Guesses sent at once share the same ten.
+ const burst=(await Promise.all(Array.from({length:24},(_,i)=>unlock('wrong horse '+i)))).map(r=>r.status)
+ assert.equal(burst.filter(status=>status===401).length,10);assert.equal(burst.filter(status=>status===429).length,14);assert.equal((await unlock('correct horse')).status,429)
  // A saved segment's link with no password, embedded dark on the site's own origin and refused on an unlisted one.
  const saved=await a.form({operation:'segment.save',siteId:id,name:'Thanks',filters:'page:is:/thanks'},a.owner),segment=new URL(saved.headers.get('location'),a.origin).searchParams.get('segment')
  const kept=await (await a.request(`/api/vane/summary?siteId=${id}&segment=${segment}`,owner)).json();assert.equal(kept.pageviews,1)

@@ -75,13 +75,17 @@ export async function shareResponse(request:Request,env:Env):Promise<Response|nu
   const signedIn=Number(expires)>now&&mac===await signature(env,link,Number(expires));
   if(request.method==='POST') {
    if(!await shareOriginAllowed(request,env,value.id))return notFound();
-   const windowOpen=link.failed_from!==null&&now-link.failed_from<FAILURE_WINDOW,failures=windowOpen?link.failures:0;
-   if(failures>=MAX_FAILURES)return document(env,value,link,passwordPage(value,'Too many wrong passwords. Try again in 15 minutes.'),dark,429);
+   const held=()=>document(env,value,link,passwordPage(value,'Too many wrong passwords. Try again in 15 minutes.'),dark,429);
+   // Count in the database, never from the copy read above: guesses sent at once share the same ten.
+   const windowStart=now-FAILURE_WINDOW,full=()=>env.DB.prepare('SELECT 1 FROM vane_share_links WHERE id=? AND failed_from>? AND failures>=?').bind(link.id,windowStart,MAX_FAILURES).first();
+   if(await full())return held();
    const form=await request.formData(),given=String(form.get('password')??'');
    if(given.length>200||await passwordHash(given,link.password_salt)!==link.password_hash) {
-    await env.DB.prepare('UPDATE vane_share_links SET failures=?,failed_from=? WHERE id=?').bind(failures+1,windowOpen?link.failed_from:now,link.id).run();
-    return document(env,value,link,passwordPage(value,'That password is not right.'),dark,401);
+    const counted=await env.DB.prepare('UPDATE vane_share_links SET failures=CASE WHEN failed_from>?1 THEN failures+1 ELSE 1 END,failed_from=CASE WHEN failed_from>?1 THEN failed_from ELSE ?2 END WHERE id=?3 RETURNING failures').bind(windowStart,now,link.id).first<{failures:number}>();
+    if(!counted)return notFound();
+    return counted.failures>MAX_FAILURES?held():document(env,value,link,passwordPage(value,'That password is not right.'),dark,401);
    }
+   if(await full())return held();
    const until=now+COOKIE_AGE*1000;
    return new Response(null,{status:303,headers:{location:url.pathname+url.search,'cache-control':'no-store','set-cookie':`${cookieName}=${until}.${await signature(env,link,until)}; Path=${url.pathname}; Max-Age=${COOKIE_AGE}; HttpOnly; Secure; SameSite=None; Partitioned`}});
   }
