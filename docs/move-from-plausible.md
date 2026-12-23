@@ -102,4 +102,4 @@ Then remove Plausible's script and choose **Cancel plan** under **Team → Subsc
 
 If somebody wants to go back while Plausible still runs, nothing is missing there. For a new Plausible site, import the files of the saved ZIP and those of Vane's site ZIP (**Report → Whole site as a ZIP of CSVs**) under **Import from CSV**, at most five imports. Plausible takes the ten files named after its own tables. It has no import for properties, revenue or notes, so those files are for any other tool.
 
-The history you brought is in Vane's ZIP too, as `plausible_*.csv` files with one row for each day and label. Plausible does not take those, which is why the saved ZIP matters.
+The history you brought is in Vane's ZIP too, as `plausible_*.csv` files with one row for each day and label. Plausible does not take those, which is why the saved ZIP matters. Days Vane counted itself are left out of them, even where you brought Plausible's figures too. The last day in Vane's ZIP is the day you made it, still half counted, as in Plausible's own.
