@@ -193,6 +193,39 @@ test('Diagnose and the statistics count the same visits with a goal when people 
   assert.deepEqual([goal.count, goal.visits, read.value], [8, 6, 6], 'two people, three visits each')
 })
 
+test('A goal on a hostname whose tag went missing is not a real zero, and diagnose names the hostname', async t => {
+  const ring = await businessRing(), a = await installation({ vars: ring.vars })
+  t.after(() => a.close())
+  const shop = 'https://shop.fern.example'
+  await a.clock(Date.parse('2026-03-01T09:00Z'))
+  const site_id = await a.addSite({ paths: [], goals: {}, origins: [shop], timeZone: 'UTC', currency: 'EUR', customGoals: { order: { event: 'purchase', revenue: true, currency: 'EUR' } } }), call = await companyAgent(a, ring)
+  const load = async (origin, extra = {}) => { const event = a.event(site_id, extra); assert.equal((await a.collect(event, origin)).status, 202); return event.id }
+  // Six page loads a day on each hostname and one order in the shop. The shop's tag is gone on 6 and 7 March.
+  for (let day = 1; day <= 8; day++) {
+    await a.clock(Date.parse(`2026-03-0${day}T12:00Z`))
+    for (let n = 0; n < 6; n++) await load('https://fern.example')
+    if (day === 6 || day === 7) continue
+    for (let n = 0; n < 5; n++) await load(shop)
+    const page = await load(shop, { path: '/thanks' })
+    assert.equal((await a.post('/api/vane/custom', { id: crypto.randomUUID(), siteId: site_id, page, name: 'purchase', consent: 'not-required', revenue: { amount: 20, currency: 'EUR' } }, '', { origin: shop })).status, 202)
+  }
+  await a.clock(Date.parse('2026-03-09T09:00Z'))
+  const read = (from, to, extra = { goal: 'order' }) => call('vane.stats.query', { site_id, from, to, ...extra })
+  const gap = await read('2026-03-06', '2026-03-08'), whole = await read('2026-03-04', '2026-03-06')
+  assert.deepEqual([gap.value, gap.status, gap.reasons.map(r => r.code)], [0, 'partial', ['hostname_silent']])
+  assert.match(gap.reasons[0].detail, /shop\.fern\.example on 2026-03-06, 2026-03-07, though others were counted/)
+  assert.deepEqual([whole.value, whole.status], [2, 'complete'])
+  const silent = async (from, to) => (await call('vane.tracking.diagnose', { site_id, from, to })).problems.filter(p => p.kind === 'silent-hostname')
+  const [problem, ...more] = await silent('2026-03-02', '2026-03-09')
+  assert.deepEqual([problem.name, more, await silent('2026-03-02', '2026-03-06')], ['shop.fern.example', [], []])
+  assert.match(problem.detail, /2026-03-06, 2026-03-07.*ask the owner to record a tracking outage/)
+  // Rows of hostnames overlap, and money sent under the old product's own spelling is named, not called missing.
+  assert.match((await read('2026-03-04', '2026-03-06', { dimension: 'hostname', metrics: ['visits'] })).rows_overlap, /every hostname it opened/)
+  const money = await read('2026-03-04', '2026-03-06', { metrics: ['visits', 'purchase_value'] })
+  assert.deepEqual([money.status, money.reasons.includes('purchase_named_otherwise')], ['no_source', true])
+  assert.match(money.next, /2 event\(s\) named purchase arrived/)
+})
+
 test('A page that passes the visitor consent on is counted with the setting unchanged', async t => {
   const ring = await businessRing(), a = await installation({ vars: ring.vars })
   t.after(() => a.close())

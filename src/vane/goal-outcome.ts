@@ -8,6 +8,7 @@ import { encodeFilter } from './segments'
 import { visitTimeout } from './definitions'
 import { localDay } from './visitors'
 import { trackingOutagesFor } from './tracking-outages'
+import { silentHostnames, silentHostnamesText } from './silent-hostnames'
 
 // A goal's outcome over a [from,to) window of UTC dates, or of the site's own dates when asked, for an agent that must tell a real zero from a missing, partial or
 // failed read. A page or scroll goal counts distinct visits with a qualifying page load; an event goal counts each
@@ -165,6 +166,11 @@ export async function goalOutcome(env: Env, args: { site_id: string, goal: strin
     if (!recordedDay) reasons.push({ code: 'goal_never_recorded', detail: measured.kind === 'event'
       ? `No retained event has met this goal's rule on this site, so a zero cannot tell "nobody did it" from "the site does not send it". Check that the site calls vane(${JSON.stringify(measured.event)}) or sends that event through the Events API on completion, with this spelling.`
       : `No retained page load has met this goal's rule on this site, so a zero cannot tell "nobody reached it" from a wrong path or a page without the tag. Check that ${measured.path} exists and carries the tag.` })
+    else if (!count) {
+      // The goal works, and nobody reached it here. Say when the page it is reached on may simply have had no tag.
+      const today = localDay(now, siteZone), silent = await silentHostnames(env, value.id, days.from, days.to < today ? days.to : today)
+      if (silent.length) reasons.push({ code: 'hostname_silent', detail: `No page load arrived from ${silentHostnamesText(silent)}, though others were counted. If its tag was missing, this 0 is unknown, not a real zero. Check it with vane.tracking.diagnose.` })
+    }
     if (!filters.length && now >= to && !c.denominator) reasons.push({ code: 'no_page_loads', detail: 'No visit at all was recorded in the counted window. Check that the tag is still installed before reading this as no interest.' })
     return { ...head, status: (reasons.length ? 'partial' : 'complete') as Status, value: count, definition: ruled,
       coverage: { counted: { from: iso(start), to: iso(end) }, first_collected_day: firstDay, first_recorded_day: recordedDay, sample_rate: value.config.sampleRate, consent: value.config.consent, tracking_outages: outages.map(o => ({ from: iso(o.start_at), to: iso(o.end_at) })), never_counted: NEVER_COUNTED },

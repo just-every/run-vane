@@ -93,7 +93,7 @@ of every call and revoking an agent.
 | [`vane.goals.save`](campaign-goals.md) | Create or replace one goal, or retire it with explicit delegation | live | CONV-001, CONV-002, TEAM-001, API-004 |
 | [`vane.history.read`](move-from-google-analytics.md) | List imports, add up an earlier product's figures by day, week or month, or set Google Analytics or [Plausible](move-from-plausible.md) beside Vane | standard | IMPORT-002, IMPORT-007, TEAM-001, API-004 |
 | [`vane.history.preview`](move-from-google-analytics.md) | Check one export file from Google Analytics or [Plausible](move-from-plausible.md): rows, days, totals and what is left out. Saves nothing | standard | IMPORT-002, IMPORT-007, TEAM-001, API-004 |
-| [`vane.history.apply`](move-from-google-analytics.md) | Import a previewed file, up to about 1,000 rows a call. Repeat until `complete` is true. Files of about 1,000 rows work best | live to start, standard to continue | IMPORT-002, IMPORT-007, TEAM-001, API-004 |
+| [`vane.history.apply`](move-from-google-analytics.md) | Import a previewed file from Google Analytics or [Plausible](move-from-plausible.md), up to about 1,000 rows a call. Repeat until `complete` is true. Files of about 1,000 rows work best | live to start, standard to continue | IMPORT-002, IMPORT-007, TEAM-001, API-004 |
 | [`vane.history.undo`](move-from-google-analytics.md) | Remove one import, finished or not | live and destructive to start, standard to continue | IMPORT-002, IMPORT-007, TEAM-001, API-004 |
 | [`vane.management.inspect`](delegation.md) | Check this agent’s delegated goal and funnel rights on one site | standard | TEAM-001, API-004 |
 | [`vane.rollups.create`](#save-and-read-a-local-roll-up) | Save an ordered local multi-site report under separate delegation | standard | DASH-010, TEAM-001, API-004 |
@@ -1202,7 +1202,9 @@ say which was used, and `window` gives the exact instants. The answer has:
   missing: `window_open`, `collection_started`, `rule_started`,
   `rule_changed`, `rule_removed`, `history_erased`, `tracking_outage`, `sampled`,
   `consent_required`, `imported_untimed`, `rule_history_unknown`, `no_page_loads` or
-  `goal_never_recorded` (this rule has never matched, so its 0 is unproven).
+  `goal_never_recorded` (this rule has never matched, so its 0 is unproven) and
+  `hostname_silent` (one hostname sent no page load on days the others did, so
+  a 0 may be a missing tag).
   `coverage.first_recorded_day` dates the first retained match of the counted rule.
   `no_source` has no figure: `goal_not_configured`, `collection_not_started`,
   `rule_after_window`, or a window that ended before collection or has not begun

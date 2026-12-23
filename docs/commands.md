@@ -28,7 +28,10 @@ The owner-only move-in doors are POST `/api/vane/import-preview` with
 `/api/vane/import-journal?siteId=...&jobId=...` and POST
 `/api/vane/import-undo` with `{siteId,jobId}`. Repeat apply/undo until `complete`
 is true. Sanitized carry contains no visitor identifiers. The owner performs
-imports, rather than delegating approval to an agent.
+imports through these routes. An agent the owner granted `vane:history` uses
+`vane.history.preview` and `vane.history.apply` instead, as the guides for
+[Google Analytics](move-from-google-analytics.md) and
+[Plausible](move-from-plausible.md) say.
 
 GET `/api/vane/export` downloads analytics. POST `/api/vane/restore` accepts
 `{archive,journal?}` in an empty analytics store. The separate approval form is

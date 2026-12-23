@@ -72,7 +72,7 @@ If the website and the app get the tag on different days, reports show Vane alon
 
 ## Run both for four weeks
 
-Once a week, export from Plausible again and send only the new days of `visitors` and `custom_events`, without `cutover`. Then call `vane.history.read` with `side_by_side: true` and up to 31 days. It gives each day, the totals, each goal in both products, outbound links, downloads and forms under `automatic_events`, and the causes Vane can measure.
+Once a week, export from Plausible again and send only the new days of `visitors` and `custom_events`, without `cutover`. Then call `vane.history.read` with `side_by_side: true` and up to 31 days. It gives each day, the totals, each goal in both products, outbound links, downloads and forms under `automatic_events` when the export has any, and the causes Vane can measure.
 
 Page views should match within a few percent. A gap on one hostname usually means that its tag went missing. The cause `hostname_without_page_loads` names the hostname and its empty days. Use `vane.tracking.diagnose` and look at the page.
 
@@ -80,7 +80,9 @@ If a tag was missing for a time, ask the owner to record it under **Settings →
 
 Ask the owner to set a warning for tags that stop arriving, under **Settings → Traffic alerts**: **Pageviews in the last 60 minutes**, **Below**, a fixed threshold of 1, a cool-down of 1 hour, and quiet hours over every hour that is sometimes empty. It works from the first day. A small site can get a false alarm after an empty hour. It watches the whole site, so one hostname that goes silent beside a busy one raises nothing: look for that in the weekly comparison. The **Tracking health** alerts need at least four earlier days of the same weekday, so they stay silent for the first four weeks.
 
-For a question about last year, use `vane.history.read` with the report, such as `Plausible.goal__utm_campaign` or `Plausible.pages`. `to` is the day after the last one you want. For the same week last year, move both dates back 364 days.
+For a question about last year, use `vane.history.read` with the report, such as `Plausible.goal__utm_campaign` or `Plausible.pages`. `to` is the day after the last one you want. For the same week last year, move both dates back 364 days. Vane's visits beside Plausible's show the direction, never the size of a change. While Plausible still runs, compare Plausible with Plausible: read both weeks with `vane.history.read`. A report of goals has no row for a day without one, so `days_held` below the days asked for can simply mean days without a booking or signup.
+
+For the money of a whole period in Vane, call `vane.stats.query` with `dimension: "source"` and add up `revenue`: each visit stands in one source row.
 
 Campaign names stay as they were tagged. `launch_week` and `Launch-Week` are two rows in both products, and so are a goal's old and new names.
 
@@ -88,7 +90,7 @@ Plausible writes `/da/vilkår` where Vane keeps the address as the browser sends
 
 ## What only people can do
 
-- **Owner:** add the site, grant the agent `vane:history`, choose consent and retention, and approve what company policy holds.
+- **Owner:** add the site, grant the agent `vane:history`, choose consent and retention, and approve what company policy holds. The agent asks for the permission itself, by requesting access with that scope. The owner then approves that request.
 - **Whoever can change the website:** add the tag to every hostname.
 - **Each reader:** subscribe their own address to the weekly report under the site's **Settings**. The owner can add outside addresses, such as an investor's.
 - **Owner:** replace each shared link with one from **Settings**, with a password if the old one had it, send it, and then remove the old email reports and links in Plausible, so nobody gets two.

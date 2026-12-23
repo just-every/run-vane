@@ -76,7 +76,7 @@ In the container export, each `gaawe` tag is a GA4 event and its trigger says wh
 1. A person who may publish the container adds one Vane event tag beside each Google event tag, with the same trigger and event name. See [Install with Google Tag Manager](google-tag-manager.md#run-beside-google-analytics). Purchases need the two revenue fields.
 2. Save each goal with `vane.goals.save` under the same name. Use `revenue: true` and the currency where money is involved.
 3. Vane counts a goal from the moment it is saved. Earlier key events stay in the imported history.
-4. To answer what a campaign sold, call `vane.stats.query` with `dimension: "utm_campaign"` and read `revenue`. `purchase_value` reads payments your shop confirms and events named `Purchase` exactly, so an event kept as `purchase` is not in it.
+4. To answer what a campaign sold, call `vane.stats.query` with `dimension: "utm_campaign"` and read `revenue`. `purchase_value` reads payments your shop confirms and events named `Purchase` exactly, so an event kept as `purchase` is not in it. For the money of a whole period use `dimension: "source"` and add up `revenue`: each visit stands in one source row.
 
 A price test keeps running where it started. Leave its tags and its reading in the old product until it ends, and note its dates with `vane.annotations.save`. Moving a test halfway would split its counts.
 
@@ -98,13 +98,13 @@ If a tag was missing for a time, ask the owner to record it under **Settings →
 
 Ask the owner to set a warning for tags that stop arriving, under **Settings → Traffic alerts**: **Pageviews in the last 60 minutes**, **Below**, a fixed threshold of 1, a cool-down of 1 hour, and quiet hours over every hour that is sometimes empty. It works from the first day. A small site can get a false alarm after an empty hour. The **Tracking health** alerts need at least four earlier days of the same weekday, so they stay silent for the first four weeks.
 
-For the same week last year, move both dates back 364 days so Monday meets Monday. `vane.stats.query` with `compare: "custom"` and those dates puts Google's totals under `imported_history`. The weekly email adds the same week last year by itself. `compare: "year"` uses the same calendar dates, so its weekdays differ.
+For the same week last year, move both dates back 364 days so Monday meets Monday. `vane.stats.query` with `compare: "custom"` and those dates puts Google's totals under `imported_history`. The weekly email adds the same week last year by itself. `compare: "year"` uses the same calendar dates, so its weekdays differ. Vane's visits beside Google's sessions show the direction, never the size of a change, because the two count differently. While Google still runs, compare Google with Google: read both weeks with `vane.history.read`.
 
 Campaign names stay as they were tagged. `summer_sale`, `Summer-Sale` and `summersale` are three rows in both products. Add them up when you answer a question, and agree on one spelling for new links.
 
 ## What only people can do
 
-- **Owner:** grant the agent `vane:history`, choose retention, and approve what company policy holds.
+- **Owner:** grant the agent `vane:history`, choose retention, and approve what company policy holds. The agent asks for the permission itself, by requesting access with that scope. The owner then approves that request.
 - **Whoever may publish the container:** add and publish the Vane tags.
 - **Each reader:** subscribe their own address to the Monday report under the site's **Settings**. The owner can add outside addresses.
 - **Owner:** create a shared link for an agency under **Settings**. An agency that builds its own dashboards can use the [Looker Studio connector](https://github.com/just-every/run-vane#looker-studio) with a read-only key.

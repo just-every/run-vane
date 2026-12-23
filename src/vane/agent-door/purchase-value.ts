@@ -167,12 +167,17 @@ export async function queryPurchaseValue(env: Env, args: Record<string, unknown>
   if (results.unconfirmed) reasons.push('unconfirmed')
   if (results.outside_window) reasons.push('receipt_outside_window')
   if (!results.purchase_value) reasons.push('no_checkout_payment')
-  const hasHistory = coverage.first && coverage.first < to && (!coverage.erased || coverage.erased < to) && start < now
+  // A shop that kept its old product's event name has sales, and none of them under the one name this metric reads.
+  const [spelled] = !results.purchase_value && !results.unconfirmed_value ? await rows<{ names: string; n: number }>(env,
+    "SELECT group_concat(DISTINCT name) AS names,COUNT(*) AS n FROM vane_custom_events WHERE site_id=? AND day>=? AND day<? AND lower(name)='purchase' AND name!='Purchase'", id, from, to) : []
+  if (spelled?.n) reasons.push('purchase_named_otherwise')
+  const hasHistory = coverage.first &&coverage.first < to && (!coverage.erased || coverage.erased < to) && start < now
   return {
     site_id: id, from, to, time_zone: zone, as_of: new Date(now).toISOString(), filters: filters.map(encodeFilter),
     definition: 'Recorded checkout payments by original order day and currency, net of cumulative refunds. The first retained Purchase receipt identifies the visit. Its first page sets the entry labels. A renewal counts on its own day under the labels of the subscription\'s first order. purchase_value is first_value plus renewal_value. first_value holds every payment not sent as a renewal, so a renewal sent without renewalOf is in it. A tag alone cannot establish who visited, which post they followed or whether they saw a creative. Unconfirmed browser amounts exclude item events and never enter checkout totals. Collection completeness is unknown.',
     status: !results.purchase_value && !results.unconfirmed_value ? 'no_source' : reasons.length ? 'partial' : 'recorded',
     reasons, coverage: { first_collected_day: coverage.first, sample_rate: config.sampleRate, consent: config.consent },
+    ...(spelled?.n ? { next: `${spelled.n} event(s) named ${spelled.names} arrived. purchase_value reads only payments your shop confirms and events named Purchase, with a capital. For the money of the others ask for dimension source without purchase_value, and add up the revenue of its rows.` } : {}),
     results: { ...results, visits: hasHistory || results.visits ? results.visits : null },
     ...(unlinked.length ? { unattributed: summarize(unlinked) } : {}),
     ...(uncredited.length ? { renewals_unattributed: uncredited } : {}),

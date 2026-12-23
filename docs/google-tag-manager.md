@@ -43,7 +43,7 @@ Vane counts every event your page pushes. Google Analytics leaves out a second p
 
 ## Run beside Google Analytics
 
-Leave the Google tags as they are and add Vane tags next to them. For each key event, give the Vane tag the same trigger and the same event name as the Google tag, then save a goal with that name: `{ kind: "event", event: "generate_lead", revenue: false }` through [vane.goals.save](campaign-goals.md), or under **Settings**. Names are case-sensitive. Vane counts a goal from the moment it is saved. See [Move from Google Analytics 4](move-from-google-analytics.md) for the whole move.
+Leave the Google tags as they are and add Vane tags next to them. For each key event, give the Vane tag the same trigger and the same event name as the Google tag, then save a goal with that name: `{ kind: "event", event: "generate_lead", revenue: false }` through [vane.goals.save](campaign-goals.md), or under **Settings**. Names are case-sensitive. An event kept as `purchase` works as a goal with revenue. Only the `purchase_value` metric needs the exact name `Purchase` used above, so do not send both for one order. Vane counts a goal from the moment it is saved. See [Move from Google Analytics 4](move-from-google-analytics.md) for the whole move.
 
 ## Check the report
 
