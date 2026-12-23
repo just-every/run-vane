@@ -10,6 +10,8 @@ import { fileRecords } from '@runeditrun/rer/modules/portability/files';
 const ENDED = {
  vane_report_subscriptions: 'id', vane_report_sends: 'id', vane_chat_schedules: 'id', vane_chat_connections: 'id', vane_webhooks: 'id',
  vane_push_subscriptions: 'id', vane_share_links: 'id', vane_api_keys: 'id', vane_exports: 'site_id', vane_mail_stops: 'email', vane_alerts: 'id',
+ // The owner's lasting yes to an agent's sends. Taking one back marks its row (below).
+ agent_door_standing_approvals: 'id',
  // Making a new annotation secret ends the one before it.
  vane_annotation_hooks: 'site_id,secret_hash',
  // A site that left a client is no longer that client's to see.
@@ -95,6 +97,11 @@ export async function restoredStatements(path, journal) {
   for (const row of later.rows.vane_api_keys) if (row.revoked_at !== null && usable.has(row.id)) {
    ended.vane_api_keys = (ended.vane_api_keys ?? 0) + 1;
    statements.push(`UPDATE vane_api_keys SET revoked_at=${literal(row.revoked_at)} WHERE id=${text(row.id)}`);
+  }
+  const standing = new Set(older.rows.agent_door_standing_approvals.filter(row => row.revoked_at === null).map(row => row.id));
+  for (const row of later.rows.agent_door_standing_approvals) if (row.revoked_at !== null && standing.has(row.id)) {
+   ended.agent_door_standing_approvals = (ended.agent_door_standing_approvals ?? 0) + 1;
+   statements.push(`UPDATE agent_door_standing_approvals SET revoked_at=${text(row.revoked_at)},revoked_by=${text(row.revoked_by)} WHERE id=${text(row.id)}`);
   }
   if (later.rows.vane_mail_stops.length) ended.vane_mail_stops = (ended.vane_mail_stops ?? 0) + later.rows.vane_mail_stops.length;
   for (const row of later.rows.vane_mail_stops) statements.push(`INSERT OR REPLACE INTO vane_mail_stops(email,status,occurred_at,created_at) VALUES(${[row.email, row.status, row.occurred_at, row.created_at].map(literal).join(',')})`);

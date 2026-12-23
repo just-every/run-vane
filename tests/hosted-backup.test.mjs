@@ -12,6 +12,7 @@ import { migrationReplay } from '@runeditrun/rer/modules/portability/migration-h
 import { appliedMigrations, platformMigrationDeclaration } from '@runeditrun/rer/portability-migrations'
 import { installationPolicy } from '../scripts/installer/portability-policy.mjs'
 import { refuseEarlierJournal, restoredStatements } from '../scripts/installer/restored.mjs'
+import { businessRing, companyAgent } from './agent-door/business.mjs'
 import { installation } from './harness.mjs'
 import { localWorker } from './local-worker.mjs'
 const { unstable_splitSqlQuery: split } = createRequire(import.meta.url)('wrangler')
@@ -171,4 +172,55 @@ test('a hosted installation is backed up without its GitHub release key, and an 
   await assert.rejects(refuseEarlierJournal(later, older), error => error.exitCode === 4 && /made before the one given with --input/.test(error.message))
   for (const { name } of await restored.all("SELECT name FROM sqlite_master WHERE type='table' AND (name GLOB 'vane_*' OR name GLOB 'rer_portability_*')")) assert.ok(!JSON.stringify(await restored.all(`SELECT * FROM "${name}"`)).includes('erased@client.example'), name)
   assert.match((await restored.all('SELECT id FROM vane_restore'))[0].id, /^unsettled:\d+:/)
+})
+
+test('history brought from Google Analytics and Plausible comes back from a backup row for row, and a lasting approval the owner took back since stays taken back', async t => {
+  const ring = await businessRing(), app = await installation({ vars: ring.vars })
+  t.after(() => app.close())
+  await app.clock(Date.parse('2026-03-05T09:00Z'))
+  const site_id = await app.addSite({ paths: [], goals: {}, currency: 'EUR', retainForever: true }), folder = await mkdtemp(join(tmpdir(), 'vane-hosted-imports-'))
+  t.after(() => rm(folder, { recursive: true, force: true }))
+  await ledger(app.inspectDb)
+  assert.equal((await app.collect(app.event(site_id))).status, 202)
+  const { call } = await (await companyAgent(app, ring)).connect({ scope: 'vane:read vane:history' })
+  const ga4 = { property: 'properties/412908771', time_zone: 'Europe/Lisbon', currency: 'EUR' }, bring = async (document, extra = {}) => {
+    const args = { site_id, document, cutover: '2026-03-05', ...extra }, { fingerprint } = await call('vane.history.preview', args)
+    const done = await call('vane.history.apply', { ...args, fingerprint, idempotency_key: crypto.randomUUID() })
+    assert.equal(done.complete, true, JSON.stringify(done))
+    return done.job_id
+  }
+  await bring('date,sessions,totalUsers,keyEvents,totalRevenue\n20250303,41,33,2,120.50\n20250304,52,40,1,19.99\n', { ga4 })
+  const undone = await bring('date,sessionCampaignName,sessions\n20250303,summer_sale,9\n20250304,Summer-Sale,4\n', { ga4 })
+  await bring('"date","visitors","pageviews","bounces","visits","visit_duration"\n"2026-02-26",40,90,12,44,3960\n"2026-02-27",31,70,9,33,2805\n')
+  await bring(JSON.stringify({ results: [{ dimensions: ['2026-02-26', 'Upgrade', 'launch_week'], metrics: [2, { value: 98.5, currency: 'EUR', short: '€98.5', long: '€98.50' }] }],
+    query: { site_id: 'example.com', metrics: ['events', 'total_revenue'], date_range: ['2026-02-26T00:00:00+00:00', '2026-02-28T23:59:59+00:00'], filters: [], dimensions: ['time:day', 'event:goal', 'visit:utm_campaign'], order_by: [], include: {}, pagination: { offset: 0, limit: 10000 } } }))
+  // No Vane tool asks for a lasting yes yet, so the rows are written as Base writes them.
+  const grant = (id, surface) => app.inspectDb.prepare('INSERT INTO agent_door_standing_approvals(id,business,installation,owner,native_owner,surface,rule,classes,granted_at,granted_by_approval) VALUES(?,?,?,?,?,?,?,?,?,?)')
+    .bind(id, 'fern', 'vane', 'owner', 'owner', surface, 'rule', '["customer"]', '2026-03-01T00:00:00.000Z', 'approval-' + id).run()
+  await grant('kept', 'one'); await grant('ended', 'two')
+
+  const older = join(folder, 'older.rer'), later = join(folder, 'later.rer'), copy = join(folder, 'copy.rer'), api = await cloudflare(t, app.inspectDb)
+  await backup(api, older)
+  const { rows } = await contents(older), read = args => call('vane.history.read', { site_id, ...args })
+  assert.deepEqual([rows.agent_door_standing_approvals.length, new Set(rows.vane_import_reports.map(row => row.provider)).size], [2, 2])
+  await app.inspectDb.prepare("UPDATE agent_door_standing_approvals SET revoked_at='2026-03-05T10:00:00.000Z',revoked_by='owner' WHERE id='ended'").run()
+  assert.equal((await call('vane.history.undo', { site_id, job_id: undone, idempotency_key: crypto.randomUUID() })).complete, true)
+  assert.equal((await read({ report: 'GA4.sessionCampaignName', from: '2025-03-03', to: '2025-03-05' })).rows.length, 0)
+  await backup(api, later)
+
+  // The proof a person runs (OPERATIONS.md): export the restored copy and compare every row of every table.
+  const plain = await restore(t, older)
+  await backup(await cloudflare(t, plain.db), copy)
+  const compare = spawn(process.execPath, ['scripts/installer/compare-archives.mjs', older, copy], { stdio: ['ignore', 'pipe', 'pipe'] })
+  let said = ''
+  for (const stream of [compare.stdout, compare.stderr]) stream.on('data', data => { said += data })
+  assert.equal(await new Promise(done => compare.on('close', done)), 0, said)
+  assert.match(said, /, 0 differ unexpectedly\./)
+  assert.doesNotMatch(said, /ik_|vane_import|agent_door_standing/)
+
+  // Beside a later archive, what the owner ended stays ended. History is the site's own record and goes back with the backup, undone imports too.
+  const restored = await restore(t, older, later)
+  assert.deepEqual(restored.ended, { agent_door_standing_approvals: 1 })
+  assert.deepEqual(await restored.all('SELECT id,revoked_at,revoked_by FROM agent_door_standing_approvals ORDER BY id'), [{ id: 'ended', revoked_at: '2026-03-05T10:00:00.000Z', revoked_by: 'owner' }, { id: 'kept', revoked_at: null, revoked_by: null }])
+  for (const table of Object.keys(rows).filter(name => /^(ik_|vane_import)/.test(name))) assert.equal((await restored.all(`SELECT COUNT(*) AS n FROM "${table}"`))[0].n, rows[table].length, table)
 })
