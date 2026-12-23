@@ -8,7 +8,7 @@ Plausible's [documentation](https://github.com/plausible/docs) and [export code]
 
 ## Before you start
 
-Connect with `vane:read vane:history vane:goals vane:funnels vane:annotations` and an owner as sponsor. Only an owner can move history. An agent needs a connection through the company's Business for this: an [owner's own key](agents.md#let-your-own-agent-in) sets goals and chart notes and reads statistics, and it does not import history. Without a Business the owner uploads the export ZIP on the site's **History** page. If `vane.sites.list` is empty, the owner adds the site first. For the usual Plausible site these settings match what it had:
+Connect with `vane:read vane:history vane:goals vane:funnels vane:annotations` and an owner as sponsor. Only an owner can move history. An agent needs a connection through the company's Business for this: an [owner's own key](agents.md#let-your-own-agent-in) sets goals and chart notes and reads statistics, and it does not import history. Without a Business the owner unpacks the export ZIP and uploads its files one by one under **Import a document** on the site's **History** page. If `vane.sites.list` is empty, the owner adds the site first. For the usual Plausible site these settings match what it had:
 
 | Setting | Choose |
 | --- | --- |
