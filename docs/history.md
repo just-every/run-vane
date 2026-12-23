@@ -214,7 +214,7 @@ rer import --input exports/installation.rer --yes
 
 These installation archives also carry access-control records, suspend local development identities, exclude sessions and secrets, and preserve migration history. The keys of your connections are in them, locked with the installation's `SESSION_SECRET`: keep `.dev.vars` with each archive, or every connection must be entered again. Team members need a new invitation after a restore, and checkout webhooks a new secret.
 
-When you restore anything but the newest archive, supply a later one with `--journal exports/later.rer`. The restored copy then keeps what ended in between: erased addresses, unsubscribes, mail stops, deleted webhooks and connections, and revoked keys. Without it all of them come back. Reports and messages that were waiting in the archive are not sent again.
+When you restore anything but the newest archive, supply a later one with `--journal exports/later.rer`. The restored copy then keeps what ended in between: erased addresses, unsubscribes, mail stops, deleted alerts, webhooks and connections, revoked keys and secrets, and access that was taken away. Without it all of them come back. Reports and messages that were waiting in the archive are not sent again.
 
 [OPERATIONS.md](../OPERATIONS.md) has the whole order, with the proof that a copy works and the backup of a hosted installation. Keep archives and private settings outside source control.
 

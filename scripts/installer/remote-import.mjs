@@ -48,10 +48,15 @@ export async function remoteImport({ root, path, journal, platform, legacyRecove
   const service = await createPortability({ db: proxy.env.DB, policy: installationPolicy, migrations });
   const receipt = await importArchive(service, path, ['local runtime caches and logs'], undefined,
    progress => { if (progress.phase) store.report(`Hosted restore: ${progress.phase}`); });
-  const { statements } = await restoredStatements(path);
-  await proxy.env.DB.batch(statements.map(sql => proxy.env.DB.prepare(sql)));
+  try {
+   const { statements } = await restoredStatements(path);
+   await proxy.env.DB.batch(statements.map(sql => proxy.env.DB.prepare(sql)));
+  } catch {
+   throw new RerError('transfer_failed', 'The archive is restored, but the restore was not finished: messages that were already sent could be sent again. Do not start this deployment. Import the archive again into an empty one.', 1);
+  }
   return { ...receipt, target: 'remote', input: relative(root, path) };
  } catch (error) {
+  if (error instanceof RerError) throw error;
   // Native provider errors may contain private input; report symbolic categories.
   if (error instanceof PortabilityError) refuse(`Hosted restore refused (${error.code.split(':')[0]}). Keep the source and use an empty, migration-compatible destination.`);
   throw new RerError('transfer_failed', 'Hosted restore failed before a completed receipt. Keep the source installation and inspect the destination with its owner credential.', 1);

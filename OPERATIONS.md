@@ -120,8 +120,15 @@ Restore into a new folder and keep the old one until the owner has checked the n
    be older. Then clone the newest folder you have: an older archive restores into a
    newer release.
 
-   At its end the import says when the backup was made and what `--journal` kept ended.
-   Check that date: a folder's name can be wrong.
+   At its end the import says when the backup was made and what `--journal` kept ended:
+   deleted people, unsubscribes, mail stops, revoked keys and secrets, deleted alerts,
+   connections and share links, access that was taken away, and reminders that were
+   switched off. Check that date: a folder's name can be wrong. An import with the two
+   archives swapped is refused.
+
+   Settings of a site go back to what they were at the backup. The import names each site
+   whose settings were changed since: look at its consent, public statistics page and
+   retention with the owner before step 4 is over.
 
    Leave out `--journal …` only when no later export exists. Then ask the owner who
    was deleted, unsubscribed or lost access since the backup, and end those again by
@@ -144,7 +151,11 @@ Restore into a new folder and keep the old one until the owner has checked the n
    date, and the time between backup and restore is marked as not measured.
 6. Finish by hand:
    - **Team:** every member but the owner waits. Press **Invite again** for those who
-     should still have access. Their own report subscriptions wait for that.
+     should still have access. Their own report subscriptions wait for that, and so do
+     the API keys they made: a program that uses such a key is refused until then.
+     Somebody who was removed is not listed.
+   - **GitHub releases:** a hosted backup does not hold the key that GitHub signs its
+     release messages with. Where a site used one, create it again and put it in GitHub.
    - **Checkout:** turn each site's checkout webhook on again and give the shop the
      new secret. That secret is never in a backup.
    - **Company sign-in:** if the team signs in through an identity provider, turn that on
@@ -274,7 +285,8 @@ Vane stores no name or address of a website's visitors. Look for these:
 Backups made before the deletion still hold the person. Take a new backup now, then
 delete the older ones when the owner agrees. If an older one is ever restored, give
 the import a newer export with `--journal`, as in [Restore](#restore-a-backup): the
-person stays deleted, and unsubscribes, mail stops and revoked keys stay as they are.
+person stays deleted, and unsubscribes, mail stops, removed access and revoked keys stay
+as they are.
 
 ## Erase a website
 
@@ -301,6 +313,13 @@ Use the folder that Vane was deployed from. Give `CLOUDFLARE_ACCOUNT_ID` and
   `.rer/deploy/` with it, which holds `SESSION_SECRET` and the record of what was
   deployed. Prove the copy locally as above. The SQL file that `wrangler d1 export`
   writes does not load again with `wrangler d1 execute`; use the archive.
+  The archive holds every record: visits, goals, settings, the team's and report
+  readers' names and addresses, and the audit history. Connections are in it sealed with
+  `SESSION_SECRET`, API keys and share links only as hashes. Not in it: `SESSION_SECRET`,
+  sign-in sessions, checkout secrets and the GitHub release key. Keep it like the local
+  backup folder: private, encrypted and off this computer. The first backup writes one
+  random name for the installation into its database, so that a later archive is known as
+  its own; nothing else is changed there.
 - **Restore:** make a fresh deployment and import into it with
   `rer import --target remote`, as described in
   [RUN-LOCALLY.md](RUN-LOCALLY.md#move-a-stopped-local-installation-to-cloudflare).

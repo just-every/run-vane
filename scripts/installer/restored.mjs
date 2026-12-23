@@ -9,9 +9,15 @@ import { fileRecords } from '@runeditrun/rer/modules/portability/files';
 // The value names each table's key. A row that the later archive no longer has was taken away in between.
 const ENDED = {
  vane_report_subscriptions: 'id', vane_report_sends: 'id', vane_chat_schedules: 'id', vane_chat_connections: 'id', vane_webhooks: 'id',
- vane_push_subscriptions: 'id', vane_share_links: 'id', vane_api_keys: 'id', vane_exports: 'site_id', vane_grants: 'operator_id', vane_mail_stops: 'email',
+ vane_push_subscriptions: 'id', vane_share_links: 'id', vane_api_keys: 'id', vane_exports: 'site_id', vane_mail_stops: 'email', vane_alerts: 'id',
+ // Making a new annotation secret ends the one before it.
+ vane_annotation_hooks: 'site_id,secret_hash',
  rer_mail_event_states: 'provider,tenant_id,event_namespace,provider_message_id,recipient', rer_mail_event_receipts: 'provider,tenant_id,event_namespace,event_id',
 };
+// Rows that stay and say something else afterwards.
+const CHANGED = ['vane_grants', 'vane_follow_policy', 'vane_sites'];
+const RANK = { viewer: 0, analyst: 1, admin: 2 }, sitesOf = row => row.site_ids === null ? null : JSON.parse(row.site_ids);
+const narrower = (now, was) => RANK[now.role] < RANK[was.role] || sitesOf(now) !== null && (sitesOf(was) === null || sitesOf(was).some(id => !sitesOf(now).includes(id)));
 const keyOf = (row, key) => `(${key.split(',').map(column => text(row[column])).join(',')})`;
 const text = value => `'${String(value).replaceAll("'", "''")}'`;
 const literal = value => value === null || value === undefined ? 'NULL' : typeof value === 'number' ? String(value) : text(value);
@@ -30,15 +36,35 @@ async function archive(path, tables) {
 /** The statements that finish a restore: the mark the first scheduled run settles (src/vane/after-restore.ts) and,
  * with a later archive of the same installation, everything that was stopped, revoked or erased since the backup. */
 export async function restoredStatements(path, journal) {
- const older = await archive(path, journal ? Object.keys(ENDED) : []), statements = [], ended = {};
+ const older = await archive(path, journal ? [...Object.keys(ENDED), ...CHANGED] : []), statements = [], ended = {}, changed = [];
  statements.push(`INSERT INTO vane_restore(id,digest,restored_by,at) VALUES(${text(`unsettled:${Date.parse(older.manifest.exportedAt)}:${randomUUID()}`)},${text(older.contentHash)},'rer import',${Date.now()})`);
  if (journal) {
-  const later = await archive(journal, [...Object.keys(ENDED), 'vane_audit']);
+  const later = await archive(journal, [...Object.keys(ENDED), ...CHANGED, 'oa_operators', 'vane_audit']);
   for (const [table, key] of Object.entries(ENDED)) {
    const kept = new Set(later.rows[table].map(row => keyOf(row, key))), gone = older.rows[table].map(row => keyOf(row, key)).filter(id => !kept.has(id));
    if (gone.length) ended[table] = gone.length;
    for (let at = 0; at < gone.length; at += 200) statements.push(`DELETE FROM ${table} WHERE (${key}) IN (VALUES ${gone.slice(at, at + 200).join(',')})`);
   }
+  // Access that was taken away since stays away. Somebody removed keeps an empty grant (remove in src/vane/team.ts); before
+  // 0.1.53 they kept none. Here they get the empty one: without a grant a later invitation or reactivation would open
+  // every site. An active person without a grant was not removed: they became the owner.
+  const access = new Map(later.rows.vane_grants.map(row => [row.operator_id, row]));
+  const active = new Set(later.rows.oa_operators.filter(row => row.status === 'active').map(row => row.id));
+  for (const was of older.rows.vane_grants) {
+   const now = access.get(was.operator_id) ?? (active.has(was.operator_id) ? was : { role: 'viewer', site_ids: '[]' });
+   if (!narrower(now, was)) continue;
+   ended.vane_grants = (ended.vane_grants ?? 0) + 1;
+   statements.push(`UPDATE vane_grants SET role=${text(now.role)},site_ids=${literal(now.site_ids)} WHERE operator_id=${text(was.operator_id)}`);
+  }
+  // Follow-up reminders that were switched off since.
+  const off = new Set(older.rows.vane_follow_policy.filter(row => row.ended).map(row => row.site_id)), known = new Set(older.rows.vane_sites.map(row => row.id));
+  for (const row of later.rows.vane_follow_policy) if (row.ended && known.has(row.site_id) && !off.has(row.site_id)) {
+   ended.vane_follow_policy = (ended.vane_follow_policy ?? 0) + 1;
+   statements.push(`INSERT OR REPLACE INTO vane_follow_policy(${Object.keys(row).join(',')}) VALUES(${Object.values(row).map(literal).join(',')})`);
+  }
+  // Settings are the site's own record and go back with it, so the owner is told whose were changed since.
+  const settings = new Map(later.rows.vane_sites.map(row => [row.id, row.config_json]));
+  changed.push(...older.rows.vane_sites.filter(row => settings.has(row.id) && settings.get(row.id) !== row.config_json).map(row => row.name));
   const usable = new Set(older.rows.vane_api_keys.filter(row => row.revoked_at === null).map(row => row.id));
   for (const row of later.rows.vane_api_keys) if (row.revoked_at !== null && usable.has(row.id)) {
    ended.vane_api_keys = (ended.vane_api_keys ?? 0) + 1;
@@ -51,12 +77,18 @@ export async function restoredStatements(path, journal) {
  }
  // The finished import leaves the whole archive staged in the database, with everybody who was erased since.
  statements.push('DELETE FROM rer_portability_segments', 'DELETE FROM rer_portability_parts');
- return { statements, ended, made: older.manifest.exportedAt };
+ return { statements, ended, changed, made: older.manifest.exportedAt };
+}
+
+/** Read before anything is imported: with the two archives swapped, everything made between them would be taken for ended. */
+export async function refuseEarlierJournal(path, journal) {
+ const madeAt = async file => { for await (const record of fileRecords(file, readArchive)) if (record.kind === 'manifest') return Date.parse(record.exportedAt); };
+ if (await madeAt(journal) < await madeAt(path)) throw new RerError('safety_refusal', 'The archive given with --journal was made before the one given with --input, so nothing was imported. --input takes the backup to restore, --journal the later export.', 4);
 }
 
 /** Local restores: the import above has completed and released its storage. */
 export async function finishLocalRestore({ root, path, journal, store, signal, operationToken }) {
- const { statements, ended, made } = await restoredStatements(path, journal), file = join(root, '.wrangler', `vane-restored-${process.pid}.sql`);
+ const { statements, ended, changed, made } = await restoredStatements(path, journal), file = join(root, '.wrangler', `vane-restored-${process.pid}.sql`);
  await writeFile(file, statements.join(';\n') + ';\n', { mode: 0o600, flag: 'wx' });
  try {
   await store.run('Finishing the restore', 'pnpm', ['exec', 'wrangler', 'd1', 'execute', 'foundation', '--local', '--persist-to', '.wrangler/state', '--config', 'wrangler.jsonc', '--yes', '--file', file],
@@ -67,6 +99,7 @@ export async function finishLocalRestore({ root, path, journal, store, signal, o
  } finally { await rm(file, { force: true }); }
  store.report(`The backup was made on ${made}; what was recorded after that is not in it.`);
  const kept = Object.entries(ended).map(([table, count]) => `${table} ${count}`).join(', ');
- if (journal) store.report(kept ? `Stopped, revoked or erased since the backup, and kept so: ${kept}.` : 'Nothing had been stopped, revoked or erased since the backup.');
+ if (journal) store.report(kept ? `Stopped, revoked or erased since the backup, and kept so: ${kept}.` : 'No subscription, key, connection, access or address had been ended since the backup.');
+ if (changed.length) store.report(`Settings were changed since the backup and are again as they were then, for ${changed.join(', ')}: look at consent, the public stats page and retention before anyone relies on them.`);
  return ended;
 }

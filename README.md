@@ -136,8 +136,8 @@ RER installation archives also carry access-control records, suspend local dev
 identities, exclude sessions/secrets and preserve migration history. Copy
 `.dev.vars` with each archive: its `SESSION_SECRET` opens the connections in it.
 When restoring an older archive supply a later one with
-`--journal exports/later.rer`, or deleted people, unsubscribes and
-revoked keys come back. Keep private settings and archives outside source
+`--journal exports/later.rer`, or deleted people, unsubscribes, removed
+access and revoked keys come back. Keep private settings and archives outside source
 control. `rer reset --yes` destroys local state and `.dev.vars`; copy both first.
 
 [OPERATIONS.md](OPERATIONS.md) has the steps in order: back up and prove the
