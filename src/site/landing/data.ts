@@ -1,30 +1,37 @@
-// The homepage's one story: Juniper Coffee launches a cold brew subscription in
-// the week of Mon, Oct 12, 2026. Every figure that appears in more than one
+// The homepage's one story: Juniper Coffee, an invented shop, launches a cold
+// brew subscription in the week of Mon, Oct 12, 2026, four weeks after it
+// started counting with Vane. Every figure that appears in more than one
 // section lives here so the sections always agree.
-export const site = 'junipercoffee.com'
+export const site = 'juniper.example'
+export const vaneHost = 'vane.juniper.example'
+export const launchPost = '/blog/cold-brew'
 export const goals = 12
+
+// The tag as Settings shows it: the installation's own address and the site's id. In a narrow box it breaks before /vane.js.
+export const tag = `&lt;script defer src=&quot;https://${vaneHost}<wbr>/vane.js&quot; data-site=&quot;jc&quot;&gt;&lt;/script&gt;`
 
 // Daily unique visitors, Mon Oct 12 to Sun Oct 18. The daily salt means a
 // visitor counts once per day, so the week's unique visitors are their sum
-// (METRIC-001): 21,640. Launch Tuesday peaks; Sunday rises a little.
-export const week = [
-  { day: 'M', name: 'Mon', visitors: 1520 }, { day: 'T', name: 'Tue', visitors: 4812 }, { day: 'W', name: 'Wed', visitors: 3920 },
-  { day: 'T', name: 'Thu', visitors: 3300 }, { day: 'F', name: 'Fri', visitors: 2860 }, { day: 'S', name: 'Sat', visitors: 2560 }, { day: 'S', name: 'Sun', visitors: 2668 },
-]
-export const weekVisitors = week.reduce((sum, day) => sum + day.visitors, 0) // 21,640
-export const today = week[1].visitors // 4,812 on launch Tuesday
-export const lastTuesday = 2238 // Tue, Oct 6: 4,812 is up 115%
+// (METRIC-001): 21,640.
+const week = [1520, 4812, 3920, 3300, 2860, 2560, 2668]
+export const weekVisitors = week.reduce((sum, visitors) => sum + visitors, 0) // 21,640
+export const today = week[1] // 4,812 on launch Tuesday
+export const yesterday = week[0] // Mon, Oct 12: a one-day report compares with the day before
+export const weekVisits = 29115
+export const weekPageviews = 48630
 export const hackerNews = { today: 1904, week: 3120 }
-export const signupsToday = 212
-export const order = { subscribed: 388, revenue: '$9,312.00' }
+export const signups = { today: 212, yesterday: 96 }
+export const order = { subscribed: 388, revenue: 9312 }
 
-// People online on launch Tuesday, [hour, current visitors]. A visitor is
-// current for five minutes after their last page load or ping (DASH-001) and a
-// visit lasts about two minutes, so the area under this curve divided by seven
-// minutes is 4,622 visitors from 6 am to 9:30 pm; the night hours bring the
-// rest of the day's 4,812.
-export const online: [number, number][] = [[6, 1], [7, 2], [8, 4], [9, 5], [9 + 14 / 60, 6], [9.5, 22], [9 + 41 / 60, 35], [10, 52], [10.5, 66], [11, 76], [11.5, 81], [12 + 10 / 60, 84],
-  [13, 78], [14, 62], [15, 48], [16, 37], [17, 29], [18, 23], [19, 18], [20, 14], [21, 10], [21.5, 8]]
-export const onlineNow = online[online.length - 1][1]
+// Unique visitors per hour, midnight to midnight, on launch Tuesday and on the
+// Monday before it. A visitor who stays past the hour counts in both hours, so
+// a day's hours add up to a little more than its unique visitors.
+export const hourly = {
+  tuesday: [14, 9, 6, 5, 6, 12, 28, 52, 86, 318, 524, 612, 668, 590, 472, 391, 318, 262, 214, 176, 140, 104, 72, 46],
+  monday: [10, 7, 5, 4, 5, 10, 24, 48, 82, 108, 124, 132, 138, 130, 122, 116, 110, 98, 84, 72, 60, 44, 30, 18],
+}
+export const now = 5 // visitors in the last five minutes, late on Tuesday evening
 
 export const n = (value: number) => value.toLocaleString('en-US')
+export const dollars = (value: number) => value.toLocaleString('en-US', { style: 'currency', currency: 'USD' })
+export const rise = (value: number, before: number) => `${Math.round((value / before - 1) * 100)}%`

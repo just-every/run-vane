@@ -20,21 +20,18 @@
 .order-split { display: grid; grid-template-columns: minmax(0, 300fr) minmax(0, 440fr); border-top: 1px solid #e8edf4; }
 .revenue { padding: 22px 24px 26px; }
 .revenue-total { margin-top: 2px; color: var(--gold-ink); font: 750 46px/1.15 var(--font-body); letter-spacing: -.03em; }
-.plans { margin-top: 12px; }
-.plans li { padding: 6px 0; }
-.plans p { display: flex; justify-content: space-between; margin-bottom: 6px; color: #3c4560; font-size: 15px; }
-.plans .bar-track { height: 9px; }
-.plans .bar-track > span { background: #2c5be0; }
+.money { margin: 12px 0 0; }
+.money div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; font-size: 15px; }
+.money dt { color: #3c4560; }
+.money dd { margin: 0; font-weight: 550; font-variant-numeric: tabular-nums; }
 .by-source { padding: 22px 20px 24px; border-left: 1px solid #e8edf4; }
-.by-source ul { margin-top: 12px; display: grid; gap: 10px; }
-.by-source li { display: flex; align-items: flex-start; gap: 12px; padding: 13px 12px; border-radius: 10px; color: var(--ink); font-size: 15px; font-weight: 500; }
-.by-source li .sep { margin: 0 .3em; }
-.by-source .phone-only { display: none; }
-/* A row too narrow for its one line (342 px of text) puts the source on its own line above its numbers. */
-.by-source li { container-type: inline-size; }
-@container (max-width: 371px) { .src-name { display: block; } .src-name + .sep { display: none; } }
+.by-source ul { margin-top: 12px; display: grid; gap: 8px; }
+.by-source li { display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 10px; color: var(--ink); font-size: 15px; font-weight: 500; }
+.by-source li > p { flex: 1; display: flex; flex-wrap: wrap; gap: 0 12px; }
+.by-source li .muted { font-weight: 400; }
+.by-source li b { font-weight: 600; font-variant-numeric: tabular-nums; }
 .source-green { background: #eaf7ef; }
-.source-dot { flex: none; width: 15px; height: 15px; margin-top: 3px; border-radius: 50%; background: #2556e8; }
+.source-dot { flex: none; width: 15px; height: 15px; border-radius: 50%; background: #2556e8; }
 .source-green .source-dot { background: #22b573; }
 
 /* 07 · What they searched: the keywords linked to their landing page. */
@@ -47,14 +44,13 @@
 .keywords th { padding: 0 0 12px; color: #6a7389; font-size: 16px; font-weight: 500; text-align: left; }
 .keywords td { height: 64px; border-top: 1px solid #e8edf4; font-variant-numeric: tabular-nums; }
 .keywords th:first-child, .keywords td:first-child { width: 52px; text-align: center; }
-.keywords th:nth-child(3), .keywords td:nth-child(3) { width: 20%; }
-.keywords th:nth-child(4), .keywords td:nth-child(4) { width: 22%; }
+.keywords :is(th, td):nth-child(3) { width: 15%; }
+.keywords :is(th, td):nth-child(4) { width: 20%; }
+.keywords :is(th, td):nth-child(5) { width: 15%; }
 .keywords tr.picked td { border-top: 0; background: #eef3fd; }
 .keywords tr.picked + tr td { border-top: 0; }
 .row-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: #8e98ad; vertical-align: middle; }
 .picked .row-dot { position: relative; z-index: 2; width: 13px; height: 13px; background: #2556e8; }
-.rank-up { display: inline-flex; align-items: center; gap: 2px; margin-left: 20px; color: var(--gold-ink); font-weight: 500; }
-.rank-up .up { flex: none; width: 14px; height: 14px; }
 .query-link { position: relative; z-index: 2; grid-row: 1; align-self: end; width: calc(34.6% - 40px); height: calc(100% - 152px + 46px); margin: 0 0 -46px 40px; overflow: visible; }
 .search-cards > .trail-bend { position: relative; grid-row: 1; align-self: end; margin: 0 0 -23px 62%; }
 .card-landing { grid-row: 2; margin: 46px 0 0 24%; padding: 26px 30px 28px; }
@@ -86,33 +82,32 @@
 .mail-stats dt { color: #5f6880; font-size: 12px; }
 .mail-stats dd { margin: 6px 0 0; font: 650 21px/1.1 var(--font-body); letter-spacing: -.01em; white-space: nowrap; }
 .mail-stats .delta { margin-top: 6px; font-size: 13.5px; }
-.subs { display: grid; gap: 4px; margin-top: 16px; padding: 12px 16px; border-radius: 10px; background: #f3f6fa; }
+.subs { display: grid; grid-template-columns: auto 1fr; gap: 28px; margin-top: 16px; padding: 12px 16px; border-radius: 10px; background: #f3f6fa; }
+.subs > span { display: grid; gap: 4px; }
 .subs .small-label { font-size: 13.5px; }
 .subs-total { font: 650 22px/1.2 var(--font-body); letter-spacing: -.01em; }
 .moved-title { margin-top: 18px; padding-top: 16px; border-top: 1px solid #e8edf4; color: #3c4560; font-size: 15px; font-weight: 600; }
 .moved { margin-top: 6px; }
 .moved li { display: flex; gap: 14px; padding: 8px 0; color: #2d3550; font-size: 13.5px; line-height: 1.5; }
-.moved .gold { white-space: nowrap; }
+.mail-foot { margin-top: 10px; padding-top: 14px; border-top: 1px solid #e8edf4; color: #5f6880; font-size: 13px; text-decoration: underline; text-underline-offset: 4px; }
 .moved-dot { flex: none; width: 13px; height: 13px; margin-top: 3px; border-radius: 50%; background: #3b78f2; }
-.moved-coral .moved-dot { background: #f05a5a; }
 .moved-green .moved-dot { background: #33c47a; }
 .report-side { display: grid; gap: 18px; }
 .card-public { padding: 0; overflow: hidden; }
 .browser-bar { display: flex; align-items: center; gap: 14px; padding: 11px 14px; border-bottom: 1px solid #e8edf4; font-size: 12.5px; color: #2d3550; }
 .browser-dots { display: flex; gap: 6px; }
 .browser-dots i { width: 9px; height: 9px; border-radius: 50%; background: #d7dde7; }
-.public-pill { margin-left: auto; padding: 3px 10px; border-radius: 999px; background: #e3f5ec; color: var(--green-ink); font-size: 12px; font-weight: 500; }
-.public-body { padding: 14px 16px 16px; }
-.public-body .small-label { display: flex; font-size: 13.5px; }
-.public-body .small-label .sep { margin: 0 .35em; }
-.public-total { margin-top: 2px; font: 650 30px/1.15 var(--font-body); letter-spacing: -.02em; }
-.spark { margin-top: 8px; }
-.spark .plot-box { height: 78px; }
-.spark-days { display: flex; justify-content: space-between; margin-top: 8px; color: #7a849c; font-size: 11.5px; }
-.top-pages { margin-top: 12px; }
+.public-body { padding: 16px 16px 12px; }
+.public-body .small-label { font-size: 13.5px; }
+.public-name { font: 650 20px/1.2 var(--font-body); letter-spacing: -.02em; }
+.public-totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 12px 0 0; }
+.public-totals div { padding: 9px 11px; border: 1px solid #e8edf4; border-radius: 9px; }
+.public-totals dt { color: #5f6880; font-size: 12px; }
+.public-totals dd { margin: 3px 0 0; font: 650 19px/1.15 var(--font-body); letter-spacing: -.01em; }
+.top-pages { margin-top: 14px; }
 .page-rows li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid #edf1f7; font-size: 14px; color: #1f2740; }
 .page-rows li span:last-child { font-variant-numeric: tabular-nums; }
-.indexing { margin-top: 12px; color: #7a849c; font-size: 12.5px; }
+.page-rows li:last-child { border-bottom: 0; }
 .api-card { padding: 20px 18px 20px; background: #12182a; }
 .api-title { color: #fff !important; font-size: 17px !important; font-weight: 650; }
 .api-card pre { margin-top: 14px; color: #e8ecf4; font-size: 12.5px; line-height: 1.7; overflow-wrap: anywhere; }
@@ -149,8 +144,18 @@
 .owned { display: flex; justify-content: center; flex-wrap: wrap; gap: 20px 96px; margin-top: 40px; }
 .owned li { display: flex; align-items: center; gap: 22px; color: #4d566e; font-size: 19px; }
 .owned .icon { flex: none; color: #2556e8; }
+.needs { margin-top: 64px; padding: 30px 34px 26px; border: 1px solid #e3e9f2; border-radius: 16px; background: #fff; box-shadow: var(--card-shadow); }
+.needs h3 { font: 700 25px/1.2 var(--font-body); letter-spacing: -.02em; }
+.needs dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 20px 0 0; }
+.needs dl div { padding: 2px 22px; border-left: 1px solid #e3e9f2; }
+.needs dl div:first-child { padding-left: 0; border-left: 0; }
+.needs dt { color: var(--ink); font-size: 16px; font-weight: 600; }
+.needs dd { margin: 6px 0 0; color: #4d566e; font-size: 15.5px; line-height: 1.5; }
+.needs > p { margin-top: 22px; padding-top: 18px; border-top: 1px solid #e8edf4; color: #4d566e; font-size: 15.5px; }
 
 @media (max-width: 1180px) {
+  .needs dl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 0; }
+  .needs dl div:nth-child(odd) { padding-left: 0; border-left: 0; }
   .orders-grid, .searched-grid { grid-template-columns: minmax(0, 1fr); gap: 40px; }
   .orders .lede { max-width: 640px; }
   .searched .story-head { grid-row: 1; }
@@ -185,17 +190,15 @@
   .revenue-total { font-size: 32px; }
   .by-source { padding: 0 16px 16px; border-left: 0; }
   .by-source li { padding: 10px 12px; font-size: 14px; }
-  .by-source li > p { flex: 1; }
-  .by-source .phone-only { display: flex; justify-content: space-between; gap: 12px; }
   .card-google { padding: 18px 8px 6px; }
   .card-google h3 { padding-left: 8px; font-size: 18px; }
   .keywords { font-size: 14px; }
   .keywords th { font-size: 13px; }
   .keywords td { height: 46px; }
   .keywords th:first-child, .keywords td:first-child { width: 26px; }
-  .keywords :is(th, td):is(:nth-child(3), :nth-child(4)) { width: 1%; padding-left: 12px; white-space: nowrap; }
-  .keywords :is(th, td):nth-child(4) { padding-right: 8px; }
-  .rank-up { margin-left: 4px; }
+  .keywords .not-phone-cell { display: none; }
+  .keywords :is(th, td):is(:nth-child(3), :nth-child(5)) { width: 1%; padding-left: 12px; white-space: nowrap; }
+  .keywords :is(th, td):nth-child(5) { padding-right: 8px; }
   .search-cards > .trail-bend { display: none; }
   /* The link runs from the first query's dot (--row-x, --row-y in the card) down to the landing card's dot. */
   .search-cards { --row-x: 21px; --row-y: 111px; }
@@ -235,4 +238,10 @@
   .owned li { gap: 14px; padding: 12px 0; font-size: 15px; }
   .owned li + li { border-top: 1px solid #edf1f7; }
   .owned .icon { width: 24px; height: 24px; }
+  .needs { margin-top: 24px; padding: 18px 16px; }
+  .needs h3 { font-size: 21px; }
+  .needs dl { grid-template-columns: minmax(0, 1fr); gap: 16px; margin-top: 14px; }
+  .needs dl div { padding: 0; border-left: 0; }
+  .needs dd, .needs > p { font-size: 15px; }
+  .needs > p { margin-top: 18px; padding-top: 14px; }
 }

@@ -1,7 +1,8 @@
 // The run-vane.com homepage: one launch week at Juniper Coffee, in the order the
-// owner approved (page-s1, 17 Oct 2026): the hero, Monday's setup, launch day,
-// the 2:12 pm dip, Wednesday's interlude, the orders, the searches, Monday's
-// report, how it counts, and the closing.
+// owner approved (page-s1, 17 Oct 2026): the hero, the setup four weeks before,
+// launch day, the silent page, Thursday's interlude, the orders, the searches,
+// Monday's report, how it counts, and the closing. Everything it says and draws
+// is in the tool as it ships; what needs an outside service names it.
 import { document, footer, header } from '../shell'
 import { closing } from './closing'
 import { dip } from './dip'
@@ -33,8 +34,10 @@ const rules: [RegExp, string][] = [
   [/([A-Za-z])-([A-Za-z])/g, `$1-${wj}$2`],
 ]
 const glueText = (text: string) => rules.reduce((t, [pattern, to]) => t.replace(pattern, to), text)
-const glue = (html: string) => html.replace(/ (<span class="sep">[·→]<\/span>)/g, `${nb}$1`).replace(/(<span class="sep">[·→]<\/span>) /g, `$1${nb}`).replace(/>([^<]+)</g, (_, text: string) => `>${glueText(text)}<`)
+const glueCopy = (html: string) => html.replace(/ (<span class="sep">[·→]<\/span>)/g, `${nb}$1`).replace(/(<span class="sep">[·→]<\/span>) /g, `$1${nb}`).replace(/>([^<]+)</g, (_, text: string) => `>${glueText(text)}<`)
+// Code stays exactly as written, so a script copied from the page works.
+const glue = (html: string) => html.split(/(<pre[\s\S]*?<\/pre>)/).map(part => part.startsWith('<pre') ? part : glueCopy(part)).join('')
 
-export const landingPage = () => document('Vane · See which way the wind blows', 'Cookie-free website analytics: unique visitors, sessions, bounce and duration, real-time and historical traffic, goals, funnels and revenue, scheduled reports and alerts, without a cookie banner. 100% free and open source.',
+export const landingPage = () => document('Vane · See which way the wind blows', 'Cookie-free website analytics you run in your own account: visitors, visits, bounce rate and visit duration, live and past traffic, goals, funnels and revenue, scheduled reports and alerts. 100% free and open source.',
   glue(`${header()}<main id="main">${hero()}${monday()}${launch()}${dip()}${interlude()}${funnel()}${search()}${report()}${privacy()}${closing()}${trailSvg}</main>${footer()}`),
   { styles: ['landing', 'cards', 'results'], script: `${tabsScript};${trailScript}`, bodyClass: 'site landing' })

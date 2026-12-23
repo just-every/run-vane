@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdir, readFile, readdir } from 'node:fs/promises'
 import { join, resolve, relative, dirname, extname } from 'node:path'
 import { createServer } from 'node:http'
+import { build } from 'esbuild'
 
 const root = resolve('dist/site')
 const files = await readdir(root, { recursive: true })
@@ -46,6 +47,35 @@ test('a visitor can follow the public homepage to run instructions and every rep
       assert.ok(!/^\/?(?:app|auth|setup|signin)(?:\/|$)/.test(path), 'run site contains only public routes')
     }
   }
+})
+
+test('HOME-001 the homepage shows the script Settings hands out, adds up to one story, and names what a company has to bring', async () => {
+  const home = await readFile(resolve(root, 'index.html'), 'utf8')
+  const plain = html => html.replace(/<(?:script|style)[^>]*>[\s\S]*?<\/(?:script|style)>/g, '').replace(/<wbr>/g, '').replace(/<[^>]+>/g, ' ').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/\s+/g, ' ')
+  const section = id => plain(home.match(new RegExp(`<section class="story[^"]*" id="${id}"[\\s\\S]*?(?=<section class="(?:story|interlude|closing)|</main>)`))?.[0] ?? '')
+  const bundle = await build({ entryPoints: [resolve('src/vane/views/script-copy.ts')], bundle: true, write: false, format: 'esm' })
+  const { trackingSnippet } = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'))
+  const text = plain(home), snippet = trackingSnippet('https://vane.juniper.example', { id: 'jc' })
+  assert.equal(text.split(snippet).length - 1, 2, 'both drawings of the script show the real one')
+
+  // The launch day's sources add up to its visitors, and the orders to the revenue in the report.
+  const count = value => Number(value.replace(/[$,]/g, ''))
+  const launch = section('launch-day'), visitors = count(launch.match(/([\d,]+) visitors today/)[1])
+  const sources = [...launch.matchAll(/(?:Hacker News|Google|Direct|Newsletter|Reddit) ([\d,]+)/g)].map(match => count(match[1]))
+  assert.equal(sources.length, 5)
+  assert.equal(sources.reduce((sum, value) => sum + value, 0), visitors, 'each visitor of the day has one source')
+  const orders = section('orders'), revenue = orders.match(/Revenue (\$[\d,.]+)/)[1]
+  assert.equal(count(orders.match(/Orders (\d+)/)[1]) * count(orders.match(/Average order value (\$[\d.]+)/)[1]), count(revenue))
+  assert.ok(section('report').includes(revenue), 'the weekly report repeats the week\'s revenue')
+
+  // What needs an account or a service elsewhere says so where the page promises it.
+  assert.match(section('before-launch'), /your own Cloudflare account/)
+  assert.match(section('searched'), /Connect Google Search Console/)
+  assert.match(section('report'), /Connect a mail service/)
+  for (const need of ['A Cloudflare account', 'A mail service', 'Google for search words', 'Slack for alerts']) assert.ok(section('private').includes(need), `the list of needs names ${need}`)
+
+  // Vane lists what changed and leaves cause, consent and the fix to people; it has no Shopify app.
+  assert.doesNotMatch(home, /Shopify|why the numbers moved|no (?:cookie )?banner|without a cookie banner/i)
 })
 
 test('DOCS-001 each built guide renders its Markdown code blocks, tables and heading anchors, and the copy control copies the block', async () => {
