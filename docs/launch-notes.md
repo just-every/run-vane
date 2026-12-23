@@ -8,8 +8,9 @@ For a saved conversion path see [signup funnels](signup-funnels.md).
 
 Use the paired Business door for this installation. Request `vane:read` and
 `vane:annotations` together through `rer business call app.access`. Keep the
-short-lived bearer in memory and use the returned MCP resource. A site analyst,
-admin or owner must sponsor the agent. Refresh `tools/list` and check
+short-lived bearer in memory and use the returned MCP resource. Without a
+Business, an [owner's own key](agents.md#let-your-own-agent-in) of the kind
+**Look and work** has both scopes at `/mcp`. A site analyst, admin or owner must sponsor the agent. Refresh `tools/list` and check
 `vane.sites.list`. Neither the other scopes nor a Stats API key grants this
 access. Both agency clients and viewers lack this delegation.
 

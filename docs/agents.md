@@ -145,6 +145,11 @@ of every call. The page has no button for ending a single agent. With the owner'
 session, `GET /agents/api/agents` lists the agents with their `id`, and
 `POST /agents/api/agents/ID/revoke` ends one for good; the others go on.
 
+An [owner's own key](#let-your-own-agent-in) opens the same door without a Business.
+**Look only** has `vane:read` and `vane:search`. **Look and work** also has
+`vane:goals`, `vane:funnels`, `vane:annotations`, `vane:rollup` and `vane:repair`.
+Where a section below asks for one of these through the paired door, the key has it.
+
 | Tool | What it does | Class | Clauses |
 | --- | --- | --- | --- |
 | [`vane.annotations.list`](launch-notes.md) | Check your manual notes over site-local dates | standard | DASH-009, TEAM-001, API-004 |

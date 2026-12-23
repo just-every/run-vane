@@ -5,6 +5,8 @@ See [Add goal 21](goal-capacity.md) for capacity, delegated saves, measurement a
 Use the paired Business resource ending in `/mcp`. Request `vane:read` and
 `vane:goals` together with `rer business call app.access` for this installation.
 Keep the short-lived bearer in memory. No existing scope gains this power.
+Without a Business, an [owner's own key](agents.md#let-your-own-agent-in) of the
+kind **Look and work** has both scopes at the same `/mcp`. It cannot retire a goal.
 The Stats-key endpoint at `/api/v1/mcp` remains read-only.
 
 Refresh `tools/list` on connection and after a change in authority. Look for

@@ -6,7 +6,9 @@ only if the same question will be useful again.
 
 Use the paired Business resource ending in `/mcp`. Request `vane:read` and
 `vane:funnels` together through `rer business call app.access`. Keep the
-short-lived bearer in memory. Refresh `tools/list` after each change in
+short-lived bearer in memory. Without a Business, an
+[owner's own key](agents.md#let-your-own-agent-in) of the kind **Look and work**
+has both scopes at the same `/mcp`. Refresh `tools/list` after each change in
 authority. Look for `vane.funnels.list` (standard) and `vane.funnels.save`
 (live). Existing read, goal, roll-up, search and repair grants give no
 funnel management rights. The Stats-key door at `/api/v1/mcp` stays read-only.

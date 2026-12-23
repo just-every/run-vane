@@ -1,6 +1,6 @@
 # People and approvals
 
-Vane has three roles. Every change to what Vane collects waits for the owner.
+Vane has three roles. A change that a person prepares to what Vane collects waits for the owner. An agent that the owner let in with a **Look and work** key saves goals and tracking repairs at once, [until the owner sets **Ask first**](agents.md#let-your-own-agent-in).
 
 ## Roles
 
