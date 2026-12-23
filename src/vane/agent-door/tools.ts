@@ -45,11 +45,20 @@ async function native<T>(call: () => Promise<T>): Promise<T> {
 
 function list(env: Bindings, ctx: ToolContext) {
   return native(async () => {
-    const actor = await doorActor(env, ctx.person)
-    return { sites: (await sites(env)).filter(s => !actor.sites || actor.sites.includes(s.id))
-      .map(s => ({ id: s.id, name: s.name, origin: s.origin, timeZone: s.config.timeZone ?? 'UTC', awaitingFirstEvent: s.awaitingFirstEvent })) }
+    const actor = await doorActor(env, ctx.person), all = await sites(env)
+    const open = all.filter(s => !actor.sites || actor.sites.includes(s.id))
+      .map(s => ({ id: s.id, name: s.name, origin: s.origin, timeZone: s.config.timeZone ?? 'UTC', awaitingFirstEvent: s.awaitingFirstEvent }))
+    // Whoever may not open every site is not told whether there are others.
+    return { sites: open, ...open.length ? {} : { next: actor.sites ? 'The person you act for can open no site here. Ask the owner about their access.' : addSite(env) } }
   })
 }
+/** Only a person adds a site, so the agent gets everything that person has to enter, in one go. */
+const addSite = (env: Bindings) => `No website has been added yet, and no tool adds one. Ask Vane's owner to open ${new URL(env.AUTH_ORIGIN).origin}, sign in and choose Your sites, then Add a site, and give them what to enter:
+- Website: its domain, such as example.com.
+- Goals: name=/path of the page that only a completed sign-up, inquiry or order reaches, such as signup=/thanks. A goal entered here needs no separate permission for you.
+- Consent: their company's legal choice, whether visitors must be asked before they are counted. Explain it, never decide it. "Consent required" counts nothing until the page passes the visitor's yes on.
+- Time zone, under More settings: the company's own, because every date in a report follows it.
+Then they choose Prepare site and, under Approvals, Approve change. Call vane.sites.list again afterwards.`
 
 /** The Stats API's figures (API-001) with their status and coverage, for a site inside the sponsor's access (TEAM-001); with `goal`, that goal's
  * outcome over UTC or site dates with its status, rule revision, coverage and numerator/denominator. */
@@ -105,7 +114,7 @@ export function vaneTools(env: Bindings, recheck: Recheck): ToolDefinition[] {
     ...settingTools(funnels,env,recheck,native),
     ...rollupTools(env,recheck,native),
     { ...common, name: 'vane.sites.list', title: 'List sites',
-      description: 'The sites the sponsor may open in Vane: id, name, origin, time zone and whether the first event has arrived.',
+      description: 'The sites the sponsor may open in Vane: id, name, origin, time zone and whether the first event has arrived. An empty list comes with next: what the owner has to enter to add one.',
       inputSchema: object({}), clauses: ['TEAM-001', 'API-004'],
       classify: async (_args, ctx) => [{ class: 'standard', facts: { measure: Math.max(1, (await listing.prepare(_args, ctx)).sites.length) } }],
       run: async (_args, ctx) => ({ result: await listing.take(_args, ctx) }) },

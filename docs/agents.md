@@ -893,13 +893,26 @@ and running `VANE_34_DIST=/path/to/saved/dist node --test tests/recheck-reversal
 
 ### From a new site to a first decision
 
-Follow these steps once per site with `vane:read` and `vane:goals`. The owner
-adds the site and decides about consent. Whoever edits the website puts the tag
-on its pages. Everything else is yours, under company policy. In the examples
-`call` returns a successful result's structured content.
+Follow these steps once per site with `vane:read`. Request `vane:goals` too only
+if you will add or change a goal yourself: a request for a scope the owner has
+not granted is refused as a whole. The owner adds the site and decides about
+consent. Whoever edits the website puts the tag on its pages. Everything else is
+yours, under company policy. In the examples `call` returns a successful
+result's structured content.
 
 1. **Find the site.** `vane.sites.list` must show the exact origin. An empty
-   list means the owner has not added it. There is no tool for that.
+   list means the owner has not added it. No tool adds a site, and
+   `site.create` in [Agent commands](commands.md) needs a person's signed-in
+   session. Ask the owner once, with everything they have to enter. The answer's
+   `next` holds this too. Under **Your sites**, **Add a site** takes:
+   - **Website**: the domain, such as `fern.example`.
+   - **Goals**: `signup=/thanks`, with the page that only a completed sign-up
+     reaches. A goal entered here needs no `vane:goals`.
+   - **Consent**: the company's legal choice, as step 2 explains.
+   - **Time zone**, under **More settings**: the company's own. It starts as the
+     zone of the owner's browser.
+
+   Then **Prepare site** and, in **Approvals**, **Approve change**.
 2. **Get visits to arrive.** Call `vane.tracking.diagnose` for today, with
    tomorrow as `to`. While something is missing the answer has a `handover`.
    Send `handover.request` as it is. It holds the exact tag for whoever edits
@@ -956,9 +969,29 @@ on its pages. Everything else is yours, under company policy. In the examples
 4. **Prove the goal once.** `goal_never_recorded` on a goal read means its
    current rule has never matched, even if an earlier rule did. Its 0 can be a wrong path, a page without the tag or an
    event nobody sends. Resolve that before reporting a conversion rate.
+   A page closed to crawlers, as a thank-you page often is, cannot be checked for
+   the tag. `unknown` names such a goal page until its first visit is counted,
+   while `problems` stays empty. Check its source, then open it once. That visit
+   counts as a conversion, so do it before the week you will report. A visit keeps
+   the source of its first page, so to test a tagged link open it first, or 30
+   minutes after your last page.
+   Ask the owner for two things before the week begins: that everybody in the
+   company opens the site once with `#vane-ignore=on` in each browser they use,
+   and that shared links carry `utm_source` and `utm_campaign`.
 5. **Read what brought results.** After at least one whole week, ask for the
-   goal with `dimension: "source"` or `"utm_campaign"`. Compare `numerator`
-   with `denominator` on each row. A source with few visits proves little.
+   goal with `dates: "site"` and `dimension: "source"`, `"utm_campaign"` or, for
+   the page where those visits began, `"entry_page"`. Without `dates` a goal
+   uses UTC days, which can take in an evening outside your week. Compare
+   `numerator` with `denominator` on each row. A source with few visits proves
+   little. Do not add up conversions by `page`: a visit counts in the row of
+   every page it opened.
+
+   Then say what Vane cannot know. `coverage.never_counted` lists it. `complete`
+   means that the window was covered, not that every person was seen. Ask for the
+   number of real sign-ups on the same days from the company's own records and
+   report the difference as unknown, never as a source. `direct` means that no
+   source came with the visit, which includes people who first came another way
+   on an earlier day.
 6. **Change one thing, then compare.** Wait for a whole week after the change.
 
 ```js

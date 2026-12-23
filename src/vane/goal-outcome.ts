@@ -18,6 +18,8 @@ export type Status = 'complete' | 'partial' | 'no_source' | 'read_failed'
 export type Rule = { kind: 'page', path: string, props?: Record<string, string> } | { kind: 'scroll', path: string, depth: number, props?: Record<string, string> } | { kind: 'event', event: string, props?: Record<string, string>, revenue: boolean, currency?: string }
 
 const DAY = 86400000
+/** What no status can say, because Vane never hears of it. It stands beside the coverage of every figure an agent passes on. */
+export const NEVER_COUNTED = 'Vane counts nothing from a browser that sends Do Not Track or Global Privacy Control, blocks the script or has not given a consent the site requires. Blocked visits are never known, and the others only where the site turned on their counters. So the true number can be higher: compare it with the company\'s own records. Without consented visitors, visits on different days are not linked, so somebody who came from a source before and returns directly counts as direct.'
 const iso = (at: number) => new Date(at).toISOString()
 const date = (at: number) => iso(at).slice(0, 10)
 
@@ -93,7 +95,9 @@ export async function goalOutcome(env: Env, args: { site_id: string, goal: strin
   const dimension = args.dimension as GoalDimension | undefined
   const rule = goalRule(value.config, name)
   const head = { site_id: value.id, goal: name, filters: filters.map(encodeFilter), ...(dimension ? { dimension } : {}), dates: own ? 'site' : 'utc',
-    window: { from: iso(from), to: iso(to), time_zone: zone, end: 'exclusive', ...(own ? { from_day: days.from, to_day: days.to } : {}) }, as_of: iso(now) }
+    window: { from: iso(from), to: iso(to), time_zone: zone, end: 'exclusive', ...(own ? { from_day: days.from, to_day: days.to } : {}) },
+    // A UTC week is not the site's week: its edges take in an evening or a morning that every other report leaves out.
+    ...(!own && (value.config.timeZone ?? 'UTC') !== 'UTC' ? { dates_note: `These are UTC dates. This site's own days, which every other report uses, are in ${value.config.timeZone}: add dates "site" for those.` } : {}), as_of: iso(now) }
   const describe = (rule: Rule) => {
     const unit: GoalUnit = (args.unit as GoalUnit | undefined) ?? (rule.kind === 'event' ? 'events' : 'visits')
     return { rule, unit, counts: unit === 'visits'
@@ -163,7 +167,7 @@ export async function goalOutcome(env: Env, args: { site_id: string, goal: strin
       : `No retained page load has met this goal's rule on this site, so a zero cannot tell "nobody reached it" from a wrong path or a page without the tag. Check that ${measured.path} exists and carries the tag.` })
     if (!filters.length && now >= to && !c.denominator) reasons.push({ code: 'no_page_loads', detail: 'No visit at all was recorded in the counted window. Check that the tag is still installed before reading this as no interest.' })
     return { ...head, status: (reasons.length ? 'partial' : 'complete') as Status, value: count, definition: ruled,
-      coverage: { counted: { from: iso(start), to: iso(end) }, first_collected_day: firstDay, first_recorded_day: recordedDay, sample_rate: value.config.sampleRate, consent: value.config.consent, tracking_outages: outages.map(o => ({ from: iso(o.start_at), to: iso(o.end_at) })) },
+      coverage: { counted: { from: iso(start), to: iso(end) }, first_collected_day: firstDay, first_recorded_day: recordedDay, sample_rate: value.config.sampleRate, consent: value.config.consent, tracking_outages: outages.map(o => ({ from: iso(o.start_at), to: iso(o.end_at) })), never_counted: NEVER_COUNTED },
       numerator: count, denominator: c.denominator, rate: c.rate, by_source: c.by_source,
       ...(c.breakdown ? { breakdown: c.breakdown } : {}), ...(removed ? { removed_tags: removed } : {}), ...(c.attribution ? { attribution: c.attribution } : {}), reasons }
   } catch (error) {
