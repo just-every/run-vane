@@ -40,6 +40,15 @@ test('a hosted installation is backed up without its GitHub release key, and an 
     assert.equal((await owner({ operation: 'agency.invite', email, clientId: client })).status, 303)
     await app.accept(email)
   }
+  const heat =(path, enabled) => owner({ operation: 'heat.configure', siteId: id, path, enabled }), proxy = async body => {
+    const r = await app.post('/api/vane/proxy-connections', { siteId: id, ...body }, app.owner)
+    assert.equal(r.status, 200, await r.clone().text())
+    return r.json()
+  }
+  for (const path of ['/', '/thanks']) assert.equal((await heat(path, 'on')).status, 303)
+  for (const siteId of [id, second]) assert.equal((await owner({ operation: 'ask.configure', siteId, enabled: 'on' })).status, 303)
+  const proxies = []
+  for (const name of ['ended', 'rotated', 'stays']) proxies.push((await proxy({ operation: 'proxy.create', hostname: name + '.fern.example', mode: 'external', publicPrefix: '/insights' })).connection.id)
   const team = ['member@example.test', 'narrowed@example.test'], agent = await companyAgent(app, ring, { team })
   const [kept, unknown] = team.map(email => agent.as(email))
   for (const call of [agent, kept]) assert.equal((await call('vane.sites.list', {})).sites.length, 2)
@@ -57,6 +66,11 @@ test('a hosted installation is backed up without its GitHub release key, and an 
   assert.equal((await owner({ operation: 'report.unsubscribe', id: dump.vane_report_subscriptions.find(row => row.email === 'partner@client.example').id })).status, 303)
   assert.equal((await owner({ operation: 'address.erase', siteId: id, email: 'erased@client.example' })).status, 303)
   assert.equal((await owner({ operation: 'apikey.revoke', id: dump.vane_api_keys[0].id })).status, 303)
+  assert.equal((await heat('/thanks', 'off')).status, 303)
+  assert.equal((await owner({ operation: 'ask.configure', siteId: id, enabled: 'off' })).status, 303)
+  await proxy({ operation: 'proxy.revoke', connectionId: proxies[0] })
+  await proxy({ operation: 'proxy.rotate', connectionId: proxies[1] })
+  const hashes = (await app.dump()).vane_proxy_connections
   // One agent withdrawn that the backup knows, and one that was connected only afterwards.
   assert.equal((await unknown('vane.sites.list', {})).sites.length, 2)
   for (const { agentId } of [agent, unknown]) assert.equal((await app.post(`/agents/api/agents/${agentId}/revoke`, {}, app.owner)).status, 200)
@@ -101,12 +115,17 @@ test('a hosted installation is backed up without its GitHub release key, and an 
   assert.deepEqual(await held(await restore(t, again)), expected)
   assert.deepEqual((await restoredStatements(later, again)).ended.vane_grants, 1, 'nobody who waits for an invitation loses their sites')
   assert.deepEqual(Object.fromEntries((await restored.all('SELECT id,revoked FROM agent_door_agents')).map(row => [row.id, row.revoked])), { [agent.agentId]: 1, [unknown.agentId]: 1, [kept.agentId]: 0 }, 'withdrawn agents stay withdrawn, the other one keeps its place')
+  assert.deepEqual(await restored.all('SELECT path FROM vane_heat_pages'), [{ path: '/' }], 'a page whose click map was switched off stays off')
+  assert.deepEqual(await restored.all('SELECT site_id FROM vane_ask_sites'), [{ site_id: second }])
+  const hashOf = (rows, at) => rows.find(row => row.id === proxies[at]).credential_hash, proxied = await restored.all('SELECT * FROM vane_proxy_connections')
+  assert.ok(proxied.find(row => row.id === proxies[0]).revoked_at)
+  assert.deepEqual([1, 2].map(at => hashOf(proxied, at)), [1, 2].map(at => hashOf(hashes, at)), 'the credential that was replaced opens nothing')
   assert.deepEqual(await restored.all('SELECT local_paused FROM agent_door_state'), [{ local_paused: 1 }])
   assert.deepEqual((await restored.all('SELECT site_id FROM vane_alerts')).map(row => row.site_id), [second])
   assert.deepEqual(await restored.all('SELECT * FROM vane_annotation_hooks'), [], 'the revoked annotation secret opens nothing')
   assert.deepEqual(await restored.all('SELECT site_id,ended FROM vane_follow_policy'), [{ site_id: second, ended: 1 }])
   assert.deepEqual(restored.changed, ['Oak Bakery'], 'settings go back to the backup, and the owner is told of which site')
-  assert.deepEqual(restored.ended, { vane_report_subscriptions: 2, vane_alerts: 1, vane_annotation_hooks: 1, vane_agency_sites: 1, vane_grants: 6, vane_agency_members: 1, oa_operators: 1, vane_follow_policy: 1, vane_api_keys: 1, agent_door_agents: 2, agent_door_state: 1 })
+  assert.deepEqual(restored.ended, { vane_report_subscriptions: 2, vane_alerts: 1, vane_annotation_hooks: 1, vane_agency_sites: 1, vane_grants: 6, vane_agency_members: 1, oa_operators: 1, vane_follow_policy: 1, vane_api_keys: 1, agent_door_agents: 2, agent_door_state: 1, vane_heat_pages: 1, vane_ask_sites: 1, vane_proxy_connections: 2 })
   await refuseEarlierJournal(older, later)
   await assert.rejects(refuseEarlierJournal(later, older), error => error.exitCode === 4 && /made before the one given with --input/.test(error.message))
   for (const { name } of await restored.all("SELECT name FROM sqlite_master WHERE type='table' AND (name GLOB 'vane_*' OR name GLOB 'rer_portability_*')")) assert.ok(!JSON.stringify(await restored.all(`SELECT * FROM "${name}"`)).includes('erased@client.example'), name)
