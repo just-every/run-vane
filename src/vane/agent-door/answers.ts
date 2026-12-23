@@ -6,6 +6,9 @@ const argumentCodes = ['day', 'note', 'funnels', 'period', 'range', 'compare', '
 
 export const vaneAnswers: Record<string, AnswerEntry> = {
   ...Object.fromEntries(argumentCodes.map(code => [code, corrected])),
+  goals: { message: 'Vane could not use this goal name or path.', next: 'Name a page or scroll goal with up to 40 lower-case letters, digits and hyphens, starting with a letter, such as visit-pricing. Give a lower-case path such as /thanks/* or /blog/** among the pages this site counts. Event goals may have spaces and capitals. Check vane.goals.list for names in use.' },
+  imported: { message: 'imported does not go with this question.', next: 'Send imported as on or off for ordinary figures. Omit it with a funnel, a goal or purchase_value.' },
+  range: { message: 'Vane could not use these dates.', next: 'Send both from and to as YYYY-MM-DD, with from before to. If they are refused again, ask for fewer days and end before today.' },
   changed_at: { message: 'The change needs the exact past instant it went live.', next: 'Send changed_at with a UTC offset, such as 2026-03-04T15:30:00Z, from the publishing system. Until it is live there is nothing to compare.' },
   received: { message: 'Received counts cover the whole site.', next: 'Send received with a goal comparison and no filters, or omit received to compare one page.' },
   forbidden: { message: 'The sponsor lacks current access.', next: 'Check current role and site access. Ask the owner to reconcile any unresolved action.' },
