@@ -9,6 +9,26 @@ from this repository's Markdown. Installed instances open on their own Lobby.
 
 The public site is at https://run-vane.com.
 
+## Let the agent on your computer work in Vane
+
+You need no Business account and no mail set-up, also in a [local copy](#run-locally).
+
+1. Sign in to your Vane as the owner and choose **Connect your agent** in the menu.
+   That is the page `/agents/keys`.
+2. Name the agent and choose **Look only** (it reads your statistics) or **Look and
+   work** (it also sets goals, funnels, chart notes and roll-ups, and repairs tracking).
+   Choose **Make key**.
+3. Run the line shown for Claude Code, or add the lines shown for Codex, on the
+   computer where the agent runs. Then start a new session of the agent and ask it
+   "Which sites are in Vane?". Any other MCP client takes the address, which ends in
+   `/mcp`, and the key as a bearer token. The key is shown once: keep it private.
+4. See what the agent did last, or **Stop** it, on the same page at any time.
+
+A local copy answers only on the computer it runs on and only while it runs, so run
+the agent there too. Vane carries out what a **Look and work** key asks without asking
+you first. To say yes yourself, open `/agents`, set **Running services** to **Ask
+first** under **Agent policy**, and save. [What each key can do](docs/agents.md).
+
 ## Run locally
 
 Two lines, the same as the [Run page](https://run-vane.com/run). Install rer once
