@@ -10,12 +10,14 @@ import { fileRecords } from '@runeditrun/rer/modules/portability/files';
 const ENDED = {
  vane_report_subscriptions: 'id', vane_report_sends: 'id', vane_chat_schedules: 'id', vane_chat_connections: 'id', vane_webhooks: 'id',
  vane_push_subscriptions: 'id', vane_share_links: 'id', vane_api_keys: 'id', vane_exports: 'site_id', vane_mail_stops: 'email', vane_alerts: 'id',
+ // Outside services that were disconnected, and what was switched off for a site or a page.
+ vane_search_connections: 'site_id', vane_bing_connections: 'site_id', vane_ga4_connections: 'site_id', vane_ask_sites: 'site_id', vane_heat_pages: 'site_id,path',
  // Making a new annotation secret ends the one before it.
  vane_annotation_hooks: 'site_id,secret_hash',
  rer_mail_event_states: 'provider,tenant_id,event_namespace,provider_message_id,recipient', rer_mail_event_receipts: 'provider,tenant_id,event_namespace,event_id',
 };
 // Rows that stay and say something else afterwards.
-const CHANGED = ['vane_grants', 'vane_follow_policy', 'vane_sites', 'agent_door_agents', 'agent_door_state', 'bs_settings', 'vane_security_management', 'vane_scim_credentials'];
+const CHANGED = ['vane_grants', 'vane_follow_policy', 'vane_sites', 'vane_proxy_connections', 'agent_door_agents', 'agent_door_state', 'bs_settings', 'vane_security_management', 'vane_scim_credentials'];
 const RANK = { viewer: 0, analyst: 1, admin: 2 }, sitesOf = row => row.site_ids === null ? null : JSON.parse(row.site_ids);
 const narrower = (now, was) => RANK[now.role] < RANK[was.role] || sitesOf(now) !== null && (sitesOf(was) === null || sitesOf(was).some(id => !sitesOf(now).includes(id)));
 const keyOf = (row, key) => `(${key.split(',').map(column => text(row[column])).join(',')})`;
@@ -61,6 +63,12 @@ export async function restoredStatements(path, journal) {
   for (const row of later.rows.vane_follow_policy) if (row.ended && known.has(row.site_id) && !off.has(row.site_id)) {
    ended.vane_follow_policy = (ended.vane_follow_policy ?? 0) + 1;
    statements.push(`INSERT OR REPLACE INTO vane_follow_policy(${Object.keys(row).join(',')}) VALUES(${Object.values(row).map(literal).join(',')})`);
+  }
+  // A proxy connection that was revoked, or whose server credential was replaced: the older credential opens nothing.
+  const proxies = new Map(older.rows.vane_proxy_connections.filter(row => row.revoked_at === null).map(row => [row.id, row]));
+  for (const row of later.rows.vane_proxy_connections) if (proxies.has(row.id) && (row.revoked_at !== null || row.credential_hash !== proxies.get(row.id).credential_hash)) {
+   ended.vane_proxy_connections = (ended.vane_proxy_connections ?? 0) + 1;
+   statements.push(`UPDATE vane_proxy_connections SET credential_hash=${literal(row.credential_hash)},rotated_at=${literal(row.rotated_at)},revoked_at=${literal(row.revoked_at)} WHERE id=${text(row.id)}`);
   }
   // An agent that was withdrawn since stays withdrawn, also one that the backup does not know yet: without its row the
   // next call would register it as new.
