@@ -15,7 +15,7 @@ const ENDED = {
  rer_mail_event_states: 'provider,tenant_id,event_namespace,provider_message_id,recipient', rer_mail_event_receipts: 'provider,tenant_id,event_namespace,event_id',
 };
 // Rows that stay and say something else afterwards.
-const CHANGED = ['vane_grants', 'vane_follow_policy', 'vane_sites'];
+const CHANGED = ['vane_grants', 'vane_follow_policy', 'vane_sites', 'agent_door_agents', 'agent_door_state', 'bs_settings', 'vane_security_management', 'vane_scim_credentials'];
 const RANK = { viewer: 0, analyst: 1, admin: 2 }, sitesOf = row => row.site_ids === null ? null : JSON.parse(row.site_ids);
 const narrower = (now, was) => RANK[now.role] < RANK[was.role] || sitesOf(now) !== null && (sitesOf(was) === null || sitesOf(was).some(id => !sitesOf(now).includes(id)));
 const keyOf = (row, key) => `(${key.split(',').map(column => text(row[column])).join(',')})`;
@@ -61,6 +61,33 @@ export async function restoredStatements(path, journal) {
   for (const row of later.rows.vane_follow_policy) if (row.ended && known.has(row.site_id) && !off.has(row.site_id)) {
    ended.vane_follow_policy = (ended.vane_follow_policy ?? 0) + 1;
    statements.push(`INSERT OR REPLACE INTO vane_follow_policy(${Object.keys(row).join(',')}) VALUES(${Object.values(row).map(literal).join(',')})`);
+  }
+  // An agent that was withdrawn since stays withdrawn, also one that the backup does not know yet: without its row the
+  // next call would register it as new.
+  const withdrawn = new Set(older.rows.agent_door_agents.filter(row => row.revoked).map(row => row.id));
+  for (const row of later.rows.agent_door_agents) if (row.revoked && !withdrawn.has(row.id)) {
+   ended.agent_door_agents = (ended.agent_door_agents ?? 0) + 1;
+   statements.push(`INSERT OR REPLACE INTO agent_door_agents(${Object.keys(row).join(',')}) VALUES(${Object.values(row).map(literal).join(',')})`);
+  }
+  // Agents that were all paused here, a Business connection that was stopped, and what an agent may no longer change.
+  if (later.rows.agent_door_state[0]?.local_paused && !older.rows.agent_door_state[0]?.local_paused) {
+   ended.agent_door_state = 1;
+   statements.push('INSERT INTO agent_door_state(id,local_paused) VALUES(1,1) ON CONFLICT(id) DO UPDATE SET local_paused=1');
+  }
+  if (later.rows.bs_settings[0]?.stopped && older.rows.bs_settings[0]?.stopped === 0) {
+   ended.bs_settings = 1;
+   statements.push('UPDATE bs_settings SET stopped=1');
+  }
+  const managing = new Set(later.rows.vane_security_management.filter(row => row.active).map(row => row.revision));
+  for (const row of older.rows.vane_security_management) if (row.active && !managing.has(row.revision)) {
+   ended.vane_security_management = (ended.vane_security_management ?? 0) + 1;
+   statements.push(`UPDATE vane_security_management SET active=0 WHERE agent=${text(row.agent)}`);
+  }
+  // The credential with which an identity provider manages the team: revoked, or replaced by a new one.
+  const directory = new Set(later.rows.vane_scim_credentials.filter(row => row.revoked_at === null).map(row => row.token_hash));
+  for (const row of older.rows.vane_scim_credentials) if (row.revoked_at === null && !directory.has(row.token_hash)) {
+   ended.vane_scim_credentials = (ended.vane_scim_credentials ?? 0) + 1;
+   statements.push(`UPDATE vane_scim_credentials SET revoked_at=${Date.parse(later.manifest.exportedAt)} WHERE issuer=${text(row.issuer)}`);
   }
   // Settings are the site's own record and go back with it, so the owner is told whose were changed since.
   const settings = new Map(later.rows.vane_sites.map(row => [row.id, row.config_json]));

@@ -122,18 +122,19 @@ Restore into a new folder and keep the old one until the owner has checked the n
 
    At its end the import says when the backup was made and what `--journal` kept ended:
    deleted people, unsubscribes, mail stops, revoked keys and secrets, deleted alerts,
-   connections and share links, access that was taken away, and reminders that were
-   switched off. Check that date: a folder's name can be wrong. An import with the two
-   archives swapped is refused.
+   connections and share links, access that was taken away, agents that were withdrawn
+   or paused, and reminders that were switched off. Check that date: a folder's name can
+   be wrong. An import with the two archives swapped is refused.
 
    Settings of a site go back to what they were at the backup. The import names each site
    whose settings were changed since: look at its consent, public statistics page and
    retention with the owner before step 4 is over.
 
    Leave out `--journal …` only when no later export exists. Then ask the owner who
-   was deleted, unsubscribed or lost access since the backup, and end those again by
-   hand before step 4. An import that refuses the journal with a later deletion means
-   that a site's history was erased since: use a backup made after that.
+   was deleted, unsubscribed or lost access since the backup, and which agent was
+   withdrawn, and end those again by hand before step 4. An import that refuses the
+   journal with a later deletion means that a site's history was erased since: use a
+   backup made after that.
 3. Put the settings back **before** setup. Setup makes a new `SESSION_SECRET` when it
    finds none, and says nothing.
 

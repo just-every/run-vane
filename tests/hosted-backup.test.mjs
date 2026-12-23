@@ -12,6 +12,7 @@ import { migrationReplay } from '@runeditrun/rer/modules/portability/migration-h
 import { appliedMigrations, platformMigrationDeclaration } from '@runeditrun/rer/portability-migrations'
 import { installationPolicy } from '../scripts/installer/portability-policy.mjs'
 import { refuseEarlierJournal, restoredStatements } from '../scripts/installer/restored.mjs'
+import { businessRing, companyAgent } from './agent-door/business.mjs'
 import { installation } from './harness.mjs'
 import { localWorker } from './local-worker.mjs'
 const { unstable_splitSqlQuery: split } = createRequire(import.meta.url)('wrangler')
@@ -79,8 +80,8 @@ async function restore(t, path, journal) {
   return { db, ended, changed, all: async sql => (await db.prepare(sql).all()).results }
 }
 
-test('a hosted installation is backed up without its GitHub release key, and an older hosted backup restored beside a later one keeps the unsubscribed, erased and removed people out', async t => {
-  const app = await installation()
+test('a hosted installation is backed up without its GitHub release key, and an older hosted backup restored beside a later one keeps the unsubscribed, erased and removed people and the withdrawn agents out', async t => {
+  const ring = await businessRing(), app = await installation({ vars: ring.vars })
   t.after(() => app.close())
   const id = await app.addSite(), folder = await mkdtemp(join(tmpdir(), 'vane-hosted-backup-'))
   t.after(() => rm(folder, { recursive: true, force: true }))
@@ -98,6 +99,9 @@ test('a hosted installation is backed up without its GitHub release key, and an 
     assert.equal((await owner({ operation: 'team.invite', email, role: 'analyst', scope: 'chosen', ['site_' + id]: 'on', ['site_' + second]: 'on' })).status, 303)
     await app.accept(email)
   }
+  const team = ['member@example.test', 'narrowed@example.test'], agent = await companyAgent(app, ring, { team })
+  const [kept, unknown] = team.map(email => agent.as(email))
+  for (const call of [agent, kept]) assert.equal((await call('vane.sites.list', {})).sites.length, 2)
   const older = join(folder, 'older.rer'), later = join(folder, 'later.rer')
   assert.match(await backup(api, older), /Hosted backup complete: \d+ rows[\s\S]*Not in it: the GitHub release key of 1 site\./)
 
@@ -112,6 +116,10 @@ test('a hosted installation is backed up without its GitHub release key, and an 
   assert.equal((await owner({ operation: 'report.unsubscribe', id: dump.vane_report_subscriptions.find(row => row.email === 'partner@client.example').id })).status, 303)
   assert.equal((await owner({ operation: 'address.erase', siteId: id, email: 'erased@client.example' })).status, 303)
   assert.equal((await owner({ operation: 'apikey.revoke', id: dump.vane_api_keys[0].id })).status, 303)
+  // One agent withdrawn that the backup knows, and one that was connected only afterwards.
+  assert.equal((await unknown('vane.sites.list', {})).sites.length, 2)
+  for (const { agentId } of [agent, unknown]) assert.equal((await app.post(`/agents/api/agents/${agentId}/revoke`, {}, app.owner)).status, 200)
+  assert.equal((await app.post('/agents/api/pause', { paused: true }, app.owner)).status, 200)
   assert.equal((await owner({ operation: 'team.remove', operatorId: person('removed@example.test') })).status, 303)
   assert.equal((await owner({ operation: 'team.grant', operatorId: person('narrowed@example.test'), role: 'viewer', scope: 'chosen', ['site_' + id]: 'on' })).status, 303)
   assert.equal((await owner({ operation: 'alert.delete', id: dump.vane_alerts.find(row => row.site_id === id).id })).status, 303)
@@ -130,11 +138,13 @@ test('a hosted installation is backed up without its GitHub release key, and an 
   assert.ok((await restored.all('SELECT revoked_at FROM vane_api_keys'))[0].revoked_at)
   const grants = Object.fromEntries((await restored.all('SELECT operator_id,role,site_ids FROM vane_grants')).map(row => [row.operator_id, [row.role, row.site_ids]]))
   assert.deepEqual(grants, { [person('removed@example.test')]: ['viewer', '[]'], [person('member@example.test')]: ['analyst', JSON.stringify([id, second])], [person('narrowed@example.test')]: ['viewer', JSON.stringify([id])] }, 'the removed person opens nothing, the narrowed one only what was left; the member keeps their sites')
+  assert.deepEqual(Object.fromEntries((await restored.all('SELECT id,revoked FROM agent_door_agents')).map(row => [row.id, row.revoked])), { [agent.agentId]: 1, [unknown.agentId]: 1, [kept.agentId]: 0 }, 'withdrawn agents stay withdrawn, the other one keeps its place')
+  assert.deepEqual(await restored.all('SELECT local_paused FROM agent_door_state'), [{ local_paused: 1 }])
   assert.deepEqual((await restored.all('SELECT site_id FROM vane_alerts')).map(row => row.site_id), [second])
   assert.deepEqual(await restored.all('SELECT * FROM vane_annotation_hooks'), [], 'the revoked annotation secret opens nothing')
   assert.deepEqual(await restored.all('SELECT site_id,ended FROM vane_follow_policy'), [{ site_id: second, ended: 1 }])
   assert.deepEqual(restored.changed, ['Oak Bakery'], 'settings go back to the backup, and the owner is told of which site')
-  assert.deepEqual(restored.ended, { vane_report_subscriptions: 2, vane_alerts: 1, vane_annotation_hooks: 1, vane_grants: 2, vane_follow_policy: 1, vane_api_keys: 1 })
+  assert.deepEqual(restored.ended, { vane_report_subscriptions: 2, vane_alerts: 1, vane_annotation_hooks: 1, vane_grants: 2, vane_follow_policy: 1, vane_api_keys: 1, agent_door_agents: 2, agent_door_state: 1 })
   await refuseEarlierJournal(older, later)
   await assert.rejects(refuseEarlierJournal(later, older), error => error.exitCode === 4 && /made before the one given with --input/.test(error.message))
   for (const { name } of await restored.all("SELECT name FROM sqlite_master WHERE type='table' AND (name GLOB 'vane_*' OR name GLOB 'rer_portability_*')")) assert.ok(!JSON.stringify(await restored.all(`SELECT * FROM "${name}"`)).includes('erased@client.example'), name)
