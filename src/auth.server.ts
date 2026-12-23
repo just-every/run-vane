@@ -85,10 +85,10 @@ function samlProvider(value: string | undefined): string[] {
  try { return value ? [`https://${new URL(JSON.parse(value).entryPoint).host}`] : [] } catch { return [] }
 }
 export const authConfig = (env: Bindings): AuthConfig => ({ dependencies: true, externalIssuers: samlProvider(env.VANE_SAML_CONFIG), origin: env.AUTH_ORIGIN, local: env.AUTH_LOCAL === 'true', OWNER_EMAIL: env.OWNER_EMAIL, SESSION_SECRET: env.SESSION_SECRET, SETUP_TOKEN: env.SETUP_TOKEN, MAIL_FROM: env.MAIL_FROM, providers: env.VANE_OIDC_PROVIDERS ? JSON.parse(env.VANE_OIDC_PROVIDERS) : [], OIDC_TRANSACTION_SECRET: env.OIDC_TRANSACTION_SECRET, sessionSeconds: 30 * 86400, branding: { productName: branding.name, accentColor: branding.primaryColor, signInPath: '/signin', theme: theme.href } })
-export function rawOperatorAuth(env: Bindings) {
+export function rawOperatorAuth(env: Bindings, waitUntil?: (work: Promise<unknown>) => void) {
  const trust = ownerClaimTrust(env)
  // The owner who opens Vane from the Business answers a first request without mail (Base owner-claim/business-open.mjs).
- return createOperatorAuth({ db: env.DB, config: authConfig(env), ...(trust ? { businessOpenProof: businessOpenProof({ db: env.DB, trust }) } : {}), mailSender: env.MAIL_PROVIDER === 'none' ? undefined : operatorMail(env), rolePolicy, hooks:{async afterConfirm({operator,session}){const pending=await pendingSecurity(env,{...session,operatorId:operator.id,operator});if(pending==='sso')throw new AuthError('sso_required',403);return pending?{returnTo:`/auth/security/${pending}`}:{}}}, clientIp: request => request.headers.get('CF-Connecting-IP') ?? '' })
+ return createOperatorAuth({ db: env.DB, config: authConfig(env), ...(waitUntil ? { waitUntil } : {}), ...(trust ? { businessOpenProof: businessOpenProof({ db: env.DB, trust }) } : {}), mailSender: env.MAIL_PROVIDER === 'none' ? undefined : operatorMail(env), rolePolicy, hooks:{async afterConfirm({operator,session}){const pending=await pendingSecurity(env,{...session,operatorId:operator.id,operator});if(pending==='sso')throw new AuthError('sso_required',403);return pending?{returnTo:`/auth/security/${pending}`}:{}}}, clientIp: request => request.headers.get('CF-Connecting-IP') ?? '' })
 }
 
 // Direct session consumers share the same fence as HTTP. Enrollment uses rawOperatorAuth only.
@@ -121,11 +121,11 @@ async function ownerKeyResponse(request: Request, env: Bindings, raw: ReturnType
  }
 }
 
-async function handleAuthResponse(request: Request, original: Bindings): Promise<Response | null> {
+async function handleAuthResponse(request: Request, original: Bindings, waitUntil?: (work: Promise<unknown>) => void): Promise<Response | null> {
  const env = runtimeBindings(original), url = new URL(request.url)
  const proof = await ownerMailProof(request, env)
  if (proof) return proof
- const raw=rawOperatorAuth(env)
+ const raw=rawOperatorAuth(env,waitUntil)
  const security=await securityResponse(request,env,raw)
  if(security)return security
  const scim=await scimResponse(request,env)
@@ -184,7 +184,8 @@ async function handleAuthResponse(request: Request, original: Bindings): Promise
  return null
 }
 
-export async function authResponse(request: Request, original: Bindings): Promise<Response | null> {
- const response = await handleAuthResponse(request, original)
+// `rer signin --mail` is answered before the owner's link is sent; without `waitUntil` that request is refused.
+export async function authResponse(request: Request, original: Bindings, waitUntil?: (work: Promise<unknown>) => void): Promise<Response | null> {
+ const response = await handleAuthResponse(request, original, waitUntil)
  return response ? rejectedResponse(request, response) : null
 }

@@ -118,7 +118,7 @@ export default withDemo(withFirstRun<Bindings, ExportedHandler<Bindings>>({
     if (door) return door
     const held = await securityFence(request,runtimeBindings(env),rawOperatorAuth(runtimeBindings(env)))
     if (held) return held
-    const auth = await authResponse(request, env)
+    const auth = await authResponse(request, env, work => execution.waitUntil(work))
     if (auth) return auth
     const vane = await vaneResponse(request, env)
     if (vane) return vane
