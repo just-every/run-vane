@@ -6,6 +6,13 @@ export function rawEventPredicate(id:string,alias='',siteId=rawIdSite(id)) {
  const column=(alias?alias+'.':'')+'_raw_id'
  return {sql:`${column}=(SELECT raw_id FROM vane_raw_occurrences WHERE site=(SELECT site FROM vane_raw_sites WHERE site_id=?) AND token=?)`,values:[siteId,encodeRawId(siteId,id)] as [string,ArrayBuffer|string]}
 }
+// Every event of a site, or those before a day. The stored rows go directly: through the vane_events view the clean-up
+// triggers sit two levels deeper, past D1's limit in an installation that rer import restored (it creates them by name).
+export function deleteSiteEvents(siteId:string,before?:string):{sql:string;params:string[]} {
+ const site='(SELECT site FROM vane_raw_sites WHERE site_id=?)'
+ return before===undefined?{sql:`DELETE FROM vane_raw_occurrences WHERE site=${site}`,params:[siteId]}
+  :{sql:`DELETE FROM vane_raw_occurrences WHERE group_id IN (SELECT g.group_id FROM vane_raw_contexts c JOIN vane_raw_groups g ON g.context=c.context WHERE c.site=${site} AND c.day<?)`,params:[siteId,before]}
+}
 export async function rawEvent<T=Record<string,any>>(env:Env,id:string,columns='*',siteId=rawIdSite(id)):Promise<T|null> {
  const predicate=rawEventPredicate(id,'',siteId)
  return env.DB.prepare(`SELECT ${columns} FROM vane_events WHERE ${predicate.sql}`).bind(...predicate.values).first<T>()

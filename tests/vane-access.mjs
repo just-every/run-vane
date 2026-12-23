@@ -113,11 +113,16 @@ test('complete history restores atomically into an empty installation, rejects c
 })
 test('owner erasure removes live and imported custody and later journals fence old backups',async t=>{
  const a=await withApp(t),b=await withApp(t),id=await a.addSite();await a.collect(a.event(id));await movein(a,id);const old=await a.archive()
+ // An installation that rer import restored has its triggers created in name order, which nests the clean-up deeper.
+ const triggers=(await a.inspectDb.prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name GLOB 'vane_*' ORDER BY name").all()).results
+ await a.inspectDb.batch([...triggers.map(({name})=>a.inspectDb.prepare(`DROP TRIGGER ${name}`)),...triggers.map(({sql})=>a.inspectDb.prepare(sql))])
  const p=await (await a.post('/api/vane/commands',{command:'history.erase',input:{siteId:id}},a.owner)).json();assert.ok((await a.archive()).payload.tables.vane_events.length)
  const erased=await a.form({operation:'proposal.approve',id:p.id},a.owner);assert.equal(erased.status,303,await erased.clone().text())
  const later=await a.archive();assert.equal(later.payload.tables.vane_events.length,0);assert.equal(later.payload.tables.vane_import_events.length,0);assert.ok(later.payload.tables.vane_deletions.length);assert.ok(later.payload.tables.ik_d1_erasure_journal.length)
  assert.equal((await b.post('/api/vane/restore',{archive:old,journal:later},b.owner)).status,409)
  assert.equal((await b.archive()).payload.tables.vane_sites.length,0)
+ const gone=await (await a.post('/api/vane/commands',{command:'site.delete',input:{siteId:id}},a.owner)).json(),deleted=await a.form({operation:'proposal.approve',id:gone.id},a.owner)
+ assert.equal(deleted.status,303,await deleted.clone().text());assert.equal((await a.archive()).payload.tables.vane_sites.length,0)
 })
 test('retention removes old imported history while retaining recent events and a deletion journal',async t=>{
  const a=await withApp(t),id=await a.addSite({retentionDays:30}),old=structuredClone(fixture);for(const row of old.data)row.createdAt='2020-01-01T00:00:00Z';await movein(a,id,old);await a.collect(a.event(id))
