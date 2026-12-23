@@ -193,7 +193,7 @@ test('SHARE-001 a reader opens a password-protected link by typing the password 
  await page.fill('input[name=password]','correct horse');await page.click('button');await page.getByRole('heading',{name:'Pageviews',exact:true}).waitFor({timeout:10000})
 })
 test('CONV-003 in a browser an outbound link, a PDF link, a marked 404 page and a form submission send four automatic events with the right details and no form contents',async t=>{
- const a=await withApp(t),owner={headers:{cookie:a.owner}},id=await a.addSite({autoEvents:['outbound','download','404','form']}),quiet=await a.addSite({origin:'https://oak.example'})
+ const a=await withApp(t),owner={headers:{cookie:a.owner}},id=await a.addSite({autoEvents:['outbound','download','404','form'],excludePaths:['/patients/**']}),quiet=await a.addSite({origin:'https://oak.example'})
  const home=`<!doctype html><title>Fern</title><a id="out" href="https://elsewhere.example/guide?ref=fern#top">Guide</a> <a id="pdf" href="/files/menu.pdf?v=2">Menu</a><form id="signup" action="/thanks" method="post"><input name="email" value="secret@example.com"><button>Join</button></form><script src="${a.origin}/vane.js" data-site="${id}"></script>`
  const missing=`<!doctype html><title>Not found</title><meta name="vane-404"><script src="${a.origin}/vane.js" data-site="${id}"></script>`
  const {context}=await browse(t,a,{'https://fern.example/':home,'https://fern.example/missing-page':missing}),tab=await context.newPage()
@@ -208,8 +208,10 @@ test('CONV-003 in a browser an outbound link, a PDF link, a marked 404 page and 
  assert.equal((await post(quiet,{kind:'outbound',prop:'https://elsewhere.example/'},'https://oak.example')).status,403,'only turned-on events are accepted')
  assert.equal((await post(id,{kind:'outbound',prop:'https://elsewhere.example/?q=1'})).status,400,'no query is stored')
  assert.equal((await post(id,{kind:'form',prop:'/signup',email:'x@example.com'})).status,400,'no field values')
- assert.equal((await post(id,{kind:'404',prop:'/users/alice@example.com'})).status,202)
- const stored=JSON.stringify([await a.dump(),await a.archive()]);for(const secret of ['secret@example.com','ref=fern','v=2','alice@example.com'])assert.equal(stored.includes(secret),false,secret)
+ // A one-time link that no longer works lands on the 404 page: its secret part is not stored, nor is an excluded path.
+ const personal=['/users/alice@example.com','/users/bob%40example.com','/reset/f3a9c1d27b8e4f60a1b2','/invite/3f2504e0-4f89-41d3-9a0c-0305e82c3301','/patients/jane-roe']
+ for(const prop of personal)for(const kind of ['404','form'])assert.equal((await post(id,{kind,prop})).status,202)
+ const stored=JSON.stringify([await a.dump(),await a.archive()]);for(const secret of ['secret@example.com','ref=fern','v=2',...personal])assert.equal(stored.includes(secret),false,secret)
  assert.ok(stored.includes('(redacted)'))
  await context.close()
 })
