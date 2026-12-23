@@ -9,6 +9,7 @@ import { clock } from './clock'
 import { approveMetroNames } from './metro-names'
 import { categoryLabel, customization } from './customization'
 import { retentionChoice } from './retention'
+import { deleteSiteEvents } from './raw/store'
 // TEAM-001: an analyst's settings proposal changes only goals (with scroll goals), funnels and no-code events; every
 // other setting is carried over from the site as it stands. The owner still approves it.
 function analystChange(value:Site,input:any) {
@@ -83,7 +84,7 @@ export async function decide(env:Env,actor:Actor,id:string,approve:boolean) {
     {sql:"INSERT INTO vane_guard(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM vane_proposals WHERE id=? AND state='pending') THEN 1 ELSE 0 END",params:[id]},
     {sql:'INSERT INTO vane_guard(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM vane_sites WHERE id=? AND version=?) THEN 1 ELSE 0 END',params:[current.id,payload.version]},
     {sql:"DELETE FROM vane_annotations WHERE site_id=? AND kind='note' AND id GLOB 'manual:*'",params:[current.id]},
-    {sql:'DELETE FROM vane_events WHERE site_id=?',params:[current.id]},
+    deleteSiteEvents(current.id),
     {sql:'DELETE FROM vane_signals WHERE site_id=?',params:[current.id]},
     {sql:'DELETE FROM vane_exclusions WHERE site_id=?',params:[current.id]},
     // ALERT-002: the latest tracking-health result is derived from that history; the owner's check time stays.
@@ -99,7 +100,8 @@ export async function decide(env:Env,actor:Actor,id:string,approve:boolean) {
     {sql:'DELETE FROM vane_guard',params:[]},
    ]);
    if(!remove)return {id,state:'approved',siteId:current.id};
-   await atomic(env,actor,[guard,operations[1]!,...['vane_agent_dismissals','vane_instrumentation_github','vane_instrumentation_prs','vane_agent_evidence_keys','vane_movement_investigations','vane_agent_evidence','vane_instrumentation_fixes','vane_instrumentation_runs','vane_agency_sites','vane_cutover_scans','vane_bing_connections','vane_bing_rows','vane_ga4_connections','vane_ga4_oauth_states','vane_search_oauth_states','vane_search_connections','vane_search_rows','vane_search_days','vane_events','vane_signals','vane_exclusions','vane_auto_events','vane_import_events','vane_import_reports','vane_admission','vane_salts','vane_annotations','vane_annotation_hooks','vane_github_keys','vane_exports','vane_webhooks','vane_webhook_deliveries','vane_webhook_attempts','vane_report_subscriptions','vane_report_sends','vane_alerts','vane_alert_log','vane_health','vane_maintenance','vane_closed_days','vane_follow_policy','vane_follow_items','vane_follow_events','vane_segments','vane_share_links','vane_custom_events','vane_event_props','vane_ecommerce_lines','vane_exposures','vane_metro_names','vane_metro_tables'].map(table=>statement(env,`DELETE FROM ${table} WHERE site_id=?`,current.id)),statement(env,'DELETE FROM vane_sites WHERE id=?',current.id),change,auditStatement(env,actor.id,'proposal.approve',id,`site.delete for site ${current.id}`),auditStatement(env,actor.id,'site.delete',current.id,`version ${payload.version}`)]);
+   const late=deleteSiteEvents(current.id);
+   await atomic(env,actor,[guard,operations[1]!,...['vane_agent_dismissals','vane_instrumentation_github','vane_instrumentation_prs','vane_agent_evidence_keys','vane_movement_investigations','vane_agent_evidence','vane_instrumentation_fixes','vane_instrumentation_runs','vane_agency_sites','vane_cutover_scans','vane_bing_connections','vane_bing_rows','vane_ga4_connections','vane_ga4_oauth_states','vane_search_oauth_states','vane_search_connections','vane_search_rows','vane_search_days','vane_signals','vane_exclusions','vane_auto_events','vane_import_events','vane_import_reports','vane_admission','vane_salts','vane_annotations','vane_annotation_hooks','vane_github_keys','vane_exports','vane_webhooks','vane_webhook_deliveries','vane_webhook_attempts','vane_report_subscriptions','vane_report_sends','vane_alerts','vane_alert_log','vane_health','vane_maintenance','vane_closed_days','vane_follow_policy','vane_follow_items','vane_follow_events','vane_segments','vane_share_links','vane_custom_events','vane_event_props','vane_ecommerce_lines','vane_exposures','vane_metro_names','vane_metro_tables'].map(table=>statement(env,`DELETE FROM ${table} WHERE site_id=?`,current.id)),statement(env,late.sql,...late.params),statement(env,'DELETE FROM vane_sites WHERE id=?',current.id),change,auditStatement(env,actor.id,'proposal.approve',id,`site.delete for site ${current.id}`),auditStatement(env,actor.id,'site.delete',current.id,`version ${payload.version}`)]);
    return {id,state:'approved'};
   }
  }
