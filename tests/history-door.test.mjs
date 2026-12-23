@@ -260,4 +260,13 @@ test('IMPORT-003 an owner\'s agent brings the files of Plausible\'s export and i
   const paid = await call('vane.history.read', { site_id, report: 'Plausible.goal__utm_campaign', from: '2026-02-26', to: '2026-02-27' })
   assert.deepEqual(paid.rows[1].label, { goal: 'Upgrade', utm_campaign: '(not set)' }, 'no campaign is nothing personal')
   assert.deepEqual([paid.rows[0].label, paid.rows[0].currency, paid.rows[0].totals], [{ goal: 'Upgrade', utm_campaign: 'launch_week' }, 'EUR', { events: 2, total_revenue: 98.5 }])
+
+  // Both products run on. The new days come without a cut-over, and the two counts stand side by side under their own names.
+  assert.equal((await app.collect(app.event(site_id))).status, 202)
+  await app.clock(Date.parse('2026-03-04T09:00Z'))
+  const beside = '"date","visitors","pageviews","bounces","visits","visit_duration"\n"2026-03-03",9,14,2,9,300\n', sold = '"date","name","link_url","path","visitors","events"\n"2026-03-03","Signup","","",2,2\n'
+  for (const document of [beside, sold]) { const { fingerprint } = await call('vane.history.preview', { site_id, document }); assert.equal((await call('vane.history.apply', { site_id, document, fingerprint, idempotency_key: key() })).complete, true) }
+  const both = await call('vane.history.read', { site_id, side_by_side: true, from: '2026-03-03', to: '2026-03-04' })
+  assert.deepEqual([both.status, both.measures.find(m => m.vane === 'pageviews'), both.events_without_a_goal], ['complete', { vane: 'pageviews', plausible: 'pageviews', vane_total: 1, plausible_total: 14, difference: -13, percent: -92.9 }, ['Signup']], JSON.stringify(both).slice(0, 700))
+  assert.equal(JSON.stringify(both).includes('Google') || JSON.stringify(both).includes('google'), false)
 })
