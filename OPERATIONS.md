@@ -336,8 +336,9 @@ Vane stores no name or address of a website's visitors. Look for these:
    reports → Erase an email address**. It removes the address from every site's
    subscriptions, sends, mail stops and the audit history.
 2. **A team member.** Remove them on the **Team** page. That ends their access and
-   their own subscriptions. The account's name and address stay in the installation's
-   sign-in records; say so to the owner.
+   their own subscriptions. API keys that they made are refused from then on, although
+   **Settings** still lists them; revoke those too, so that the list is right. The account's
+   name and address stay in the installation's sign-in records; say so to the owner.
 3. **Names in free text.** Search notes, segment names and alerts yourself.
 4. **Outside Vane.** Report emails already received, files in the export bucket and
    messages in Slack or Teams are not Vane's to delete. Name them to the owner.
