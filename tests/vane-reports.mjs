@@ -181,6 +181,17 @@ test('SHARE-001 a password-protected link that hides revenue and a dark segment 
  await a.clock(start+31*86400000);assert.equal((await a.request(open)).status,404,'an expired link returns 404')
  assert.deepEqual((await (await a.request('/api/vane/audit',owner)).json()).filter(e=>e.action.startsWith('share.')).map(e=>e.action).sort(),['share.create','share.create','share.revoke'])
 })
+test('SHARE-001 a reader opens a password-protected link by typing the password in a browser',async t=>{
+ // A native HTTP bridge: the browser itself decides which Origin its form sends, and follows the redirect.
+ let a
+ const server=createServer(async(req,res)=>{try{const chunks=[];for await(const chunk of req)chunks.push(chunk);const response=await a.request(req.url,{method:req.method,headers:req.headers,...(req.method==='POST'?{body:Buffer.concat(chunks)}:{})});res.writeHead(response.status,{...Object.fromEntries(response.headers),'set-cookie':response.headers.getSetCookie()});res.end(Buffer.from(await response.arrayBuffer()))}catch(error){res.destroy(error)}})
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>{server.close(resolve);server.closeAllConnections()}))
+ a=await installation({origin:`http://127.0.0.1:${server.address().port}`});a.servesHttp=true;t.after(()=>a.close())
+ const id=await a.addSite();assert.equal((await a.collect(a.event(id))).status,202)
+ const path=(await (await a.form({operation:'share.create',siteId:id,label:'Investors',share_totals:'on',password:'correct horse'},a.owner)).text()).match(/\/share\/vane_s_[0-9a-f]{64}/)[0]
+ const {context}=await browse(t,a),page=await context.newPage();await page.goto(a.origin+path)
+ await page.fill('input[name=password]','correct horse');await page.click('button');await page.getByRole('heading',{name:'Pageviews',exact:true}).waitFor({timeout:10000})
+})
 test('CONV-003 in a browser an outbound link, a PDF link, a marked 404 page and a form submission send four automatic events with the right details and no form contents',async t=>{
  const a=await withApp(t),owner={headers:{cookie:a.owner}},id=await a.addSite({autoEvents:['outbound','download','404','form']}),quiet=await a.addSite({origin:'https://oak.example'})
  const home=`<!doctype html><title>Fern</title><a id="out" href="https://elsewhere.example/guide?ref=fern#top">Guide</a> <a id="pdf" href="/files/menu.pdf?v=2">Menu</a><form id="signup" action="/thanks" method="post"><input name="email" value="secret@example.com"><button>Join</button></form><script src="${a.origin}/vane.js" data-site="${id}"></script>`

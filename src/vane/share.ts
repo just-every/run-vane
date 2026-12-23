@@ -62,7 +62,9 @@ const notFound=()=>new Response('Not found',{status:404,headers:{'content-type':
 async function document(env:Env,value:Site,link:any,body:string,dark:boolean,status=200,extra:Record<string,string>={}):Promise<Response> {
  const frame=await reportFrame(env,value.id),ancestors=[value.origin,...(value.config.origins??[]),...JSON.parse(link.embed_origins_json)];
  const html=`<!doctype html><html lang="en"${frame.htmlClass}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>${escape(value.name)} stats · ${escape(frame.name)}</title>${fontHead}${frame.head}<link rel="stylesheet" href="/vane.css"></head><body class="vane-app${dark?' vane-dark':''}"><main>${frame.brand}${frame.description ? `<p>${escape(frame.description)}</p>` : ''}${body}</main></body></html>`;
- return new Response(html,{status,headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-robots-tag':'noindex, nofollow','content-security-policy':`default-src 'none'; ${frame.policy}; base-uri 'none'; form-action 'self'; frame-ancestors ${ancestors.join(' ')}`,'x-content-type-options':'nosniff','referrer-policy':'no-referrer',...extra}});
+ // same-origin keeps the link's address from every other site. no-referrer would also blank the Origin of the password
+ // form, which the check in shareResponse needs, so a browser could never open a protected link.
+ return new Response(html,{status,headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-robots-tag':'noindex, nofollow','content-security-policy':`default-src 'none'; ${frame.policy}; base-uri 'none'; form-action 'self'; frame-ancestors ${ancestors.join(' ')}`,'x-content-type-options':'nosniff','referrer-policy':'same-origin',...extra}});
 }
 export async function shareResponse(request:Request,env:Env):Promise<Response|null> {
  const url=new URL(request.url),match=url.pathname.match(SHARE_PATH);
