@@ -65,7 +65,7 @@ Do Not Track and Global Privacy Control stop collection. To see how much traffic
 
 Listen for `vane:ready` on `window` before loading the script. Vane fires it once when configuration succeeds and the tracking API is ready, before it runs queued calls or sends the automatic pageview. The browser’s script `load` event can fire while configuration is still pending. Failed configuration, privacy blocking and sampling out a page produce no ready event. Readiness confirms initialization only. A new pageview is accepted when the collector returns HTTP 202.
 
-With `data-manual`, call `vane('pageview')` for the current page or `vane('pageview', {url: '/pricing'})` for a route you choose. Calls made before the script loads can wait in `vane.q`. In automatic mode Vane sends the initial view itself.
+With `data-manual`, call `vane('pageview')` for the current page or `vane('pageview', {url: '/pricing'})` for a route you choose. Calls made before the script loads can wait in `vane.q`. In automatic mode Vane sends the initial view itself, and events called earlier follow it. With `data-manual`, call `vane('pageview')` before the first event.
 
 Call `vane('consent', false)` to withdraw consent, or dispatch a `vane:consent` event on `window` with boolean `detail`. Withdrawal clears the consented identifier and cancels pending views and events, including the initial automatic view if it is still waiting. It cannot recall requests already sent. Sites that do not require consent can still record new anonymous views.
 

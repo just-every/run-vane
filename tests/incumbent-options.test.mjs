@@ -71,6 +71,14 @@ test('IMPORT-009 goals keep counting when their Plausible properties are named a
 // The two moments of Plausible's published script that matter here: it replays window.plausible.q, then takes window.plausible.
 // https://github.com/plausible/analytics/blob/master/tracker/src/plausible.js
 const incumbentScript="const track=(name,options)=>{(window.heard=window.heard||[]).push(name);if(options&&options.callback)options.callback()};for(const args of (window.plausible&&window.plausible.q)||[])track(...args);window.plausible=track;window.plausible.l=true;"
+test('CONV-002 a signup called before the script loads counts once, on the automatic first view',async t=>{
+ const a=await installation();t.after(()=>a.close());await a.clock(Date.parse('2026-10-01T12:00:00Z'))
+ const id=await a.addSite({origin:'https://cutover.example',paths:[],goals:{},incumbentCompatibility:true})
+ const {page,summary}=await cutover(t,a,id,"<script>window.vane=function(){(vane.q=vane.q||[]).push(arguments)};vane('Signup',{props:{plan:'team'}});vane('Welcome')</script>")
+ await page.evaluate(()=>vane('Later'))
+ await eventually(async()=>{const r=await summary();assert.deepEqual(r.customEvents.map(e=>[e.name,e.events]).sort(),[['Later',1],['Signup',1],['Welcome',1]]);assert.deepEqual(r.eventProps.map(p=>p.key+'='+p.value),['plan=team']);assert.equal(r.pageviews,1)})
+})
+
 test('IMPORT-009 while both scripts are on the page every goal reaches both products once, whichever loads first',async t=>{
  for(const first of ['Plausible','Vane']){
   const a=await installation();t.after(()=>a.close());await a.clock(Date.parse('2026-10-01T12:00:00Z'))
