@@ -4,7 +4,7 @@
 export const applyBulkVisitSql = [
  `UPDATE vane_visit_page_frequencies AS f SET n=n-(SELECT COUNT(*) FROM vane_visit_bulk_pages p
    WHERE p.old_visit=f.visit AND p.context=f.context AND p.old_on_page=f.on_page AND p.scroll=f.scroll)
-  WHERE visit IN (SELECT old_visit FROM vane_visit_bulk_pages WHERE old_visit IS NOT NULL)`,
+  WHERE (visit,context,on_page,scroll) IN (SELECT old_visit,context,old_on_page,scroll FROM vane_visit_bulk_pages WHERE old_visit IS NOT NULL)`,
  `DELETE FROM vane_visit_page_frequencies WHERE visit IN (SELECT old_visit FROM vane_visit_bulk_pages WHERE old_visit IS NOT NULL) AND n=0`,
  `INSERT INTO vane_visit_facts(visit,site,day,visitor,first_raw,last_raw,started,last_at,last_signal,pages,engaged,identity,first_on_page)
   SELECT visit,site,day,visitor,first_raw,last_raw,started,last_at,last_signal,pages,engaged,identity,first_on_page FROM vane_visit_bulk_groups WHERE 1

@@ -1,4 +1,7 @@
-// Select timestamp boundaries once per distinct new time and existing context.
+// Select the nearest old time before, at and after each distinct new time, from
+// every context that has a page then. Only the chain's own nearest times can be
+// a new page's neighbors, so other contexts add no rows: a visitor's next page
+// costs the same however many different pages came before it.
 // Clean canonical chains have visit IDs on every old timed page; newly queued
 // pages have none. Each old tied-time group contributes only its first and
 // last token. New groups likewise retain both exact endpoints; their actual
@@ -7,19 +10,27 @@ export const neighborhoodSql = [
  `INSERT INTO vane_visit_bulk_buckets(context,at_offset)
   WITH points AS (
    SELECT DISTINCT site,day,visitor,at_offset FROM vane_visit_bulk_new_groups
-  ), contexts AS (
-   SELECT DISTINCT cx.context,p.at_offset FROM points p JOIN vane_raw_contexts cx
+  ), contexts AS MATERIALIZED (
+   SELECT p.site,p.day,p.visitor,p.at_offset,cx.context,
+    (SELECT g.at_offset FROM vane_raw_groups g
+     WHERE g.context=cx.context AND g.at_offset=p.at_offset AND g.visit_id IS NOT NULL LIMIT 1) AS here,
+    (SELECT g.at_offset FROM vane_raw_groups g
+     WHERE g.context=cx.context AND g.at_offset<p.at_offset AND g.visit_id IS NOT NULL
+     ORDER BY g.at_offset DESC LIMIT 1) AS before,
+    (SELECT g.at_offset FROM vane_raw_groups g
+     WHERE g.context=cx.context AND g.at_offset>p.at_offset AND g.visit_id IS NOT NULL
+     ORDER BY g.at_offset ASC LIMIT 1) AS after
+   FROM points p JOIN vane_raw_contexts cx
     ON cx.site=p.site AND cx.day=p.day AND cx.visitor=p.visitor AND cx.kind='pageview'
+  ), nearest AS (
+   SELECT site,day,visitor,at_offset,MAX(before) AS before,MIN(after) AS after
+   FROM contexts GROUP BY site,day,visitor,at_offset
   ), boundaries AS (
-   SELECT context,at_offset FROM contexts
+   SELECT context,here AS at_offset FROM contexts
    UNION
-   SELECT c.context,(SELECT g.at_offset FROM vane_raw_groups g
-    WHERE g.context=c.context AND g.at_offset<c.at_offset AND g.visit_id IS NOT NULL
-    ORDER BY g.at_offset DESC LIMIT 1) FROM contexts c
+   SELECT c.context,c.before FROM contexts c JOIN nearest n USING(site,day,visitor,at_offset) WHERE c.before=n.before
    UNION
-   SELECT c.context,(SELECT g.at_offset FROM vane_raw_groups g
-    WHERE g.context=c.context AND g.at_offset>c.at_offset AND g.visit_id IS NOT NULL
-    ORDER BY g.at_offset ASC LIMIT 1) FROM contexts c
+   SELECT c.context,c.after FROM contexts c JOIN nearest n USING(site,day,visitor,at_offset) WHERE c.after=n.after
   ) SELECT context,at_offset FROM boundaries WHERE at_offset IS NOT NULL`,
  `INSERT INTO vane_visit_bulk_neighbors(rank,raw_id,site,day,visitor,context,at_offset,token,at,engaged,scroll,gap,old_visit,
    next_id,next_at_offset,old_prev_rank,old_next_rank)

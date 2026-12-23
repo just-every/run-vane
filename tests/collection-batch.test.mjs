@@ -1,5 +1,5 @@
 import test from 'node:test'
-import { assert, withApp, DESKTOP_CHROME } from './vane-helpers.mjs'
+import { assert, installation, withApp, DESKTOP_CHROME } from './vane-helpers.mjs'
 
 const metadata = { origin: 'https://fern.example', 'cf-connecting-ip': '203.0.113.31', 'user-agent': DESKTOP_CHROME }
 const batch = (app, events, headers = metadata) => app.post('/api/vane/collect-batch', { events }, '', headers)
@@ -49,6 +49,19 @@ test('native batches admit real pageviews once across simultaneous and in-batch 
  assert.equal(edges.topPages.find(r=>r.path==='/after').averageScrollDepth,80)
  const scoped=await summary('&host=fern.example&hostOp=is')
  assert.deepEqual([edges.topPages,edges.entryPages,edges.exitPages],[scoped.topPages,scoped.entryPages,scoped.exitPages],'selecting the sole hostname reconstructs the same exact page and visit metrics')
+})
+
+test('a visitor’s next page load costs the same however many different pages they opened before',async t=>{
+ const a=await installation({meter:true});t.after(()=>a.close());const at=Date.parse('2026-10-19T12:00:00Z');await a.clock(at)
+ const id=await a.addSite({paths:[]})
+ assert.equal((await json(await batch(a,Array.from({length:500},(_,n)=>a.event(id,{path:'/page-'+n}))))).body.accepted,500)
+ const load=async seconds=>{await a.clock(at+seconds*1000);assert.equal((await a.post('/api/vane/collect',a.event(id,{path:'/next'}),'',metadata)).status,202)}
+ await load(20);await a.request('/__test/hosting-usage',{method:'POST'});await load(40)
+ const {rowsWritten}=await (await a.request('/__test/hosting-usage')).json()
+ assert.ok(rowsWritten<200,`${rowsWritten} rows written for one page load`)
+ const summary=async extra=>(await a.request(`/api/vane/summary?siteId=${id}&period=today${extra}`,{headers:{cookie:a.owner}})).json()
+ const kept=await summary(''),rebuilt=await summary('&host=fern.example&hostOp=is'),figures=r=>[r.pageviews,r.visits,r.averageDuration,r.topPages,r.entryPages,r.exitPages]
+ assert.deepEqual([kept.pageviews,kept.visits,kept.averageDuration],[502,1,40]);assert.deepEqual(figures(kept),figures(rebuilt))
 })
 
 test('batch validation is bounded, origin and consent scoped, refuses personal or trusted-metadata fields atomically, and leaves privacy counters field-free',async t=>{
