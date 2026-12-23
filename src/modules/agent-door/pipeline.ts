@@ -5,12 +5,12 @@ import { audit, countsTowardDailyLimit, newAudit, recordDecision, outcomeRow, re
 import { policyRefusal, policyState, setupUrl } from './policy-store.ts'
 import { classify, context, digest, runTool, saveCall, selfEscalation, summary, revoked, livePrincipal } from './execution.ts'
 import { decide } from './policy/decide.ts'
-import { companyDecision, restrictDecision } from './company-policy.ts'
+import { companyDecision, holdDecision, restrictDecision, STANDING_RULE } from './company-policy.ts'
 import { canonical } from './policy/document.ts'
 import { durationSeconds } from './policy/document.ts'
 import { validateSchema } from './json-schema.ts'
 import { ignoredArguments, invalidArguments, undeclaredArguments } from './arguments.ts'
-import { ToolRefusal } from './errors.ts'
+import { againFrom, ToolRefusal } from './errors.ts'
 import { businessHold, checkApproval } from './saved-authority.ts'
 import { openApproval, approvalReplay, type SavedApproval } from './approvals.ts'
 import { argumentBytes, HELD_ARGUMENT_BYTES } from './held-payload.ts'
@@ -24,7 +24,8 @@ import { nativeProof } from './native-proof.ts'
 import { hasToolScope, narrowPrincipal } from './principal.ts'
 import { continuationItem, operationKey, resumeOperation, UnfinishedOperation } from './operation.ts'
 import { auditUnfinishedContinuation } from './continuation-audit.ts'
-import { fixedRead, paidRead, verifiedPage } from './fixed-read.ts'
+import { fixedRead, namedAnswer, paidRead, verifiedPage } from './fixed-read.ts'
+import { activeStanding, asGuard, callKind, heldDigest, kindOf, standingApplies, standingGuard, standingOwner, STANDING_WITHDRAWN, type StandingKind, type StandingRow } from './standing.ts'
 
 export interface PipelineAnswer { result: CallResult; status?: number; scope?: string }
 export async function callTool(rt: Runtime, name: string, input: unknown, principal: Principal, door: ToolContext['door'], trace?: unknown, resourceTool?: ToolDefinition, requestState?: unknown, proofReference?: unknown, operationId?: string): Promise<PipelineAnswer> {
@@ -34,7 +35,7 @@ export async function callTool(rt: Runtime, name: string, input: unknown, princi
   if (name === 'resources/read') row.resource = String((input as { uri: string }).uri)
   let claimKey: string | null = null
   let confirmRead: (() => Promise<void>) | undefined
-  let notice: CallNotice | undefined
+  let notice: CallNotice | undefined, waits: CallResult | undefined
   let evidence: Evidence | undefined, owned = false, effected = false, locked = false, privateRefusal = false
   let result: CallResult = { outcome: 'refused', decision: null }, status: number | undefined, scope: string | undefined
   // A return inside the try already holds this object when the final checks run.
@@ -100,7 +101,8 @@ export async function callTool(rt: Runtime, name: string, input: unknown, princi
       const ctx = context(rt, principal, door, [], approvers)
       const disposition = { agents_paused: 'paused', policy_unset: 'unset', policy_unavailable: 'unavailable' }[refusal.code] ?? 'none'
       let classes: Awaited<ReturnType<typeof classify>> = []
-      if (validInput) try {
+      // Under Pause no tool code runs. The record names the tool, its agent and person, and no computed facts.
+      if (validInput && refusal.code !== 'agents_paused') try {
         const target = await nativeTarget(tool, args, ctx)
         if (name !== 'resources/read') row.resource = target
         classes = await classify(tool, args, ctx)
@@ -177,6 +179,7 @@ export async function callTool(rt: Runtime, name: string, input: unknown, princi
         }
       }
     }
+    if (cached?.outcome === 'pending') waits = cached
     // A successful read replay performs a new native read. The polling
     // credential cannot supply authority missing from the original hold.
     const reread = approvedRead && cached?.outcome === 'done'
@@ -185,7 +188,8 @@ export async function callTool(rt: Runtime, name: string, input: unknown, princi
       await checkApproval(rt, reread)
       const original = reread.saved.principal
       if (principal.source !== 'business') return refuse('approval_authority_lost')
-      if (original.scopes.some(scope => !principal.scopes.includes(scope))) return refuse('insufficient_scope')
+      const lost = original.scopes.filter(scope => !principal.scopes.includes(scope))
+      if (lost.length) return refuse('insufficient_scope', { scope: lost.join(' ') })
       // The bearer that asked is usually gone by now and the next one has its own consent. The read stays bound to the original's.
       principal = { ...principal, scopes: [...original.scopes], consent: original.consent }
       row.scopes = [...principal.scopes]
@@ -219,7 +223,7 @@ export async function callTool(rt: Runtime, name: string, input: unknown, princi
       call: { seed: rt.options.seed, specialist: principal.agent.specialist ?? null, agent: principal.agent.id, classes }, usageToday: usageToday(sums) })
     // A native item identity and the operation-scoped key protect this one effect.
     // Any daily total it could contribute to, or a held/replayed call, still takes the lease.
-    const itemDecision = door === 'embedded' && item !== undefined && claimKey !== null && !previous && !rt.options.companyPolicy
+    const itemDecision = door === 'embedded' && item !== undefined && claimKey !== null && !previous && !rt.options.companyPolicy && !tool.standing
       && !countsTowardDailyLimit(rt, state.document!, principal, classes)
       ? policyDecision({}) : undefined
     const admission = itemDecision?.result === 'autonomous' ? 'independent' : await acquireDecision(rt, row.id)
@@ -282,6 +286,29 @@ export async function callTool(rt: Runtime, name: string, input: unknown, princi
     // caller thought it had said. A saved outcome and queued work already admitted
     // cannot be corrected, and a read has no effect: those answer with the notice.
     if (!tool.readOnly && !previous && operationId === undefined && undeclared.length) return refuseUndeclared('undeclared_arguments', undeclared)
+    // The first call of a new way of writing to customers waits for the owner, also where the policy lets it run. The
+    // owner's lasting yes answers for later ones. A repeated call is answered from what was decided for it.
+    let kind: StandingKind | undefined, standing: StandingRow | null = null
+    const hold = (ref?: Parameters<typeof holdDecision>[1]) => {
+      decision = holdDecision(decision, ref)
+      meta.disposition = decision.result
+      meta.classes = decision.classes.map(item => ({ ...item, facts: classes.find(value => value.class === item.class)!.facts }))
+      evidence!.result = decision.result; evidence!.rules = decision.classes
+    }
+    if (previous) {
+      if ((decision.result === 'autonomous' || decision.result === 'review') && cached?.approval && cached.decision?.classes.some(item => item.rule === STANDING_RULE)) { hold(); evidence.firstSend = STANDING_RULE }
+    } else if (tool.standing) {
+      const surface = await callKind(tool, args, ctx, classes)
+      const call = { seed: rt.options.seed, specialist: principal.agent.specialist ?? null, agent: principal.agent.id }
+      if (surface && standingApplies(tool, surface, state.document, decision, call, company)) {
+        standing = tool.standing.once ? null : await activeStanding(rt, state, surface)
+        if (!standing) {
+          const { ref, owner } = await standingOwner(rt, principal)
+          kind = await kindOf(tool, args, classes, surface, owner)
+          hold(ref); evidence.firstSend = surface
+        }
+      }
+    }
     principal = await nativeProof(rt, tool, args, principal, proofReference)
     if (previous?.outcome && cached) {
       if (paid && (decision.result !== 'approval' || canonical({ ...meta, id: previous.decision_id }) !== canonical(cached.decision) ||
@@ -311,13 +338,18 @@ export async function callTool(rt: Runtime, name: string, input: unknown, princi
           paid ? { ...reread!, readExecutionId: paid.fixedRead } : reread)
         if (fresh.result.outcome !== 'done') { result = fresh.result; return { result } }
         confirmRead = paid ? () => paid.confirm(policy, fresh.confirmRead!) : fresh.confirmRead
-        result = paid ? verifiedPage(fresh.result, cached) : { ...cached, ...fresh.result }
+        if (paid) result = verifiedPage(fresh.result, cached)
+        else {
+          const named = namedAnswer(tool, fresh.result, cached)
+          result = named.result
+          if (named.notice) notice = notice ? { ...notice, message: `${notice.message} ${named.notice.message}` } : named.notice
+        }
       } else result = { ...cached, decision: { ...meta, id: row.id } }
       row.replay_of = previous.decision_id; row.outcome = 'replayed'
       return { result }
     }
     const savedSummary = { ...await summary(tool, args, ctx, target), ...(company ? { company_policy: company } : {}) }
-    const summary_sha256 = await digest(savedSummary)
+    const summary_sha256 = await heldDigest(savedSummary, kind)
     recordDecision(row, meta)
     const claim = claimKey === null ? undefined : { key: claimKey, digest: requestDigest }
     if (principal.consent && (await policyState(rt)).revoked.consents.includes(principal.consent)) return refuse('consent_revoked')
@@ -330,7 +362,7 @@ export async function callTool(rt: Runtime, name: string, input: unknown, princi
       owned = key !== null
       result = await openApproval(rt, { decision_id: row.id, revision: state.revision, tool: name, args, digest: requestDigest, key: tool.readOnly ? null : key, claimKey,
         classes, principal, businessAuthority: rt.admission?.businessAuthority, summary: savedSummary, summary_sha256, approvers: decision.approvers!, expires_at: new Date(rt.now() + durationSeconds(decision.wait)! * 1000).toISOString(), door, evidence,
-        result, ...(expected === undefined ? {} : { expected_revision: expected as string | number }) }, state.seq)
+        ...(kind ? { standing: kind } : {}), result, ...(expected === undefined ? {} : { expected_revision: expected as string | number }) }, state)
       if (result.outcome !== 'pending') return { result }
       effected = true
       await saveCall(rt, principal, claimKey, result)
@@ -338,21 +370,29 @@ export async function callTool(rt: Runtime, name: string, input: unknown, princi
     } else {
       // Once execution begins, retain the claim even on an unexpected failure:
       // an action may already have committed and must never be executed twice.
-      await startExecution(rt, row, principal, classes, state, evidence, locked, claim)
+      const guard = standing ? standingGuard(rt, standing) : undefined
+      if (standing) evidence.standing = row.standing_approval = standing.id
+      await startExecution(rt, row, principal, classes, state, evidence, locked, claim, guard && asGuard(guard))
       owned = key !== null
       locked = false
       effected = true
-      const run = await runTool(rt, tool, args, principal, result, door, approvers)
+      const run = await runTool(rt, tool, args, principal, result, door, approvers, row.id, undefined, guard)
       confirmRead = run.confirmRead
       result = run.result
+      if (standing && result.outcome === 'done') result.receipt = { id: crypto.randomUUID(), decision_id: row.id, standing_approval: standing.id,
+        approved_by: [standing.native_owner], prepared_by: preparedBy(principal), yes: 'standing' }
+      // A tool that put the guard in its own write refuses there. Say why, so that the agent asks again.
+      else if (standing && result.code !== 'output_invalid' && !await activeStanding(rt, state, standing.surface)) result = { ...result, code: STANDING_WITHDRAWN, message: undefined, fields: undefined }
       if (result.outcome === 'done' && decision.result === 'review') result.review = await openReview(rt, name, principal, row.id, evidence, run.undo, door, savedSummary)
       if (result.code && result.code !== 'output_invalid') effected = false
       if (effected) await saveCall(rt, principal, claimKey, result)
-      await appendEvents(rt, run.effects.map(effect => ({ ...effect, actor: { kind: 'agent', ...preparedBy(principal) } })), row.id)
+      await appendEvents(rt, [...run.effects, ...(standing && result.outcome === 'done' ? [{ type: 'approval.standing', uri: `${rt.options.origin}/agents/standing/${standing.id}`,
+        data: { decision_id: row.id, standing_approval: standing.id, surface: standing.surface } }] : [])].map(effect => ({ ...effect, actor: { kind: 'agent', ...preparedBy(principal) } })), row.id)
     }
     return { result }
   } catch (cause) {
-    if (cause instanceof ToolRefusal) return refuse(cause.code, cause.details, cause.message)
+    // A repeat of a waiting request that the tool refuses for now: the request is still there.
+    if (cause instanceof ToolRefusal) return refuse(cause.code, waits && againFrom(cause.details) !== undefined ? { ...cause.details, status: 'pending', approval: waits.approval, ...(waits.business_request ? { business_request: waits.business_request } : {}) } : cause.details, cause.message)
     row.outcome = 'failed'; status = 500
     const failed = refuse('execution_failed')
     if (owned && effected) await saveCall(rt, principal, claimKey, result)
