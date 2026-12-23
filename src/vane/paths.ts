@@ -51,11 +51,13 @@ export function publicAddress(config:Config,path:string) {
 // The include list is optional (empty: every path); an excluded path is never collected.
 export const pathAllowed=(config:Config,path:string)=>((config.paths??[]).length===0||config.paths.some(p=>goalMatches(p,path)))&&!(config.excludePaths??[]).some(p=>goalMatches(p,path))
 
-// Kept query values (UTM fields, ref/source, owner-allowed keys) are trimmed and cut to 100 characters;
+/** A label on one line, in the order it is written: line breaks, control characters and direction overrides become a space. */
+export const oneLine=(text:string)=>text.replace(/[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]+/gu,' ')
+// Kept query values (UTM fields, ref/source, owner-allowed keys) are put on one line, trimmed and cut to 100 characters;
 // a value that looks personal (an email address, a phone or account number, a web address) is dropped.
 export function keptValue(value:unknown):string|null {
  if(typeof value!=='string')return null;
- const text=value.trim().slice(0,100);
+ const text=oneLine(value).trim().slice(0,100);
  return !text||/@|\d[\d\s().-]{5,}\d|https?:|www\./i.test(text)?null:text;
 }
 // A link's author writes its tags (the UTM fields, ref and source), so a tag may also hold a date or a hexadecimal
@@ -68,7 +70,7 @@ const HEX=/(?<![A-Za-z0-9])(?![a-f]?\d{9,15}[a-f]?(?![A-Za-z0-9]))(?=\d*[a-f])[0
 export const withoutDates=(text:string)=>text.replace(DATE,'x').replace(/(?<![\d+])20\d\d[-./](?:0[1-9]|1[0-2])(?![\d.-]*\d)/g,'x').replace(DIGITS,'x')
 export function keptTag(value:unknown):string|null {
  if(typeof value!=='string')return null;
- const text=value.trim().slice(0,100);
+ const text=oneLine(value).trim().slice(0,100);
  return text&&keptValue(text.replace(DATE,'x').replace(DIGITS,'x').replace(HEX,'x'))!==null?text:null;
 }
 /** Whether an agent may read a stored tag: one collection would keep, with no UUID, long number or long token in it. */
