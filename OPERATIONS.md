@@ -153,18 +153,14 @@ Restore into a new folder and keep the old one until the owner has checked the n
    newer release.
 
    At its end the import says when the backup was made and what `--journal` kept ended:
-   deleted people, unsubscribes, mail stops, revoked keys and secrets, deleted alerts,
-   notes, connections and share links, access that was taken away, and reminders,
-   questions to a model, click maps and records coming in that were switched off.
-   Agents that were stopped or paused stay so, under the latest rules, and a request
-   that was answered does not wait again. Access counts as taken away whether you
-   removed the person, your company directory ended it, a client user or a client's site
-   was removed, or an admin was made a member. Check that date: a folder's name can be
-   wrong. An import with the two archives swapped is refused.
+   [What a later export keeps ended](#what-a-later-export-keeps-ended) lists each kind.
+   Check that date: a folder's name can be wrong. An import with the two archives swapped
+   is refused.
 
-   Settings of a site go back to what they were at the backup. The import names each site
-   whose settings were changed since: look at its consent, public statistics page and
-   retention with the owner before step 4 is over.
+   Goals, funnels and names of a site go back to what they were at the backup. What it may
+   collect, its consent, retention and public statistics page follow the later export. The
+   import names each site whose settings were changed since: look at them with the owner
+   before step 4 is over.
 
    It also names a site where an import of older figures was undone since, because those
    figures are back: undo the import again under **Data history**. And it names the sites
@@ -431,15 +427,43 @@ the mail sender or the hosted health. First deployment:
 [README.md](README.md#deploy). All flags: [RUN-LOCALLY.md](RUN-LOCALLY.md) and
 `rer describe`.
 
+### What a later export keeps ended
+
+This is what `rer import --input OLDER --journal LATER` does with each kind of stop that
+came after the older backup. Without `--journal` the older backup counts alone.
+
+| Ended after the backup | In the restored copy |
+| --- | --- |
+| A site or its history was erased, or retention was applied | **Refused.** Restore the later export alone. |
+| The ownership was handed over | **Refused.** Restore the later export alone. |
+| A person was removed, lost sites, was made a member, or their access was ended by your company directory; a client user or a client's site was removed | Stays so. Everybody but the owner waits for a new invitation in any case. |
+| An account got another email address | The new address counts. |
+| Single sign-on or an authenticator became required; a recovery code was used; an address domain was taken off the company sign-in | Stays so, with the authenticators that belong to it. |
+| An email address was erased, or a reader unsubscribed; mail to an address stopped after a bounce or complaint | Stays so. |
+| Alerts, share links, webhooks, browser alerts, chat connections and their reports, notes and saved segments were deleted | Stay deleted. A segment that was changed lets through what it does now. |
+| API keys, directory credentials, annotation secrets, GitHub release keys or collection proxies were revoked or replaced | The old one opens nothing. |
+| Google, Bing or the daily export was disconnected or connected anew | The old connection is gone. Where there is a new one, connect it again. |
+| Consent became required, the public statistics page was closed, retention became shorter, or something was excluded from collection | Stays so: these settings follow the later export whole. |
+| Questions to a model, click maps, follow-up reminders or a client's own look and address were switched off | Stay off. |
+| An agent was stopped, all agents were paused, records coming in were switched off, a lasting yes was taken back or a delegation was ended or narrowed | Stays so, under the latest rules. A delegation that was given anew is given once more. |
+| A request of an agent was answered; a settings proposal was rejected; a follow-up item was taken or resolved; a kind of suggestion was dismissed | Does not wait or come back. A settings proposal that was approved waits again, because its change is not in the backup. |
+| The company settings that come from your Business were stopped | Stay stopped. |
+| An import of older figures was undone | **Comes back**, and the import names the site: undo it again under **Data history**. |
+| The checkout webhook, the connection for GitHub pull requests or approved redirects ended, or an own key from `/agents/keys` was stopped | In no archive, so none comes back. |
+
+A refusal comes before anything is written. The later export holds everything up to the
+moment it was made, so restoring it alone loses nothing that was recorded before.
+
 ### Restore onto Cloudflare
 
 The archive goes into a fresh deployment that nobody has used yet. `rer deploy` claims
 its owner by itself; the backup's own owner takes that place. A deployment in which
 anybody did something else is refused.
 
-1. When people were deleted since the backup, first restore the archive locally with
+1. When you have a later export as well, first restore the archive locally with
    `--journal`, do not start that copy, export it, and import that export below:
-   `--journal` works for a local restore only.
+   `--journal` works for a local restore only, and without it everything that was ended
+   since the backup is back.
 2. Copy `.rer/deploy/` to a private place outside the folder. `rer deploy --remove`
    deletes it, with the only `SESSION_SECRET` in this folder.
 3. Is the database gone, but the Worker still there? `/health` answers 200 even then, and

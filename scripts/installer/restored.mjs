@@ -17,7 +17,7 @@ const ENDED = {
  // The owner's lasting yes to an agent's sends. Taking one back marks its row (below).
  agent_door_standing_approvals: 'id',
  // Making a new secret or connection ends the one before it.
- vane_annotation_hooks: 'site_id,secret_hash', vane_scim_credentials: 'issuer,token_hash',
+ vane_annotation_hooks: 'site_id,secret_hash', vane_github_keys: 'site_id,sealed_key', vane_scim_credentials: 'issuer,token_hash',
  vane_search_connections: 'site_id,generation', vane_ga4_connections: 'site_id,generation', vane_bing_connections: 'id',
  // What the owner had allowed for a site or page, and names in the team's own words.
  vane_ask_sites: 'site_id', vane_heat_pages: 'site_id,path', vane_annotations: 'id', vane_segments: 'id',
