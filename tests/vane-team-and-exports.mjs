@@ -244,13 +244,14 @@ test('API-001 filtered Plausible source and campaign rows compare the same visit
  const now=await dashboard(current,'2026-03-11')
  const comparisons=[
   ['previous_period',await dashboard(previous,current),[1,1,3,120,0,3,100]],
-  ['year_over_year',await dashboard(lastYear,'2025-03-11'),[1,1,1,0,100,1,0]],
+  ['year_over_year',await dashboard(lastYear,'2025-03-11'),[1,1,1,null,100,1,0]],
  ]
  for(const [dimension,table,shared,newLabel,oldLabel] of [
   ['visit:source','sourceVisits','newsletter.example','Google','old.example'],
   ['visit:utm_campaign','utmCampaigns','spring','search','old'],
  ]){
-  const rows=[{dimensions:[shared],metrics:[2,2,3,30,50,1.5,0]},{dimensions:[newLabel],metrics:[1,1,1,0,100,1,0]}]
+  // One page load without an engagement signal has no known end, so no duration.
+  const rows=[{dimensions:[shared],metrics:[2,2,3,60,50,1.5,0]},{dimensions:[newLabel],metrics:[1,1,1,null,100,1,0]}]
   const compared=await plausible(dimension,'previous_period')
   assert.ok(compared.results[0]?.comparison,`${dimension} includes a row comparison`)
   assert.deepEqual(now[table].map(row=>({dimensions:[row.label],metrics:figures(row)})),rows)
@@ -266,9 +267,9 @@ test('API-001 filtered Plausible source and campaign rows compare the same visit
   }
   const allRows=(await plausible(dimension,'previous_period',[])).results
   const unfiltered=allRows.find(row=>row.dimensions[0]===shared)
-  assert.deepEqual(unfiltered.metrics,[3,3,5,40,33.3,1.67,33.3])
+  assert.deepEqual(unfiltered.metrics,[3,3,5,60,33.3,1.67,33.3])
   assert.deepEqual(unfiltered.comparison,compared.results[0].comparison)
-  assert.deepEqual(allRows.find(row=>row.dimensions[0]===newLabel).comparison.metrics,[1,1,1,0,100,1,0])
+  assert.deepEqual(allRows.find(row=>row.dimensions[0]===newLabel).comparison.metrics,[1,1,1,null,100,1,0])
  }
  assert.equal((await query('visit:source',{mode:'previous_period'},undefined,other)).status,403)
  for(const comparisons of [false,null,{}, {mode:'unsupported'}]){
