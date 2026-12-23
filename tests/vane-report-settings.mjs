@@ -314,7 +314,7 @@ test('DASH-009 a member\'s note, an approved settings change, a deploy webhook, 
  assert.equal((await hook({id:'y',kind:'party',at:Date.now(),title:'Unknown kind'})).status,400)
  // A GitHub release, signed with the site's separate GitHub key (kept encrypted, never in plain text).
  assert.equal((await a.form({operation:'annotation-github.create',siteId:id},admin)).status,403)
- const ghKey=(await (await a.form({operation:'annotation-github.create',siteId:id},a.owner)).text()).match(/data-annotation-secret>(vane_gh_[0-9a-f]{64})</)[1];assert.ok(!JSON.stringify(await a.dump()).includes(ghKey))
+ const ghKey=(await (await a.form({operation:'annotation-github.create',siteId:id},a.owner)).text()).match(/data-annotation-secret>(vane_gh_[0-9a-f]{64})</)[1];assert.ok(!JSON.stringify(await a.dump()).includes(ghKey));assert.ok(!JSON.stringify(await a.archive()).includes('sealed_key'),'the history archive leaves the sealed key behind')
  const {createHmac}=await import('node:crypto'),github=(event,payload,key=ghKey)=>{const body=JSON.stringify(payload);return a.request('/api/vane/annotations/github/'+id,{method:'POST',headers:{'content-type':'application/json','x-github-event':event,'x-github-delivery':crypto.randomUUID(),'x-hub-signature-256':'sha256='+createHmac('sha256',key).update(body).digest('hex')},body})}
  const release={action:'published',release:{id:901,tag_name:'v2.1.0',name:'v2.1.0',html_url:'https://git.example/fern/site/releases/tag/v2.1.0',published_at:earlier+'T15:00:00Z'}}
  assert.equal((await github('ping',{zen:'hi'})).status,200);assert.equal((await github('release',release)).status,201);assert.equal((await github('release',release)).status,200,'a redelivery is idempotent')
