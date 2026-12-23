@@ -10,7 +10,7 @@ const bucketOf: Record<Bucket, (day: string) => string> = {
   week: day => { const at = Date.parse(day); return new Date(at - ((new Date(at).getUTCDay() + 6) % 7) * 86400000).toISOString().slice(0, 10) },
 }
 
-/** Every import this site has recorded, and what it still holds. */
+/** The fifty newest imports of this site and what each still holds, with the number of older ones. */
 export async function heldImports(env: Env, siteId: string) {
   const jobs = await rows<{ job_id: string; provider: string | null; state: string; rows_done: number; rows_total: number; approved_at: string; cutover: string | null; rows_no_longer_held: number; fingerprint: string }>(env, `SELECT j.id AS job_id,
       (SELECT provider FROM vane_import_sources s WHERE s.site_id=a.site_id AND s.job_id=a.job_id) AS provider,j.state,j.checkpoint AS rows_done,j.total AS rows_total,a.approved_at,a.fingerprint,
@@ -20,7 +20,9 @@ export async function heldImports(env: Env, siteId: string) {
   // One pass for all of them: no index leads from an import to its days, and one search each would walk the whole history every time.
   const days = new Map((await rows<{ job_id: string; from_day: string; to_day: string }>(env, `SELECT import_job AS job_id,MIN(day) AS from_day,MAX(day) AS to_day FROM vane_import_reports
     WHERE site_id=? AND import_job IN (SELECT value FROM json_each(?)) GROUP BY import_job`, siteId, JSON.stringify(jobs.map(job => job.job_id)))).map(row => [row.job_id, row]))
-  return jobs.map(({ provider, rows_no_longer_held, ...job }) => ({ ...job, from_day: days.get(job.job_id)?.from_day ?? null, to_day: days.get(job.job_id)?.to_day ?? null, ...(rows_no_longer_held ? { rows_no_longer_held } : {}), source: provider && (PROVIDERS[provider] ?? provider) }))
+  const older = jobs.length < 50 ? 0 : (await rows<{ n: number }>(env, 'SELECT COUNT(*) AS n FROM vane_import_approvals a JOIN ik_jobs j ON j.id=a.job_id AND j.destination=a.site_id WHERE a.site_id=?', siteId))[0]!.n - jobs.length
+  return { imports: jobs.map(({ provider, rows_no_longer_held, ...job }) => ({ ...job, from_day: days.get(job.job_id)?.from_day ?? null, to_day: days.get(job.job_id)?.to_day ?? null, ...(rows_no_longer_held ? { rows_no_longer_held } : {}), source: provider && (PROVIDERS[provider] ?? provider) })),
+    ...(older ? { imports_left_out: older } : {}) }
 }
 
 /** Rows a finished import says it saved and the site no longer holds, so that "complete" never hides a missing day. */
