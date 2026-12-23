@@ -10,12 +10,12 @@ import { makeKey, ownAgent, ownKeys, stopKey } from './agent-door/own-key.mjs'
 
 const { unstable_splitSqlQuery: split } = createRequire(import.meta.url)('wrangler')
 const migrations = async root => (await readdir(join(root, 'migrations/core'))).filter(name => name.endsWith('.sql')).sort()
-const delta = ['0137_business_open.sql'], key = () => ({ idempotency_key: crypto.randomUUID() })
-const parent = process.env.VANE_54_ROOT
+const delta = ['0137_agent_standing_approvals.sql', '0138_business_open.sql'], key = () => ({ idempotency_key: crypto.randomUUID() })
+const [parent, release] = process.env.VANE_55_ROOT ? [process.env.VANE_55_ROOT, '0.1.55'] : [process.env.VANE_54_ROOT, '0.1.54']
 
 async function published(t, options) {
-  assert.ok(parent, 'Set VANE_54_ROOT to an untouched built 94e78d78 tree')
-  assert.equal(JSON.parse(await readFile(join(parent, 'package.json'))).version, '0.1.54')
+  assert.ok(parent, 'Set VANE_55_ROOT to an untouched built 8ed3e9ea tree, or VANE_54_ROOT to one of 94e78d78')
+  assert.equal(JSON.parse(await readFile(join(parent, 'package.json'))).version, release)
   const old = await migrations(parent)
   assert.deepEqual((await migrations('.')).filter(name => !old.includes(name)), delta)
   for (const file of old) assert.ok((await readFile(join(parent, 'migrations/core', file))).equals(await readFile(join('migrations/core', file))), file)
@@ -28,7 +28,7 @@ async function published(t, options) {
 }
 const change = (list, goal) => ({ site_id: list.site_id, origin: list.origin, site_version: list.site_version, goal, mode: 'create', rule: { kind: 'page', path: '/' }, ...key() })
 
-test('A 0.1.54 store beside a Business keeps its people, waiting approval and grants through the update and the way back', async t => {
+test('A published store beside a Business keeps its people, waiting approval and grants through the update and the way back', async t => {
   const ring = await businessRing(), { app, update } = await published(t, { vars: ring.vars })
   const site_id = await app.addSite(), claimed = app.owner
   const admin = await app.invite('admin@example.test', 'admin'), member = await app.invite('member@example.test', 'member')
@@ -57,7 +57,7 @@ test('A 0.1.54 store beside a Business keeps its people, waiting approval and gr
   const mine = change({ site_id, ...list, site_version }, 'mine'), asked = await agent.call('vane.goals.save', mine)
   assert.equal(asked.error, 'approval_required', JSON.stringify(asked))
 
-  // The way back: 0.1.54 knows no keys. It refuses them, keeps their rows and goes on with the Business.
+  // The way back: the published build knows no keys. It refuses them, keeps their rows and goes on with the Business.
   await app.switchBuild(join(parent, 'dist'))
   assert.equal((await agent.call('vane.sites.list')).status, 401)
   assert.ok((await client.call('vane.sites.list', {})).sites)
@@ -70,7 +70,7 @@ test('A 0.1.54 store beside a Business keeps its people, waiting approval and gr
   assert.equal((await agent.call('vane.goals.save', mine)).result.site_version, site_version + 1)
 })
 
-test('A 0.1.54 store without a Business lets an own agent in after the update, and a key stopped before the way back stays stopped', async t => {
+test('A published store without a Business lets an own agent in after the update, and a key stopped before the way back stays stopped', async t => {
   const { app, update } = await published(t, { vars: { MAIL_PROVIDER: 'none' } }), site_id = await app.addSite()
   assert.equal((await app.collect(app.event(site_id))).status, 202)
   await update()

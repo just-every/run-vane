@@ -8,7 +8,7 @@ import { ownerRead, receipt, withheld } from './agent-door/decisions.mjs'
 import { autonomousPolicy } from '../src/modules/agent-door/conformance/crypto.mjs'
 
 const { unstable_splitSqlQuery: split } = createRequire(import.meta.url)('wrangler')
-const directory = 'migrations/core', added = ['0136_vane_management.sql', '0137_agent_standing_approvals.sql']
+const directory = 'migrations/core', added = ['0136_vane_management.sql', '0137_agent_standing_approvals.sql', '0138_business_open.sql']
 const files = async root => (await readdir(join(root, directory))).filter(file => file.endsWith('.sql')).sort()
 
 test('0.1.40 → .41 → retained .40 → .41 keeps settings, restrictions, reviews, counts and original receipts', async t => {

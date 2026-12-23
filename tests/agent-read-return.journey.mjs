@@ -11,7 +11,7 @@ import { businessRing, companyAgent } from './agent-door/business.mjs'
 import { approvalId, decide, decision, ownerRead, policy, receipt, withheld } from './agent-door/decisions.mjs'
 
 const { unstable_splitSqlQuery: split } = createRequire(import.meta.url)('wrangler')
-const delta = '0137_agent_standing_approvals.sql'
+const delta = ['0137_agent_standing_approvals.sql', '0138_business_open.sql']
 
 test('Populated .44 Stats candidate retains read withdrawal, Pause, Stop and a completed mutation through isolated undo and matched return', async t => {
   await retained(t, process.env.VANE_STATS_ROOT, '8ae3ebff1156f656e145c5cca60bdee754186ceb')
@@ -28,7 +28,7 @@ async function retained(t, parent, revision) {
   const files = (await readdir(migrations)).sort()
   const oldFiles = (await readdir(join(parent, migrations))).sort()
   assert.equal(oldFiles.at(-1), '0136_vane_management.sql')
-  assert.deepEqual(files, [...oldFiles, delta])
+  assert.deepEqual(files, [...oldFiles, ...delta])
   for (const name of oldFiles) assert.ok((await readFile(join(migrations, name))).equals(await readFile(join(parent, migrations, name))), name)
   const ring = await businessRing(), app = await installation({ initialRoot: parent, vars: ring.vars })
   t.after(() => app.close())
@@ -67,7 +67,7 @@ async function retained(t, parent, revision) {
     return digest.digest('hex')
   }
   const before = await stored()
-  await app.inspectDb.batch(split(await readFile(join(migrations, delta), 'utf8')).map(sql => app.inspectDb.prepare(sql)))
+  for (const name of delta) await app.inspectDb.batch(split(await readFile(join(migrations, name), 'utf8')).map(sql => app.inspectDb.prepare(sql)))
   assert.equal(await stored(), before)
   await app.switchBuild('dist')
   assert.equal(await stored(), before)
@@ -96,6 +96,11 @@ async function retained(t, parent, revision) {
   await pause(true)
   await isolate()
   await withheld(call(current, brief), 'agents_paused', site_id)
+  // The older session can pause agents. It lets them run again only after its person has signed in once more.
+  const kept = await app.post('/agents/api/pause', { paused: false }, app.owner)
+  assert.deepEqual([kept.status, (await kept.json()).code], [403, 'person_proof_required'])
+  assert.deepEqual(app.egress, [])
+  await app.signIn()
   await pause(false)
   await withheld(call(original, sites), 'unauthenticated', site_id)
   await withheld(reread(), 'approval_authority_lost', site_id)
@@ -106,5 +111,6 @@ async function retained(t, parent, revision) {
   await company.stop()
   await isolate()
   await withheld(call(current, brief), 'unauthenticated', site_id)
-  assert.deepEqual(app.egress, [])
+  // Only the sign-in link left.
+  assert.deepEqual(app.egress, ['https://api.resend.com/emails'])
 }

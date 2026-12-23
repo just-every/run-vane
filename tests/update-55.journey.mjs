@@ -10,7 +10,8 @@ import { businessRing, companyAgent } from './agent-door/business.mjs'
 import { approvalId, decide, ownerRead, policy } from './agent-door/decisions.mjs'
 
 const { unstable_splitSqlQuery: split } = createRequire(import.meta.url)('wrangler')
-const directory = 'migrations/core', delta = '0137_agent_standing_approvals.sql', added = 'agent_door_standing_approvals'
+const directory = 'migrations/core', delta = ['0137_agent_standing_approvals.sql', '0138_business_open.sql']
+const added = { agent_door_standing_approvals: [], oa_business_opens: [] }
 const origin = 'https://fern.example', scope = 'vane:read vane:goals vane:history'
 const list = 'vane.goals.list', save = 'vane.goals.save', stats = 'vane.stats.query', past = 'vane.history.read'
 
@@ -28,7 +29,7 @@ test('A filled 0.1.55 store updates, returns and updates again with its figures,
   assert.equal(git('rev-parse', 'HEAD'), '8ed3e9ea3aec1d6fbb0c0908837d307a34f60c02')
   assert.equal(git('status', '--porcelain'), '')
   const oldFiles = (await readdir(join(parent, directory))).sort()
-  assert.deepEqual((await readdir(directory)).sort(), [...oldFiles, delta])
+  assert.deepEqual((await readdir(directory)).sort(), [...oldFiles, ...delta])
   for (const name of oldFiles) assert.ok((await readFile(join(directory, name))).equals(await readFile(join(parent, directory, name))), name)
 
   const ring = await businessRing(), app = await installation({ initialRoot: parent, vars: ring.vars })
@@ -123,7 +124,7 @@ test('A filled 0.1.55 store updates, returns and updates again with its figures,
     held: await ask(past), days: await ask(past, { report: 'Plausible.visitors', from: '2026-02-26', to: '2026-03-01', by: 'day' }),
     settings: await page('settings'), report: await page('report'),
   })
-  const apply = async () => app.inspectDb.batch(split(await readFile(join(directory, delta), 'utf8')).map(sql => app.inspectDb.prepare(sql)))
+  const apply = async () => { for (const name of delta) await app.inspectDb.batch(split(await readFile(join(directory, name), 'utf8')).map(sql => app.inspectDb.prepare(sql))) }
   const schema = async () => (await app.inspectDb.prepare("SELECT type,name,tbl_name,sql FROM sqlite_master WHERE name NOT LIKE '_cf_%' ORDER BY type,name").all()).results
   const measures = stored => Object.fromEntries(Object.entries(stored).filter(([name]) => name.startsWith('vane_')))
   // Changing the build changes no stored row, and no figure is rewritten when the other build reads it. The product
@@ -141,6 +142,10 @@ test('A filled 0.1.55 store updates, returns and updates again with its figures,
   // What the newer build answers differently on purpose. Every other difference fails here by its name.
   const clock = /^(?:\d+m \d\ds|—)(?: \/ (?:\d+m \d\ds|—))?$/
   const purposes = (older, newer, imported = []) => {
+    // The menu names one page more.
+    const added = 'Connect your agent', without = lines => lines.filter(line => line !== added)
+    for (const view of ['settings', 'report']) assert.deepEqual([older[view].includes(added), newer[view].includes(added)], [false, true])
+    newer = { ...newer, settings: without(newer.settings), report: without(newer.report) }
     const others = differences(older, newer).filter(([path, was, is]) => {
       if (/(?:[mM]edian|average)(?:Duration|TimeOnPage)$|\.duration$|^figures\.results\.visit_duration$/.test(path)) {
         // A one-page visit has no known end: it leaves the averages, and where nothing else is left the 0 becomes null.
@@ -179,14 +184,15 @@ test('A filled 0.1.55 store updates, returns and updates again with its figures,
   const waiting = await hold('before')
   await at('2026-03-05T14:00')
 
-  // 0137 goes in while 0.1.55 serves, and 0.1.55 keeps working.
+  // 0137 and 0138 go in while 0.1.55 serves, and 0.1.55 keeps working.
   const serving = await answers(), stored = await app.dump(), shape = await schema()
-  assert.equal(Object.hasOwn(stored, added), false)
+  for (const table of Object.keys(added)) assert.equal(Object.hasOwn(stored, table), false)
   await apply()
-  assert.deepEqual(await app.dump(), { ...stored, [added]: [] })
-  const migrated = await schema()
-  assert.deepEqual(migrated.filter(x => x.tbl_name !== added), shape)
-  assert.deepEqual(migrated.filter(x => x.tbl_name === added).map(x => x.name).sort(), ['agent_door_standing_active', added, 'agent_door_standing_revoke_only'])
+  assert.deepEqual(await app.dump(), { ...stored, ...added })
+  const migrated = await schema(), known = new Set(shape.map(x => x.name))
+  assert.deepEqual(migrated.filter(x => known.has(x.name)), shape)
+  assert.deepEqual(migrated.filter(x => !known.has(x.name) && !x.name.startsWith('sqlite_')).map(x => x.name).sort(),
+    ['agent_door_standing_active', 'agent_door_standing_approvals', 'agent_door_standing_revoke_only', 'oa_business_opens', 'oa_business_opens_operator', 'oa_forget_business_opens'])
   assert.deepEqual(differences(serving, await answers()), [])
   assert.equal(approvalId(await send(waiting.args)), waiting.id)
   await load('2026-03-05T14:05:00', 20)
@@ -198,6 +204,11 @@ test('A filled 0.1.55 store updates, returns and updates again with its figures,
   assert.deepEqual(await app.dump(), again)
   assert.deepEqual(await schema(), migrated)
   assert.equal(approvalId(await send(waiting.args)), waiting.id)
+  // Beside a Business the person who signed in on 0.1.55 reads on, and signs in once more before they answer.
+  const { revision, summary_sha256 } = (await ownerRead(app, '/agents/api/approvals/' + waiting.id)).approval
+  const unproven = await app.post(`/agents/api/approvals/${waiting.id}/approve`, { revision, summary_sha256 }, app.owner)
+  assert.deepEqual([unproven.status, (await unproven.json()).code], [403, 'person_proof_required'])
+  await app.signIn()
   await answer(waiting)
 
   // New work on the new build: imported history, an early event, an alert and the Monday mail.
@@ -228,7 +239,7 @@ test('A filled 0.1.55 store updates, returns and updates again with its figures,
   assert.deepEqual([alerts(), weekly()], [2, 1])
   const undone = await hold('undone')
 
-  // Back on 0.1.55 with 0137 in place: nothing is lost, the Monday mail is not sent again, and work goes on.
+  // Back on 0.1.55 with 0137 and 0138 in place: nothing is lost, the Monday mail is not sent again, and work goes on.
   const seconds = [3960, 2805, 600]
   const [leaving, returned] = await change(join(parent, 'dist'), '2026-03-09T08:10')
   purposes(returned, leaving, seconds)
@@ -259,7 +270,7 @@ test('A filled 0.1.55 store updates, returns and updates again with its figures,
   assert.deepEqual([await events(), await trials()], [['Later', 'Later', 'Trial'], 1])
   assert.deepEqual(await goals(), ['before', 'older', 'signup', 'trial', 'undone'])
   const last = await app.dump()
-  assert.deepEqual(last[added], [])
+  for (const table of Object.keys(added)) assert.deepEqual(last[table], [])
   assert.deepEqual(last.vane_report_sends.map(row => [row.period_from, row.state, row.attempts]).sort(), [['2026-03-02', 'sent', 1], ['2026-03-09', 'sent', 1]])
   assert.deepEqual([last.vane_import_reports, last.vane_alert_log, last.vane_alerts, last.vane_report_subscriptions, last.vane_tracking_outages].map(rows => rows.length), [3, 3, 1, 1, 1])
   assert.deepEqual([...new Set(app.egress)], ['https://api.resend.com/emails'])

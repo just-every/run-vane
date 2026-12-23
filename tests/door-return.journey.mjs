@@ -9,9 +9,9 @@ import { businessRing, companyAgent } from './agent-door/business.mjs'
 import { approvalId, decide, ownerRead, policy } from './agent-door/decisions.mjs'
 
 const { unstable_splitSqlQuery: split } = createRequire(import.meta.url)('wrangler')
-const delta = 'migrations/core/0137_agent_standing_approvals.sql'
+const delta = ['migrations/core/0137_agent_standing_approvals.sql', 'migrations/core/0138_business_open.sql']
 
-test('Requests that wait at the update, at the undo and at the return are answered once, with 0137 in place throughout', async t => {
+test('Requests that wait at the update, at the undo and at the return are answered once, with 0137 and 0138 in place throughout', async t => {
   const parent = process.env.VANE_52_ROOT
   assert.ok(parent, 'Set VANE_52_ROOT to the clean built 0.1.52 release')
   const git = (...args) => execFileSync('git', ['-C', parent, ...args], { encoding: 'utf8' }).trim()
@@ -41,13 +41,15 @@ test('Requests that wait at the update, at the undo and at the return are answer
   const waiting = await hold('before'), declined = await hold('declined')
   assert.equal(waiting.today, undefined)
 
-  // The table goes in first. The older build does not read it.
-  await app.inspectDb.batch(split(await readFile(delta, 'utf8')).map(sql => app.inspectDb.prepare(sql)))
+  // The tables go in first. The older build does not read them.
+  for (const file of delta) await app.inspectDb.batch(split(await readFile(file, 'utf8')).map(sql => app.inspectDb.prepare(sql)))
   assert.equal(approvalId(await send(waiting.args)), waiting.id)
   await app.switchBuild(resolve('dist'))
   const again = await send(waiting.args)
   assert.equal(approvalId(again), waiting.id)
   assert.equal(again._meta['com.runeditrun/error'].business_request, undefined)
+  // The person who signed in on the older build signs in once more before they answer.
+  await app.signIn()
   await answer(waiting, 'before')
   const undone = await hold('undone')
   assert.equal((await company.today(undone.today)).state, 'pending')

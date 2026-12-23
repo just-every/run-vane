@@ -8,7 +8,7 @@ import { fixture, goalSave, key, live, scope, stats } from './agent-door/managem
 import { ownerRead, receipt, withheld } from './agent-door/decisions.mjs'
 
 const { unstable_splitSqlQuery: split } = createRequire(import.meta.url)('wrangler')
-const delta = '0137_agent_standing_approvals.sql'
+const delta = ['0137_agent_standing_approvals.sql', '0138_business_open.sql']
 
 test('Isolated .44 keeps more than twenty active rules, retired results and original decisions through return', async t => {
   const parent = process.env.VANE_STATS_ROOT
@@ -20,12 +20,12 @@ test('Isolated .44 keeps more than twenty active rules, retired results and orig
   const files = (await readdir(directory)).sort()
   const oldFiles = (await readdir(join(parent, directory))).sort()
   assert.equal(oldFiles.at(-1), '0136_vane_management.sql')
-  assert.deepEqual(files, [...oldFiles, delta])
+  assert.deepEqual(files, [...oldFiles, ...delta])
   for (const file of oldFiles) assert.deepEqual(await readFile(join(parent, directory, file)), await readFile(join(directory, file)))
   const { app, client, sponsor, company, site_id, origin, rights, optIn, revoke, goal, visit, history, range } =
     await fixture(t, { initialRoot: parent })
-  // The newer build needs this table. The older one never reads it.
-  await app.inspectDb.batch(split(await readFile(join(directory, delta), 'utf8')).map(sql => app.inspectDb.prepare(sql)))
+  // The newer build needs these tables. The older one never reads them.
+  for (const name of delta) await app.inspectDb.batch(split(await readFile(join(directory, name), 'utf8')).map(sql => app.inspectDb.prepare(sql)))
   const current = async () => (await ownerRead(app, '/api/vane/sites')).find(s => s.id === site_id)
   const input = { siteId: site_id, origin, name: 'Fern Studio', consent: 'not-required',
     goals: Object.fromEntries(Array.from({ length: 20 }, (_, i) => ['page-' + i, '/private-done'])) }

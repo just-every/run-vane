@@ -13,6 +13,7 @@ import { appliedMigrations, platformMigrationDeclaration } from '@runeditrun/rer
 import { installationPolicy } from '../scripts/installer/portability-policy.mjs'
 import { refuseEarlierJournal, restoredStatements } from '../scripts/installer/restored.mjs'
 import { businessRing, companyAgent } from './agent-door/business.mjs'
+import { makeKey, ownAgent, ownKeys, stopKey } from './agent-door/own-key.mjs'
 import { installation } from './harness.mjs'
 import { localWorker } from './local-worker.mjs'
 const { unstable_splitSqlQuery: split } = createRequire(import.meta.url)('wrangler')
@@ -198,12 +199,19 @@ test('history brought from Google Analytics and Plausible comes back from a back
   const grant = (id, surface) => app.inspectDb.prepare('INSERT INTO agent_door_standing_approvals(id,business,installation,owner,native_owner,surface,rule,classes,granted_at,granted_by_approval) VALUES(?,?,?,?,?,?,?,?,?,?)')
     .bind(id, 'fern', 'vane', 'owner', 'owner', surface, 'rule', '["customer"]', '2026-03-01T00:00:00.000Z', 'approval-' + id).run()
   await grant('kept', 'one'); await grant('ended', 'two')
+  // The owner's own keys live beside a lasting yes. Neither touches the other, and a key belongs to this installation alone.
+  const [look, work] = [await makeKey(app, 'look'), await makeKey(app, 'work')], [reader, worker] = [look, work].map(made => ownAgent(app, made.key.token))
+  const active = async () => (await app.inspectDb.prepare('SELECT id FROM agent_door_standing_approvals WHERE revoked_at IS NULL ORDER BY id').all()).results.map(row => row.id)
+  for (const agent of [reader, worker]) assert.equal((await agent.call('vane.sites.list')).result.sites.length, 1)
 
   const older = join(folder, 'older.rer'), later = join(folder, 'later.rer'), copy = join(folder, 'copy.rer'), api = await cloudflare(t, app.inspectDb)
   await backup(api, older)
   const { rows } = await contents(older), read = args => call('vane.history.read', { site_id, ...args })
   assert.deepEqual([rows.agent_door_standing_approvals.length, new Set(rows.vane_import_reports.map(row => row.provider)).size], [2, 2])
   await app.inspectDb.prepare("UPDATE agent_door_standing_approvals SET revoked_at='2026-03-05T10:00:00.000Z',revoked_by='owner' WHERE id='ended'").run()
+  assert.equal((await stopKey(app, work.key.agent)).status, 200)
+  assert.deepEqual([await active(), (await worker.call('vane.sites.list')).status, (await reader.call('vane.sites.list')).result.sites.length], [['kept'], 401, 1])
+  assert.deepEqual((await ownKeys(app)).keys.map(item => item.state).sort(), ['active', 'stopped'])
   assert.equal((await call('vane.history.undo', { site_id, job_id: undone, idempotency_key: crypto.randomUUID() })).complete, true)
   assert.equal((await read({ report: 'GA4.sessionCampaignName', from: '2025-03-03', to: '2025-03-05' })).rows.length, 0)
   await backup(api, later)
@@ -217,6 +225,9 @@ test('history brought from Google Analytics and Plausible comes back from a back
   assert.equal(await new Promise(done => compare.on('close', done)), 0, said)
   assert.match(said, /, 0 differ unexpectedly\./)
   assert.doesNotMatch(said, /ik_|vane_import|agent_door_standing/)
+
+  // A backup holds no key, live or stopped, so none comes back with it.
+  for (const table of ['agent_door_installer_grants', 'oa_business_opens']) assert.deepEqual([Object.hasOwn(rows, table), await plain.all(`SELECT * FROM ${table}`)], [false, []], table)
 
   // Beside a later archive, what the owner ended stays ended. History is the site's own record and goes back with the backup, undone imports too.
   const restored = await restore(t, older, later)
