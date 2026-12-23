@@ -184,8 +184,8 @@ Restore into a new folder and keep the old one until the owner has checked the n
    have the list ready before step 4 and do it as the first thing afterwards, before the
    next report is due. The start itself sends no report that was due before the restore.
    Reports and people are under a site's **Settings → Email reports**, keys under
-   **Settings**, members under **Team**; stop an agent with **Pause agents** at `/agents`
-   and revoke the key it used. The old address then stays in unused space of this
+   **Settings**, members under **Team**; revoke an agent as in
+   [Company agents](docs/agents.md#company-agents), and the key it used. The old address then stays in unused space of this
    database file: see [Delete a person](#delete-a-person), 5.
    An import that refuses the journal with a later deletion means that a site's history
    was erased since: use a backup made after that.
