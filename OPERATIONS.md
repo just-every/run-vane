@@ -35,6 +35,12 @@ A local installation cannot send email. Its reports are prepared, and marked as
 having reached nobody. An invited member signs in on this computer through
 `rer dev --as THEIR_EMAIL`. Webhooks, Slack, Teams and the scheduled export do work.
 
+Vane works only while it runs. Without `--idle-timeout 31536000` (a year) it stops after
+12 hours without a request. Starting it sends what became due while it was stopped. Leave an installation that you
+found stopped as it was, unless the owner wants it to run. A site's pages are
+`/app/sites/SITE_ID?section=settings`, `history` or `approvals`; the company's are
+`/app?section=team` and `/app?section=audit`.
+
 ## Back up, and prove that the copy works
 
 1. Stop Vane, so that nothing changes during the copy, and make one private folder
@@ -47,7 +53,7 @@ having reached nobody. An invited member signs in on this computer through
    cp -p exports/2026-12-23.rer ../vane-backup-2026-12-23/vane.rer
    cp -p .dev.vars ../vane-backup-2026-12-23/
    git bundle create ../vane-backup-2026-12-23/source.bundle HEAD --branches
-   rer dev --detach
+   rer dev --detach --idle-timeout 31536000
    ```
 
    Visits are not counted while Vane is stopped, usually under a minute. Do the proof
@@ -124,8 +130,8 @@ Restore into a new folder and keep the old one until the owner has checked the n
    cp -p ../vane-backup-2026-11-22/.dev.vars .dev.vars
    rer setup --owner-email OWNER_EMAIL
    ```
-4. Start it with `rer dev --detach`, open the printed `RER_OPEN` address and complete
-   **Finish setup** with the owner.
+4. Start it with `rer dev --detach --idle-timeout 31536000`, open the printed `RER_OPEN`
+   address and complete **Finish setup** with the owner.
 5. The first scheduled run, within five minutes, settles what the backup had waiting.
    Reports and webhook messages that were due before the restore are closed as
    `not sent`, because they may already have gone out. Schedules go on from their next
@@ -137,6 +143,8 @@ Restore into a new folder and keep the old one until the owner has checked the n
      new secret. That secret is never in a backup.
    - **Company sign-in:** if the team signs in through an identity provider, turn that on
      again.
+   - **GitHub pull requests:** connect the repository again; that credential is not in a
+     backup either.
    - **Agents:** connect them again.
 
 Tell the owner which days are missing: everything between the backup and the restore.
@@ -146,16 +154,19 @@ Tell the owner which days are missing: everything between the backup and the res
 1. Read what the new release says, before changing anything. Replace `vX.Y.Z`.
 
    ```sh
-   git fetch https://github.com/just-every/run-vane.git refs/tags/vX.Y.Z:refs/tags/vX.Y.Z
+   git fetch https://github.com/just-every/run-vane.git 'refs/tags/v*:refs/tags/v*'
+   git tag --list 'v*' --sort=v:refname
    git show vX.Y.Z:RELEASE.json
    ```
 
-   In every release after yours, `migrations` lists the database changes and
+   Show it for every release after yours. `migrations` lists the database changes and
    `breaking` says whether anything that worked will stop. `agentUpdateInstructions`
    matters only for agents connected to Vane, and its last part, `Undo`, says what
    changes when you go back. CHANGELOG.md has the releases in between.
-2. Make a backup (step 1 of [Back up](#back-up-and-prove-that-the-copy-works)), but
-   leave Vane stopped. Write down the commit you are on:
+2. If Vane runs, write down last month's visitors and visits of each site. Then make a
+   backup (step 1 of [Back up](#back-up-and-prove-that-the-copy-works)), but leave Vane
+   stopped. An import under way and changes waiting for approval go on after the update.
+   Write down the commit you are on:
 
    ```sh
    git status --short
@@ -168,7 +179,7 @@ Tell the owner which days are missing: everything between the backup and the res
    ```sh
    git merge vX.Y.Z
    rer install
-   rer dev --detach
+   rer dev --detach --idle-timeout 31536000
    ```
 
    In a conflict keep the company's name, colours and answers, and take everything
@@ -189,16 +200,19 @@ leave the reverted changes out.
 
 1. Read the `Undo` part of the newer release's `agentUpdateInstructions`. If the
    newer release brought migrations, they stay in place.
-2. Move the branch back to the commit you wrote down:
+2. Make a backup and leave Vane stopped. Then move the branch back to the commit you
+   wrote down. The older release has its own, shorter copy of this file: read this one
+   with `git show before-going-back:OPERATIONS.md`.
 
    ```sh
    rer dev --stop
    git branch before-going-back
    git reset --keep COMMIT_BEFORE_THE_UPDATE
    rer install
-   rer dev --detach
+   rer dev --detach --idle-timeout 31536000
    ```
-3. Make the same checks as after an update.
+3. Make the same checks as after an update. Tell the owner what `Undo` says will look
+   different again, and that no visits were counted while Vane was stopped.
 
 ## Mend an installation that stopped working
 
@@ -215,13 +229,12 @@ Look in this order. Do not start Vane or run `rer setup` before step 1 is answer
 2. **Back up what is there** before you change anything else: the export, `.dev.vars` and
    the source bundle, without the last line that starts Vane.
 3. **Is it running?** Open `/health`. A local Vane stops after 12 hours without a
-   request and does not start again with the computer. Reports, exports and webhooks
-   run only while it runs. Start it with
-   `rer dev --detach --idle-timeout 31536000`, which lets it run for a year. What was
-   overdue goes out at the start, however old: each webhook message, and the last due
-   report of each subscription once. Periods missed in between are not sent; the figures
-   are in Vane. Record the time it was stopped under a site's **Settings → Tracking
-   outages**, so that the missing visits show as not measured.
+   request and does not start again with the computer. Start it with
+   `rer dev --detach --idle-timeout 31536000`. What was overdue goes out at the start,
+   however old: each webhook message, and the last due report of each subscription once.
+   Periods missed in between are not sent; the figures are in Vane. Record the time it
+   was stopped under a site's **Settings → Tracking outages**, so that the missing
+   visits show as not measured.
 4. **Did an update stop half way?** `rer doctor` does not notice it. Run
    `rer dev --detach` again and it applies the migrations that are left.
 5. **Has a provider refused a key?** **Settings** shows the last result of the
@@ -247,6 +260,9 @@ Vane stores no name or address of a website's visitors. Look for these:
 3. **Names in free text.** Search notes, segment names and alerts yourself.
 4. **Outside Vane.** Report emails already received, files in the export bucket and
    messages in Slack or Teams are not Vane's to delete. Name them to the owner.
+5. **In the database file.** A local database keeps deleted text in unused space until it
+   is overwritten. A new backup does not hold it, so an installation restored from that
+   backup into a new folder is clean. Say so rather than that every trace is gone.
 
 Backups made before the deletion still hold the person. Take a new backup now, then
 delete the older ones when the owner agrees. If an older one is ever restored, give
