@@ -359,8 +359,10 @@ stop it and opt this computer out.
 installation under the same policy used by local restore. Keep the source
 stopped and retain its archive until the destination report has been checked.
 Prepare a fresh Cloudflare deployment with this exact source and all its D1
-migrations, before owner bootstrap or other application writes. Restore refuses
-an occupied or incompatible destination; it never replaces an existing owner.
+migrations. The owner that `rer deploy` has just claimed gives way to the
+archive's owner; after any other use of the deployment restore refuses it as
+occupied, and an incompatible one too. [OPERATIONS.md](OPERATIONS.md#restore-onto-cloudflare)
+has every step in order.
 
 Stop the destination Worker and its scheduled writers. In the private environment
 that holds its owner Cloudflare credential, set `CLOUDFLARE_ACCOUNT_ID`,

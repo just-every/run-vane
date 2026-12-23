@@ -404,14 +404,9 @@ the page of the database.
   backup folder: private, encrypted and off this computer. The first backup writes one
   random name for the installation into its database, so that a later archive is known as
   its own; nothing else is changed there.
-- **Restore:** make a fresh deployment and import into it with
-  `rer import --target remote`, as described in
-  [RUN-LOCALLY.md](RUN-LOCALLY.md#move-a-stopped-local-installation-to-cloudflare).
-  `--journal` works for a local restore only. When people were deleted since the
-  backup, first restore locally with `--journal`, do not start that copy, export it,
-  and import that export. A restore onto Cloudflare has not been tried on a real account.
-  The import takes an empty database only and refuses one that already has an owner, so
-  restore locally first: the records are then safe and can be read while you go on.
+- **Restore:** see [Restore onto Cloudflare](#restore-onto-cloudflare) below. It has not
+  been tried on a real account. Restore locally first: the records are then safe and can
+  be read while you go on.
 - **Update:** back up, merge as above, then `rer deploy --dry-run` and `rer deploy`
   with the same `--env-file`. The database stays; new migrations are applied.
 - **Go back:** move the branch back as above and run `rer deploy` again.
@@ -423,6 +418,50 @@ the page of the database.
 the mail sender or the hosted health. First deployment:
 [README.md](README.md#deploy). All flags: [RUN-LOCALLY.md](RUN-LOCALLY.md) and
 `rer describe`.
+
+### Restore onto Cloudflare
+
+The archive goes into a fresh deployment that nobody has used yet. `rer deploy` claims
+its owner by itself; the backup's own owner takes that place. A deployment in which
+anybody did something else is refused.
+
+1. When people were deleted since the backup, first restore the archive locally with
+   `--journal`, do not start that copy, export it, and import that export below:
+   `--journal` works for a local restore only.
+2. Copy `.rer/deploy/` to a private place outside the folder. `rer deploy --remove`
+   deletes it, with the only `SESSION_SECRET` in this folder.
+3. Is the database gone, but the Worker still there? `/health` answers 200 even then, and
+   `rer deploy` fails. Clear the rest away with `rer deploy --remove`. It asks nothing and
+   **deletes a database that still exists as well**: look at the account's D1 list first,
+   and take an export of whatever is still there.
+4. Put back `production.secrets.env` alone, not `production.json`, and deploy.
+
+   ```sh
+   mkdir -p -m 700 .rer/deploy
+   cp -p ../vane-backup-2026-11-22/deploy/production.secrets.env .rer/deploy/
+   rer deploy --env-file PRIVATE_FILE
+   ```
+
+   It says that it reused the kept `SESSION_SECRET`. The owner's address, the mail sender
+   and its key are not in a backup: give them in the private environment as at the first
+   deployment.
+5. Stop its scheduled runs before the first one, within five minutes: remove the Worker's
+   Cron Trigger in the Cloudflare dashboard, under **Settings → Triggers**, or send `[]` to
+   `PUT /accounts/ACCOUNT_ID/workers/scripts/WORKER/schedules`.
+6. Import. The database ID is the `id` under `owned.d1` in the new `.rer/deploy/production.json`.
+
+   ```sh
+   export VANE_REMOTE_DATABASE_ID=DATABASE_ID VANE_REMOTE_TRANSFER_PAUSED=1
+   rer import --target remote --input exports/vane.rer --yes
+   ```
+
+   If it is cut off, run the same command again.
+7. Prove it: `rer export --target remote --output exports/restored.rer`, then
+   `compare-archives.mjs` as for a local copy, with `.rer/deploy/production.secrets.env` in
+   place of `.dev.vars`.
+8. Run `rer deploy` again. It keeps the owner and the records and puts the schedule back. Then go on
+   with steps 5 and 6 of [Restore a backup](#restore-a-backup). The owner signs in by email
+   at the address that the deploy prints; if it is the old one, the websites go on reporting.
 
 ## Before you change the program
 
