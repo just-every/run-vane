@@ -27,13 +27,16 @@ export function cutoverSource(source:SourceBundle,cutover:string|null,preferNew=
  return {...source,artifacts:[{name,sha256:hash,size:new TextEncoder().encode(content).length}],records:source.records.map(r=>({...r,artifactHash:hash,location:{...r.location,artifact:name}}))}
 }
 
+/** Asked once for each imported row. The vane_events view has no way in by day, so asking it would read the site's whole live history every time. */
+const liveDay='EXISTS(SELECT 1 FROM vane_raw_sites s CROSS JOIN vane_raw_contexts x ON x.site=s.site AND x.day=i.day CROSS JOIN vane_raw_groups g ON g.context=x.context CROSS JOIN vane_raw_occurrences e ON e.group_id=g.group_id WHERE s.site_id=i.site_id)'
+
 /** Legacy imports keep their existing behavior until reimported with a declared cut-over.
  * A declared cut-over excludes that date and later; any earlier day with live data also uses live alone.
  * Match live days before report filters, so a filter cannot make old imported traffic reappear.
  */
 export function visibleImports(table:'vane_import_events'|'vane_import_reports') {
  const provider=table==='vane_import_reports'?'i.provider':eventProviderSql('i');
- return `(SELECT i.* FROM ${table} i WHERE COALESCE(${preferredSourceSql('i')},${provider})=${provider} AND NOT EXISTS(SELECT 1 FROM vane_import_cutovers c WHERE c.site_id=i.site_id AND c.job_id=i.import_job AND (i.day>=c.day OR EXISTS(SELECT 1 FROM vane_events live WHERE live.site_id=i.site_id AND live.day=i.day))))`
+ return `(SELECT i.* FROM ${table} i WHERE COALESCE(${preferredSourceSql('i')},${provider})=${provider} AND NOT EXISTS(SELECT 1 FROM vane_import_cutovers c WHERE c.site_id=i.site_id AND c.job_id=i.import_job AND (i.day>=c.day OR ${liveDay})))`
 }
 
 export async function liveOverlap(env:MoveinEnvironment,siteId:string,days:string[]) {
