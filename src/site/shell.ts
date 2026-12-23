@@ -15,7 +15,7 @@ export function header(current?: 'docs') {
   return `<a class="skip-link" href="#main">Skip to content</a><header class="site-header"><div class="wrap">${lockup()}<nav aria-label="Main"><a href="/docs"${current === 'docs' ? ' aria-current="page"' : ''}>Docs</a><a href="/contract">Contract</a><a href="${escapeHtml(run.repository)}">Source</a></nav></div></header>`
 }
 
-export const footer = () => `<footer class="site-footer"><div class="wrap">${lockup()}<nav aria-label="Footer"><a href="/docs">Docs</a><a href="${escapeHtml(run.repository)}">Source</a><a href="${escapeHtml(run.repository)}/blob/main/LICENSE">MIT licensed</a></nav></div></footer>`
+export const footer = () => `<footer class="site-footer"><div class="wrap">${lockup()}<nav aria-label="Footer"><a href="/docs">Docs</a><a href="${escapeHtml(run.repository)}">Source</a><a href="${escapeHtml(run.repository)}/blob/main/LICENSE">MIT licensed</a></nav><p><a href="https://justevery.com/vane/">Part of JustEvery</a></p></div></footer>`
 
 const arrow = '<span aria-hidden="true">→</span>'
 export const runButton = (label = 'Run Vane') => `<a class="run-button" href="/run">${label} ${arrow}</a>`

@@ -30,6 +30,7 @@ test('a visitor can follow the public homepage to run instructions and every rep
   const targets = [...home.matchAll(/href="([^"]+)"/g)].map(match => match[1])
   assert.ok(targets.includes('/run'), 'homepage reaches installation instructions')
   assert.ok(targets.includes('/docs'), 'homepage reaches the guide index')
+  assert.match(home, /<footer[^]*<a href="https:\/\/justevery\.com\/vane\/">Part of JustEvery<\/a>[^]*<\/footer>/)
   const run = await readFile(resolve(root, 'run.html'), 'utf8')
   assert.ok(/rer dev/.test(run), 'run instructions reach the real launch command')
   assert.ok(/rer dev just-every\/run-vane/.test(run), 'run instructions include the public repository')
