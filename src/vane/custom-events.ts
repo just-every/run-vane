@@ -7,6 +7,8 @@ import { propertiesMatch, cleanProps, droppedStatement, eventName, propStatement
 import { checkoutOrderKey, cleanLines, lineStatements, minorDigits } from './ecommerce'
 import { cleanRevenue, MICROS } from './revenue'
 import { rawEventPredicate } from './raw'
+import { countExclusion } from './exclusions'
+import { localDay } from './visitors'
 // CONV-002: a custom event, sent with vane('Signup', {props}) or by a vane-event-name=Signup class, names the page load it
 // happened on (its ID as the script sent it), so it belongs to that page load's visitor, day and visit; no IP address
 // or user agent is read for it. It is accepted from the site's registered origin with consent as configured, once
@@ -17,6 +19,7 @@ export async function customEventResponse(request:Request,env:Env):Promise<Respo
  if(new URL(request.url).pathname!=='/api/vane/custom')return null;
  let cors:Record<string,string>={'vary':'Origin','cache-control':'no-store'};
  if(request.method==='OPTIONS')return new Response(null,{status:204,headers:{...cors,'access-control-allow-origin':request.headers.get('origin')??'null','access-control-allow-methods':'POST','access-control-allow-headers':'content-type','access-control-max-age':'600'}});
+ let admitted:{id:string,day:string}|null=null;
  try {
   insist(request.method==='POST','method','POST required.',405);
   const text=await request.text();insist(text.length<=8192,'body','Event too large.',413);
@@ -25,8 +28,10 @@ export async function customEventResponse(request:Request,env:Env):Promise<Respo
   insist(Object.keys(payload).every(key=>['id','siteId','page','name','props','items','currency','revenue','orderId','consent'].includes(key))&&/^[a-f0-9-]{36}$/.test(payload.id)&&/^[a-f0-9-]{36}$/.test(payload.page),'fields','Only the declared custom-event fields are accepted.');
   insist(consentAccepted(value.config,request,payload.consent),'consent','Consent is required for collection.',403);
   const excluded=excludedTraffic(request,value.config,null);insist(!excluded,'excluded',`This traffic is excluded from collection (${excluded}).`,403);
+  admitted={id:value.id,day:localDay(clock(),value.config.timeZone??'UTC')};
   const name=eventName(payload.name),props=cleanProps(payload.props),{lines,currency}=cleanLines(name,payload.items,payload.currency),revenue=cleanRevenue(payload.revenue)??(name==='Purchase'&&lines.length?{micros:lines.reduce((n,l)=>n+l.quantity*l.priceMinor,0)*MICROS/10**minorDigits(currency!),currency:currency!}:null),id=value.id+':'+payload.id,pageId=value.id+':'+payload.page;
   insist(payload.orderId===undefined||name==='Purchase','order_id','Only Purchase events carry an order ID.');
+  admitted=null;
   const orderKey=payload.orderId===undefined?null:await checkoutOrderKey(value.id,payload.orderId);
   const raw=rawEventPredicate(pageId),page=await env.DB.prepare(`SELECT * FROM vane_events WHERE ${raw.sql} AND kind='pageview'`).bind(...raw.values).first<{day:string;visitor:string;path:string;source:string;campaign:string;hostname:string;consent:string;sample_rate:number;consented_visitor:string|null;consented_created_at:number|null;consented_expires_at:number|null}>();
   insist(page,'page_load','No page load of this site has this ID.',404);consentedPage(value.config,request,page,clock(),payload.consent);
@@ -45,5 +50,8 @@ export async function customEventResponse(request:Request,env:Env):Promise<Respo
    throw error;
   }
   return Response.json({accepted:true},{status:202,headers:cors});
- } catch(error) { const e=error instanceof VaneError?error:new VaneError('invalid_event','Event could not be accepted.'); return Response.json({error:e.code,message:e.message},{status:e.status,headers:cors}); }
+ } catch(error) { const e=error instanceof VaneError?error:new VaneError('invalid_event','Event could not be accepted.');
+  // A page never shows this refusal, and a goal that stops counting looks like nobody converting.
+  if(admitted&&e.status===400)await countExclusion(env,admitted.id,admitted.day,'refused-event').run().catch(()=>{});
+  return Response.json({error:e.code,message:e.message},{status:e.status,headers:cors}); }
 }

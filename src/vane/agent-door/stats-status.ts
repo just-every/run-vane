@@ -13,11 +13,17 @@ type Coverage = { admitted: string | null, retained: string | null, last: string
 const exact = ['bot', 'own-browser', 'collection-error']
 
 /** Page loads Vane refused to count over site-local dates, by reason. A reason that describes a person is rounded down to
- * a multiple of five, or null below five, so an answer never singles out one visitor. Dropped properties and removed tags are not loads left out. */
+ * a multiple of five, or null below five, so an answer never singles out one visitor. Dropped properties, refused events and removed tags are not loads left out. */
 export async function excludedLoads(env: Env, siteId: string, from: string, to: string) {
   const counts = await rows<{ reason: string, count: number }>(env, `SELECT reason,SUM(count) AS count FROM vane_exclusions
-    WHERE site_id=? AND day>=? AND day<? AND reason<>'dropped-property' AND substr(reason,1,${REMOVED_TAG.length})<>'${REMOVED_TAG}' GROUP BY reason ORDER BY reason`, siteId, from, to)
+    WHERE site_id=? AND day>=? AND day<? AND reason NOT IN ('dropped-property','refused-event') AND substr(reason,1,${REMOVED_TAG.length})<>'${REMOVED_TAG}' GROUP BY reason ORDER BY reason`, siteId, from, to)
   return counts.map(({ reason, count }) => ({ reason, count: exact.includes(reason) ? count : Math.floor(count / 5) * 5 || null }))
+}
+
+/** Custom events Vane refused for their name, properties or revenue. A goal among them went uncounted. */
+export async function refusedEvents(env: Env, siteId: string, from: string, to: string) {
+  const [row] = await rows<{ n: number | null }>(env, "SELECT SUM(count) AS n FROM vane_exclusions WHERE site_id=? AND day>=? AND day<? AND reason='refused-event'", siteId, from, to)
+  return row?.n ? { count: Number(row.n), detail: 'Goals among them went uncounted. An email address in a property refuses the event. So does a property name with capitals or spaces, or a value over 100 characters, except in a kept Plausible call, where Vane adapts them first. The page\'s request to /api/vane/custom answers with the reason.' } : null
 }
 
 // A zero is an observation only where Vane could have counted something.
@@ -28,7 +34,7 @@ const unknownZeros = <T extends object>(figures: T) =>
  * API keeps its own contract (a missing count is zero). Here a window without any collection has unknown figures. */
 export async function qualifiedStats(env: Env, stats: Stats) {
   const { config } = await site(env, stats.site_id), zone = stats.time_zone, now = clock()
-  const [[coverage], excluded] = await Promise.all([
+  const [[coverage], excluded, refused] = await Promise.all([
     rows<Coverage>(env, `SELECT (SELECT MIN(day) FROM vane_admission WHERE site_id=?1) AS admitted,
       (SELECT MIN(day) FROM vane_analytics_cells WHERE site_id=?1) AS retained,
       (SELECT MAX(day) FROM vane_analytics_cells WHERE site_id=?1 AND kind='pageview' AND n>0) AS last,
@@ -36,6 +42,7 @@ export async function qualifiedStats(env: Env, stats: Stats) {
       EXISTS(SELECT 1 FROM vane_analytics_cells WHERE site_id=?1 AND kind='pageview' AND n>0 AND day>=?2 AND day<?3) AS loads`,
       stats.site_id, stats.from, stats.to),
     excludedLoads(env, stats.site_id, stats.from, stats.to),
+    refusedEvents(env, stats.site_id, stats.from, stats.to),
   ])
   const { admitted, retained, last, erased, loads } = coverage!
   // A moved site brings its history without the admission record, so its earliest retained day counts too.
@@ -62,7 +69,7 @@ export async function qualifiedStats(env: Env, stats: Stats) {
     !collected && Object.values(values).every(value => value === null) ? 'no_source' : why.length ? 'partial' : 'recorded'
   return {
     ...stats, status: status(current.collected, results, reasons), reasons, as_of: new Date(now).toISOString(),
-    coverage: { first_collected_day: first, last_collected_day: last, sample_rate: config.sampleRate, consent: config.consent, excluded, never_counted: NEVER_COUNTED },
+    coverage: { first_collected_day: first, last_collected_day: last, sample_rate: config.sampleRate, consent: config.consent, excluded, ...(refused ? { refused_events: refused } : {}), never_counted: NEVER_COUNTED },
     // Every page of a visit has a row, so adding the rows up would count its one sign-up once per page.
     ...(stats.dimension === 'page' ? { rows_overlap: 'A visit and its conversion stand in the row of every page it opened, so these rows never add up to results. For the page where converting visits began, use dimension entry_page.' } : {}),
     compare: { ...stats.compare, status: status(previous.collected, figures, previous.reasons), reasons: previous.reasons },
