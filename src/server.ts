@@ -129,30 +129,32 @@ export default withDemo(withFirstRun<Bindings, ExportedHandler<Bindings>>({
   // METRIC-001: visitor salts are deleted 24 hours after creation, even when no page load arrives.
   // API-002: each scheduled warehouse export sends the dates that have ended since its last run.
   async scheduled(_controller, env) {
-    const sourceSync=syncSearchConsole(runtimeBindings(env), clock());
-    const sourceResult=Promise.allSettled([sourceSync,syncBing(runtimeBindings(env),clock())]);
-    try {
-    await expireSalts(runtimeBindings(env), clock())
-    await expireAgentAuthority(runtimeBindings(env).DB)
-    await expireKept(runtimeBindings(env), clock())
-    await runExports(runtimeBindings(env), clock())
-    // API-003: queue ended minutes' goal conversions and send due webhook deliveries.
-    await runWebhooks(runtimeBindings(env), clock())
-    // The owner's weekly report can include the draft prepared on this same tick.
-    const [growth]=await Promise.allSettled([runGrowthBriefs(runtimeBindings(env), clock())])
-    // REPORT-001: due email reports and their retries.
-    await runReports(runtimeBindings(env), clock())
-    await runChatReports(runtimeBindings(env), clock())
-    await runAlerts(runtimeBindings(env), clock())
-    // ALERT-002: each site's daily tracking-health check at the owner's local time.
-    await runHealth(runtimeBindings(env), clock())
-    await runTrackingPursuits(runtimeBindings(env), clock())
-    await runFollowUps(runtimeBindings(env), clock())
-    // Each ended hour's visits to the company's Run Edit Run Business (MAIL_PROVIDER=rer only).
-    await runCompanyNumbers(runtimeBindings(env), clock())
-    if(growth.status==='rejected')throw growth.reason
-    } finally {
-      const results=await sourceResult;const failed=results.find(r=>r.status==='rejected');if(failed?.status==='rejected')throw failed.reason;
-    }
+    const bindings=runtimeBindings(env)
+    const sources=Promise.allSettled([syncSearchConsole(bindings, clock()),syncBing(bindings, clock())])
+    // One job that fails must not hold back the ones after it: a refused export or a damaged row would otherwise stop
+    // every report, alert and health check on every tick. Each runs in turn; the tick still ends as failed.
+    const failures:unknown[]=[]
+    for(const job of [
+      ()=>expireSalts(bindings, clock()),
+      ()=>expireAgentAuthority(bindings.DB),
+      ()=>expireKept(bindings, clock()),
+      ()=>runExports(bindings, clock()),
+      // API-003: queue ended minutes' goal conversions and send due webhook deliveries.
+      ()=>runWebhooks(bindings, clock()),
+      // The owner's weekly report can include the draft prepared on this same tick.
+      ()=>runGrowthBriefs(bindings, clock()),
+      // REPORT-001: due email reports and their retries.
+      ()=>runReports(bindings, clock()),
+      ()=>runChatReports(bindings, clock()),
+      ()=>runAlerts(bindings, clock()),
+      // ALERT-002: each site's daily tracking-health check at the owner's local time.
+      ()=>runHealth(bindings, clock()),
+      ()=>runTrackingPursuits(bindings, clock()),
+      ()=>runFollowUps(bindings, clock()),
+      // Each ended hour's visits to the company's Run Edit Run Business (MAIL_PROVIDER=rer only).
+      ()=>runCompanyNumbers(bindings, clock()),
+    ])try{await job()}catch(error){failures.push(error)}
+    for(const result of await sources)if(result.status==='rejected')failures.push(result.reason)
+    if(failures.length)throw failures[0]
   },
 } satisfies ExportedHandler<Bindings>, { content: (firstRun as { content?: FirstRunContent }).content, apply: applyFirstRun }), { seed: seedDemo })
