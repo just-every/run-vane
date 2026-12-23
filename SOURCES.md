@@ -31,16 +31,10 @@ The exact published RER 0.2.17 package supplies bounded, nonblocking macOS liste
 
 ## Waiting requests on the owner's Today (2026-12-23)
 
-The exact rer pin moves from 0.2.273 to 0.2.278 and no other package moves.
-`src/modules/agent-door` is the whole module of public Base
+This took `src/modules/agent-door` whole from public Base
 `8a5c7310c9b7404551e078050b19ea5224831b74`, without its tests and Penny
-adoption example. Five files carry Vane's own additions and are acknowledged in
-`base-copies.json`. `types.ts`, `pipeline.ts`, `approval-execution.ts` and
-`execution.ts` keep `readsExisting` (a keyed call that only reads a saved
-record) and `confirmRead` (authority checked again during a crawl).
-`business-today.ts` hands over a held read as one read, because
-`vane.sites.list` counts the sites it would show and that count stays private
-until the owner answers. The other files that Vane had adapted are Base's again.
+adoption example. "An owner's own agent keys" below refreshes it again and
+lists what Vane keeps of its own.
 
 `0137_agent_standing_approvals.sql` is Base's 0053 unchanged. No Vane tool
 declares `standing`: each one reads the company's own statistics or writes its
@@ -106,6 +100,40 @@ That pin is unchanged and its door conformance accepts the new door.
 folder's other files keep `c48a39bc`. Vane's own door code changes with
 them: a later bearer can collect a held request, and a held save is bound to
 the policy in force at the yes. No migration, setting or binding.
+
+## An owner's own agent keys (2026-12-23)
+
+The exact rer pin moves from 0.2.273 to 0.2.281. The npm tarball SHA-256 is
+`fdff243cb040e80a99ad7d86a057e26f2295b65ccb12defd834021317fe6d424`. Public Base
+tag `rer-v0.2.281` peels to `7b5c051624c58c85f62ae015b589529afaac9a42`.
+`src/modules/agent-door`, `src/modules/operator-auth`, `src/modules/owner-claim`
+and `src/modules/agent-access-revocation` are refreshed to it together.
+`src/modules/demo` comes along for one file, `label.mjs`: operator-auth's local
+runner imports `RUNNING_PATH` from it. Vane copies no `portability` module. It
+runs the one in the pinned rer package, so the pin refreshes it.
+
+Vane's own changes to the copies, all in `src/modules/agent-door` and all for
+`vane.growth.brief`, which reads a saved brief or saves a new one:
+
+- `types.ts`: `readsExisting` on a tool, `confirmRead` on its context and
+  `mixedRead` on a call's result.
+- `pipeline.ts`: asks `readsExisting` before admission, and then holds and
+  replays that call as a read, under a null key.
+- `approval-execution.ts`: runs such a hold as a read, and completes the call
+  under the key that claimed it.
+- `execution.ts`: hands `confirmRead` to the tool, which tracking checks also
+  use before each public page they fetch.
+
+Every other copied file is Base's again, including the conformance features,
+the `relatedDecisions` export and the 409 fields that were left out before, and
+`owner-claim/verify.mjs`, whose import grant check Base now ships itself.
+
+`0138_business_open.sql` is Base's `0050_business_open.sql`. It adds one table
+that a signed Open from the Business needs. Base's portability keeps it out of
+every archive. The keys use `agent_door_installer_grants`, which 0131 already
+made. Base's table for lasting approvals is `0137_agent_standing_approvals.sql`,
+added just before it. The two share no row: an own key belongs to no Business,
+and a lasting approval is given in one.
 
 `verify-base` can check these files against Base once the tag is published.
 If it lands on another commit, replace that commit ID in `base-copies.json`
