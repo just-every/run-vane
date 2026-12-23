@@ -20,7 +20,7 @@ function articlePage(article: Article, index: number) {
 
 export function documentationPages() {
   const articles = renderDocs()
-  const index = document('Docs · Vane', 'Run Vane, add your website, read the counts and keep your history yours.', `${header('docs')}<main id="main" class="docs-index"><div class="wrap"><p class="eyebrow">Documentation</p><h1>Set up Vane in an afternoon.</h1>`
+  const index = document('Docs · Vane', 'Run Vane, add your website, read the counts and keep your history yours.', `${header('docs')}<main id="main" class="docs-index"><div class="wrap"><p class="eyebrow">Documentation</p><h1>Set up Vane, <br>step by step.</h1>`
     + '<p class="docs-intro">Run it, add your website, read the counts, and keep your history yours. Every guide describes what Vane does today.</p>'
     + `<div class="docs-index-actions"><a class="run-button" href="/docs/getting-started">Your first website <span aria-hidden="true">→</span></a><a class="text-link" href="/run">Run Vane</a></div>`
     + `<ol class="docs-index-grid">${docsPages.map((page, i) => `<li><a class="docs-index-card" href="${docHref(page.slug)}"><span class="docs-index-num">${String(i + 1).padStart(2, '0')}</span><p class="docs-index-section">${page.section}</p><h2>${page.title}</h2><p>${page.summary}</p><span class="docs-index-go" aria-hidden="true">→</span></a></li>`).join('')}</ol></div></main>${footer()}`, { styles: ['docs'] })
