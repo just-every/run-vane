@@ -50,7 +50,7 @@ async function send(env: Env, now: number) {
   for (const event of due) {
     let status = 0, code = '', retryAfter = 0
     try {
-      const r = await fetch(url, { method: 'POST', redirect: 'manual', headers: { authorization: `Bearer ${env.MAIL_API_KEY}`, 'content-type': 'application/json' }, body: event.body })
+      const r = await fetch(url, { method: 'POST', redirect: 'manual', headers: { authorization: `Bearer ${env.MAIL_API_KEY}`, 'content-type': 'application/json' }, body: event.body, signal: AbortSignal.timeout(15_000) })
       status = r.status
       retryAfter = Number(r.headers.get('retry-after')) * 1000 || 0
       if (status === 400 || status === 409) code = String(((await r.json().catch(() => ({}))) as { code?: unknown }).code ?? '')
@@ -62,7 +62,8 @@ async function send(env: Env, now: number) {
     const refused = status === 400 || (status === 409 && code !== 'business_paused'), attempts = Number(event.attempts) + 1
     const wait = Math.max(retryAfter, BACKOFF[Math.min(attempts, BACKOFF.length) - 1]!)
     await statement(env, 'UPDATE vane_number_events SET state=?,attempts=?,next_at=?,outcome=? WHERE idempotency_key=?', refused ? 'refused' : 'pending', attempts, now + wait, status ? `HTTP ${status}${code ? ' ' + code : ''}` : 'no answer', event.idempotency_key).run()
-    if (status === 429) break
+    // Busy, or not answering: the rest stay due and wait for the next run.
+    if (status === 429 || status === 0) break
   }
 }
 

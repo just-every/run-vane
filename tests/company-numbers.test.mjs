@@ -49,6 +49,35 @@ test('with the Run Edit Run relay, each ended hour of visits reaches the Busines
  assert.equal(reports.length, 3, 'an hour with no visits sends nothing')
 })
 
+test('a relay that never answers holds a run up once, for seconds, and the hours reach it when it answers again', {timeout: 40_000}, async t => {
+ const app = await relayInstallation(t)
+ let calls = 0, answering = false
+ const release = []
+ app.fixtureSites['https://relay.example'] = async () => {
+  calls++
+  if (!answering) await new Promise(done => release.push(done))
+  return Response.json({status: 'recorded'}, {status: 201})
+ }
+ t.after(() => release.forEach(done => done()))
+ await app.clock(at('10:00'))
+ const id = await app.addSite()
+ await app.scheduled()
+ for (const time of ['10:05', '11:05', '12:05']) {
+  await app.clock(at(time))
+  assert.equal((await app.collect(app.event(id))).status, 202)
+ }
+ await app.clock(at('13:06'))
+ const started = performance.now()
+ await app.scheduled()
+ assert.ok(performance.now() - started < 25_000)
+ assert.equal(calls, 1, 'the other hours wait for the next run')
+ answering = true
+ await app.clock(at('13:26'))
+ await app.scheduled()
+ assert.equal(calls, 4)
+ assert.deepEqual((await app.dump()).vane_number_events, [])
+})
+
 test('late hours split at UTC midnight by visit start even when the site has one local day', async t => {
  const app = await relayInstallation(t)
  const reports = []
