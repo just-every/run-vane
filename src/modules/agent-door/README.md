@@ -23,6 +23,7 @@ An approved local agent can use its granted tool scopes immediately. The default
 | `POST /mcp` | Discovery, tools, resources, prompts and subscription streams. `paths` can add aliases; the token audience remains the canonical `/mcp` URI. |
 | `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp` | Canonical MCP resource, trusted authorization server and scopes. |
 | `POST /api/rer/agent-decisions` | Signed Business pull of public decision projections; see the relay wire below. |
+| `POST /api/rer/native-approval-read`, `POST /api/rer/standing-approvals-read` | Signed Business pulls of one waiting request and of the owner's lasting yeses, [for their Today](ADOPTING.md#show-waiting-requests-in-the-business). |
 | `POST /api/rer/agent-policy` | Signed Business policy envelope; body `{"policy":"<JWS>"}`. |
 | `POST /api/rer/agent-grants` | Installer-issued agent grant; body `{"request":"<JWS>"}` signed by the deployer-set `installer` key ring. Dark without one. |
 | `GET /agents` and `GET /agents/approvals/:id` | Signed-in Agents page and exact pending action. |
@@ -31,7 +32,8 @@ An approved local agent can use its granted tool scopes immediately. The default
 | `GET` / `PUT /agents/api/policy` | Standalone owner policy read and complete-document confirmation; PUT body `{"document":{...}}`. Paired policy is managed by Business. |
 | `GET /agents/api/policy/head` | Paired installation owner only. Compare the committed signed policy and exclusions using [head fingerprints](ADOPTING.md#confirming-a-business-withdrawal). |
 | `POST /agents/api/pause` | Owner local Pause; body `{"paused":true}` or `false`. |
-| `GET /agents/api/approvals[?after=:cursor]`, `GET /agents/api/approvals/:id`, `POST /agents/api/approvals/:id/approve` or `/reject` | Approval history and named-person decisions. The POST body includes the exact saved `revision` and `summary_sha256`. |
+| `GET /agents/api/approvals[?after=:cursor]`, `GET /agents/api/approvals/:id`, `POST /agents/api/approvals/:id/approve` or `/reject` | Approval history and named-person decisions. The POST body includes the exact saved `revision` and `summary_sha256`. `/reject` also takes an optional `reason` of up to 1,000 characters, which the agent reads with the refusal. A decided approval can carry `declined` (`name`, `at`, `reason`) and an executed one `links` to its results. |
+| `GET /agents/standing/:id`, `GET /agents/api/standing[/:id]`, `POST /agents/api/standing/:id/take-back` | The signed-in owner's own [lasting yeses](ADOPTING.md#ask-before-the-first-customer-send) and how to end one. 404 when no tool declares a kind. For a waiting first send, `/approve` also takes `"yes":"once"` or `"standing"`; without it the approval covers that one request. |
 | `GET /agents/api/reviews[?after=:cursor]`, `POST /agents/api/reviews/:id/reviewed`, `/flag` or `/undo` | Review list, person marks and native reversal where supported. |
 
 ### Finding older work
@@ -121,6 +123,11 @@ deadline returns 409 `approval_expired`. The original expired bearer receives
 401. The same call with the same key and any live bearer of that agent returns
 the pending request, and later its receipt. It never runs twice. A completed
 read needs live original authority to read again.
+The door checks Business reads before and after native execution and again
+after bookkeeping, before returning the answer. On a reread the polling
+credential and the saved approval must both remain valid. Losing either
+withholds the payload, resource links and receipt. A polling credential can
+expire without cancelling the original approval.
 
 Only `pending` accepts a decision. During `executing`, a retry reports
 `approval_executing` without another prompt. An unconfirmed execution reports
@@ -165,12 +172,13 @@ held through the embedded door as Business-admitted (those versions admitted a B
 never gave a local credential one), so these holds also receive the safe upgrade treatment.
 `sponsor` refs, seed credentials, native sessions and embedded invocations are unchanged, and the subject mapping
 stays, so a validly signed envelope that names Business people is still adopted and its Pause and revoked lists apply.
-`PeopleAdapter.businessStopped()` is required; `operatorAuthPeople` reads `bs_settings.stopped`,
-including in Base's maintained seed, and answers `false` only for a present singleton row with `stopped=0`
-(an install with no settings row has never been paired and counts as stopped). A Business token is also
-refused with 401 until a signed policy envelope binds this installation's Business: before the first
-envelope there is no Business to compare the token's `business` claim with. Business should adopt an
-envelope (a `document: null` one leaves the policy unset) before its agents connect. Business token admission, `person:`/`role:` reference resolution,
+`PeopleAdapter.businessStopped()` is required. The shared `operatorAuthPeople`
+adapter answers `false` only when the applied settings row has `stopped=0` and
+its Business, issuer, installation subject and application audience match
+the adopted policy. Send signed settings before the first policy. A Business
+token receives 401 until both documents bind that installation. A policy
+envelope with `document: null` leaves the policy unset.
+Business token admission, `person:`/`role:` reference resolution,
 held Business calls and signed decision-relay pulls require this reader to positively return `false`.
 A missing or non-function method, thrown or rejected read, `true`, `undefined` or any nonboolean answer
 uses the same refusal as a stopped Business: token admission returns 401, references match nobody,
@@ -189,8 +197,10 @@ Every carried class needs a catch-all answer. Across classes, unset refuses;
 otherwise blocked, approval, review, autonomous is the order of strictness.
 
 Signed policy adoption verifies the existing owner-claim issuer, app audience,
-installation subject, ring and revision signature. The first valid head binds
-the Business. A greater sequence may replace the head within this binding if
+installation subject, ring and revision signature. With Business settings
+installed, a missing or mismatched applied document returns 409 without
+installing a head. Stop retains the document for matching policy deliveries.
+A greater sequence may replace the head within this binding if
 it preserves all exclusions and the signature of any reused current revision.
 An equal sequence with later issue time may change only `iat`/`exp`,
 retaining all authority and the exact revision signature. Before requests the
@@ -337,7 +347,8 @@ Admission reservations prevent concurrent calls from exceeding daily policy sums
 | 403 for foreign Origin | Request cannot cross the application's Origin boundary. |
 | 413 | MCP body exceeds the configured byte capacity. `body_too_large` carries `max_bytes` and, when the request declared its length, `sent_bytes`. The credential is checked before the body is read. |
 | 429 `rate_limited`, with `Retry-After` | Per-agent request capacity exceeded. |
-| Tool result `isError:true` | Text content `{code, message, next, ...fields}`; the stable code also sits in the result error metadata; for example `policy_unset`, `policy_unavailable`, `agents_paused`, `policy_blocked`, `self_escalation`, `approval_rejected`, `approval_expired`, `idempotency_conflict` or `revision_conflict`. |
+| Tool result `isError:true` with code `approval_required` (clients before 2026-07-28) | The call waits for a person and has not failed. The text JSON says `status:"pending"` and gives `approval.id`. Send the same call with the same key after the person has answered. `isError` stays, because these clients reject any other result without `structuredContent`. |
+| Any other tool result `isError:true` | Text content `{code, message, next, ...fields}`; the stable code also sits in the result error metadata; for example `policy_unset`, `policy_unavailable`, `agents_paused`, `policy_blocked`, `self_escalation`, `approval_rejected`, `approval_expired`, `idempotency_conflict` or `revision_conflict`. |
 
 The CLI conformance installation intercepts supported mail-provider requests only at the paid network edge; native invitation authorization and database effects still run. Other outbound effects are refused unless the adopter supplies its network adapter.
 

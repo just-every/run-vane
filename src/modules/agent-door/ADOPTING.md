@@ -143,9 +143,173 @@ Run the focused proof from Base with the pinned workspace installed. The
 node --test --test-concurrency=1 --test-name-pattern='deltas plus relay' modules/agent-door/tests/schema-upgrade.test.ts
 ```
 
+## Show people what they decide
+
+The approval page puts the words a request sends or publishes first, with
+their line breaks. Give them as `text` in the tool's `summary`:
+
+```ts
+summary: args => ({ target: { id: args.chat, name: args.customer }, text: args.body, items: ['Channel: website'] })
+```
+
+- Without `text`, an item with a line break or more than 160 characters is
+  shown as the words. Tools that already pass the words as an item keep working.
+- Name the record in `target.name`. The page and the activity list use it.
+  Record ids in brackets after a label move to Details.
+- To link the result, return a resource whose `uri` is `https` or on the
+  app's own origin. Other schemes are not linked.
+- Waiting requests with the same tool and agent are offered on one page. Each
+  tick is a separate approval with its own revision and summary hash.
+- One approval releases one request. Nothing stands afterwards, except a lasting
+  yes to a kind of [customer send](#ask-before-the-first-customer-send).
+
+To take this into an existing copy, refresh the whole `agent-door` module and
+then add `text` in the tools that send words. There is no migration. A request
+that was already waiting when its tool's summary changed answers
+`approval_evidence_changed` and the agent has to ask again, so decide waiting
+requests first. To undo, restore the previous files. A decline reason stays in
+the saved request and older doors ignore it.
+
+## Ask before the first customer send
+
+A tool can declare that some of its calls write to a company's customers in a
+new way. The first call of each kind then waits for the owner, also where
+company policy lets it run. The owner chooses a lasting yes, or a yes to this
+one only. A tool that declares nothing is never held this way.
+
+```ts
+standing: {
+  words: {
+    'outreach.email.first': 'Agents may send a first email to somebody who never wrote to us.',
+    'outreach.email.reply': 'Agents may answer somebody who wrote to us first.',
+  },
+  async kind({ thread, campaign }) {
+    if (await campaignApproved(campaign)) return null
+    return await customerWroteFirst(thread) ? 'outreach.email.reply' : 'outreach.email.first'
+  },
+},
+```
+
+- `words` holds one sentence per kind. The owner reads it beside the button,
+  and it says all that a lasting yes allows. Name a kind once in the app. A
+  lasting yes stands for the name, so give a kind a new name when what it
+  allows grows. Rewording a sentence also closes the requests that wait on it
+  (`approval_evidence_changed`).
+- `kind` names the kind of this call from the tool's own records. Never take the
+  answer from an argument the agent sets. Give an answer to somebody who wrote
+  first its own kind, or return `null` to let policy alone decide it. Return
+  `null` for a step in something the owner already approved, and for a call that
+  sends nothing. A name missing from `words` fails the call.
+- Classify the send as `external`. Only silence keeps the first ask: the door
+  asks where the call would run and no rule names `external` and lets it. A `*`
+  rule names no customer sends, whatever limit, counterparty or direction it
+  carries, and also when it says `review`. A rule that names `external` and says
+  `autonomous` or `review` is the owner's yes already, for every kind: nothing is
+  held and no lasting yes is written. Such a rule for one seed, specialist or
+  agent answers for that one alone. Without the rule the door asks again, unless
+  a lasting yes stands. Look at the `external` rules already in place: the policy
+  form and per-class Business settings write them.
+- Policy still decides first: an approval rule, block or company policy hold
+  keeps deciding, and the door does not add its own question. Under a `*` rule
+  that says `review`, calls on a lasting yes are still reviewed afterwards.
+- A lasting yes begins with the send it was given for. Where the door or the tool
+  then refuses that send, the lasting yes ends with it.
+- Add `once: true` when a yes to these kinds must never last.
+- Put `ctx.standing` in the write that sends, when it is set:
+  `... WHERE ${ctx.standing.sql}` with `ctx.standing.values`. A take-back that
+  lands first then stops that write. The door checks once itself, as the call starts.
+
+The owner sees what stands on `/agents` and takes it back there. The row counts
+for one Business and installation, while the person who gave it is the owner.
+Under a new owner it no longer counts and the next one asks them.
+Agents read `_meta["com.runeditrun/standing"]` in `tools/list` before they call:
+`needed`, `standing`, `not_needed` (policy names it), `each_time` or `policy` per
+kind. Afterwards the receipt's `yes` is `once` or `standing`.
+
+To take this into an existing copy, refresh the whole `agent-door` module and
+apply [`schema/standing-approvals.sql`](schema/standing-approvals.sql) (reference
+migration `0053_agent_standing_approvals.sql`) in a new numbered migration
+**before** the new files run. It only adds one table, one index and one trigger,
+and can run again. A copy that already has this table keeps its rows. Add
+`agent_door_standing_approvals` to the erasure map as in
+`default-seed/src/agent-door/erasure.ts`. Where the map retires operator
+references, erasing the owner deletes the rows they gave.
+Archives carry the rows, so restoring an older one brings back the yeses it
+held. Look at `/agents` after a restore. Then declare `standing`.
+
+Without the table, a tool that declares `standing` sends nothing: those sends
+fail, and so do `tools/list` and `/agents`.
+
+A request that already waits when the app is updated is approved as before,
+unless the update changes what its summary says, for example by moving the words
+from `items` to `text`. That one answers `approval_evidence_changed` and the
+agent asks again.
+
+Conformance (`rer verify`) answers the first ask once, as the person, and checks
+that nothing changed before the yes. Its other phases then state a rule that
+names `external`. An earlier rer fails a tool that declares kinds at its first
+send, so pin rer 0.2.277 or later with the declaration.
+
+To undo, remove `standing` from the tools: policy alone decides again and saved
+rows have no effect. Keep the new migration and the erasure map entry. If you
+restore the older door files instead, on the same store: a first send that waits
+answers `approval_evidence_changed`; new sends run as policy says, with no first
+ask; lasting yes rows stay, unseen, and count again after the next update; and
+the audit counts the calls that were held as differing from policy.
+
+## Show waiting requests in the Business
+
+A copy paired with a Business can put a request that waits for the owner on
+their Today, and list the lasting yeses they gave. The door does it for every
+tool: a tool adds no code. The owner still answers and takes back here.
+
+1. The held answer carries `business_request`, also under
+   `_meta["com.runeditrun/business-request"]`: `tool` names the Business tool and
+   `arguments` are ids, digests and classes, never the words. The agent passes
+   them on unchanged. The same call with the same key returns them again. The
+   field is absent when somebody other than the owner has to answer, or when no
+   Business asked. It is not only for customer sends: every held call that only
+   the owner can answer has it, also in a tool that declares no kinds. A Business
+   that does not know these arguments refuses them; the request waits here as
+   before and nothing is lost.
+2. The Business reads the request with a signed pull,
+   `POST /api/rer/native-approval-read`. With the header `Rer-Business-Today: v1`
+   the answer also has `classes`, and while it waits `ask`: `title`, `subject`,
+   `to`, `text`, `lines`, `more` and `allows`, taken from the tool's `title`,
+   `summary` and `standing.words`. Put what goes out in the summary's `text`, and
+   whom it goes to in `recipients`: this is what the owner reads. Long words are
+   cut and marked `more`. Name each kind `<seed>.<name>` with letters, digits,
+   `-`, `_` and dots only, or the Business cannot list this copy's lasting yeses.
+3. `state` is `pending` until it is decided, then how it ended. `standing` says
+   whether a lasting yes is on offer under the policy in force. `ended` means a yes
+   can no longer carry it out. In the first minute after a yes, while the call is
+   still being carried out, the read answers 404: a yes that could not start
+   the call is given back and the request waits again. `standing` is true only
+   where the send would accept a lasting yes: with a daily limit used up, or a
+   company rule holding the act, the yes is for this one only. The approval page
+   here can still show the lasting choice then; pressing it says the effect
+   changed, and the request keeps waiting.
+4. `POST /api/rer/standing-approvals-read` lists the lasting yeses in force, with
+   `words` and `classes` under the same header. It lists none where a policy rule
+   names `external` and lets it go, because that rule is the owner's yes. It
+   answers 404 when no tool declares a kind.
+
+Both reads are for this Business, installation and owner only, last a minute and
+change nothing. While the Business or this copy is stopped, waiting requests are
+unavailable. A request your erasure map removed can no longer be read, so it may
+stay on Today until its deadline.
+
+To take this into an existing copy, refresh the whole `agent-door` module and
+route on `isAgentDoorPath(path)` from its index in place of a list of paths, as
+in `default-seed/src/server.ts`. A copy that keeps its own list must add the two
+paths above, or the Business cannot read them. There is no migration. Requests
+that were already waiting have no `business_request` and are answered on
+`/agents`. To undo, restore the previous files: waiting requests keep their
+deadline and are answered on `/agents`.
+
 ## Read approval and activity outcomes
 
-“Approved. Tool returned a result” means the decision passed and the call
+“Approved. The action ran” means the decision passed and the call
 returned a result. That result can still report unknown delivery. A failed
 call can also leave a change at the destination, for example when a write
 succeeds but the reply fails validation. Neither status establishes delivery
@@ -181,6 +345,34 @@ Preserve local adaptations. To undo, restore the previous files, guide and
 copy record together. Old labels can overstate completion. No database
 restore or replay is needed.
 
+## Preserve exact policy limits
+
+Refresh `policy-store.ts`, `policy-input.ts` and `page-style.ts` together
+and rebuild the Worker. No migration is needed for this change. Reload
+open policy editors before saving. Installing the CLI alone leaves the
+Worker unchanged.
+
+Keep the original JSON through local editing and signed delivery. The
+door checks for duplicate member names after decoding escapes. Each
+numeric limit must represent a nonnegative safe integer exactly. For
+example, `250e-1` and `25` give the same canonical amount. A fraction
+that rounds to 25 fails even when the revision digest matches 25.
+The adoption receipt still identifies the entire original compact JWS.
+
+Check the original input at every editor and signer before showing a
+limit, calculating a digest or serializing the document. A receiver
+cannot recover digits lost upstream or establish the units of an old
+limit from a digest. Keep custom monetary units and accounting together
+when adapting this check.
+
+On a disposable store, try both `max.amount` and `max_per_day.amount`
+through the local editor and signed delivery. Use a seed for daily
+limits. A rejected change must leave the current policy in place.
+If its source is uncertain, isolate affected reads and writes while
+reconciling the original records. To undo, restore the prior Worker
+and matching copy records together in isolation. Keep the store,
+withdrawals, usage and receipts intact.
+
 ## Display money on reviews and approvals
 
 For older copies, check that `pages.ts` displays both policy facts and the
@@ -195,12 +387,29 @@ evidence" or "Pay supplier". Keep the payee and any existing explanation of
 the effect in the summary. The door never infers an effect or units from those
 words. A payee alone does not establish that this action sends funds.
 
-Check each tool's classifier, policy limits and summary separately. The
+Check each tool's classifier, policy limits and summary separately. In the shared door,
 `money` and `commitment` measures are nonnegative safe integers in native
 units. Policy compares and adds those integers directly for the matching
 currency. The worked USD example in `policy/vectors.json` uses 40000 for
 USD 400. Neither a currency code nor the separate `summary.amount.value`
 number establishes how a particular tool stores its amounts.
+
+An edition whose own classifier, limits, usage and saved approvals already
+use **major currency units to millionths** can declare that contract in
+`agent-surface.json` for verification. Set the top-level field
+`"policyMeasures": {"money": "major-millionths"}`. Declare `commitment`
+independently if used that way. Each entry applies across tools for that
+class. All other measures remain nonnegative safe integers.
+
+Give every matching journey expectation the exact measure and three-letter
+currency, for example `"facts": {"measure": 0.005, "currency": "usd"}`.
+The verifier checks the canonical JSON number, with at most six fractional
+digits and a value below 2^33 major units so adjacent millionths are distinct.
+It never converts the returned facts. This declaration affects verification
+only. It cannot change the shared classifier, policy arithmetic or display,
+or detect rounding before serialization. Validate inputs before conversion,
+sum whole millionths with overflow checks and verify historical units before
+opting in. Keep mixed units out of the same policy class.
 
 For example, if the classifier rounds up to cents and the summary rounds to
 the nearest cent, USD 12.001 appears as **Policy amount USD 12.01 (1,201
@@ -442,6 +651,52 @@ cannot tell which transitions occurred. The seed must durably track and
 reconcile publication and withdrawal in order, including missed events.
 Neither check recalls a committed effect or guarantees provider ordering.
 
+## Pairing and read authority
+
+Send signed settings before policy. In the same D1 write that installs a
+policy, the door compares `iss`, `aud`, `sub` and `business` with applied
+`bs_settings.document`. Use the canonical application origin as the audience
+and the installation ID as the subject. The settings delivery signature's
+expiry does not expire the applied document. Keep Stop, the last settings
+document and the subject mapping intact so signed controls can still arrive.
+If stored identities disagree, isolate the installation and reconcile them
+with its owner. Never clear a head, edit a signed claim or drop exclusions
+to make the comparison pass.
+
+For an existing copy with saved Business approvals, bring over `pairing.ts`,
+`operator-people.ts`, `policy-head.ts`, `policy-store.ts`, `relay.ts`,
+`saved-authority.ts`, `execution.ts`, `pipeline.ts`, `transport.ts`,
+`tool-list.ts` and `subscriptions.ts` together. This is a Worker source update
+with no new migration. Rebuild the Worker. Installing the CLI alone leaves
+the running code unchanged.
+
+For adapted files, compare with their recorded Base revisions. Keep the
+edition's native filters, scopes, erasure checks and receipt accounting.
+Carry verified admission only in the request runtime. Route every read
+branch, including reads of mixed tools, through the read checks around
+native execution and after audit. Keep the original approval and the
+polling admission separate. Only completed mutations can return a saved
+effect without another native read. Acknowledge each changed adaptation
+with `node scripts/edition-authoring/cli.mjs adapt-base <local-file>`.
+Refresh the ordinary copies at the chosen Base commit, include the new
+import, verify the copy records and update the edition's source lock.
+
+The edition owns any other settings store. Compare the same identity in
+its policy write, `businessStopped()` reader and `businessRunningSql`
+predicate. Also bind any edition-issued reference to the intended subject,
+client, purpose and record at issuance and every lookup. Check native
+visibility, consent for that purpose and erasure in the record snapshot.
+Recheck across external waits and before each further request. The shared
+door sees authority delivered to the installation and the result a tool
+returns. It cannot recall a request already dispatched or observe a change
+that has yet to reach the installation.
+
+Use a disposable store to check a different first Business, retained
+settings mismatch, withdrawal during a read, independent retirement of
+either credential on a reread, Pause and Stop. Confirm an authorized fresh
+read still works and the same completed mutation returns its original
+receipt without executing again.
+
 ## Saved Business approvals
 
 Refresh the shared door and `agent-access-revocation` together. Drain every old
@@ -484,7 +739,9 @@ the [discovery error](README.md#errors-and-capacity) before reading the list.
 ### Let a request wait for 30 days
 
 From rer 0.2.275 a request outlives the bearer that asked for it, and the door
-accepts and advertises day-long Business bearers. There is no migration. Refresh
+accepts and advertises day-long Business bearers. A door from rer 0.2.262 or
+later needs no migration; an older one adds one (see "Saved Business
+approvals"). Refresh
 all of `modules/agent-door` with `modules/agent-access-revocation`, rebuild and
 deploy. In a copy with its own edits, merge these together: `bearer-lifetime.ts`
 (new), `credentials.ts`, `index.ts`, `transport.ts`, `native-write.ts`,
@@ -503,7 +760,11 @@ deploy. In a copy with its own edits, merge these together: `bearer-lifetime.ts`
   expired stays expired and the agent must ask again.
 - To undo, put the earlier copies back. Under the earlier door a yes given after
   the asking bearer expired closes the request as `approval_authority_lost`.
-  Nothing runs and the agent must ask again.
+  Nothing runs and the agent must ask again. An app that came from a door older
+  than rer 0.2.262 and goes back to it reads the stored policy as another head
+  and refuses agents (`policy_unavailable`) until a new policy arrives. To repair
+  it, once the old version serves, run
+  `UPDATE agent_door_state SET envelope=json_remove(envelope,'$.receipt_sha256') WHERE id=1`.
 
 Check with `rer verify`. The conformance run fails a door that does not
 advertise the lifetime (`BASE-AGENT-004.3.day.advertised`).
@@ -665,7 +926,9 @@ The tagged schemas in `rer-v0.2.93` and `rer-v0.2.94` are identical.
 `rer-v0.2.95` adds erasure/replay custody (reference migrations `0038` and
 `0039`). `rer-v0.2.96` adds the relay (`0040`). The current source additionally
 needs policy-reference suppression (`0041`), relay privacy (`0043`), installer
-grants (`0048`), access revocations (`0049`), review versions (`0051`) and [saved approvals](#saved-business-approvals) (`0052`).
+grants (`0048`), access revocations (`0049`), review versions (`0051`), [saved approvals](#saved-business-approvals) (`0052`)
+and [lasting yeses](#ask-before-the-first-customer-send) (`0053`), which every row
+below applies last.
 
 | Starting Base release | Additive SQL needed for current source |
 | --- | --- |
@@ -1525,6 +1788,71 @@ and saved unchanged with pending approvals. A stale initial token returns
 `revision_conflict` without running the tool. Native services
 still own atomic revision checks at their effect boundary.
 
+## Checking existing MCP inventories
+
+### Existing unprefixed names
+
+For an existing endpoint with bare wire names, put an exact list in the
+top-level `legacyToolNames` field of `agent-surface.json`. Keep `tools[].name`,
+journey steps, witnesses and every other reference identical to the wire.
+For example, a catalogue might already expose these two names.
+
+```json
+{ "legacyToolNames": ["read_catalogue", "search_items"] }
+```
+
+Keep namespaced tools under the normal namespace rule. Each exception
+must occur exactly once in the list and once in `tools`, and must match
+`[a-z][a-z0-9_]{0,127}`. Review this fixed list separately from the inventory
+so new names still need the seed prefix. The exception is for static validation
+of an existing wire contract only. Native Agent Door registration and policy
+checks retain their namespace rules. Continue comparing the actual listings
+under each grant, including partial grants for tools requiring multiple scopes.
+A passing declaration alone says nothing about runtime support for Base policy.
+
+### Separate discovery sessions
+
+Use `checkToolDiscovery` in a disposable seed test after preparing native state.
+Declare role names as keys of `discovery.roles` and give every tool a nonempty
+`visibleTo` array of distinct role names. These are alternatives. For example,
+`"visibleTo": ["sales", "finance"]` means either role should see that tool
+under the tested policy and scopes. Include shared roles explicitly.
+
+After native setup, bind one RPC to each synthetic sponsor. Request the
+primary scopes for tools visible to that person. For example
+
+```js
+import assert from 'node:assert/strict'
+import { checkToolDiscovery } from '@runeditrun/rer/internal/modules/agent-door/conformance/index.mjs'
+
+async function checkInventory({ surface, owner, sales, finance }) {
+  const report = await checkToolDiscovery(surface, [
+    { label: 'owner', roles: ['owner', 'sponsor'], rpc: owner },
+    { label: 'seller', roles: ['sales', 'sponsor'], rpc: sales },
+    { label: 'buyer', roles: ['finance', 'sponsor'], rpc: finance },
+  ])
+  assert.deepEqual(report.points.filter(point => !point.ok), [])
+}
+```
+
+Use a Base checkout or package containing this helper. In the seed test,
+call `await checkInventory(context)` once all three sessions are ready.
+Supply at least two distinct sessions with unique labels. Each
+`rpc(method, params)` returns the MCP result object and should throw on
+failure. The checker only calls `tools/list` with empty parameters, twice
+per session. It checks sorted names, schema presence, annotations, declared
+metadata, repeatability and private caching. It compares shared tool
+definitions across sessions and the union of observed names against the
+full declaration. A tool visible to the wrong session fails even when the
+union is complete.
+
+The seed harness must establish the identities, scopes and role bindings
+independently of the listings. Never combine credentials or infer roles from
+the response. Keep separate tests for narrower grants, admin pairs, revocation
+and calls. The result covers discovery for the supplied sessions only.
+For execution, see [Run one job across signed sponsors](#run-one-job-across-signed-sponsors).
+Live issuance for each role needs separate evidence.
+
 ## MCP version compatibility
 
 The negotiated versions are `2026-07-28`, `2025-11-25` and `2025-06-18`. All
@@ -1855,6 +2183,36 @@ and still returns `idempotency_conflict`. Pending, rejected and refused outcomes
 never become completed receipts, and approval execution still rechecks the native
 revision, exact summary and classification before making its one effect.
 
+### Collecting a receipt at a daily limit
+
+From `rer-v0.2.266`, an agent can retrieve a completed mutation at the daily
+limit with the original binding, key and arguments. The policy engine still
+adds the recorded effect to today's usage. For this evaluation the door leaves
+out the matching execution row before summing, so the effect counts once.
+An approval charges its execution ID. A direct mutation charges its own decision
+ID. Other operations and sibling continuation items keep their full weight.
+The usage ledger stays intact. The replay audit stores the inputs to that
+decision, including the other usage and the full effect facts.
+
+Update `audit.ts` and `pipeline.ts` together with the exact rer pin and lock.
+In adapted doors, pass replay evidence only after matching the request digest
+and obtaining a completed mutation result. Keep native checks for current
+access, expiry, erasure and the integrity of any retained result. A reservation,
+hold or uncertain execution alone cannot establish completion. Keep ordinary reads,
+new calls and approval execution on the ordinary usage path. A changed revision
+or unmatched charge gets the ordinary policy check too.
+
+Exercise a full allowance through the built door. Approve once, restart, collect
+the same result twice and check that a new request is blocked. Repeat with a
+lost acknowledgement if the edition can prove a committed result. Check the
+execution link, one native effect, one charge and audit agreement. Try a fresh
+read and withdrawn access. To roll back, drain in-flight work and restore the
+previous matched runtime and pin on the same store. Keep all claims, usage,
+authority and audit data. Earlier versions can refuse collection at the limit.
+Never change keys or replay uncertain work to obtain a result.
+
+### Current authority and retained evidence
+
 Known limitation (A1, deferred): an approved native DELETE retried with its
 original key can return `not_found` when its classifier reads the deleted target.
 The classifier must still enforce current native authority; authority-preserving
@@ -1887,6 +2245,37 @@ saved content; unchanged visible data returns the same result and approval
 receipt. The original approval outcome remains recorded, and pending approvals
 remain pending. Keep native read implementations free of mutations: once-only
 effect replay applies to mutating tools, while read visibility is always current.
+
+### Collecting a fixed approved report
+
+A Business MCP read tool with a native `target` can opt specific arguments
+into fixed collection. Give the tool an async `fixedRead(args, ctx)` returning
+`{ revision, snapshot }`. Return `null` only for unrelated arguments on a
+mixed tool. Refuse missing data or access. Load current native evidence each
+time, including after a wait. The revision is a safe integer or nonempty
+string. The snapshot is a lowercase SHA-256 hex digest of the entire report
+under the reader's current visibility. Keep it private. In `run`, return
+`{ result, resources, fixedRead: { revision, snapshot } }` with evidence from
+the same native snapshot used to project the page. Keep these reads free of
+effects. See [the synthetic report](tests/report.ts).
+
+Bind the dataset, ordering, filters, cutoff, delegation, visibility and all
+later detail, even detail that leaves the opening totals unchanged. Include
+that commitment in the native page identity checked for continuations. Each
+new page must verify its paid root, predecessor, page boundaries and current
+authority, day, policy and usage in the seed. The door verifies one approved
+execution. During its run and collection, `ctx.approvedReadId` is the execution
+that owns usage, while `ctx.operationId` identifies the hold. Two identical
+starts have separate executions. Neither ID grants access.
+
+Collect with identical arguments and the original `requestState` beside
+`arguments`. The door excludes only that execution from today's prior sum
+and tests the full facts under the same rules. It verifies the fresh page,
+links and trust flag against the execution before returning them with the
+receipt, even with spare capacity. The ledger stays intact. Missing evidence
+(including older approvals), a changed result or a new UTC day ends collection.
+Discard partials. Before downgrading, drain requests and withdraw outstanding
+fixed approvals while isolated. Older workers cannot enforce this contract.
 
 For an explicit current-authority proof, declare
 `verification.replayAdmission: {prepare:['create']}`. Preparation names existing
@@ -1952,6 +2341,74 @@ successfully act on its own records, fail to read or change the first sponsor's
 records, and fail to read or approve the first sponsor's private approval using
 both its session and agent credential. Audits must attribute both principals
 correctly. An omitted list or one sponsor runs no extra phase or points.
+
+### Run one job across signed sponsors
+
+For a role-scoped registry, use the same native sponsor initializers as above.
+Under `verification`, map the participating labels to expected discovery roles.
+For example, a seed with an owner and an invited recipient can declare
+
+```json
+{
+  "sponsors": [
+    { "label": "owner" },
+    { "label": "recipient", "email": "recipient@example.test", "initializer": "tests/join.mjs" }
+  ],
+  "journeyRoles": {
+    "owner": ["sponsor", "owner"],
+    "recipient": ["sponsor", "invited", "accepted"]
+  },
+  "journey": "tests/native-journey.mjs"
+}
+```
+
+Declare each role in `discovery.roles` and each tool's exact `visibleTo`.
+Give every journey step a `sponsor`. A step may narrow its expected roles
+with `discoveryRoles` while the person's access is changing. For example
+
+```json
+[
+  { "id": "invite", "sponsor": "owner", "tool": "example.offer.invite",
+    "args": { "email": "recipient@example.test" }, "expect": [{ "class": "access" }] },
+  { "id": "offer", "sponsor": "recipient", "discoveryRoles": ["sponsor", "invited"],
+    "tool": "example.offer.read", "args": { "id": { "$from": "invite", "pointer": "/id" } },
+    "expect": [{ "class": "sensitive" }] },
+  { "id": "receipt", "sponsor": "recipient", "tool": "example.offer.receipt",
+    "args": { "id": { "$from": "offer", "pointer": "/id" } }, "expect": [{ "class": "sensitive" }] }
+]
+```
+
+The verifier reconciles the signed roster after native confirmation. Each
+participant gets a distinct agent, consent and native session. The disposable
+issuer requests only primary scopes for tools visible to that participant's
+declared roles. Each journey call uses only its tool’s primary scope.
+It does not add the installation's other advertised scopes.
+Roles never travel as grants. The autonomous run checks the first listing
+for each sponsor and role set after `beforeStep`, compares shared metadata,
+and requires the complete registry across those authenticated listings.
+The application checks actual access on each call. Keep independent checks
+for restricted grants, secondary scopes and changes between listings.
+
+Use the recipient's `beforeStep` at `receipt` to load and submit the native
+form with the supplied `cookie` through `request`. The active sponsor supplies
+`sponsor` (label), `email`, `cookie`, and `tool` to both step hooks. The owner
+retains the installation witness, policy, phase setup and final native journey.
+The hooks are trusted test code. Only pass deliberately shared fields from
+prior outputs. `$from` resolves earlier structured results within the current
+phase. `$sponsor` resolves the acting person. Prepare a fresh synthetic job for
+each held and blocked run. Never insert an approval, membership or receipt.
+A labelled step cannot also select a fixture client. Escalations default to
+the owner. Additional nonparticipating sponsors still require `crossSponsor`.
+If supplied, that fixture also runs against participating members.
+
+For a native fetch service, `verification.rpc` can map a binding already
+declared in the built Worker to `{ "origin": "https://actions.invalid" }`.
+The exact origin must be in `verification.network.origins`. Requests only reach
+that isolated adapter and receive its current fixture. Other origins are
+denied. This test service supplies external inputs only.
+
+This proves the installed door with synthetic issuance. It neither enables
+live partner issuance nor adds a multi-sponsor capability to an edition.
 
 ## Provision verification webhook secrets
 
@@ -2444,6 +2901,27 @@ linked decision, approval, review and event rows. Do not select by a common
 name alone. Resolve native target IDs before admitting pending execution,
 including tools that return only a child row ID.
 
+**A long agent history.** No index can find a person inside `agent_door_audit`, and an
+installation keeps every row of it. A map whose matches each repeat that search reads
+the whole audit a dozen times in one erasure: with 51,000 rows the reference took 50
+seconds on a local database, 24 of them in one batch, close to the 30 seconds hosted D1
+allows. So put the search in the map's `decisions: {sql, params}`. It runs once before
+the batch and once inside it, and every match takes the ids as the parameter `decisions`:
+
+```ts
+const map: AgentArtifactMap = {
+  decisions: { sql: "SELECT id FROM agent_door_audit WHERE ... ?1 ...", params: ['values'] },
+  artifacts: [
+    { table: 'agent_door_usage', columns: [...],
+      match: { sql: 'decision_id IN (SELECT value FROM json_each(?2))', params: ['values', 'decisions'] } },
+  ] }
+```
+
+Code that uses a match outside `agentErasureStatements` gets the same list from
+`relatedDecisions(db, map, subject)`. Inside the search, look for the person's values as
+plain text first and parse only the rows that have one; the reference's `mentions` does
+this. The same database then takes 3 seconds, 1.4 in the longest batch.
+
 **Operator subjects.** Select the operator's own rows by native id and exact
 contacts. Also match the operator’s mapped subject specifically at
 `saved.businessAuthority.subject`. Avoid matching a policy reference or
@@ -2527,7 +3005,8 @@ checkpoint refuses older archives that could resurrect original keys or payload.
 
 `erasure.fenced(name,args,ctx)` reads the existing native subject/installation
 fence and refuses concurrent capture with HTTP 409
-`subject_erasure_in_progress`. Enforce that fence in every native effect
+`subject_erasure_in_progress`. A fence that throws its own `ToolRefusal` with that
+code sends its details (value-free, such as the erasure's reason) with the refusal. Enforce that fence in every native effect
 transaction too. Cancel/hold pending work and approvals there. The reference uses
 its pending request/operation and numbered native note/file write triggers.
 Late audit, approval/review and event completion cannot overwrite a tombstone.
