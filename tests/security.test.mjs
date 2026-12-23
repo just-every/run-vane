@@ -152,7 +152,7 @@ test('SCIM deactivation ends native and federated sessions, API keys and push to
   const restored=await login(a,removed.userName);assert.deepEqual(await(await a.request('/api/vane/sites',{headers:{cookie:restored}})).json(),[],'native reactivation cannot invent a site grant for a SCIM person')
   // Let in again by the owner, the person is active for the directory too, and the directory can end their access again.
   assert.equal((await(await send('Users/'+secondPerson.id)).json()).active,true)
-  const ended=await send('Users/'+secondPerson.id,'PATCH',{schemas:[patch],Operations:[{op:'replace',path:'active',value:false}]});assert.equal(ended.status,200);assert.equal((await ended.json()).active,false)
+  const ended=await send('Users/'+secondPerson.id,'PATCH',{schemas:[patch],Operations:[{op:'Replace',path:'active',value:'False'}]});assert.equal(ended.status,200,'a directory that sends the text False ends access too');assert.equal((await ended.json()).active,false)
   assert.equal((await session(a,restored)).status,401);assert.equal((await a.dump()).oa_operators.find(p=>p.id===secondPerson.id).status,'inactive')
  }
 })

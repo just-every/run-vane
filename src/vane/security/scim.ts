@@ -9,6 +9,8 @@ class Rejected extends Error {constructor(public status:number){super('SCIM requ
 function reject(status=400):never{throw new Rejected(status)}
 const json=(value:unknown,status=200,extra:Record<string,string>={})=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/scim+json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...extra}})
 const record=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value)
+// Some directories send the text "False" for the boolean. Refusing it would leave a person who left with access.
+const ends=(active:unknown)=>active===false||typeof active==='string'&&active.toLowerCase()==='false'
 function exact(value:Record<string,unknown>,allowed:string[]) {if(Object.keys(value).some(k=>!allowed.includes(k)))reject()}
 function schema(value:unknown,want:string) {if(!Array.isArray(value)||value.length!==1||value[0]!==want)reject()}
 // Someone who left and was let in again by the owner is active: deactivated_at only remembers the last time access ended.
@@ -110,8 +112,8 @@ export async function scimResponse(request:Request,env:Env):Promise<Response|nul
    for(const operation of input.Operations) {
     if(!record(operation))reject();exact(operation,['op','path','value'])
     if(typeof operation.op!=='string'||operation.op.toLowerCase()!=='replace')reject()
-    if(operation.path==='active'){if(operation.value!==false)reject()}
-    else {if(operation.path!==undefined||!record(operation.value))reject();exact(operation.value,['active']);if(operation.value.active!==false)reject()}
+    if(operation.path==='active'){if(!ends(operation.value))reject()}
+    else {if(operation.path!==undefined||!record(operation.value))reject();exact(operation.value,['active']);if(!ends(operation.value.active))reject()}
    }
    return json(resource(await deactivate(env,authority,person),origin))
   }
