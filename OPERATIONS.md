@@ -10,6 +10,7 @@ complete and in order: read the one you need, once.
 - [Go back to the release before](#go-back-to-the-release-before)
 - [Mend an installation that stopped working](#mend-an-installation-that-stopped-working)
 - [Delete a person](#delete-a-person)
+- [Erase a website](#erase-a-website)
 - [Hosted on Cloudflare](#hosted-on-cloudflare)
 
 ## Before you start
@@ -81,8 +82,8 @@ found stopped as it was, unless the owner wants it to run. A site's pages are
 3. Read what the last command says. It compares every row of every table and ends with
    `0 differ unexpectedly` when the copy is complete. It names the tables that a restore
    changes on purpose, such as team members who need a new invitation. It also tries the
-   backup's `SESSION_SECRET` on every stored connection, without contacting anyone:
-   `opens 2 of 2` is right. Exit 0 means that both are.
+   backup's `SESSION_SECRET` on every stored connection, without contacting anyone: it
+   must open all of each kind, such as `opens 1 of 1`. Exit 0 means that both are right.
 4. Delete `../vane-proof` and the archive in the installation's `exports/`. Move the
    backup folder off this computer to a private, encrypted place; a copy on the same
    disk is lost with it. Never commit it.
@@ -274,6 +275,21 @@ Backups made before the deletion still hold the person. Take a new backup now, t
 delete the older ones when the owner agrees. If an older one is ever restored, give
 the import a newer export with `--journal`, as in [Restore](#restore-a-backup): the
 person stays deleted, and unsubscribes, mail stops and revoked keys stay as they are.
+
+## Erase a website
+
+Open the site's page with `?section=history`, prepare one of these, and let the owner
+approve it under **Approvals**. Neither can be undone.
+
+- **Prepare history erasure** deletes the visits, imported history and every figure made
+  from them. The site, its settings, connections, reports and scheduled export stay, and
+  so does the bare number of accepted requests per day. New visits are counted again
+  until the script is taken off the website.
+- **Prepare site deletion** removes the history and the site with all of its settings.
+
+Files in the export bucket stay; name them to the owner. Take a new backup afterwards.
+Backups made before still hold the site, and an import refuses them together with a
+`--journal` made after the erasure.
 
 ## Hosted on Cloudflare
 
