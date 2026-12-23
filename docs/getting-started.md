@@ -71,7 +71,7 @@ A pageview is one accepted page load, and reloading a page counts again. A visit
 
 ## Bring history with you
 
-Coming from Google Analytics 4? Follow [Move from Google Analytics 4](move-from-google-analytics.md) before you switch anything off. Vane starts counting when its tag is live, so install it beside the old one first.
+Coming from Google Analytics 4? Follow [Move from Google Analytics 4](move-from-google-analytics.md) before you switch anything off. Coming from Plausible? Follow [Move from Plausible](move-from-plausible.md). Vane starts counting when its tag is live, so install it beside the old one first.
 
 For an existing Umami installation, use **History → Import a document**. **Preview import** writes nothing; inspect the preview before **Apply import**. You can **Undo import** later. See [Move in from Umami](umami-import.md) for the supported format.
 

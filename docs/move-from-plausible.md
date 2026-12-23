@@ -1,0 +1,100 @@
+# Move from Plausible
+
+This guide is for an agent moving a company from Plausible, and for the owner it works for. History comes across as files, the same `plausible(...)` calls keep counting goals, and both products run side by side until the owner is satisfied.
+
+Imported figures stay marked as Plausible. They never become Vane visits, and Vane never adds them to its own totals.
+
+Plausible's [documentation](https://github.com/plausible/docs) and [export code](https://github.com/plausible/analytics/blob/master/lib/plausible/exports.ex) were read on 2026-12-23.
+
+## Before you start
+
+Connect with `vane:read vane:history vane:goals vane:funnels vane:annotations` and an owner as sponsor. Only an owner can move history. If `vane.sites.list` is empty, the owner adds the site first. For the usual Plausible site these settings match what it had:
+
+| Setting | Choose |
+| --- | --- |
+| Website | The main address. Put every other hostname that carries the Plausible script, such as an app, under **Extra allowed origins** |
+| Time zone and currency | The ones in Plausible's site settings |
+| Retention | As long as the history should last. A new site keeps 90 days, and retention erases imported days too |
+| **Keep Plausible and Fathom tracking calls counting** | On |
+| Automatic events | Outbound links, file downloads and 404 pages, if Plausible counted them |
+| Consent | The company's legal choice. **Consent required** counts nothing until the page says that the visitor agreed |
+
+Ask the owner once for what Plausible has no file for:
+
+- Funnels with their steps, notes on the chart and saved segments.
+- Who gets the weekly or monthly email, and who opens a shared link or an embedded dashboard.
+- Blocked addresses, countries, pages and hostnames.
+- The script as it stands on the website, and whether a server or another tool uses Plausible's API.
+- When the subscription renews.
+
+## Get the history out of Plausible
+
+| What | Where | What it holds |
+| --- | --- | --- |
+| The export | **Site settings → Imports & exports → Export data** | A ZIP with eleven `imported_*.csv` files, one row per day and label: visitors, sources with UTM tags, pages, entry pages, exit pages, custom events, custom properties, locations, devices, browsers and operating systems |
+| Revenue, and goals by source or campaign | [Stats API v2](https://github.com/plausible/docs/blob/master/docs/stats-api.md) on the Business plan, with `time:day` first among the dimensions | Whatever you ask for. The export has neither |
+| History that was imported into Plausible, such as old Google Analytics figures | Stats API v2 with `"include": {"imports": true}` and one dimension beside `time:day` | The export leaves this history out. Without the API, Plausible's dashboard export has a `visitors.csv` by day |
+
+Keep the ZIP in a safe place of your own. It is also the way back to Plausible.
+
+The other files of the dashboard export hold one total for the whole period. Vane's history tools refuse them, because days cannot be recovered from a total.
+
+## Bring the history in
+
+1. Call `vane.history.preview` with the text of one CSV as `document`, exactly as Plausible wrote it, and the first day Vane counts as `cutover`. Use the same `cutover` for every file. Send a Stats API answer whole, with its `query`. Nothing is saved.
+2. Compare `reports[].totals` with Plausible for the same days. Visitors are added up by day, so the total is higher than Plausible's own figure for a longer period. Read `left_out`:
+   - `unfinished_day`: the day of the export was still being counted, so its rows stay out. A later export brings them.
+   - `withheld_labels`: labels that looked personal, such as an email address in a link or a long number in a path. Their counts stay.
+   - `engagement_rows`: Plausible's internal record of time on page. Its reports never show it as an event.
+3. Call `vane.history.apply` with the same arguments and the `fingerprint`. Repeat it with `job_id` and `fingerprint` until it answers `complete: true`.
+4. Read the figures back with `vane.history.read`.
+
+Files of about 1,000 rows work best. Split a longer file by date, keep a day whole and repeat the heading line. Three years of a small site can be 75,000 rows in all, so let a script send the parts. An agent that has to write each file out itself should bring these first: `visitors`, `custom_events`, `sources`, then `pages`.
+
+Finish the imports before you save goals. A settings change stops an unfinished import, and you then preview the file again. Sending the same file again adds nothing, and `vane.history.undo` removes one import.
+
+City names are GeoName IDs in the export, and countries are ISO codes. Vane keeps them as they are. To read city names, ask the Stats API for `visit:city_name`.
+
+## Carry the goals over
+
+Leave Plausible's script and every `plausible(...)` call where they are, and add Vane's tag to the same pages. `vane.tracking.diagnose` gives the exact tag. With **Keep Plausible and Fathom tracking calls counting** on, each call counts once in both products, whichever script loads first.
+
+- Save a goal for each custom event with `vane.goals.save` under the event's exact name. Use `revenue: true` and the currency where money is involved. Vane counts a goal from the moment it is saved, so save them before the tag goes live.
+- Pageview goals become goals on a path.
+- Outbound links, file downloads and 404 pages stand under **Automatic events** in the report. They are not goals, so a goal named `Outbound Link: Click` or `File Download` stays at zero.
+- Property names arrive in lower case, with `_` for spaces and other characters: `Team Size` becomes `team_size` and `billingCycle` becomes `billingcycle`. Imported history keeps Plausible's spelling. A value over 100 characters is left out and its event still counts.
+- An event with an email address in a property is refused whole. Change the page that sends it. `vane.stats.query` counts refused events under `coverage.refused_events`, so look there when a goal is lower in Vane.
+- Rebuild funnels with `vane.funnels.save` and notes with `vane.annotations.save`.
+
+If the website and the app get the tag on different days, reports show Vane alone from the first day it counts anything. Those days miss the hostname that has no tag yet. Put both live on one day, or mark the days on the chart.
+
+## Run both for four weeks
+
+Once a week, export from Plausible again and send only the new days of `visitors` and `custom_events`, without `cutover`. Then call `vane.history.read` with `side_by_side: true` and up to 31 days. It gives each day, the totals, each goal in both products and the causes Vane can measure.
+
+Page views should match within a few percent. A gap on one hostname from one day on usually means that a tag went missing. Use `vane.tracking.diagnose` and look at the page.
+
+For a question about last year, use `vane.history.read` with the report, such as `Plausible.goal__utm_campaign` or `Plausible.pages`. `to` is the day after the last one you want. For the same week last year, move both dates back 364 days.
+
+Campaign names stay as they were tagged. `launch_week` and `Launch-Week` are two rows in both products, and so are a goal's old and new names.
+
+## What only people can do
+
+- **Owner:** add the site, grant the agent `vane:history`, choose consent and retention, and approve what company policy holds.
+- **Whoever can change the website:** add the tag to every hostname.
+- **Each reader:** subscribe their own address to the weekly report under the site's **Settings**. The owner can add outside addresses, such as an investor's.
+- **Owner:** replace each shared link with one from **Settings**, send it, and then remove the old email reports and links in Plausible, so nobody gets two.
+
+## When you can cancel Plausible
+
+Keep it for at least four full weeks beside Vane, on every hostname, and until all of these are true:
+
+- Every goal appears in Vane with a count you can explain, revenue included.
+- The history you want is imported, including the last weeks and what only the API gives.
+- Readers have their new report and link.
+- Nothing calls Plausible's API any more.
+- You have saved a last export ZIP.
+
+Then remove Plausible's script and choose **Cancel plan** under **Team → Subscription** in its settings. The dashboard stays open until the paid period ends. After that Plausible [may delete the site](https://github.com/plausible/docs/blob/master/docs/cancel-subscription.md) and says so by email first.
+
+If somebody wants to go back while Plausible still runs, nothing is missing there. For a new Plausible site, import the files of the saved ZIP and those of Vane's site ZIP (**Report → Whole site as a ZIP of CSVs**) under **Import from CSV**, at most five imports. Plausible takes the ten files named after its own tables. It has no import for properties, revenue or notes, so those files are for any other tool.

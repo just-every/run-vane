@@ -132,6 +132,8 @@ report. Small fixtures do not substitute for this publication proof.
 Publication uses bounded batches under the measured D1 request budget. Reviewed
 fingerprints, authority fences, ordinary journals and per-job undo still apply.
 
+For Plausible's dated export and Stats API answers, see [Move from Plausible](move-from-plausible.md).
+
 ## Google Analytics source documents
 
 `IMPORT-002` currently supports owner-uploaded daily source reports, with preview, exact-fingerprint approval, resumable application, journal and undo. The same reviewed import also accepts connected read-only Google reads, described below. Uploaded documents must never contain OAuth codes or tokens.
