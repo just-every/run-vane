@@ -11,7 +11,8 @@ const json=(value:unknown,status=200,extra:Record<string,string>={})=>new Respon
 const record=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value)
 function exact(value:Record<string,unknown>,allowed:string[]) {if(Object.keys(value).some(k=>!allowed.includes(k)))reject()}
 function schema(value:unknown,want:string) {if(!Array.isArray(value)||value.length!==1||value[0]!==want)reject()}
-function resource(person:Person,origin:string) {return {schemas:[USER],id:person.id,userName:person.email,active:person.status==='active'&&person.deactivated_at===null,...(person.external_id?{externalId:person.external_id}:{}),meta:{resourceType:'User',location:origin+'/scim/v2/Users/'+encodeURIComponent(person.id)}}}
+// Someone who left and was let in again by the owner is active: deactivated_at only remembers the last time access ended.
+function resource(person:Person,origin:string) {return {schemas:[USER],id:person.id,userName:person.email,active:person.status==='active',...(person.external_id?{externalId:person.external_id}:{}),meta:{resourceType:'User',location:origin+'/scim/v2/Users/'+encodeURIComponent(person.id)}}}
 async function read(request:Request) {
  if(!/^application\/(?:scim\+)?json(?:\s*;|$)/i.test(request.headers.get('content-type')??''))reject(415)
  if(Number(request.headers.get('content-length')??0)>LIMIT)reject(413)
@@ -36,7 +37,7 @@ async function bySubject(env:Env,issuer:string,subject:string) {
 async function deactivate(env:Env,authority:Authority,person:Person) {
  const now=Date.now(),transition=uid(),guard="EXISTS(SELECT 1 FROM vane_scim_users s JOIN oa_operators o ON o.id=s.operator_id WHERE o.id=? AND o.role!='owner' AND s.transition_id=?)"
  await env.DB.batch([...credentialGuard(env,authority),
-  statement(env,`UPDATE vane_scim_users SET deactivated_at=?,transition_id=? WHERE operator_id=? AND issuer=? AND deactivated_at IS NULL AND EXISTS(SELECT 1 FROM oa_operators WHERE id=? AND role!='owner')`,now,transition,person.id,authority.issuer,person.id),
+  statement(env,`UPDATE vane_scim_users SET deactivated_at=?,transition_id=? WHERE operator_id=? AND issuer=? AND EXISTS(SELECT 1 FROM oa_operators WHERE id=? AND role!='owner' AND (status!='inactive' OR vane_scim_users.deactivated_at IS NULL))`,now,transition,person.id,authority.issuer,person.id),
   statement(env,`UPDATE oa_operators SET status='inactive' WHERE id=? AND role!='owner' AND status!='inactive' AND ${guard}`,person.id,person.id,transition),
   statement(env,`UPDATE oa_sessions SET revoked_at=? WHERE operator_id=? AND revoked_at IS NULL AND ${guard}`,now,person.id,person.id,transition),
   statement(env,`UPDATE oa_tokens SET revoked_at=? WHERE (operator_id=? OR issuer_id=?) AND revoked_at IS NULL AND ${guard}`,now,person.id,person.id,person.id,transition),
