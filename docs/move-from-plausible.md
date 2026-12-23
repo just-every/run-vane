@@ -73,7 +73,7 @@ If the website and the app get the tag on different days, reports show Vane alon
 
 Once a week, export from Plausible again and send only the new days of `visitors` and `custom_events`, without `cutover`. Then call `vane.history.read` with `side_by_side: true` and up to 31 days. It gives each day, the totals, each goal in both products, outbound links, downloads and forms under `automatic_events`, and the causes Vane can measure.
 
-Page views should match within a few percent. A gap on one hostname from one day on usually means that a tag went missing. Use `vane.tracking.diagnose` and look at the page.
+Page views should match within a few percent. A gap on one hostname usually means that its tag went missing. The cause `hostname_without_page_loads` names the hostname and its empty days. Use `vane.tracking.diagnose` and look at the page.
 
 For a question about last year, use `vane.history.read` with the report, such as `Plausible.goal__utm_campaign` or `Plausible.pages`. `to` is the day after the last one you want. For the same week last year, move both dates back 364 days.
 
