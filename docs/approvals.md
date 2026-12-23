@@ -20,4 +20,6 @@ An owner or administrator prepares a change in the app: **Prepare site** in **Ad
 
 Open **Approvals**. Each proposal shows what it does, who prepared it and when, and the full proposed values. The owner selects **Approve change** (or **Approve erasure**) or **Reject change**. Vane records who decided and when.
 
+When your Business asked for a change through its own agent, the request waits on Vane's **Agents** page (`/agents`). The agent can also put it on your Today in the Business. Today says which kind of change waits and until when, and links here. You answer in Vane, and Today clears when you have. Vane has no lasting yes: its tools write to nobody's customers.
+
 Each proposal applies once. Approving it again is refused, and a settings change prepared before the site changed is refused rather than applied over newer settings. Prepare it again from the current settings.

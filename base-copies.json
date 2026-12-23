@@ -1406,7 +1406,8 @@
         "src/modules/agent-door/types.ts": "8a5c7310c9b7404551e078050b19ea5224831b74",
         "src/modules/agent-door/pipeline.ts": "8a5c7310c9b7404551e078050b19ea5224831b74",
         "src/modules/agent-door/approval-execution.ts": "8a5c7310c9b7404551e078050b19ea5224831b74",
-        "src/modules/agent-door/execution.ts": "8a5c7310c9b7404551e078050b19ea5224831b74"
+        "src/modules/agent-door/execution.ts": "8a5c7310c9b7404551e078050b19ea5224831b74",
+        "src/modules/agent-door/business-today.ts": "8a5c7310c9b7404551e078050b19ea5224831b74"
       },
       "acknowledged": {
         "src/modules/agent-door/types.ts": {
@@ -1423,6 +1424,10 @@
         },
         "src/modules/agent-door/execution.ts": {
           "sha256": "4b2a890d49f72f30ade34ce9845599fdebb2bde422f0556b6c2d6820e5f14031",
+          "mode": "100644"
+        },
+        "src/modules/agent-door/business-today.ts": {
+          "sha256": "15f2c553a39a09d4a612fb382665b5e4dbe38864b06280de2bbd438e547b891f",
           "mode": "100644"
         }
       }

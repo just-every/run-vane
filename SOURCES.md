@@ -29,6 +29,33 @@ Read package-mode examples run-coaster `3cdb77f`, run-beam `9029728` and run-pie
 
 The exact published RER 0.2.17 package supplies bounded, nonblocking macOS listener ownership inspection. No local RER patches are applied.
 
+## Waiting requests on the owner's Today (2026-12-23)
+
+The exact rer pin moves from 0.2.273 to 0.2.278 and no other package moves.
+`src/modules/agent-door` is the whole module of public Base
+`8a5c7310c9b7404551e078050b19ea5224831b74`, without its tests and Penny
+adoption example. Five files carry Vane's own additions and are acknowledged in
+`base-copies.json`. `types.ts`, `pipeline.ts`, `approval-execution.ts` and
+`execution.ts` keep `readsExisting` (a keyed call that only reads a saved
+record) and `confirmRead` (authority checked again during a crawl).
+`business-today.ts` hands over a held read as one read, because
+`vane.sites.list` counts the sites it would show and that count stays private
+until the owner answers. The other files that Vane had adapted are Base's again.
+
+`0137_agent_standing_approvals.sql` is Base's 0053 unchanged. No Vane tool
+declares `standing`: each one reads the company's own statistics or writes its
+own goals, funnels, notes, reports, selectors, history or drafts, and none
+carries the `external` class or sends anything to a customer. The table stays
+empty. A later tool that does names its kinds `vane.<name>`. Vane has no
+person-level erasure map for the door, because it stores no customer identity.
+The table names only operators and travels in the private installation archive
+with the other door tables. The Vane history archive leaves all of them out.
+
+`src/vane/agent-door/index.ts` routes on Base's `isAgentDoorPath` and the three
+Business settings paths. See `tests/agent-receipts.test.mjs` and, for the
+update, undo and return with waiting requests, `tests/door-return.journey.mjs`
+with `VANE_52_ROOT` set to a clean built 0.1.52 tree.
+
 ## Mail kinds and sign-in (2026-12-22)
 
 Vane 0.1.52 takes this on top of 0.1.51, whose agent door it keeps.
