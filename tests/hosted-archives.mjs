@@ -75,8 +75,8 @@ export async function restore(t, path, journal) {
   await importArchive(service, path, [], journal)
   // Cut off here, the same command finishes the restore; once finished, it is refused as before.
   assert.ok((await unfinished()).tables.some(table => table.name === 'vane_sites' && table.count > 0))
-  const { statements, ended, changed } = await restoredStatements(path, journal)
+  const { statements, ended, changed, undone, added } = await restoredStatements(path, journal)
   await db.batch(statements.map(sql => db.prepare(sql)))
   assert.equal(await unfinished(), undefined)
-  return { db, ended, changed, archive: out => exportArchive(service, out, []), all: async sql => (await db.prepare(sql).all()).results }
+  return { db, ended, changed, undone, added, archive: out => exportArchive(service, out, []), all: async sql => (await db.prepare(sql).all()).results }
 }

@@ -146,6 +146,11 @@ Restore into a new folder and keep the old one until the owner has checked the n
    whose settings were changed since: look at its consent, public statistics page and
    retention with the owner before step 4 is over.
 
+   It also names a site where an import of older figures was undone since, because those
+   figures are back: undo the import again under **Data history**. And it names the sites
+   that were added since. While the old installation still opens, its site page downloads
+   such a site with its history, and **Data history** here transfers it in.
+
    Prove the copy before you go on, as in step 2 of
    [Back up](#back-up-and-prove-that-the-copy-works), and add `--journal exports/later.rer`
    to the last command: it then tells what was kept ended apart from what is missing.
