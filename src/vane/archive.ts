@@ -51,7 +51,7 @@ export async function restoreHistory(env:Env,actor:Actor,input:any,journal?:any)
  insist(fences.every(f=>contained.has(f.id)),'erased_history','This archive predates a deletion in the later journal. Restore a newer export.',409);
  // Earlier releases named the code column metro and kept an always-empty per-event metro_name (DASH-005).
  for(const record of data.vane_events){if(Object.hasOwn(record,'metro')){record.metro_code=record.metro;delete record.metro;}delete record.metro_name}
- for(const value of data.vane_sites)cleanSite({...value,config:JSON.parse(value.config_json)});
+ for(const value of data.vane_sites)value.name=cleanSite({...value,config:JSON.parse(value.config_json)}).name;
  let count=0;
  for(const name of names) {
   insist(Array.isArray(data[name]),'archive','Invalid archive table.');

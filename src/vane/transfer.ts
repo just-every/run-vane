@@ -30,7 +30,7 @@ export async function importSite(env:Env,actor:Actor,input:any) {
  insist(await digest(JSON.stringify(input.payload))===input.sha256,'integrity','Archive integrity check failed.');
  const {site:value,tables,exportedAt}=input.payload as Payload,id=String(value.id);
  insist(Object.keys(tables).every(name=>ARCHIVE_TABLES.includes(name)),'schema','Site archive includes tables unsupported by this Vane release.');
- cleanSite({...value,config:JSON.parse(value.config_json)});
+ value.name=cleanSite({...value,config:JSON.parse(value.config_json)}).name;
  insist((await rows(env,'SELECT 1 FROM vane_sites WHERE id=? OR origin=?',id,value.origin)).length===0,'site_exists','This installation already has this site or its origin. Delete it first to replace it.',409);
  // A site deleted or erased here after the archive was made never comes back from it.
  insist((await rows(env,'SELECT 1 FROM vane_deletions WHERE site_id=? AND at>=?',id,Number(exportedAt))).length===0,'erased_history','This archive predates a deletion of this site here. Transfer a newer archive.',409);

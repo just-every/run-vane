@@ -37,7 +37,8 @@ export async function annotationsFor(env:Env,sites:{id:string,name:string,config
   .map(r=>({day:localDay(r.seen_at,by.get(r.site_id)!.config.timeZone??'UTC'),kind:'alert-held' as AnnotationKind,text:`${alertName(r,r.currency!)} ${r.outcome.split(';')[0]}.`,...label(r.site_id)})).filter(a=>a.day>=from&&a.day<to)
  const fromAudit=audited.filter(r=>r.action==='settings.change'||r.detail.endsWith(', complete')).map(r=>({day:localDay(r.at,by.get(r.subject)!.config.timeZone??'UTC'),kind:(r.action==='settings.change'?'settings':'import') as AnnotationKind,text:r.action==='settings.change'?`Settings approved (${r.detail}).`:r.action==='import.apply'?`History imported (${r.detail.replace(/, complete$/,'')}).`:`Imported history removed (${r.detail.replace(/, complete$/,'')}).`,...label(r.subject)})).filter(a=>a.day>=from&&a.day<to)
  const notes=stored.map(r=>{
-  const url=r.kind==='launch'?launchPostUrl(r.url):r.url
+  // A restored archive can hold any text here: only a web address becomes a link.
+  const url=r.kind==='launch'?launchPostUrl(r.url):/^https?:\/\//i.test(r.url??'')?r.url:null
   const launch=r.kind==='launch'&&r.launch_dimension&&r.launch_value?{dimension:r.launch_dimension,value:r.launch_value}:null
   return {day:r.day,kind:r.kind,text:r.text,id:r.id,...(url?{url}:{}),...(r.author?{author:r.author}:{}),...(launch?{launch}:{}),...label(r.site_id)}
  })

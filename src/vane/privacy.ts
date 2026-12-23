@@ -10,6 +10,7 @@ import { cleanEventDefinitions } from './event-definitions'
 import { insist, type Config } from './core'
 import { goalMatches, goalPath, PAGE_SCROLL_LIMIT } from './goals'
 import { PUBLIC_REPORTS } from './public-reports'
+import { oneLine } from './paths'
 import { AUTO_EVENTS } from './auto-events'
 import { cleanRules } from './paths'
 import { cleanSourceRules } from './sources'
@@ -83,4 +84,4 @@ export function cleanConfig(input:any,defaultRetention?:RetentionChoice):Config 
  const excludeIps=cleanExcludedIps(input.excludeIps),excludeCountries=cleanExcludedCountries(input.excludeCountries);
  return {...(siteCategory?{siteCategory}:{}),...(propertyNames.length?{propertyNames,propertySources}:{}),...(incumbentCompatibility?{incumbentCompatibility}:{}),...(Object.keys(customGoals).length?{customGoals}:{}),...(eventDefinitions.length?{eventDefinitions}:{}),paths,...(excludePaths.length?{excludePaths}:{}),...(rewrites.length?{rewrites}:{}),...(queryKeys.length?{queryKeys}:{}),...(sourceRules.length?{sourceRules}:{}),...(declinedCounter?{declinedCounter}:{}),goals,scrollGoals,consent,...consentRules,...consentedRules,sampleRate,...retention,signalCounter,timeZone,currency,...(rates.length?{rates}:{}),...(origins.length?{origins}:{}),...(searchParam?{searchParam}:{}),...(publicReports.length?{publicReports,publicIndexing}:{}),...(autoEvents.length?{autoEvents}:{}),...(visitTimeout!==DEFAULT_VISIT_TIMEOUT?{visitTimeout}:{}),...(definitions.length?{definitions}:{}),...(excludeIps.length?{excludeIps}:{}),...(excludeCountries.length?{excludeCountries}:{}),...(funnels.length?{funnels}:{}),...(experiments.length?{experiments}:{})};
 }
-export function cleanSite(input:any,defaultRetention?:RetentionChoice) { const name=String(input.name??'').trim(); insist(name.length>0&&name.length<=80&&!/[<>@]/.test(name),'name','Enter a short site name, without personal details.'); const origin=browserOrigin(input.origin),config=cleanConfig(input.config??input,defaultRetention); insist(!config.origins?.includes(origin),'origins','Extra origins must differ from the website origin.'); return {name,origin,config} }
+export function cleanSite(input:any,defaultRetention?:RetentionChoice) { const name=oneLine(String(input.name??'')).trim(); insist(name.length>0&&name.length<=80&&!/[<>@]/.test(name),'name','Enter a short site name, without personal details.'); const origin=browserOrigin(input.origin),config=cleanConfig(input.config??input,defaultRetention); insist(!config.origins?.includes(origin),'origins','Extra origins must differ from the website origin.'); return {name,origin,config} }
