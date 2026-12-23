@@ -46,16 +46,21 @@ const scopeText=(ids:string[]|null)=>ids?`sites ${ids.join(', ')}`:'every site';
 export async function invite(env:Env,actor:Actor,request:Request,input:any) {
  const role=String(input.role??''),email=String(input.email??'').trim().toLowerCase();grantable(actor,role);
  const ids=await chosenSites(env,actor,input);
+ // Inviting someone again replaces their role and sites, so it needs the same reach as changing them.
+ const waiting=(await rows<{id:string}>(env,"SELECT id FROM oa_operators WHERE email=? AND status='invited'",email))[0];
+ if(waiting)await person(env,actor,waiting.id);
  await operatorAuth(env).invite(request,{email,role:ROLES[role]!.base,displayName:String(input.displayName??'').trim()||email.split('@')[0]});
- const person=(await rows<{id:string}>(env,'SELECT id FROM oa_operators WHERE email=?',email))[0];insist(person,'invite','The invitation was not recorded.',409);
- await env.DB.batch([grantSql(env,actor,person.id,role,ids),auditStatement(env,actor.id,'team.invite',person.id,`${role} for ${scopeText(ids)}`)]);
+ const invited=(await rows<{id:string}>(env,'SELECT id FROM oa_operators WHERE email=?',email))[0];insist(invited,'invite','The invitation was not recorded.',409);
+ await env.DB.batch([grantSql(env,actor,invited.id,role,ids),auditStatement(env,actor.id,'team.invite',invited.id,`${role} for ${scopeText(ids)}`)]);
 }
+// A person with no site belongs to no site-scoped admin: only the owner or an installation-wide admin sees them.
+const within=(held:string[]|null|undefined,own:string[])=>Boolean(held?.length&&held.every(id=>own.includes(id)));
 async function person(env:Env,actor:Actor,operatorId:string) {
  const found=(await rows<{id:string,role:string,status:string,email:string}>(env,'SELECT id,role,status,email FROM oa_operators WHERE id=?',operatorId))[0];
  insist(found&&found.role!=='owner','person','Choose a team member who is not the owner.',404);
  // A site-scoped admin manages only people whose every site they can open.
  const held=await teamActor(env,{id:found.id,role:found.role});
- insist(actor.access==='owner'||found.role==='member'&&(!actor.sites||held.sites&&held.sites.every(id=>actor.sites!.includes(id))),'forbidden','You can manage only members within your sites.',403);
+ insist(actor.access==='owner'||found.role==='member'&&(!actor.sites||within(held.sites,actor.sites)),'forbidden','You can manage only members within your sites.',403);
  return found;
 }
 // A member's Vane role and sites change at once; an admin's sites change at once (the Base role stays as it is).
@@ -90,5 +95,5 @@ export async function team(env:Env,actor:Actor) {
  insist(actor.access==='owner'||actor.access==='admin','forbidden','This page requires owner or admin.',403);
  const people=await rows<{id:string,email:string,display_name:string,role:string,status:string,grant_role:string|null,site_ids:string|null}>(env,"SELECT o.id,o.email,o.display_name,o.role,o.status,g.role AS grant_role,g.site_ids FROM oa_operators o LEFT JOIN vane_grants g ON g.operator_id=o.id WHERE o.status!='inactive' ORDER BY o.created_at,o.id");
  return (await Promise.all(people.map(async p=>{const actor=await teamActor(env,p);return {id:p.id,email:p.email,name:p.display_name,status:p.status,access:actor.access!,sites:actor.sites??null}})))
-  .filter(p=>!actor.sites||p.access!=='owner'&&p.sites&&p.sites.every(id=>actor.sites!.includes(id)));
+  .filter(p=>!actor.sites||p.access!=='owner'&&within(p.sites,actor.sites));
 }

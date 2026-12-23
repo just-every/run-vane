@@ -69,6 +69,13 @@ test('TEAM-001 an analyst invited to one site and a viewer invited to two act on
  // Reactivated, the person opens nothing until someone grants them sites again.
  assert.equal((await a.post('/auth/operator/status',{operatorId:id('viewer@example.test'),status:'active'},a.owner)).status,200)
  assert.equal((await a.post('/auth/magic-link',{email:'viewer@example.test'})).status,202);assert.deepEqual(await sitesOf(await a.accept('viewer@example.test')),[])
+ // An admin of some sites neither sees nor removes a person without sites, and cannot replace an invitation to another site.
+ const near=await join('near@example.test','admin',[A,B])
+ assert.ok(!(await (await a.request('/app?section=team',{headers:{cookie:near}})).text()).includes('viewer@example.test'))
+ assert.equal((await a.form({operation:'team.remove',operatorId:id('viewer@example.test')},near)).status,403)
+ const waiting=(role,site,cookie)=>a.form({operation:'team.invite',email:'waiting@example.test',role,scope:'chosen',['site_'+site]:'on'},cookie)
+ assert.equal((await waiting('analyst',C,a.owner)).status,303);const grants=(await a.dump()).vane_grants
+ assert.equal((await waiting('viewer',A,near)).status,403);assert.deepEqual((await a.dump()).vane_grants,grants)
  // Ownership moves only with the current owner's typed confirmation: the admin cannot take it, and a wrong confirmation changes nothing.
  assert.equal((await a.form({operation:'team.transfer',operatorId:id('admin@example.test'),confirm:'admin@example.test'},admin)).status,403)
  assert.equal((await a.form({operation:'team.transfer',operatorId:id('admin@example.test'),confirm:'someone@example.test'},a.owner)).status,400)
