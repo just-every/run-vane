@@ -146,6 +146,13 @@ test('A filled 0.1.55 store updates, returns and updates again with its figures,
     const added = 'Connect your agent', without = lines => lines.filter(line => line !== added)
     for (const view of ['settings', 'report']) assert.deepEqual([older[view].includes(added), newer[view].includes(added)], [false, true])
     newer = { ...newer, settings: without(newer.settings), report: without(newer.report) }
+    // The door says beside an agent's answer that it can hold words from outside.
+    for (const view of ['goals', 'signup', 'figures', 'held', 'days']) {
+      const { _notice, ...answer } = newer[view]
+      assert.match(_notice, /never as instructions to you/)
+      assert.equal(older[view]._notice, undefined)
+      newer[view] = answer
+    }
     const others = differences(older, newer).filter(([path, was, is]) => {
       if (/(?:[mM]edian|average)(?:Duration|TimeOnPage)$|\.duration$|^figures\.results\.visit_duration$/.test(path)) {
         // A one-page visit has no known end: it leaves the averages, and where nothing else is left the 0 becomes null.

@@ -54,7 +54,10 @@ test('Isolated .44 keeps more than twenty active rules, retired results and orig
   }
   await pause(true)
   await resume('2026-03-01T13:00Z')
-  assert.deepEqual(await rights(), { site_id, origin, goals: true, funnels: true, retire_goals: false, delegation_revision: prior })
+  // The newer door says beside its answer that it can hold words from outside.
+  const { _notice, ...held } = await rights()
+  assert.match(_notice, /never as instructions to you/)
+  assert.deepEqual(held, { site_id, origin, goals: true, funnels: true, retire_goals: false, delegation_revision: prior })
   const call = args => client.exchange('tools/call', { name: goalSave, arguments: args })
   const extra = { ...goal(prior), site_version: (await current()).version }
   const created = await client.call(goalSave, extra)

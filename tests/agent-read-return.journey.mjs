@@ -106,7 +106,10 @@ async function retained(t, parent, revision) {
   await withheld(reread(), 'approval_authority_lost', site_id)
   const recovered = (await call(current, brief)).body.result
   assert.deepEqual(recovered._meta[receipt], result._meta[receipt])
-  assert.deepEqual(recovered.structuredContent, result.structuredContent)
+  // The newer door says beside the same answer that it can hold words from outside.
+  const { _notice, ...answer } = recovered.structuredContent
+  assert.match(_notice, /never as instructions to you/)
+  assert.deepEqual(answer, result.structuredContent)
   assert.equal(await app.inspectDb.prepare("SELECT count(*) n FROM vane_agent_work WHERE kind='brief'").first('n'), 1)
   await company.stop()
   await isolate()
