@@ -3,6 +3,8 @@ import { authConfig, operatorAuth, type Bindings } from '../../auth.server'
 import { rows, type Actor } from '../core'
 import { teamActor } from '../team'
 import { securityPolicy } from '../security/policy'
+import { ownKeyCall } from './own-key'
+import { ownerClaimTrust } from './trust'
 
 interface Operator { id: string; role: string; displayName: string; status: string }
 
@@ -23,13 +25,15 @@ export function requestScopes(env: Bindings) {
   // A selected site can disappear while the sponsor retains the same scopes
   // on another site. Never carry this snapshot across Worker requests.
   const grants = new Map<string, string>()
-  return async ({ person, scopes, consent, source }: Principal): Promise<string[]> => {
+  return async ({ person, agent, scopes, clientId, consent, source }: Principal): Promise<string[]> => {
     const actor = await nativeActor(env, person.id)
     if (!actor || actor.sites?.length === 0 || !scopes.includes('vane:read')) return []
     const grant = JSON.stringify([actor.role, actor.access, actor.sites && [...actor.sites].sort()])
     if (grants.has(person.id) && grants.get(person.id) !== grant) return []
     grants.set(person.id, grant)
-    if (!consent || source !== 'business' || actor.access === 'viewer') scopes = scopes.filter(scope => scope !== 'vane:goals' && scope !== 'vane:funnels' && scope !== 'vane:annotations' && scope !== 'vane:history' && scope !== 'vane:manage')
+    // An owner's own key carries only what /agents/keys offers, so it keeps goals, funnels and notes.
+    const own = source === 'local' && actor.access === 'owner' && ownKeyCall({ agent, clientId, consent })
+    if (!own && (!consent || source !== 'business' || actor.access === 'viewer')) scopes = scopes.filter(scope => scope !== 'vane:goals' && scope !== 'vane:funnels' && scope !== 'vane:annotations' && scope !== 'vane:history' && scope !== 'vane:manage')
     if (actor.access !== 'owner') scopes = scopes.filter(scope => scope !== 'vane:history')
     if (actor.access === 'owner' || actor.access === 'admin') return scopes
     return scopes.filter(scope => scope !== 'vane:repair' && scope !== 'vane:rollup' && (scope !== 'vane:search' || actor.access === 'analyst'))
@@ -51,6 +55,9 @@ export function vanePeople(env: Bindings): PeopleAdapter {
     businessRunningSql: base.businessRunningSql,
     businessMember: person => base.businessMember!(person),
     businessStopped: base.businessStopped,
+    accessVersion: base.accessVersion,
+    // With a Business set up, a session that shows only that somebody holds the deployment reads but does not decide.
+    ...(ownerClaimTrust(env) ? { provesPerson: (request: Request) => operatorAuth(env).provesPerson!(request) } : {}),
     // operatorAuth's session already applies Vane's SSO and second-step fence.
     async session(request) {
       const session = await operatorAuth(env).getSession(request)

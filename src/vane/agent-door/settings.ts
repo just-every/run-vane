@@ -5,6 +5,7 @@ import type { JsonSchemaObject, ToolContext, ToolDefinition } from '../../module
 import { allow, digest, inScope, insist, site, statement, type Env, type Site } from '../core'
 import { applySetting, type SettingChange } from '../delegated-settings'
 import { businessFence, type Recheck } from './business-fence'
+import { ownKeyCall } from './own-key'
 import { doorActor } from './people'
 
 type Args = Record<string, unknown>
@@ -29,8 +30,8 @@ export interface SettingTools {
 }
 
 export async function access(env: Env, args: Args, ctx: ToolContext, scope: string) {
-  insist(ctx.consent && ctx.scopes.includes('vane:read') && ctx.scopes.includes(scope),
-    'insufficient_scope', 'Request read and the tool scope together through Business.', 403)
+  insist((ctx.consent || ownKeyCall(ctx)) && ctx.scopes.includes('vane:read') && ctx.scopes.includes(scope),
+    'insufficient_scope', 'Request read and the tool scope together through Business, or use a key for looking and working.', 403)
   const actor = await doorActor(env, ctx.person)
   allow(actor, 'analyst')
   inScope(actor, String(args.site_id))
@@ -165,8 +166,8 @@ export function policyGuard(env: Env, ctx: ToolContext, fence: Awaited<ReturnTyp
   // Bind the transaction to the revision from the original decision too. A held
   // save is decided again at the yes, and the door's own batch binds that one.
   return statement(env, `INSERT INTO vane_guard(value) SELECT CASE WHEN ${fence.active}
-    AND (? OR EXISTS(SELECT 1 FROM agent_door_audit a JOIN agent_door_state s ON s.id=1
-      WHERE a.id=? AND json_extract(a.row,'$.revision')=json_extract(s.envelope,'$.revision')))
+    AND (? OR EXISTS(SELECT 1 FROM agent_door_audit a LEFT JOIN agent_door_state s ON s.id=1
+      WHERE a.id=? AND json_extract(a.row,'$.revision')=${fence.revision}))
     AND NOT EXISTS(SELECT 1 FROM vane_security_policy WHERE singleton=1 AND (require_sso=1 OR
       (require_second=1 AND NOT EXISTS(SELECT 1 FROM vane_totp_credentials WHERE operator_id=?))))
     THEN 1 ELSE 0 END`, ...fence.params, ctx.approvalBatch ? 1 : 0, ctx.operationId, ctx.person.id)

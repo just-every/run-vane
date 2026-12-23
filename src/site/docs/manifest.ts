@@ -22,7 +22,7 @@ export const docsPages = [
   { slug: 'move-from-google-analytics', title: 'Move from Google Analytics 4', section: 'Move in', source: 'docs/move-from-google-analytics.md', summary: 'Export your history, carry key events over as goals, run both side by side and know when to switch the old one off.' },
   { slug: 'umami-import', title: 'Move in from Umami', section: 'Move in', source: 'docs/umami-import.md', summary: 'Bring Umami v2 history across: the supported format, preview, apply and undo.' },
   { slug: 'history', title: 'Back up and restore', section: 'Keep your data', source: 'docs/history.md', summary: 'Download an archive, restore it, keep history for as long as you choose, or erase it.' },
-  { slug: 'agents', title: 'Local agent work', section: 'Reference', source: 'docs/agents.md', summary: 'Prepare local drafts, inspect weekly evidence and understand the remaining shipping and recovery boundaries.' },
+  { slug: 'agents', title: 'Agents in Vane', section: 'Reference', source: 'docs/agents.md', summary: 'Let the agent on your computer in with a key, see and stop what it does, and connect a company agent.' },
   { slug: 'commands', title: 'Agent commands', section: 'Reference', source: 'docs/commands.md', summary: 'Prepare changes through the authenticated command protocol.' },
 ] as const
 export type DocsPage = typeof docsPages[number]
