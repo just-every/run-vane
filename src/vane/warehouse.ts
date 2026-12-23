@@ -3,7 +3,7 @@ import { auditStatement } from './audit'
 import { clock } from './clock'
 import { localDay } from './visitors'
 import { createInsightsService } from './reports'
-import { seal, unseal } from './sealed'
+import { LOCKED, seal, unseal } from './sealed'
 import { toCsv } from './csv'
 // API-002 (ct 12:12Z): the owner schedules a daily export of a site's rollups and anonymous event rows to an S3-compatible
 // bucket: Amazon S3 or Cloudflare R2 (BigQuery and Snowflake load from such a bucket through their own S3 stage).
@@ -83,7 +83,7 @@ export async function runExport(env:Env,config:ExportConfig,now=clock()):Promise
  let secret='';try{secret=await unseal(env,PURPOSE,config.site_id,config.sealed_secret)}catch{}
  for(let date=next(config.last_day);date<=yesterday&&sent.length<MAX_DAYS_PER_RUN;date=next(date)){
   const files=await objects(env,value,date),base=`${config.prefix}vane/${value.id}`
-  let failure=secret?'':'the sealed key cannot be opened with this installation’s session secret; enter the key again'
+  let failure=secret?'':`the key ${LOCKED}`
   for(const [key,body] of failure?[]:[[`${base}/daily_rollups/${date}.csv`,files.rollup],[`${base}/events/${date}.csv`,files.events]] as const){
    try{const r=await put(config,secret,key,body);if(!r.ok){failure=`HTTP ${r.status} from ${new URL(config.endpoint).host}`;break}}catch{failure=`no answer from ${new URL(config.endpoint).host}`;break}
   }

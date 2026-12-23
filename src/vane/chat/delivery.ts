@@ -7,7 +7,7 @@ import { teamActor } from '../team'
 import { localDay } from '../visitors'
 import { nextDue, type Subscription } from '../email-reports'
 import { createInsightsService } from '../reports'
-import { unseal } from '../sealed'
+import { LOCKED, unseal } from '../sealed'
 import { publicHttps } from '../warehouse'
 import { connection, connections, PURPOSE, slack, type Connection } from './connections'
 export interface Schedule {id:string;site_id:string;connection_id:string;segment_id:string|null;frequency:Subscription['frequency'];weekday:number;hour:number;next_at:number;created_by:string;created_at:number}
@@ -39,8 +39,9 @@ async function deliver(env:Env,c:Connection,kind:string,period:string,text:strin
  if(!claimed[0]!.meta.changes)return
  let state='failed',reason='The connection owner is no longer active for this site; not sent'
  if(await creatorActive(env,c.created_by,c.site_id,true)){
-  try{
-   const secret=await unseal(env,PURPOSE,c.id,c.sealed_secret)
+  let secret:string|null=null
+  try{secret=await unseal(env,PURPOSE,c.id,c.sealed_secret)}catch{reason=`not sent: the connection’s credential ${LOCKED}`}
+  if(secret!==null)try{
    if(c.provider==='slack'){
     const r=await slack('chat.postMessage',secret,{channel:c.channel!,text:text+'\nOpen Vane: '+link,unfurl_links:false,unfurl_media:false} as any);state=r.ok?'accepted':'failed';reason=r.ok?'accepted by Slack; channel delivery unconfirmed':'Slack refused: '+r.error
    }else if(c.provider==='nook'){

@@ -65,7 +65,9 @@ export async function checkoutWebhook(request: Request, env: Env): Promise<Respo
   const [stored] = await rows<{sealed_key: string}>(env, 'SELECT sealed_key FROM vane_checkout_keys WHERE site_id=?', siteId)
   insist(signature && stored, 'unauthorized', 'Sign with this site’s current checkout key.', 401)
   const body = await signedBytes(request)
-  const key = await unseal(env, PURPOSE, siteId, stored.sealed_key)
+  const key = await unseal(env, PURPOSE, siteId, stored.sealed_key).catch(() => {
+   throw new VaneError('checkout_key', 'Nothing was recorded: this site’s checkout key cannot be opened with this installation’s SESSION_SECRET. Keep this delivery and send it again once the owner has put back that secret or turned the checkout webhook on again.', 503)
+  })
   const verifier = await crypto.subtle.importKey('raw', utf8.encode(key), {name: 'HMAC', hash: 'SHA-256'}, false, ['verify'])
   const mac = Uint8Array.from(signature.match(/../g)!, byte => parseInt(byte, 16))
   insist(await crypto.subtle.verify('HMAC', verifier, mac, body), 'unauthorized', 'Sign with this site’s current checkout key.', 401)
