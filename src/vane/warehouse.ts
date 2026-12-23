@@ -85,7 +85,7 @@ export async function runExport(env:Env,config:ExportConfig,now=clock()):Promise
   const files=await objects(env,value,date),base=`${config.prefix}vane/${value.id}`
   let failure=secret?'':`the key ${LOCKED}`
   for(const [key,body] of failure?[]:[[`${base}/daily_rollups/${date}.csv`,files.rollup],[`${base}/events/${date}.csv`,files.events]] as const){
-   try{const r=await put(config,secret,key,body);if(!r.ok){failure=`HTTP ${r.status} from ${new URL(config.endpoint).host}`;break}}catch{failure=`no answer from ${new URL(config.endpoint).host}`;break}
+   try{const r=await put(config,secret,key,body);if(!r.ok){failure=`HTTP ${r.status} from ${new URL(config.endpoint).host}${r.status===401||r.status===403?` (the access key is wrong, expired or may not write to ${config.bucket}: enter a current one)`:''}`;break}}catch{failure=`no answer from ${new URL(config.endpoint).host}`;break}
   }
   const detail=failure?`${date} refused: ${failure}; 0 rows sent, retried after an hour`:`${date}: ${files.counts.rollups} rollup row and ${files.counts.events} event rows to ${new URL(config.endpoint).host}/${config.bucket}/${base}/`
   await env.DB.batch([statement(env,'UPDATE vane_exports SET last_day=?,next_attempt_at=?,last_result=? WHERE site_id=?',failure?config.last_day:date,failure?now+RETRY_MS:null,detail,config.site_id),auditStatement(env,'scheduled-export',failure?'export.fail':'export.run',config.site_id,detail)])
