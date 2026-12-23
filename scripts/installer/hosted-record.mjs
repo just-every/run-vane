@@ -1,4 +1,4 @@
-import { access, readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const ACCOUNT = /^[a-f0-9]{32}$/, DATABASE = /^[a-f0-9-]{36}$/, folder = '.rer/deploy';
@@ -30,9 +30,10 @@ export async function hostedDatabase(root, { CLOUDFLARE_ACCOUNT_ID, VANE_REMOTE_
  if (!ACCOUNT.test(account ?? '') || !DATABASE.test(id ?? '')) {
   throw new Error(`This folder has no record of the hosted database: no file in ${folder} names one. Nothing was copied. Run the export in the folder you deployed from, or set CLOUDFLARE_ACCOUNT_ID and VANE_REMOTE_DATABASE_ID. ${where}`);
  }
+ // A first deployment that stopped before its health check has a Worker with a generated secret that was never saved here.
  const secrets = record && `${folder}/${record.file.replace(/\.json$/, '.secrets.env')}`;
- return { account, id, name: record?.database ?? 'foundation', record: record && `${folder}/${record.file}`,
-  secrets: secrets && await access(join(root, secrets)).then(() => secrets, () => undefined) };
+ const kept = secrets && /^SESSION_SECRET=./m.test(await readFile(join(root, secrets), 'utf8').catch(() => ''));
+ return { account, id, name: record?.database ?? 'foundation', record: record && `${folder}/${record.file}`, secrets: kept ? secrets : undefined };
 }
 
 // Cloudflare's own codes for a token or connection that may not do this: 10000 and 10001 not authenticated,

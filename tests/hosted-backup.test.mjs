@@ -40,7 +40,7 @@ test('a hosted installation is backed up without its GitHub release key, and an 
     assert.equal((await owner({ operation: 'agency.invite', email, clientId: client })).status, 303)
     await app.accept(email)
   }
-  const heat =(path, enabled) => owner({ operation: 'heat.configure', siteId: id, path, enabled }), proxy = async body => {
+  const heat = (path, enabled) => owner({ operation: 'heat.configure', siteId: id, path, enabled }), proxy = async body => {
     const r = await app.post('/api/vane/proxy-connections', { siteId: id, ...body }, app.owner)
     assert.equal(r.status, 200, await r.clone().text())
     return r.json()
@@ -53,7 +53,7 @@ test('a hosted installation is backed up without its GitHub release key, and an 
   const [kept, unknown] = team.map(email => agent.as(email))
   for (const call of [agent, kept]) assert.equal((await call('vane.sites.list', {})).sites.length, 2)
   const older = join(folder, 'older.rer'), later = join(folder, 'later.rer')
-  assert.match(await backup(api, older), /Hosted backup complete: \d+ rows[\s\S]*Not in it: the GitHub release key of 1 site\./)
+  assert.match(await backup(api, older), /Hosted backup complete: \d+ rows[\s\S]*Not in it: the GitHub release key of 1 site\.[\s\S]*in no file of this folder: SESSION_SECRET\./)
 
   const first = await contents(older)
   assert.equal(first.rows.vane_sites.length, 2)

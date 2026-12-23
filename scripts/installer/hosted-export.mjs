@@ -95,7 +95,7 @@ try {
  console.log(`Hosted backup complete: ${rows} rows in ${receipt.tables.length} tables. SHA-256 ${createHash('sha256').update(await readFile(resolve(root, values.out))).digest('hex')}`);
  if (githubKeys) console.log(`Not in it: the GitHub release key of ${githubKeys} site${githubKeys === 1 ? '' : 's'}. Create it again after a restore.`);
  console.log(secrets ? `Keep ${secrets} with it: without its SESSION_SECRET the restored connections stay locked.`
-  : 'Keep the SESSION_SECRET of this deployment with it: without it the restored connections stay locked. This folder holds no file with it, so ask whoever deployed Vane where it is kept.');
+  : 'Not in it, and in no file of this folder: SESSION_SECRET. After a restore no stored connection opens without it. Ask whoever deployed Vane where it is kept, and keep it with the backup. If nobody has it, run rer deploy --rotate-secret SESSION_SECRET, enter each connection again under Settings and make a new backup.');
 } catch (error) {
  console.error(error.message);
  process.exitCode = 1;

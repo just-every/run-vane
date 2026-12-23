@@ -16,11 +16,13 @@ async function deployed(t, files) {
   return root
 }
 
-test('a hosted backup finds the record of its deployment under any name, and names only a secrets file that is there', async t => {
+test('a hosted backup finds the record of its deployment under any name, and names only a secrets file that holds the secret', async t => {
   const business = await deployed(t, { 'rerb4f1c2d.json': record('rerb4f1c2d', ONE), 'notes.json': '{"owned":null}', 'broken.json': '{', 'pending.json': record('pending', TWO, 'pending') })
   assert.deepEqual(await hostedDatabase(business), { account: ACCOUNT, id: ONE, name: 'vane-rerb4f1c2d-db', record: '.rer/deploy/rerb4f1c2d.json', secrets: undefined })
-  const own = await deployed(t, { 'production.json': record('production', ONE), 'production.secrets.env': 'fixture' })
+  const own = await deployed(t, { 'production.json': record('production', ONE), 'production.secrets.env': 'MAIL_FROM=fixture\nSESSION_SECRET=fixture\n' })
   assert.deepEqual(await hostedDatabase(own), { account: ACCOUNT, id: ONE, name: 'vane-production-db', record: '.rer/deploy/production.json', secrets: '.rer/deploy/production.secrets.env' })
+  const unsaved = await deployed(t, { 'production.json': record('production', ONE), 'production.secrets.env': 'MAIL_FROM=fixture\nSESSION_SECRET=\n' })
+  assert.equal((await hostedDatabase(unsaved)).secrets, undefined, 'a file without the secret is not named as holding it')
 })
 
 test('with several records a hosted backup copies nothing until the owner says which database, and without one it says where the id is', async t => {
