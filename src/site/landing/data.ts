@@ -5,7 +5,7 @@
 export const site = 'juniper.example'
 export const vaneHost = 'vane.juniper.example'
 export const launchPost = '/blog/cold-brew'
-export const goals = 12
+export const goals = 5 // the three found in the old reports, and the two named on setup day
 
 // The tag as Settings shows it: the installation's own address and the site's id. In a narrow box it breaks before /vane.js.
 export const tag = `&lt;script defer src=&quot;https://${vaneHost}<wbr>/vane.js&quot; data-site=&quot;jc&quot;&gt;&lt;/script&gt;`

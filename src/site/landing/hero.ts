@@ -20,7 +20,7 @@ const cards = [
   skyCard('dip', { x: 715, y: 485, w: 198, r: -5.2 }, '<p class="sky-date">Morning check</p><p class="sky-text">/wholesale sent no pageview on Tue, Oct 13</p>'),
   skyCard('source', { x: 884, y: 344, w: 176, r: -5.5 }, `<p class="sky-label">Top source</p><div class="sky-row"><span class="tile tile-orange" aria-hidden="true">HN</span><p class="sky-stack"><strong>Hacker News</strong><span>${n(hackerNews.today)} visitors</span></p></div>`),
   skyCard('goal', { x: 1090, y: 301, w: 173, r: -5 }, `<p class="sky-label">Goal · Signups</p><div class="sky-row"><span class="tile tile-green" aria-hidden="true">${icons.usersSolid}</span><strong class="sky-num">${signups.today}</strong><span class="delta">${icons.up}${rise(signups.today, signups.yesterday)}</span></div>`),
-  skyCard('today', { x: 1310, y: 208, w: 228, r: -4.5 }, `<p class="sky-label">Visitors today</p><div class="sky-row"><strong class="sky-big">${n(today)}</strong><span class="delta delta-big">${icons.up}${rise(today, yesterday)}</span></div>${spark}`),
+  skyCard('today', { x: 1310, y: 208, w: 228, r: -4.5 }, `<p class="sky-label">Visitors · Tue, Oct 13</p><div class="sky-row"><strong class="sky-big">${n(today)}</strong><span class="delta delta-big">${icons.up}${rise(today, yesterday)}</span></div>${spark}`),
   skyCard('why', { x: 1393, y: 347, w: 203, r: -3.8 }, `<div class="sky-row sky-row-top">${icons.bulb}<p class="sky-stack"><span class="sky-label">What changed</span><strong>Launch post on Hacker News</strong></p></div>`),
   skyCard('cookies', { x: 1381, y: 453, w: 216, r: 0 }, `<div class="sky-row">${icons.shield}<span>Counts without cookies</span></div>`),
 ].join('')
