@@ -6,6 +6,7 @@ const argumentCodes = ['day', 'note', 'funnels', 'period', 'range', 'compare', '
 
 export const vaneAnswers: Record<string, AnswerEntry> = {
   ...Object.fromEntries(argumentCodes.map(code => [code, corrected])),
+  goal_name: { message: 'Vane cannot use this name for a page or scroll goal.', next: 'Start the goal with a small letter and use only small letters, digits and hyphens, up to 40 characters, such as trial-started. Nothing was saved. Send the corrected name.' },
   changed_at: { message: 'The change needs the exact past instant it went live.', next: 'Send changed_at with a UTC offset, such as 2026-03-04T15:30:00Z, from the publishing system. Until it is live there is nothing to compare.' },
   received: { message: 'Received counts cover the whole site.', next: 'Send received with a goal comparison and no filters, or omit received to compare one page.' },
   forbidden: { message: 'The sponsor lacks current access.', next: 'Check current role and site access. Ask the owner to reconcile any unresolved action.' },

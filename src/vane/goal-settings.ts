@@ -13,6 +13,9 @@ export async function goalSettings(env: Env, value: Site) {
   return { site_id: value.id, origin: value.origin, site_version: value.version, time_zone: config.timeZone ?? 'UTC', goals }
 }
 
+/** Page and scroll goals are written as name=/path, so their names hold no spaces. Event goals keep any plain text. */
+const pageGoalName = /^[a-z][a-z0-9-]{0,39}$/
+
 // Change one named rule, even across kinds. Never accept a settings document
 // or replay an older proposal over more recent instrumentation.
 export function goalChange(value: Site, input: Record<string, unknown>) {
@@ -36,6 +39,7 @@ export function goalChange(value: Site, input: Record<string, unknown>) {
     return { goal, before, after: null, config }
   }
   insist(rule, 'goals', 'Supply a rule to create or replace a goal.')
+  insist(rule.kind === 'event' || pageGoalName.test(goal), 'goal_name', 'Name page and scroll goals in small letters, digits and hyphens, up to 40 characters.')
   if (rule.kind === 'page') goals[goal] = rule.path
   else if (rule.kind === 'scroll') scrollGoals[goal] = { path: rule.path, depth: rule.depth }
   else {

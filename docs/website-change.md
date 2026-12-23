@@ -86,16 +86,18 @@ Never send 0 for a count you do not have.
 ## When the site is built in Pane
 
 [Pane](https://run-pane.com) needs no direct connection. As read in Pane
-0.1.22:
+0.1.28:
 
 - **Tag.** The owner or an admin enters Vane's HTTPS address and the ID from
   `vane.sites.list` under **Site name and description**, then publishes. Do
-  not paste the tag. Register the site in Vane with Pane's public origin.
-  Its pages arrive as `/site` and `/site/contact`.
+  not paste the tag. An agent whose Pane lists `pane.site.prepare_measurement`
+  can draft the same connection itself. Register the site in Vane with Pane's
+  public origin and choose its consent setting first: until then Vane counts
+  nothing. Its pages arrive as `/site` and `/site/contact`.
 - **Goal.** Read the goal's exact name with `pane.mjs analytics --view goals`
   and save it here as `{ kind: "event", event: "Inquiry", revenue: false }`,
-  same spelling and case. Pane sends a form goal as the form is submitted,
-  before it is accepted.
+  same spelling and case. Pane sends a form goal once the message is stored,
+  not when the form is submitted.
 - **Accepted inquiries.** Run `pane.mjs outcomes --from 2026-03-13 --to 2026-03-19`
   and read `totals.inquiries` when `coverage.status` is `recorded`. Pane
   includes the last day and Vane excludes it, so end one day earlier. Inquiries

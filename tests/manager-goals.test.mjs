@@ -39,6 +39,9 @@ test('A paired manager sets and corrects one campaign goal. The collector and St
   for (const rule of [{ ...pageRule, path: '/done?email=x' }, { ...pageRule, depth: 5 }, { ...purchase, currency: 'XYZ' },
     { ...purchase, props: { 'bad key': 'pro' } }, { kind: 'scroll', depth: 101, path: '/' }, { ...pageRule, consent: 'required' }])
     assert.ok((await send({ ...request, rule, idempotency_key: key() })).isError)
+  const named = await send({ ...request, goal: 'Order placed', idempotency_key: key() })
+  assert.equal(named.error, 'goal_name')
+  assert.match(JSON.stringify(named), /small letters, digits and hyphens.*trial-started/, 'The refusal says which names work')
   assert.deepEqual(await settings(), before)
   const load = async (when, path, campaign = 'spring', id = site_id) => {
     await at(when)

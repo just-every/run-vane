@@ -7,7 +7,7 @@ const path = { type: 'string', minLength: 1, maxLength: 1024 }
 const label = { type: 'string', minLength: 1, maxLength: 60 }
 const inputSchema = object({
   site_id, origin: { type: 'string', minLength: 1, maxLength: 1024 }, site_version: { type: 'integer', minimum: 1 },
-  mode: { type: 'string', enum: ['create', 'replace', 'retire'] }, goal: label,
+  mode: { type: 'string', enum: ['create', 'replace', 'retire'] }, goal: { ...label, description: 'For a page or scroll goal: small letters, digits and hyphens, starting with a letter, up to 40 characters, such as trial-started. An event goal can have any plain name up to 60 characters.' },
   rule: { oneOf: [
     object({ kind: { const: 'page' }, path }),
     object({ kind: { const: 'scroll' }, path, depth: { type: 'integer', minimum: 1, maximum: 100 } }),
