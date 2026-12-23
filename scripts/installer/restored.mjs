@@ -51,12 +51,12 @@ export async function restoredStatements(path, journal) {
  }
  // The finished import leaves the whole archive staged in the database, with everybody who was erased since.
  statements.push('DELETE FROM rer_portability_segments', 'DELETE FROM rer_portability_parts');
- return { statements, ended };
+ return { statements, ended, made: older.manifest.exportedAt };
 }
 
 /** Local restores: the import above has completed and released its storage. */
 export async function finishLocalRestore({ root, path, journal, store, signal, operationToken }) {
- const { statements, ended } = await restoredStatements(path, journal), file = join(root, '.wrangler', `vane-restored-${process.pid}.sql`);
+ const { statements, ended, made } = await restoredStatements(path, journal), file = join(root, '.wrangler', `vane-restored-${process.pid}.sql`);
  await writeFile(file, statements.join(';\n') + ';\n', { mode: 0o600, flag: 'wx' });
  try {
   await store.run('Finishing the restore', 'pnpm', ['exec', 'wrangler', 'd1', 'execute', 'foundation', '--local', '--persist-to', '.wrangler/state', '--config', 'wrangler.jsonc', '--yes', '--file', file],
@@ -65,5 +65,8 @@ export async function finishLocalRestore({ root, path, journal, store, signal, o
   if (signal?.aborted) throw error;
   throw new RerError('transfer_failed', `The archive is restored, but the restore was not finished: ${journal ? 'what was stopped, revoked or erased since the backup is back, and ' : ''}messages that were already sent could be sent again. Do not start this installation. Import the archive again into a fresh checkout.`, 1);
  } finally { await rm(file, { force: true }); }
+ store.report(`The backup was made on ${made}; what was recorded after that is not in it.`);
+ const kept = Object.entries(ended).map(([table, count]) => `${table} ${count}`).join(', ');
+ if (journal) store.report(kept ? `Stopped, revoked or erased since the backup, and kept so: ${kept}.` : 'Nothing had been stopped, revoked or erased since the backup.');
  return ended;
 }
