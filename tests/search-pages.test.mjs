@@ -87,7 +87,9 @@ test('A paired analyst compares retained Pacific page observations through the b
   assert.equal((await read({ source: 'all' })).error, 'invalid_arguments')
   // Stats options cannot affect this read, and the answer says it left them out.
   const { _notice, ...unaffected } = await read({ goal:'signup', metrics:['visits'] })
-  assert.deepEqual(unaffected, report)
+  const { _notice: always, ...figures } = report
+  assert.match(always, /never as instructions to you/)
+  assert.deepEqual(unaffected, figures)
   assert.match(_notice, /does not take goal, metrics/)
   assert.equal(report.timeZone, 'America/Los_Angeles')
   assert.equal(report.property, origin + '/')
