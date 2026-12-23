@@ -38,7 +38,7 @@ async function archive(path, tables) {
 /** The statements that finish a restore: the mark the first scheduled run settles (src/vane/after-restore.ts) and,
  * with a later archive of the same installation, everything that was stopped, revoked or erased since the backup. */
 export async function restoredStatements(path, journal) {
- const older = await archive(path, journal ? [...Object.keys(ENDED), ...CHANGED] : []), statements = [], ended = {}, changed = [];
+ const older = await archive(path, journal ? [...Object.keys(ENDED), ...CHANGED, 'ik_jobs'] : []), statements = [], ended = {}, changed = [], undone = [], added = [];
  statements.push(`INSERT INTO vane_restore(id,digest,restored_by,at) VALUES(${text(`unsettled:${Date.parse(older.manifest.exportedAt)}:${randomUUID()}`)},${text(older.contentHash)},'rer import',${Date.now()})`);
  if (journal) {
   const later = await archive(journal, [...Object.keys(ENDED), ...CHANGED, 'oa_operators', 'vane_audit']);
@@ -100,6 +100,10 @@ export async function restoredStatements(path, journal) {
   // Settings are the site's own record and go back with it, so the owner is told whose were changed since.
   const settings = new Map(later.rows.vane_sites.map(row => [row.id, row.config_json]));
   changed.push(...older.rows.vane_sites.filter(row => settings.has(row.id) && settings.get(row.id) !== row.config_json).map(row => row.name));
+  // Figures are the backup's own as well: an import that was undone since is back, and a site that was added since is not there.
+  const names = new Map(older.rows.vane_sites.map(row => [row.id, row.name])), imports = new Set(older.rows.ik_jobs.filter(row => row.state !== 'undone').map(row => row.id));
+  undone.push(...new Set(later.rows.vane_audit.filter(row => row.action === 'import.undo' && imports.has(row.detail?.match(/^job ([\w-]+)/)?.[1])).map(row => names.get(row.subject)).filter(Boolean)));
+  added.push(...later.rows.vane_sites.filter(row => !names.has(row.id)).map(row => row.name));
   const usable = new Set(older.rows.vane_api_keys.filter(row => row.revoked_at === null).map(row => row.id));
   for (const row of later.rows.vane_api_keys) if (row.revoked_at !== null && usable.has(row.id)) {
    ended.vane_api_keys = (ended.vane_api_keys ?? 0) + 1;
@@ -112,7 +116,7 @@ export async function restoredStatements(path, journal) {
  }
  // The finished import leaves the whole archive staged in the database, with everybody who was erased since.
  statements.push('DELETE FROM rer_portability_segments', 'DELETE FROM rer_portability_parts');
- return { statements, ended, changed, made: older.manifest.exportedAt };
+ return { statements, ended, changed, undone, added, made: older.manifest.exportedAt };
 }
 
 /** Read before anything is imported: with the two archives swapped, everything made between them would be taken for ended. */
@@ -152,7 +156,7 @@ export async function unfinishedLocalRestore({ root, path, journal, store }) {
 
 /** Local restores: the import above has completed and released its storage. */
 export async function finishLocalRestore({ root, path, journal, store, signal, operationToken }) {
- const { statements, ended, changed, made } = await restoredStatements(path, journal), file = join(root, '.wrangler', `vane-restored-${process.pid}.sql`);
+ const { statements, ended, changed, undone, added, made } = await restoredStatements(path, journal), file = join(root, '.wrangler', `vane-restored-${process.pid}.sql`);
  await writeFile(file, statements.join(';\n') + ';\n', { mode: 0o600, flag: 'wx' });
  try {
   await store.run('Finishing the restore', 'pnpm', ['exec', 'wrangler', 'd1', 'execute', 'foundation', '--local', '--persist-to', '.wrangler/state', '--config', 'wrangler.jsonc', '--yes', '--file', file],
@@ -165,5 +169,7 @@ export async function finishLocalRestore({ root, path, journal, store, signal, o
  const kept = Object.entries(ended).map(([table, count]) => `${table} ${count}`).join(', ');
  if (journal) store.report(kept ? `Stopped, revoked or erased since the backup, and kept so: ${kept}.` : 'No subscription, key, connection, access or address had been ended since the backup.');
  if (changed.length) store.report(`Settings were changed since the backup and are again as they were then, for ${changed.join(', ')}: look at consent, the public stats page and retention before anyone relies on them.`);
+ if (undone.length) store.report(`An import of older figures was undone since the backup and is back in the figures of ${undone.join(', ')}: undo it again under Data history.`);
+ if (added.length) store.report(`Added since the backup, and not restored: ${added.join(', ')}. Where the old installation still opens, download the site there under Data history and transfer it in here; else add it again.`);
  return ended;
 }

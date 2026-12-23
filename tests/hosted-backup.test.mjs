@@ -79,10 +79,10 @@ async function restore(t, path, journal) {
   await importArchive(service, path, [], journal)
   // Cut off here, the same command finishes the restore; once finished, it is refused as before.
   assert.ok((await unfinished()).tables.some(table => table.name === 'vane_sites' && table.count === 2))
-  const { statements, ended, changed } = await restoredStatements(path, journal)
+  const { statements, ended, changed, undone, added } = await restoredStatements(path, journal)
   await db.batch(statements.map(sql => db.prepare(sql)))
   assert.equal(await unfinished(), undefined)
-  return { db, ended, changed, archive: out => exportArchive(service, out, []), all: async sql => (await db.prepare(sql).all()).results }
+  return { db, ended, changed, undone, added, archive: out => exportArchive(service, out, []), all: async sql => (await db.prepare(sql).all()).results }
 }
 
 test('a hosted installation is backed up without its GitHub release key, and an older hosted backup restored beside a later one keeps the unsubscribed, erased and removed people and the withdrawn agents out', async t => {
@@ -104,6 +104,9 @@ test('a hosted installation is backed up without its GitHub release key, and an 
     assert.equal((await owner({ operation: 'team.invite', email, role: 'analyst', scope: 'chosen', ['site_' + id]: 'on', ['site_' + second]: 'on' })).status, 303)
     await app.accept(email)
   }
+  const history = async (step, body) => { const r = await app.post('/api/vane/import-' + step, { siteId: id, ...body }, app.owner); assert.equal(r.status, 200, await r.clone().text()); return r.json() }
+  const { carry, fingerprint } = await history('preview', { document: { data: [{ id: 'old-visit-1', createdAt: '2026-10-01T10:01:00Z', urlPath: '/', referrerDomain: 'archive.example', eventType: 1 }], count: 1, page: 1, pageSize: 1 } })
+  const imported = await history('apply', { document: carry, fingerprint })
   const heat = (path, enabled) => owner({ operation: 'heat.configure', siteId: id, path, enabled }), proxy = async body => {
     const r = await app.post('/api/vane/proxy-connections', { siteId: id, ...body }, app.owner)
     assert.equal(r.status, 200, await r.clone().text())
@@ -135,6 +138,8 @@ test('a hosted installation is backed up without its GitHub release key, and an 
   await proxy({ operation: 'proxy.revoke', connectionId: proxies[0] })
   await proxy({ operation: 'proxy.rotate', connectionId: proxies[1] })
   const hashes = (await app.dump()).vane_proxy_connections
+  assert.equal((await history('undo', { jobId: imported.job.id })).complete, true)
+  await app.addSite({ name: 'Elm Books', origin: 'https://elm.example' })
   // One agent withdrawn that the backup knows, and one that was connected only afterwards.
   assert.equal((await unknown('vane.sites.list', {})).sites.length, 2)
   for (const { agentId } of [agent, unknown]) assert.equal((await app.post(`/agents/api/agents/${agentId}/revoke`, {}, app.owner)).status, 200)
@@ -168,6 +173,7 @@ test('a hosted installation is backed up without its GitHub release key, and an 
   assert.deepEqual(await restored.all('SELECT * FROM vane_annotation_hooks'), [], 'the revoked annotation secret opens nothing')
   assert.deepEqual(await restored.all('SELECT site_id,ended FROM vane_follow_policy'), [{ site_id: second, ended: 1 }])
   assert.deepEqual(restored.changed, ['Oak Bakery'], 'settings go back to the backup, and the owner is told of which site')
+  assert.deepEqual([restored.undone, restored.added], [['Fern Studio'], ['Elm Books']], 'so do figures, and a site added since is named')
   assert.deepEqual(restored.ended, { vane_report_subscriptions: 2, vane_alerts: 1, vane_annotation_hooks: 1, vane_grants: 2, vane_follow_policy: 1, vane_api_keys: 1, agent_door_agents: 2, agent_door_state: 1, vane_heat_pages: 1, vane_ask_sites: 1, vane_proxy_connections: 2 })
   // The proof of the copy counts what the later export kept ended apart from what is really missing.
   const copy = join(folder, 'copy.rer')
