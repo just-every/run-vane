@@ -46,6 +46,9 @@ function endedAgents(older, later, ended) {
  // The latest rules count whole: they say who is paused, who may act and who asks first.
  const rules = ['envelope', 'local_document', 'local_revision', 'local_paused'], [was] = older.agent_door_state, [now] = later.agent_door_state;
  if (now && rules.some(name => now[name] !== was?.[name])) end('agent_door_state', upsert('agent_door_state', 'id', { ...now, decision_lock: null, decision_until: null }, rules));
+ // An owner's "off" for records coming in is an active row of its own (src/modules/owner-claim/import-switch.mjs).
+ const closed = rows => rows.agent_door_standing_approvals.find(row => row.surface === 'imports-off' && row.revoked_at === null), off = closed(later);
+ if (off && !closed(older)) end('agent_door_standing_approvals', upsert('agent_door_standing_approvals', 'id', off, ['revoked_at']));
  // Also one that first came after the backup: it would be a new agent here, and let in.
  const stopped = new Set(older.agent_door_agents.filter(row => row.revoked).map(row => row.id));
  for (const row of later.agent_door_agents) if (row.revoked && !stopped.has(row.id)) end('agent_door_agents', upsert('agent_door_agents', 'id', row, ['revoked']));

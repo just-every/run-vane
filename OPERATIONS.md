@@ -130,9 +130,9 @@ Restore into a new folder and keep the old one until the owner has checked the n
    At its end the import says when the backup was made and what `--journal` kept ended:
    deleted people, unsubscribes, mail stops, revoked keys and secrets, deleted alerts,
    notes, connections and share links, access that was taken away, and reminders,
-   questions to a model and click maps that were switched off. Agents that were stopped
-   or paused stay so, under the latest rules, and a request that was answered does not
-   wait again. Access counts as taken away whether you removed the person, your
+   questions to a model, click maps and records coming in that were switched off.
+   Agents that were stopped or paused stay so, under the latest rules, and a request
+   that was answered does not wait again. Access counts as taken away whether you removed the person, your
    company directory ended it, a client user or a client's site was removed, or an admin
    was made a member. Check that date: a folder's name can be wrong. An import with the two
    archives swapped is refused.

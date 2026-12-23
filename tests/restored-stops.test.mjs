@@ -44,6 +44,7 @@ test('agents, connections and choices that were stopped after a backup stay stop
 
   assert.equal((await stopKey(app, made.key.agent)).status, 200)
   assert.equal((await stopKey(app, agentId)).status, 200)
+  assert.equal((await app.post('/agents/api/imports/off', {}, app.owner)).status, 200)
   assert.equal((await app.post('/agents/api/pause', { paused: true }, app.owner)).status, 200)
   await owner({ operation: 'ask.configure', siteId: id, enabled: 'off' })
   await owner({ operation: 'heat.configure', siteId: id, path: '/', enabled: 'off' })
@@ -68,6 +69,7 @@ test('agents, connections and choices that were stopped after a backup stay stop
   assert.deepEqual(await all(`SELECT credential_hash,revoked_at FROM vane_proxy_connections ORDER BY site_id='${id}' DESC`), [{ credential_hash: 'first', revoked_at: 5 }, { credential_hash: 'second', revoked_at: null }])
   assert.deepEqual((await all('SELECT revoked_at FROM vane_scim_credentials')).filter(row => row.revoked_at === null), [])
   assert.deepEqual(await all('SELECT id,state FROM agent_door_approvals ORDER BY id'), [{ id: 'answered', state: 'rejected' }, { id: 'waiting', state: 'pending' }])
+  assert.deepEqual(await all('SELECT surface,revoked_at FROM agent_door_standing_approvals'), [{ surface: 'imports-off', revoked_at: null }], 'records coming in stay off')
   assert.equal(ended.agent_door_state, 1)
 })
 
