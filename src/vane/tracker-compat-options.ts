@@ -21,7 +21,11 @@ if(incumbent){
  }
  configureIncumbent(legacy);configureIncumbent(oldPlausible&&oldPlausible.o);
 }
-const incumbentProperties=name=>{if(!incumbent)return {};try{const value=typeof incumbentProps==='function'?incumbentProps(name):incumbentProps;return value&&typeof value==='object'?value:{}}catch{return {}}};
+// Plausible takes any property name, booleans and 2,000 characters. Vane refuses a whole event over one of those, so
+// Team Size becomes team_size and a value Vane cannot hold is left out while its event still counts.
+// Source: plausible.io/docs/custom-props/introduction. An email address still refuses the event.
+const incumbentNames=props=>{const out={};if(props&&typeof props==='object')for(const [name,raw] of Object.entries(props)){const key=name.toLowerCase().replace(/[^a-z0-9_-]+/g,'_').slice(0,40),value=typeof raw==='boolean'?String(raw):raw;if(key&&!Object.hasOwn(out,key)&&(typeof value==='number'&&Number.isFinite(value)||typeof value==='string'&&value.trim()&&(value.length<=100||value.includes('@'))))out[key]=value}return out};
+const incumbentProperties=name=>{if(!incumbent)return {};try{return incumbentNames(typeof incumbentProps==='function'?incumbentProps(name):incumbentProps)}catch{return {}}};
 const incumbentAllowed=()=>!incumbent||incumbentLocal||!['localhost','127.0.0.1','[::1]'].includes(location.hostname);
 const isDownload=url=>{const extension=url.pathname.split('/').pop().split('.').pop().toLowerCase();return (incumbentDownloads||defaultDownloads).includes(extension)};
 `
