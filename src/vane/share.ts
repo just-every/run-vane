@@ -5,7 +5,7 @@ import { digest, inScope, insist, role, rows, site, statement, uid, VaneError, t
 import { auditStatement } from './audit'
 import { clock } from './clock'
 import { createInsightsService } from './reports'
-import { publicBody } from './public-cache'
+import { publicBody, publicRefusal } from './public-cache'
 import { PUBLIC_REPORTS } from './public-reports'
 import { segment } from './segments'
 import { escape } from './views/html'
@@ -82,7 +82,9 @@ export async function shareResponse(request:Request,env:Env):Promise<Response|nu
    // Count in the database, never from the copy read above: guesses sent at once share the same ten.
    const windowStart=now-FAILURE_WINDOW,full=()=>env.DB.prepare('SELECT 1 FROM vane_share_links WHERE id=? AND failed_from>? AND failures>=?').bind(link.id,windowStart,MAX_FAILURES).first();
    if(await full())return held();
-   const form=await request.formData(),given=String(form.get('password')??'');
+   const form=await request.formData().catch(()=>null);
+   if(!form)return publicRefusal(new VaneError('share_form','Send the password with the form on this page.'));
+   const given=String(form.get('password')??'');
    if(given.length>200||await passwordHash(given,link.password_salt)!==link.password_hash) {
     const counted=await env.DB.prepare('UPDATE vane_share_links SET failures=CASE WHEN failed_from>?1 THEN failures+1 ELSE 1 END,failed_from=CASE WHEN failed_from>?1 THEN failed_from ELSE ?2 END WHERE id=?3 RETURNING failures').bind(windowStart,now,link.id).first<{failures:number}>();
     if(!counted)return notFound();
@@ -95,13 +97,13 @@ export async function shareResponse(request:Request,env:Env):Promise<Response|nu
   if(!signedIn)return document(env,value,link,passwordPage(value),dark,401);
  } else if(request.method==='POST')return notFound();
  try {
-  const from=url.searchParams.get('from'),to=url.searchParams.get('to'),imported=url.searchParams.get('imported')==='off'?'off':null;
+  const from=url.searchParams.get('from')||null,to=url.searchParams.get('to')||null,imported=url.searchParams.get('imported')==='off'?'off':null;
   // Only a request that passed the link's expiry and password above gets here. The link's own ID keeps links apart.
-  const body=await publicBody(env,value,['link',link.id,link.segment_id,link.reports_json,from,to,imported],async()=>{
+  const body=await publicBody(env,value,'link '+link.id,Boolean(from||to||imported),[link.segment_id,link.reports_json,from,to,imported],async()=>{
    const report=await createInsightsService(env,value,now,{from,to,segment:link.segment_id,imported}).list();
    return `${link.segment_id?`<p class="vane-help">Segment: ${escape(report.segment?.name??'')}</p>`:''}${publicStats(value,JSON.parse(link.reports_json),report,env.AUTH_ORIGIN)}`;
   });
   const response=await document(env,value,link,body,dark);
   return request.method==='HEAD'?new Response(null,{headers:response.headers}):response;
- } catch(error) { if(error instanceof VaneError&&error.status===404)return notFound(); throw error }
+ } catch(error) { return publicRefusal(error) }
 }

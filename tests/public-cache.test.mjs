@@ -51,6 +51,28 @@ test('SHARE-001 and SHARE-002 a public page and a shared link read their report 
   assert.ok(rowsRead < alone.rows + 16 * 40, `${rowsRead} rows for sixteen at once, ${alone.rows} for one`)
 })
 
+test('SHARE-001 and SHARE-002 asking for ever more periods stops costing full reads, never stops the page itself, and an impossible date is refused', async t => {
+  const { a, share, read, fernPage } = await twoSites(t, { meter: true })
+  const usage = async () => (await a.request('/__test/hosting-usage', { method: 'POST' })).json()
+  const day = n => new Date(start - n * 86_400_000).toISOString().slice(0, 10)
+  const open = await share({ label: 'Open', share_totals: 'on' })
+  for (const path of [fernPage, open]) {
+    await usage()
+    const answers = []
+    for (let n = 1; n <= 40; n++) answers.push((await read(`${path}?from=${day(n)}&to=${day(-1)}`)).status)
+    assert.deepEqual([answers.filter(s => s === 200).length, answers.filter(s => s === 429).length], [12, 28], path)
+    const refused = (await usage()).rowsRead
+    assert.deepEqual([(await read(path)).status, (await read(`${path}?from=${day(1)}&to=${day(-1)}`)).status], [200, 200], 'its own period and a kept one still answer')
+    await usage()
+    for (let n = 41; n <= 80; n++) assert.equal((await read(`${path}?from=${day(n)}&to=${day(-1)}`)).status, 429)
+    assert.ok((await usage()).rowsRead < 40 * 40 && refused > 0)
+  }
+  await a.clock(start + 2 * MINUTE)
+  assert.equal((await read(`${fernPage}?from=${day(50)}&to=${day(-1)}`)).status, 200)
+  for (const path of [fernPage, open]) for (const query of ['?from=junk&to=junk', '?from=2026-02-30&to=2026-03-02', '?from=2026-03-02&to=2026-03-01'])
+    assert.equal((await read(path + query)).status, 400, path + query)
+})
+
 test('SHARE-001 and SHARE-002 a kept page never answers for another site, link, password, segment, report choice or period, and what the team decides shows at once', async t => {
   const { a, fern, publish, load, share, read, fernPage, oakPage } = await twoSites(t)
   const segment = async filters => new URL((await a.form({ operation: 'segment.save', siteId: fern, name: 'Pages', filters }, a.owner)).headers.get('location'), a.origin).searchParams.get('segment')
