@@ -718,6 +718,17 @@ Verify Stop, Pause, current sponsorship, site access, versions, private
 summaries and receipts. Reconcile pending decisions and resume only authorized
 work from saved positions. Keep any unresolved work isolated.
 
+**Own keys, from 0.1.54.** Apply `0137_business_open.sql` once. It adds one empty
+table and changes no row. People, roles, waiting approvals, reviews and
+Business grants go on as they are, and no key exists until an owner makes one.
+Beside a Business a person who was signed in before the update signs in once
+more before they answer or make a key. To go back, put the 0.1.54 build back and
+keep the store, with 0137 applied. That build refuses every own key with 401, so
+pause is not needed for them, and it keeps the rows. On return the keys that were not
+stopped and have not ended work again: stop on `/agents/keys` before you go back
+if they should not. Rehearse with a built 0.1.54 tree:
+`VANE_54_ROOT=/absolute/path/to/tree node --test tests/own-keys-reversal.journey.mjs`.
+
 Rehearse with a disposable built .37 tree at `dd3fbcfe` and this build.
 Run `VANE_37_ROOT=/absolute/path/to/tree node --test tests/agent-return.journey.mjs`.
 The test starts from the original migrations, upgrades one local D1 store,
