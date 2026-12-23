@@ -24,7 +24,7 @@ const needs = [
   ['Only if you want them', 'Google for search words and Slack for alerts. Each needs a one-time technical setup in your own account there; the README has the steps.'],
 ]
 const needed = `<section class="needs" aria-labelledby="needs-title"><h3 id="needs-title">What you need</h3><dl>${needs.map(([when, what]) => `<div><dt>${when}</dt><dd>${what}</dd></div>`).join('')}</dl>`
-  + '<p>Also in Vane: split tests, heatmaps, roles for your team, and backup and restore.</p></section>'
+  + '<p>Also in Vane: split tests, heatmaps, roles for your team, and backups that you can restore on your own computer.</p></section>'
 
 export const privacy = () => `<section class="story private" id="private" aria-labelledby="private-title"><div class="col">`
   + `<header class="story-head center">${head('private', 'Every day · How it counts', 'Private by design.', 'Each visit becomes a daily hash of a secret salt, your site, the IP address and the browser. <br class="wide-only">A new salt at midnight in your time zone; the old one is deleted within a day. <br class="wide-only">Whether to ask visitors for consent is your decision; until you make it, nothing is counted.')}</header>`
