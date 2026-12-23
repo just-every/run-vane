@@ -45,6 +45,10 @@ test('a month-old backup restored elsewhere sends nothing a second time, and the
  // A colleague's own report: the archive carries it, the colleague needs a new invitation.
  const colleague=await source.invite('colleague@client.example','member')
  assert.equal((await source.form({operation:'report.subscribe',siteId:id,frequency:'daily',hour:'8',weekday:'1'},colleague)).status,303)
+ // Somebody removed before the backup: nobody the owner should invite again.
+ await source.invite('removed@client.example','member')
+ assert.equal((await source.form({operation:'team.remove',operatorId:(await source.dump()).oa_operators.find(p=>p.email==='removed@client.example').id},source.owner)).status,303)
+ assert.equal((await source.form({operation:'alert.create',siteId:id,metric:'pageviews',direction:'below',threshold:'1',cooldown:'6'},source.owner)).status,303)
  const archive=await source.archive()
 
  const app=await installation();opened.push(app)
@@ -53,6 +57,9 @@ test('a month-old backup restored elsewhere sends nothing a second time, and the
  await app.clock(later);await app.scheduled();await app.scheduled()
  assert.equal(reports(),0,'what came due between the backup and the restore was sent by the installation it came from')
  let dump=await app.dump()
+ assert.deepEqual(dump.vane_alert_log,[],'the time nobody measured raises no alert')
+ const team=await (await app.request('/app?section=team',{headers:{cookie:app.owner}})).text()
+ assert.ok(!team.includes('removed@client.example'),'somebody removed is not offered a new invitation')
  assert.equal(dump.vane_report_subscriptions.length,3,'every report goes on')
  for(const send of dump.vane_report_sends)assert.match(send.state+' '+send.reason,/^failed not sent: .*may already have been sent/)
  assert.deepEqual(dump.vane_tracking_outages.map(outage=>[outage.site_id,Math.round((outage.end_at-outage.start_at)/day)]),[[id,33]])

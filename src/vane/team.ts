@@ -46,8 +46,9 @@ const scopeText=(ids:string[]|null)=>ids?`sites ${ids.join(', ')}`:'every site';
 export async function invite(env:Env,actor:Actor,request:Request,input:any) {
  const role=String(input.role??''),email=String(input.email??'').trim().toLowerCase();grantable(actor,role);
  const ids=await chosenSites(env,actor,input);
- // Inviting someone again replaces their role and sites, so it needs the same reach as changing them.
- const waiting=(await rows<{id:string}>(env,"SELECT id FROM oa_operators WHERE email=? AND status='invited'",email))[0];
+ // Inviting someone again replaces their role and sites, so it needs the same reach as changing them. That holds for
+ // somebody a restore keeps waiting with their sites, too.
+ const waiting=(await rows<{id:string}>(env,"SELECT o.id FROM oa_operators o LEFT JOIN vane_grants g ON g.operator_id=o.id WHERE o.email=? AND (o.status='invited' OR o.status='inactive' AND g.operator_id IS NOT NULL AND g.site_ids IS NOT '[]')",email))[0];
  if(waiting)await person(env,actor,waiting.id);
  await operatorAuth(env).invite(request,{email,role:ROLES[role]!.base,displayName:String(input.displayName??'').trim()||email.split('@')[0]});
  const invited=(await rows<{id:string}>(env,'SELECT id FROM oa_operators WHERE email=?',email))[0];insist(invited,'invite','The invitation was not recorded.',409);
@@ -92,10 +93,11 @@ export async function transferOwnership(env:Env,actor:Actor,request:Request,inpu
  await auth.setRole(request,actor.id,'admin');
 }
 // A restore holds everyone but the owner out until they accept a new invitation (oa_invitation_cancellations). They
-// keep their grant, unlike a removed person, and are listed so that the owner can see whom to invite again.
+// keep their sites and are listed so that the owner can see whom to invite again. Somebody removed, or whose invitation
+// was cancelled, holds an empty grant (remove above), or none from before 0.1.53, and is not listed.
 export async function team(env:Env,actor:Actor) {
  insist(actor.access==='owner'||actor.access==='admin','forbidden','This page requires owner or admin.',403);
- const people=await rows<{id:string,email:string,display_name:string,role:string,status:string,grant_role:string|null,site_ids:string|null}>(env,"SELECT o.id,o.email,o.display_name,o.role,CASE o.status WHEN 'inactive' THEN 'restored' ELSE o.status END AS status,g.role AS grant_role,g.site_ids FROM oa_operators o LEFT JOIN vane_grants g ON g.operator_id=o.id WHERE o.status!='inactive' OR g.operator_id IS NOT NULL AND EXISTS(SELECT 1 FROM oa_invitation_cancellations c WHERE c.operator_id=o.id) ORDER BY o.created_at,o.id");
+ const people=await rows<{id:string,email:string,display_name:string,role:string,status:string,grant_role:string|null,site_ids:string|null}>(env,"SELECT o.id,o.email,o.display_name,o.role,CASE o.status WHEN 'inactive' THEN 'restored' ELSE o.status END AS status,g.role AS grant_role,g.site_ids FROM oa_operators o LEFT JOIN vane_grants g ON g.operator_id=o.id WHERE o.status!='inactive' OR g.operator_id IS NOT NULL AND g.site_ids IS NOT '[]' AND EXISTS(SELECT 1 FROM oa_invitation_cancellations c WHERE c.operator_id=o.id) ORDER BY o.created_at,o.id");
  return (await Promise.all(people.map(async p=>{const actor=await teamActor(env,p);return {id:p.id,email:p.email,name:p.display_name,status:p.status,access:actor.access!,sites:actor.sites??null}})))
   .filter(p=>!actor.sites||p.access!=='owner'&&within(p.sites,actor.sites));
 }

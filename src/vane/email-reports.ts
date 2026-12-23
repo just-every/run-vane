@@ -163,9 +163,11 @@ export async function runReports(env:Env,now=clock()) {
  await statement(env,`UPDATE vane_report_subscriptions SET operator_id=(SELECT id FROM oa_operators o WHERE o.email=vane_report_subscriptions.email)
   WHERE next_at<=? AND operator_id NOT IN (SELECT id FROM oa_operators) AND email IN (SELECT email FROM oa_operators)`,now).run()
  // Due subscriptions become sends (a removed member's own subscription ends instead). A restore leaves every member of
- // the team out until they accept a new invitation: their reports wait for that, unsent, and go on afterwards.
+ // the team out until they accept a new invitation: their reports wait for that, unsent, and go on afterwards. It marks
+ // somebody removed before the backup the same way; their empty grant tells them apart, and their subscription ends.
  for(const s of await rows<Subscription&{status:string|null;waiting:number}>(env,`SELECT s.*,o.status,
-  s.operator_id IS NOT NULL AND o.id IS NULL OR o.status IN ('inactive','invited') AND EXISTS(SELECT 1 FROM oa_invitation_cancellations c WHERE c.operator_id=o.id) AS waiting
+  s.operator_id IS NOT NULL AND o.id IS NULL OR o.status IN ('inactive','invited') AND EXISTS(SELECT 1 FROM oa_invitation_cancellations c WHERE c.operator_id=o.id)
+   AND NOT EXISTS(SELECT 1 FROM vane_grants g WHERE g.operator_id=o.id AND g.site_ids='[]') AS waiting
   FROM vane_report_subscriptions s LEFT JOIN oa_operators o ON CASE WHEN s.operator_id IS NULL THEN o.email=s.email ELSE o.id=s.operator_id END WHERE s.next_at<=?`,now)){
   if(s.waiting){await statement(env,'UPDATE vane_report_subscriptions SET next_at=? WHERE id=? AND next_at=?',nextDue(s,(await site(env,s.site_id)).config.timeZone??'UTC',now),s.id,s.next_at).run();continue}
   if(s.operator_id&&s.status!=='active'||!await subscriptionAllowed(env,s)){await statement(env,'DELETE FROM vane_report_subscriptions WHERE id=?',s.id).run();continue}
