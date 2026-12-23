@@ -17,7 +17,7 @@ export async function businessRing(origin = 'http://127.0.0.1:8787') {
 
 /** Pairs the installation with the Business (owner, plus `team` people who already hold native Vane accounts), adopts an
  * autonomous policy and returns a company agent's MCP door per sponsor: `call` for the owner, `as(email)` for a member. */
-export async function companyAgent(a, { signer }, { email = 'owner@example.test', business = 'synthetic-business', team = [], beforePolicy } = {}) {
+export async function companyAgent(a, { signer }, { email = 'owner@example.test', business = 'synthetic-business', team = [], beforePolicy, signIn = true } = {}) {
   const sub = `person-${randomUUID()}`, iat = seconds(), members = team.map(address => ({ id: `person-${randomUUID()}`, email: address, name: address.split('@')[0], role: 'member', invite: 1 }))
   const settings = await signJws(signer.privateKey, signer.kid, 'rer-business-settings+jwt', { v: 1, iss: signer.issuer, aud: a.origin, sub: signer.installationId, business, email, owner_id: sub,
     jti: randomUUID(), iat, exp: iat + 300, rev: 1, values: {}, logo: null, team: members.length ? members : null })
@@ -28,6 +28,14 @@ export async function companyAgent(a, { signer }, { email = 'owner@example.test'
   const { policy } = await policyEnvelope(base, autonomousPolicy())
   const adopted = await a.post('/api/rer/agent-policy', { policy })
   if (!adopted.ok) throw new Error(`Policy adoption refused: HTTP ${adopted.status} ${await adopted.text()}`)
+  // The owner's first session came from the setup token, which shows only that somebody holds the deployment. It reads. Beside a
+  // Business a person answers from a session that shows it is them, here one from a mailed link.
+  // That link is this fixture's own: a test that counts mail or requests to the outside starts from what it had.
+  if (signIn) {
+    const sent = [a.sentMail, a.egress].map(list => [list, list.length])
+    await a.signIn()
+    for (const [list, length] of sent) list.length = length
+  }
   let id = 0
   // An agent acts for one sponsor: each person's agent is its own.
   const door = (person, agentId) => {
