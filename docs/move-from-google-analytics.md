@@ -117,3 +117,18 @@ Keep it for at least four full weeks beside Vane, and until all of these are tru
 - All the history you want is imported, including the last weeks.
 
 Then pause the Google tags in Tag Manager and leave the property in place. Pausing is easy to reverse. Deleting a property is not.
+
+## If you go back, or go elsewhere
+
+While the Google tags still run, going back loses nothing in Google: pause the Vane tags, and the property has every day. Days after you paused the Google tags are only in Vane. Google Analytics has no import for past reports, so they cannot be put back there. Keep them as files.
+
+An agent has no download tool. Ask the owner for these files:
+
+| File | Where | What it holds |
+| --- | --- | --- |
+| **Whole site as a ZIP of CSVs** | At the foot of the site's **Report** | One row per day and value for visits, sources with UTM tags, pages, places, devices and events, in the layout of Plausible's export. `revenue_*.csv` has the amounts as sent, by day, event, page, campaign and currency. `ga4_*.csv` has the imported Google reports. |
+| **Site archive** | The site's **History** | Everything as JSON, for another Vane installation |
+
+The ZIP leaves out imported rows for days Vane also counted. The site archive keeps them. An agent can read them with `vane.history.read`, `by: "day"`. One answer holds at most 1,000 rows, so ask for a shorter period when `rows_left_out` is above zero.
+
+Before anybody closes anything, add up each file and compare it with the report for the same dates. Goals are settings, so write their rules down from `vane.goals.list`. Then the owner stops the Monday reports, and whoever may publish the container removes the Vane tags.
