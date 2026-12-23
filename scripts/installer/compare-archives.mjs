@@ -69,6 +69,7 @@ for (const name of [...new Set([...left.keys(), ...right.keys()])].sort()) {
  console.log(`${name}: ${missing} rows only in the backup, ${added} only in the restored copy${EXPECTED[name] ? ` (expected: ${EXPECTED[name]})` : ''}`);
 }
 console.log(`${rows} rows in the backup; ${same} tables are identical, ${unexpected} differ unexpectedly.`);
+if (left.get('vane_sites')?.size && !right.get('vane_sites')?.size) console.log('The restored copy holds no site: the import into it did not finish. Run rer import again, then export and compare.');
 let locked = 0;
 if (settings) {
  if (!secret) console.log('The settings file holds no SESSION_SECRET.');
