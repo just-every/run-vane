@@ -80,12 +80,14 @@ test('CONV-002 a signup called before the script loads counts once, on the autom
 })
 
 test('IMPORT-009 while both scripts are on the page every goal reaches both products once, whichever loads first',async t=>{
- for(const first of ['Plausible','Vane']){
+ // An older published script does not mark itself with .l, and a stub nobody has called yet has no queue.
+ const unmarked=incumbentScript.replace('window.plausible.l=true;',''),stub='window.plausible=window.plausible||function(){(window.plausible.q=window.plausible.q||[]).push(arguments)};'
+ for(const first of ['Plausible','an older Plausible','a stub','Vane']){
   const a=await installation();t.after(()=>a.close());await a.clock(Date.parse('2026-10-01T12:00:00Z'))
   const id=await a.addSite({origin:'https://cutover.example',paths:[],goals:{},incumbentCompatibility:true})
-  const {page,summary}=await cutover(t,a,id,first==='Plausible'?`<script>${incumbentScript}</script>`:'')
+  const {page,summary}=await cutover(t,a,id,first==='Vane'?'':`<script>${first==='Plausible'?incumbentScript:first==='a stub'?stub:unmarked}</script>`)
   await page.evaluate(()=>{window.done=0;return plausible('Signup',{callback:()=>{window.done++}})})
-  if(first==='Vane')await page.evaluate(source=>{const s=document.createElement('script');s.textContent=`{${source}}`;document.head.append(s)},incumbentScript)
+  if(first==='Vane'||first==='a stub')await page.evaluate(source=>{const s=document.createElement('script');s.textContent=`{${source}}`;document.head.append(s)},incumbentScript)
   await page.evaluate(()=>plausible('Upgrade'))
   await eventually(async()=>assert.deepEqual((await summary()).customEvents.map(e=>[e.name,e.events]).sort(),[['Signup',1],['Upgrade',1]],first))
   await eventually(async()=>assert.deepEqual(await page.evaluate(()=>[window.heard,window.done]),[['Signup','Upgrade'],1],first))

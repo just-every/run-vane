@@ -7,7 +7,8 @@ export const incumbentCompatibility=String.raw`if(c.incumbentCompatibility){
  // While both products run side by side, Plausible's own script hears every call too, whichever loads first. One that loads
  // later replays the queue. The page's callback runs once, after Vane's count.
  const forOther=(name,options)=>{if(!options||typeof options!=='object')return [name,options];const {callback,...rest}=options;return [name,rest]};
- let other=typeof previous==='function'&&previous.l?previous:null;
+ // A stub that holds calls keeps them in q until its script replays them. Plausible's script itself has none.
+ let other=typeof previous==='function'&&(previous.l||!previous.q)?previous:null;
  const plausible=(name,options)=>{const args=forOther(name,options);if(other)try{other(...args)}catch{}else if(plausible.q.length<100)plausible.q.push(args);return invoke(name,options)};
  plausible.vane=true;plausible.q=other?[]:pending.map(args=>forOther(...args));plausible.o=previous&&previous.o;
  plausible.init=configureIncumbent;
