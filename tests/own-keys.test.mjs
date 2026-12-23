@@ -61,7 +61,12 @@ test('An owner without a Business or mail lets two agents in, answers one, stops
   const held = await worker.call('vane.goals.save', goal)
   assert.equal(held.error, 'approval_required', JSON.stringify(held))
   assert.equal((await worker.call('vane.goals.list', { site_id })).result.goals.some(item => item.goal === 'order'), false)
+  // The owner reads what changes while the request waits. The record keeps only its fingerprint.
+  const asked = async () => (await (await app.request('/agents/api/approvals/' + held.approval.id, { headers: { cookie: app.owner } })).json()).approval.summary
+  assert.match((await asked()).text, /^Add the goal "order"\nNew: visits to the page \/\nSite: .+, https:\/\//)
   assert.equal((await decide(app, held.approval.id)).state, 'executed')
+  assert.equal((await asked()).text, undefined)
+  assert.match((await asked()).items[0], /^Selection SHA-256 [a-f0-9]{64}$/)
   const done = await worker.call('vane.goals.save', goal)
   assert.equal(done.result?.site_version, site_version + 1, JSON.stringify(done))
 

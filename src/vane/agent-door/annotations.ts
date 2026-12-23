@@ -2,7 +2,7 @@ import type { ToolDefinition } from '../../modules/agent-door/index.ts'
 import { digest, insist, type Env } from '../core'
 import { applyNote, listNotes, planNote } from '../manual-notes'
 import { businessFence, type Recheck } from './business-fence'
-import { privateSelection } from './selection'
+import { changeWords, ownSelection, privateSelection } from './selection'
 import { access, object, policyGuard, requireCurrent } from './settings'
 import { agentWrite } from './write'
 
@@ -57,8 +57,9 @@ export function annotationTools(env: Env, recheck: Recheck, native: <T>(fn: () =
     }),
     summary: (args, ctx) => native(async () => {
       const { actor, value } = await access(env, args, ctx, scope)
-      await planNote(env, actor, value, ctx.agent.id, args)
-      return privateSelection(save, args)
+      const { before, after } = await planNote(env, actor, value, ctx.agent.id, args)
+      const words = (note: { day: string, text: string } | null) => note && `${note.day}, ${note.text}`
+      return ownSelection(ctx, value, changeWords(args.mode, 'a chart note', words(before), words(after)), privateSelection(save, args))
     }),
     run: (args, ctx) => native(async () => {
       const fence = await businessFence(env, ctx)
