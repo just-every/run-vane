@@ -81,6 +81,8 @@ test('REPORT-001 two weekly subscribers get the Monday 8:00 New York report once
  assert.ok(to('down@client.example').length>4,'other addresses keep their reports')
  assert.ok(!JSON.stringify(await a.dump()).includes(link.pathname.split('/').pop()),'only the unsubscribe token\'s hash is kept')
  // An outside recipient asks to be deleted: nothing in the installation names them afterwards, and others keep their reports.
+ // A restore leaves its archive staged in the database.
+ await a.inspectDb.batch([a.inspectDb.prepare("INSERT INTO rer_portability_jobs(id,kind,actor,phase,metadata) VALUES('restored','import','owner','complete','{}')"),a.inspectDb.prepare("INSERT INTO rer_portability_segments(job,part,segment,data) VALUES('restored',0,0,'{\"email\":\"retry@client.example\"}')")])
  assert.ok(JSON.stringify(await a.dump()).includes('retry@client.example'))
  assert.equal((await a.form({operation:'address.erase',siteId:id,email:'Retry@client.example'},a.owner)).status,303)
  const left=await a.dump(),erased=JSON.stringify(left);assert.deepEqual(Object.keys(left).filter(name=>JSON.stringify(left[name]).toLowerCase().includes('retry@client.example')),[]);assert.ok(!erased.toLowerCase().includes('retry@client.example'));assert.ok(erased.includes('down@client.example'))
