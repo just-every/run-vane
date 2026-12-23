@@ -280,7 +280,9 @@ Vane stores no name or address of a website's visitors. Look for these:
    messages in Slack or Teams are not Vane's to delete. Name them to the owner.
 5. **In the database file.** A local database keeps deleted text in unused space until it
    is overwritten. A new backup does not hold it, so an installation restored from that
-   backup into a new folder is clean. Say so rather than that every trace is gone.
+   backup into a new folder is clean. Say so rather than that every trace is gone. An
+   older backup restored with `--journal` leaves such text behind too: back that
+   installation up and restore the new backup into another folder when it must be clean.
 
 Backups made before the deletion still hold the person. Take a new backup now, then
 delete the older ones when the owner agrees. If an older one is ever restored, give
