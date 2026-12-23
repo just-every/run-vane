@@ -49,6 +49,8 @@ export async function restoredStatements(path, journal) {
   // An erased address (eraseAddress in src/vane/email-reports.ts) leaves its audit entries behind without it.
   for (const row of later.rows.vane_audit) if (row.detail?.includes('[erased address]')) statements.push(`UPDATE vane_audit SET detail=${text(row.detail)} WHERE id=${text(row.id)}`);
  }
+ // The finished import leaves the whole archive staged in the database, with everybody who was erased since.
+ statements.push('DELETE FROM rer_portability_segments', 'DELETE FROM rer_portability_parts');
  return { statements, ended };
 }
 

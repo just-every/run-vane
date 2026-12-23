@@ -2,6 +2,7 @@ import { transportSummary } from './proxy/summary'
 import { allow, digest, inScope, insist, rows, site, statement, uid, VaneError, type Actor, type Env, type Site } from './core'
 import { auditStatement } from './audit'
 import { clock } from './clock'
+import { stagedArchives } from './deletion-fence'
 import { localDay } from './visitors'
 import { createInsightsService } from './reports'
 import { moverText } from './explain'
@@ -79,6 +80,7 @@ export async function eraseAddress(env:Env,actor:Actor,p:any) {
   // The provider's signed events about this recipient; their sends are gone, so a repeated event finds nothing to change.
   statement(env,'DELETE FROM rer_mail_event_states WHERE lower(recipient)=?',email),
   statement(env,"DELETE FROM rer_mail_event_receipts WHERE instr(lower(event_json),?)>0",JSON.stringify(email)),
+  ...(await stagedArchives(env)).map(({sql,params})=>statement(env,sql,...params??[])),
   ...entries.map(entry=>statement(env,'UPDATE vane_audit SET detail=? WHERE id=?',entry.detail.replace(whole,ERASED_ADDRESS),entry.id)),
   auditStatement(env,actor.id,'address.erase','installation',`${counts!.reports} report subscriptions and ${counts!.sends} sends to one address`),
  ])
