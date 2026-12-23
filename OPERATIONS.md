@@ -112,6 +112,13 @@ Restore into a new folder and keep the old one until the owner has checked the n
    rer export --output exports/later.rer
    cp -p exports/later.rer ../vane-backup-2026-11-22/
    ```
+
+   An export that somebody made after the backup serves as well. If the later one still
+   holds the figures, it is itself the newest backup: restore it alone in step 2, as
+   `--input` and without `--journal`, and nothing recorded before it is lost. The older
+   backup is the one to restore only when the later export lacks records or holds
+   damaged ones. `node scripts/installer/compare-archives.mjs OLDER LATER` shows what
+   each has that the other has not.
 2. Make the new folder from the source in the backup, or clone the old folder.
 
    ```sh
@@ -156,9 +163,13 @@ Restore into a new folder and keep the old one until the owner has checked the n
    to the last command: it then tells what was kept ended apart from what is missing.
 
    Leave out `--journal …` only when no later export exists. Then ask the owner who
-   was deleted, unsubscribed or lost access since the backup, and end those again by
-   hand before step 4. An import that refuses the journal with a later deletion means
-   that a site's history was erased since: use a backup made after that.
+   was deleted, unsubscribed or lost access since the backup, and which agent was
+   withdrawn, and end those again by hand before step 4. An import that refuses the
+   journal with a later deletion means that a site's history was erased since: use a
+   backup made after that.
+   The import's last lines may say that the "readability of any restored factors is
+   unverified". The comparison above answers that: it tries the `SESSION_SECRET` on
+   everything that is stored sealed.
 3. Put the settings back **before** setup. Setup makes a new `SESSION_SECRET` when it
    finds none, and says nothing.
 
@@ -166,6 +177,11 @@ Restore into a new folder and keep the old one until the owner has checked the n
    cp -p ../vane-backup-2026-11-22/.dev.vars .dev.vars
    rer setup --owner-email OWNER_EMAIL
    ```
+   If the settings are lost everywhere, ask the owner once more for the file, which is
+   hidden on many computers, and then go on without it. Every record is still there.
+   After step 4 enter each connection again under **Settings**: webhooks get a new
+   signing secret, which their receivers need too. If a computer was stolen, the owner
+   also has the old keys cancelled at each provider.
 4. Start it with `rer dev --detach --idle-timeout 31536000`, open the printed `RER_OPEN`
    address and complete **Finish setup** with the owner. The settings carry the old
    address, so the websites go on reporting. Never start the old folder again beside it:
