@@ -132,10 +132,10 @@ Restore into a new folder and keep the old one until the owner has checked the n
    notes, connections and share links, access that was taken away, and reminders,
    questions to a model, click maps and records coming in that were switched off.
    Agents that were stopped or paused stay so, under the latest rules, and a request
-   that was answered does not wait again. Access counts as taken away whether you removed the person, your
-   company directory ended it, a client user or a client's site was removed, or an admin
-   was made a member. Check that date: a folder's name can be wrong. An import with the two
-   archives swapped is refused.
+   that was answered does not wait again. Access counts as taken away whether you
+   removed the person, your company directory ended it, a client user or a client's site
+   was removed, or an admin was made a member. Check that date: a folder's name can be
+   wrong. An import with the two archives swapped is refused.
 
    Settings of a site go back to what they were at the backup. The import names each site
    whose settings were changed since: look at its consent, public statistics page and
@@ -356,7 +356,9 @@ the page of the database.
   [RUN-LOCALLY.md](RUN-LOCALLY.md#move-a-stopped-local-installation-to-cloudflare).
   `--journal` works for a local restore only. When people were deleted since the
   backup, first restore locally with `--journal`, do not start that copy, export it,
-  and import that export.
+  and import that export. A restore onto Cloudflare has not been tried on a real account.
+  The import takes an empty database only and refuses one that already has an owner, so
+  restore locally first: the records are then safe and can be read while you go on.
 - **Update:** back up, merge as above, then `rer deploy --dry-run` and `rer deploy`
   with the same `--env-file`. The database stays; new migrations are applied.
 - **Go back:** move the branch back as above and run `rer deploy` again.
