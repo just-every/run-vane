@@ -63,6 +63,9 @@ test('IMPORT-009 goals keep counting when their Plausible properties are named a
  await page.getByRole('button',{name:'Buy',exact:true}).click()
  await eventually(async()=>{const r=await summary();assert.deepEqual(r.customEvents.map(e=>e.name).sort(),['Demo Request','Purchase','Signup']);assert.equal(r.revenue.total,10.29)
   assert.deepEqual(r.eventProps.map(p=>p.key+'='+p.value).sort(),['billingcycle=yearly','plan=team','team_size=1-5','trial=true'])})
+ // Whoever leaves takes properties and money along.
+ const zip=Buffer.from(await(await a.request('/api/vane/site-zip?siteId='+id,{headers:{cookie:a.owner}})).arrayBuffer()).toString()
+ for(const line of ['2026-10-01,team_size,1-5,1,1','2026-10-01,Purchase,/,,EUR,1,10.29'])assert.ok(zip.replaceAll('"','').includes(line),line)
 })
 
 // The two moments of Plausible's published script that matter here: it replays window.plausible.q, then takes window.plausible.
