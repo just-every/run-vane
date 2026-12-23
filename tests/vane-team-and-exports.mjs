@@ -134,6 +134,7 @@ test('API-001 a site-scoped Stats API key answers visitors by channel with a fil
  const byChannel=await (await plausible({...fixture,dimensions:['visit:channel'],include:undefined})).json();assert.deepEqual(byChannel.results.map(r=>[r.dimensions[0],r.metrics[0],r.metrics[1]]),plain.channels.map(r=>[r.label,r.visitors,r.visits]))
  // Another site, an unknown or revoked key, a stats key at the Sites API and a burst over the published limit are each refused.
  assert.equal((await v1(`site_id=${other}&period=7d`)).status,403);assert.equal((await plausible({...fixture,site_id:'oak.example'})).status,403)
+ assert.equal((await plausible({...fixture,site_id:'nowhere.example'})).status,403,'a key cannot tell an uncovered site from one that does not exist')
  assert.equal((await v1(`site_id=${id}&period=7d`,'vane_k_'+'0'.repeat(64))).status,401);assert.equal((await a.request(`/api/v1/stats?site_id=${id}`)).status,401)
  assert.equal((await a.request('/api/v1/sites',{method:'POST',headers:{authorization:'Bearer '+key,'content-type':'application/json'},body:'{}'})).status,403)
  const openapi=await (await a.request('/api/v1/openapi.json')).json();assert.ok(openapi.paths['/api/v1/stats']&&openapi.paths['/api/v2/query']&&openapi.paths['/api/v1/sites']);const limit=openapi['x-rate-limits'].burst

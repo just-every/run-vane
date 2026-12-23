@@ -103,7 +103,9 @@ const PLAUSIBLE_RANGES:Record<string,string>={day:'today','7d':'7d','30d':'30d',
 const DAY=86400000,next=(d:string)=>new Date(Date.parse(d)+DAY).toISOString().slice(0,10),before=(d:string)=>new Date(Date.parse(d)-DAY).toISOString().slice(0,10)
 export async function plausibleQuery(env:Env,body:any,canRead:(siteId:string)=>void) {
  insist(body&&typeof body==='object','query','Send a JSON query.');
- const all=await sites(env),value=all.find(s=>s.id===body.site_id||new URL(s.origin).hostname===body.site_id);insist(value,'site_missing','Site not found.',404);canRead(value.id);
+ const all=await sites(env),value=all.find(s=>s.id===body.site_id||new URL(s.origin).hostname===body.site_id);
+ // A key learns nothing about sites it does not cover, not even whether they exist.
+ canRead(value?.id??'');insist(value,'site_missing','Site not found.',404);
  const metrics:string[]=Array.isArray(body.metrics)?body.metrics.map(String):[];insist(metrics.length>0&&metrics.every(m=>Object.hasOwn(METRICS,m)),'metrics',`Ask for metrics among ${Object.keys(METRICS).join(', ')}.`);
  const dimensions:string[]=Array.isArray(body.dimensions)?body.dimensions.map(String):[];insist(dimensions.length<=1&&dimensions.every(d=>Object.hasOwn(PLAUSIBLE_DIMENSIONS,d)),'dimensions',`Use at most one dimension among ${Object.keys(PLAUSIBLE_DIMENSIONS).join(', ')}.`);
  const range=body.date_range,query:StatsQuery={filters:[]};
