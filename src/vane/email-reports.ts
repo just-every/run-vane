@@ -132,8 +132,15 @@ async function deliver(env:Env,send:{id:string,subscription_id:string,site_id:st
  await statement(env,'UPDATE vane_report_sends SET state=?,attempts=?,next_at=?,reason=?,sent_at=?,provider_message_id=? WHERE id=?',state,attempt,state==='pending'?now+RETRIES[attempt-1]!:now,reason,sent?now:null,messageId,send.id).run()
 }
 export async function runReports(env:Env,now=clock()) {
- // Due subscriptions become sends (a removed member's own subscription ends instead).
- for(const s of await rows<Subscription&{status:string|null}>(env,'SELECT s.*,o.status FROM vane_report_subscriptions s LEFT JOIN oa_operators o ON o.id=s.operator_id WHERE s.next_at<=?',now)){
+ // A history archive carries a member's own subscription but not the member: it follows the person with that address here.
+ await statement(env,`UPDATE vane_report_subscriptions SET operator_id=(SELECT id FROM oa_operators o WHERE o.email=vane_report_subscriptions.email)
+  WHERE next_at<=? AND operator_id NOT IN (SELECT id FROM oa_operators) AND email IN (SELECT email FROM oa_operators)`,now).run()
+ // Due subscriptions become sends (a removed member's own subscription ends instead). A restore leaves every member of
+ // the team out until they accept a new invitation: their reports wait for that, unsent, and go on afterwards.
+ for(const s of await rows<Subscription&{status:string|null;waiting:number}>(env,`SELECT s.*,o.status,
+  s.operator_id IS NOT NULL AND o.id IS NULL OR o.status IN ('inactive','invited') AND EXISTS(SELECT 1 FROM oa_invitation_cancellations c WHERE c.operator_id=o.id) AS waiting
+  FROM vane_report_subscriptions s LEFT JOIN oa_operators o ON CASE WHEN s.operator_id IS NULL THEN o.email=s.email ELSE o.id=s.operator_id END WHERE s.next_at<=?`,now)){
+  if(s.waiting){await statement(env,'UPDATE vane_report_subscriptions SET next_at=? WHERE id=? AND next_at=?',nextDue(s,(await site(env,s.site_id)).config.timeZone??'UTC',now),s.id,s.next_at).run();continue}
   if(s.operator_id&&s.status!=='active'||!await subscriptionAllowed(env,s)){await statement(env,'DELETE FROM vane_report_subscriptions WHERE id=?',s.id).run();continue}
   const value=await site(env,s.site_id),zone=value.config.timeZone??'UTC',[from,to]=reportPeriod(s.frequency,localDay(s.next_at,zone))
   // The still-due subscription claims this period once, even when two cron ticks overlap.
