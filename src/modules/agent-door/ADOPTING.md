@@ -170,6 +170,51 @@ that was already waiting when its tool's summary changed answers
 requests first. To undo, restore the previous files. A decline reason stays in
 the saved request and older doors ignore it.
 
+## Let a request wait while other work goes on
+
+A person can answer an hour later. A request that carried `expected_revision` is
+compared with `revision` again before it runs. Where the app keeps one revision
+for its whole book, any other change ends every waiting request. Name the
+records the call rests on, and only those can end it:
+
+```ts
+revision: async (_args, ctx) => (await book(ctx.db)).revision,
+reads: async (args, ctx) => ({
+  [`invoice ${args.invoice}`]: await invoice(ctx.db, args.invoice),
+  'the payee': await payeeOf(ctx.db, args.invoice),
+}),
+```
+
+- The key is a name a person understands. The approval page, the agent and the
+  saved refusal show it, so leave personal details out. The value is the record,
+  or its own revision, as plain data. Give `null` where there is no record.
+- Name everything `run` relies on, above all what `summary` does not show. The
+  door cannot know about a record you leave out: a change to it does not end
+  the request.
+- The door saves only a digest of each record, and only while the request can
+  still run. A record that changed ends the request with `revision_conflict`, and
+  `changed` names it. The words, amount, facts and policy are still compared too.
+- `expected_revision` keeps its meaning on the call itself: an agent that sends
+  an old one is refused at once, and nobody is asked.
+- A tool whose `revision(args, ctx)` already answers for the record of these
+  arguments needs no `reads`. Without `reads` every tool keeps the rule it had.
+- The door looks just before the call starts. Bind the write itself to what
+  `run` reads, as before. Do not bind it to the revision the agent sent. In
+  [stages](#queue-claim-and-settle-in-one-saved-execution) `version` is the
+  revision in force when the yes was carried out.
+
+A request that can no longer be carried out closes as soon as its agent repeats
+the call, or asks again for the same call or the same record with a new key. The
+owner's page and the agent read the same reason, `approval.decided` goes out with
+`state: "refused"`, and only the new request waits. An earlier request that a yes
+can still carry out stays: the person decides which of the two they want.
+
+To take this into an existing copy, refresh the whole `agent-door` module and add
+`reads` to the tools that share a revision. There is no migration. Requests that
+already wait keep the old rule. To undo, restore the previous files: waiting
+requests then follow the whole revision again. If you only remove `reads` from a
+tool, the requests asked with it close and the agent asks again.
+
 ## Say when a refusal ends by itself
 
 A person can say yes at a time when the tool may not act: outside the
@@ -192,7 +237,7 @@ throw new ToolRefusal('outside_sending_hours', 'It is 18:00 where Ada is. Letter
 - Leave it out when the refusal is about the request itself: the person may not be
   written to, the record changed. That ends the request, in the tool's words.
 - Throw it only while nothing has been done. It counts from `authority`,
-  `target`, `revision`, `classify`, `summary` and `standing.kind`, and from `run`
+  `target`, `revision`, `reads`, `classify`, `summary` and `standing.kind`, and from `run`
   before its first write or outside request. After an `approvalBatch` has
   committed it has no effect.
 - `message` is shown to the person who decides and to the agent. Other details
@@ -324,6 +369,68 @@ answers `approval_evidence_changed`; new sends run as policy says, with no first
 ask; lasting yes rows stay, unseen, and count again after the next update; and
 the audit counts the calls that were held as differing from policy.
 
+## Imports in an app linked to a Business
+
+The signed Business link opens imports. The owner does nothing more, and nobody
+sets a variable or deploys again. The owner can turn imports off, and on again,
+under “Records coming in” on Agents. `modules/owner-claim/import-switch.mjs`
+holds the one rule. The status answer, the signed import door and the agent door
+all read it. An app without a link keeps what it does today.
+
+| While | Import work | Undo of an import |
+| --- | --- | --- |
+| The link is in force | Open | Open |
+| The owner turned imports off | Refused | Open |
+| Agents are paused, here or by the Business | Refused | Open to the signed import door and the owner |
+| The link ended | Refused. The owner can turn it on for the app's own agents. | The owner only |
+| `RER_IMPORT_DOOR=off` | Refused, whatever the owner chose | The owner only |
+
+A refusal is `imports_closed`, with `message` and `next` saying who can open
+imports and where. Company policy still decides each import that is let in.
+
+An app without import-kit, where records come in through ordinary calls, passes
+the setting and marks each call that brings records in:
+
+```ts
+createAgentDoor({ /* … */ imports: { setting: env.RER_IMPORT_DOOR } })
+
+defineTool({ name: 'shop.orders.import', imports: true, /* … */ })
+// A call that only sometimes imports answers for its own arguments:
+defineTool({ name: 'shop.orders.create', imports: args => args.source !== undefined, /* … */ })
+```
+
+The door refuses a marked call before anybody is asked and again when an approved
+one is about to run. A finished call still answers its retry. Mark every step
+that brings records in. Do not mark a call that undoes an import or reads its
+progress. An app's own import route asks the same rule:
+
+```ts
+const closed = await importsClosed(env.DB, { setting: env.RER_IMPORT_DOOR, app: 'Shop', origin: env.AUTH_ORIGIN })
+if (closed) return Response.json(closed, { status: 403 })
+```
+
+An app with import-kit passes the same `imports` option, and the setting to its
+grant mount. A mount that answered 404 for `RER_IMPORT_DOOR=off` itself drops
+that check. An unlinked app still answers 404 there:
+
+```ts
+createImportDoorHandler({ /* … */ setting: env.RER_IMPORT_DOOR })
+```
+
+`withDemo` needs no change. An `importDoor.enabled` it is given now answers only
+while there is no link. An app with its own status door
+(`foundation/runtime/owner-claim-status.ts`) passes
+`importDoor: (await importSwitch(env.DB, { key: DOOR_KEY, setting: env.RER_IMPORT_DOOR, unpaired })).open`,
+where `unpaired` is the SQL it passed before.
+
+The owner's “off” is an active row of `agent_door_standing_approvals`, so apply
+migration `0053` first. A saved `enabled=0` in `ik_door_settings` counts as well:
+only the owner's settings action writes a 0. A saved 1 can be a default and is
+not read as a choice. A later link, a new policy or an update changes neither.
+
+To undo, restore the earlier files. The rows stay without effect, except that an
+“on” saved on Agents has set `ik_door_settings` to 1.
+
 ## Show waiting requests in the Business
 
 A copy paired with a Business can put a request that waits for the owner on
@@ -336,7 +443,11 @@ tool: a tool adds no code. The owner still answers and takes back here.
    them on unchanged. The same call with the same key returns them again. The
    field is absent when somebody other than the owner has to answer, or when no
    Business asked. It is not only for customer sends: every held call that only
-   the owner can answer has it, also in a tool that declares no kinds. A Business
+   the owner can answer has it, also in a tool that declares no kinds, and a held
+   `resources/read` has it in the error's `data`. `too_many_waiting` carries the
+   one of the waiting request that ends first. A refusal that opened no request,
+   such as `policy_unset` or `agents_paused`, has none: it links the page where a
+   person settles it. A Business
    that does not know these arguments refuses them; the request waits here as
    before and nothing is lost.
 2. The Business reads the request with a signed pull,
@@ -723,9 +834,12 @@ Neither check recalls a committed effect or guarantees provider ordering.
 ## Pairing and read authority
 
 Send signed settings before policy. In the same D1 write that installs a
-policy, the door compares `iss`, `aud`, `sub` and `business` with applied
+policy, the door compares `iss`, `sub` and `business` with applied
 `bs_settings.document`. Use the canonical application origin as the audience
-and the installation ID as the subject. The settings delivery signature's
+and the installation ID as the subject. When a tool moves to another address,
+sign the next settings and policy for that address, in either order: each
+receiver refuses any audience but the tool's own address, and the order of
+policies carries on from the former one. The settings delivery signature's
 expiry does not expire the applied document. Keep Stop, the last settings
 document and the subject mapping intact so signed controls can still arrive.
 If stored identities disagree, isolate the installation and reconcile them
@@ -791,8 +905,11 @@ the [discovery error](README.md#errors-and-capacity) before reading the list.
    transaction that sets `bs_settings.stopped`. A custom adapter must implement
    the same invalidation in its Stop transaction and provide a trusted,
    parameter-free `people.businessRunningSql` predicate on the same D1. Keep
-   `businessStopped()` for admission. Missing core withdrawal triggers close
-   Business approval admission. Missing predicate refuses a guarded batch.
+   `businessStopped()` for admission. The door runs the predicate in every
+   guard of every call, so read rows by key and never `sqlite_schema`. A
+   missing core withdrawal trigger, or a `bs_settings` table without its Stop
+   trigger, closes Business approval admission; the door asks once per held
+   call. Missing predicate refuses a guarded batch.
 3. The migration closes pending Business holds without an original binding
    as `approval_unbound`, including pre-source MCP rows with consent. A drained
    legacy execution without a result is uncertain. Inspect the native record
@@ -1948,7 +2065,8 @@ record exists. Declare `revisionType: 'string'` for UUIDs or other string tokens
 `expected_revision` input schema uses that type. Tokens are compared strictly
 and saved unchanged with pending approvals. A stale initial token returns
 `revision_conflict`; a token changed before approved execution also returns
-`revision_conflict` without running the tool. Native services
+`revision_conflict` without running the tool, unless the tool
+[names the records it rests on](#let-a-request-wait-while-other-work-goes-on). Native services
 still own atomic revision checks at their effect boundary.
 
 ## Checking existing MCP inventories
@@ -3051,6 +3169,12 @@ Link to the page where the owner looks for it, for example in the settings, for 
 - **`people.accessVersion(id)`.** `operatorAuthPeople` supplies it. An edition with its own people adapter returns a
   value that changes with every change of that person's role or status, or `null` for nobody. Without it
   `createAgentDoor` refuses `ownKeys`.
+- **`people.provenNow(request)`, for a seed whose owner can be mailed.** A key outlives the session that makes it, so an
+  open browser alone should not make one. On operator-auth pass
+  `provenNow: request => operatorAuth(env).provenWhereMailReaches!(request)` to `operatorAuthPeople`. It answers yes to
+  an owner who signed in with a mailed link or opened the tool from the Business in the last 10 minutes, and to one no
+  mail reaches. Everybody else is offered a link by mail on the page. A seed with its own sign-in answers from its own
+  recent proof, or leaves this out.
 
 A seed that already issues its own keys can run both. A bearer that starts with `rerk_` is only ever looked up here;
 every other one still goes to the seed's `localCredentials`. Its old keys do not move.

@@ -158,7 +158,7 @@ export function historyTools(env: Env, recheck: Recheck, native: <T>(fn: () => P
     classify: (args, ctx) => native(async () => { await owner(args, ctx); return [{ class: 'standard', facts: { measure: 1 } }] }),
     run: (args, ctx) => read(args, ctx, async ({ actor, value }) => describe(value, await reviewed(env, actor, value.id, args))),
   }, {
-    ...base, name: APPLY, title: 'Import reviewed history', readOnly: false, classes: ['standard', 'live'],
+    ...base, name: APPLY, title: 'Import reviewed history', readOnly: false, imports: true, classes: ['standard', 'live'],
     description: 'With vane:read and vane:history for an owner. Start with the same document, ga4 and cutover you previewed plus its fingerprint. If the preview has retention, first tell the owner how many rows it would erase and let them choose. One call saves up to about 1,000 rows and can take 20 seconds; apply_calls in the preview says how many calls to expect. Repeat until complete is true, sending only site_id, job_id and fingerprint and a new idempotency_key. A start that waits for a person\'s approval can hold 1.8 MB. The start follows live policy; continuing an import that was already started, by you or by the owner in Vane, is everyday work. Rows already held are never added twice. Imported rows stay marked as the old product\'s. Undo with vane.history.undo.',
     inputSchema: object({ site_id: id, fingerprint, job_id: id, ...source, document: source.document }, ['site_id', 'fingerprint']),
     target,

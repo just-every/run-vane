@@ -12,7 +12,7 @@ import { firstRunResponse } from './base/setup'
 import { completeSuppliedFirstRun, suppliedSiteForOpen } from './vane/first-run'
 import { siteLink } from './vane/views/html'
 import { fontDocumentResponse } from './base/font-response'
-import { AuthError, createOperatorAuth, createAuthHandler, createOwnerKeyHandler, OWNER_KEY_PATH, OWNER_KEY_SIGNIN_PATH, createSignInHandler, defaultRolePolicy, devGate, devNotFound, securityHeaders, type AuthConfig, type PolicyInput } from './modules/operator-auth/index.mjs'
+import { AuthError, createOperatorAuth, createAuthHandler, OWNER_KEY_PATH, OWNER_KEY_SIGNIN_PATH, createSignInHandler, defaultRolePolicy, devGate, devNotFound, securityHeaders, type AuthConfig, type PolicyInput } from './modules/operator-auth/index.mjs'
 import { operatorMail } from './mail.server.mjs'
 import branding from './branding.json'
 
@@ -108,13 +108,13 @@ async function ownerKeyResponse(request: Request, env: Bindings, raw: ReturnType
  const path = new URL(request.url).pathname
  if (path !== OWNER_KEY_PATH && path !== OWNER_KEY_SIGNIN_PATH) return null
  if (path === OWNER_KEY_SIGNIN_PATH && request.method === 'POST' && (await securityPolicy(env)).sso) return Response.json({ error: 'sso_required' }, { status: 403, headers: securityHeaders() })
- const handler = createOwnerKeyHandler({ db: env.DB, config: { origin: env.AUTH_ORIGIN, local: env.AUTH_LOCAL === 'true', branding: { ...raw.presentation } },
-  async owner(request) { const session = await operatorAuth(env).getSession(request); return session?.operator.role === 'owner' && session.operator.status === 'active' ? session.operator.id : null },
-  async signIn(request, token) {
-   const done = await raw.confirmOwnerSignIn!(request, { token })
-   return new Response(null, { status: 303, headers: { ...securityHeaders(), 'set-cookie': done.cookie, location: done.returnTo } })
-  } })
- try { return await handler(request) }
+ // A session that still owes single sign-on or its second step counts as signed out here, as it does everywhere else.
+ if (path === OWNER_KEY_PATH && !await operatorAuth(env).getSession(request)) {
+  request = new Request(request)
+  request.headers.delete('cookie')
+ }
+ // Base asks for a fresh proof before it replaces a live key, records it and tells the owner by mail.
+ try { return await raw.ownerKey!(request) }
  catch (error) {
   if (error instanceof AuthError) return Response.json({ error: error.code }, { status: error.status, headers: securityHeaders() })
   throw error

@@ -47,7 +47,8 @@ export async function doorActor(env: Bindings, person: Pick<Person, 'id'>): Prom
 }
 
 export function vanePeople(env: Bindings): PeopleAdapter {
-  const base = operatorAuthPeople({ db: env.DB, allowList: authConfig(env).allowList, session: request => operatorAuth(env).getSession(request) })
+  const base = operatorAuthPeople({ db: env.DB, allowList: authConfig(env).allowList, session: request => operatorAuth(env).getSession(request),
+    provenNow: request => operatorAuth(env).provenWhereMailReaches!(request) })
   const project = async (person: Person | null): Promise<Person | null> => person && { ...person, active: person.active && !!await nativeActor(env, person.id) }
   return {
     person: async id => project(await base.person(id)),
@@ -56,6 +57,8 @@ export function vanePeople(env: Bindings): PeopleAdapter {
     businessMember: person => base.businessMember!(person),
     businessStopped: base.businessStopped,
     accessVersion: base.accessVersion,
+    // A key outlives the session that makes it: an owner whom mail reaches shows first that it is them.
+    provenNow: base.provenNow,
     // With a Business set up, a session that shows only that somebody holds the deployment reads but does not decide.
     ...(ownerClaimTrust(env) ? { provesPerson: (request: Request) => operatorAuth(env).provesPerson!(request) } : {}),
     // operatorAuth's session already applies Vane's SSO and second-step fence.

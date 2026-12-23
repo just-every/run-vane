@@ -103,13 +103,21 @@ the policy in force at the yes. No migration, setting or binding.
 
 ## An owner's own agent keys (2026-12-23)
 
-The exact rer pin moves from 0.2.273 to 0.2.281. The npm tarball SHA-256 is
-`fdff243cb040e80a99ad7d86a057e26f2295b65ccb12defd834021317fe6d424`. Public Base
-tag `rer-v0.2.281` peels to `7b5c051624c58c85f62ae015b589529afaac9a42`.
-`src/modules/agent-door`, `src/modules/operator-auth`, `src/modules/owner-claim`
-and `src/modules/agent-access-revocation` are refreshed to it together.
-`src/modules/demo` comes along for one file, `label.mjs`: operator-auth's local
-runner imports `RUNNING_PATH` from it. Vane copies no `portability` module. It
+The exact rer pin moves from 0.2.273 to 0.2.282. The npm tarball SHA-256 is
+`cc26c50d9fd18cc6fbeefd104003217cc1af3b997ee4d1cee30c6f91bbfe49ea`. Public Base
+tag `rer-v0.2.282` peels to `a4492b07312521036c1ae6f57fa4bc959d7721fc`.
+`src/modules/agent-door`, `src/modules/operator-auth` and
+`src/modules/owner-claim` are refreshed to it together. It brings no migration.
+`src/modules/agent-access-revocation` and `src/modules/demo` are the files of
+`rer-v0.2.281` (`7b5c051624c58c85f62ae015b589529afaac9a42`). The first did not
+change since. `src/modules/demo` comes along for one file, `label.mjs`:
+operator-auth's local runner imports `RUNNING_PATH` from it.
+
+Vane passes `provenNow`, so an owner whom mail reaches confirms by mail, or by a
+fresh sign-in, before a key is made. It marks `vane.history.apply` as a call
+that brings records in, so the owner's **Records coming in** switch at `/agents`
+governs it. The owner key page is Base's own handler behind Vane's single
+sign-on and second-step fence. Vane copies no `portability` module. It
 runs the one in the pinned rer package, so the pin refreshes it.
 
 Vane's own changes to the copies, all in `src/modules/agent-door`. The first

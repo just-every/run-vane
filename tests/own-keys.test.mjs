@@ -228,6 +228,29 @@ test('An owner who opens Vane from the Business answers and makes a key without 
   assert.equal(app.sentMail.length, 0)
 })
 
+test('Where mail reaches the owner, a key and a new owner key ask for the mailed link first', async t => {
+  const app = await installation({ origin: 'https://vane.example.test', vars: { AUTH_LOCAL: 'false' } })
+  t.after(() => app.close())
+  // The setup token opened this session. It shows only that somebody holds the deployment.
+  assert.equal((await makeKey(app, 'look')).code, 'step_up_required')
+  const page = async path => (await app.request(path, { headers: { cookie: app.owner } })).text()
+  assert.match(await page('/agents/keys'), /To make a key, confirm it is you/)
+  const [, action] = (await page('/agents/keys')).match(/name="action" value="([^"]+)"/)
+  const confirm = async (action, returnTo) => {
+    assert.equal((await app.post('/auth/step-up', { action, returnTo }, app.owner)).status, 202)
+    const token = new URL(JSON.stringify(app.sentMail.at(-1)).match(/https:\/\/vane\.example\.test\/auth\/confirm\?token=[\w-]+/)[0]).searchParams.get('token')
+    const done = await app.post('/auth/confirm', { token }, app.owner)
+    assert.deepEqual([done.status, done.headers.get('location')], [303, returnTo])
+  }
+  // The first owner key needs no proof, so an owner is never locked out. Replacing it does.
+  assert.equal((await app.post('/auth/owner-key', {}, app.owner)).status, 201)
+  assert.equal((await app.post('/auth/owner-key', {}, app.owner)).status, 403)
+  await confirm(action, '/agents/keys')
+  assert.equal((await makeKey(app, 'look')).status, 201)
+  assert.equal((await app.post('/auth/owner-key', {}, app.owner)).status, 201)
+  assert.equal((await app.request('/auth/owner-key')).status, 303)
+})
+
 test('The owner finds the page in Vane, makes a key in the browser and approves what it asks', async t => {
   const app = await standalone(t), site_id = await app.addSite()
   const { context } = await browse(t, app), page = await context.newPage()

@@ -8,6 +8,8 @@ without mail, on a hosted Vane or a [local copy](../README.md#run-locally):
 1. Sign in as the owner and choose **Connect your agent** in the menu, or open
    `/agents/keys` on your Vane.
 2. Name the agent, choose what it may do and for how long, and choose **Make key**.
+   Where Vane can mail you and you did not sign in by mail or from the Business in
+   the last 10 minutes, the page first mails you a link. Open it in the same browser.
 3. Give the agent the line for Claude Code, the lines for Codex, or the address
    (it ends in `/mcp`) with the key as `Authorization: Bearer`. The key is shown once.
 4. **Stop** it on the same page. Its next call is refused, and what it asked for
@@ -48,6 +50,8 @@ the same page holds every agent.
 If a Business runs this Vane, its policy applies to your own keys too. Open Vane
 from the Business once before you make a key or approve. A sign-in with the owner
 key or an `rer signin` link can read and stop agents, and it cannot make a key.
+**Records coming in** on `/agents` then lets you stop agents from importing history.
+It is on until you turn it off, and an earlier import can still be undone.
 
 For the agent: start with `vane.sites.list`, then pass a site's `id` as `site_id`.
 `tools/list` holds every argument. Refusals carry `code`, `message` and `next`.

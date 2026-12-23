@@ -65,6 +65,13 @@ test('IMPORT-002 an owner\'s agent brings Google Analytics files, reads last yea
   assert.deepEqual([(await decide(app, (await ask()).pending)).state, await stored()], ['executed', []])
   await company.policy(autonomousPolicy())
 
+  // The owner can stop agents from bringing history in, and let them again. Reading goes on.
+  const switched = async to => (await (await app.post('/agents/api/imports/' + to, {}, app.owner)).json()).imports
+  assert.equal(await switched('off'), 'off')
+  assert.equal((await apply(daily(), seen)).error, 'imports_closed')
+  assert.deepEqual((await read()).imports, [])
+  assert.equal(await switched('on'), 'open')
+
   const done = await apply(daily(), seen)
   assert.deepEqual([done.state, done.rows_done], ['completed', 3])
   const tagged = await preview(campaigns, { ga4: { ...ga4, columns } })
