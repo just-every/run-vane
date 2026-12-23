@@ -174,7 +174,7 @@ and [Bing source weeks](docs/agents.md#compare-bing-landing-pages).
 For [manual launch notes](docs/launch-notes.md), request separate
 `vane:annotations` with `vane:read`. Check site-local dates and the current
 revision. Keep launch timing separate from traffic attribution.
-For [history from another product](docs/move-from-google-analytics.md), request
+For history from [Google Analytics](docs/move-from-google-analytics.md) or [Plausible](docs/move-from-plausible.md), request
 separate `vane:history` with `vane:read` and an owner sponsor. Preview, check the
 counts, apply, then read back. Keep imported figures apart from Vane's own.
 For [saved funnels](docs/signup-funnels.md), request separate `vane:funnels`

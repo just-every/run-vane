@@ -4,7 +4,7 @@ This guide is for an agent moving a company from Plausible, and for the owner it
 
 Imported figures stay marked as Plausible. They never become Vane visits, and Vane never adds them to its own totals.
 
-Plausible's [documentation](https://github.com/plausible/docs) and [export code](https://github.com/plausible/analytics/blob/master/lib/plausible/exports.ex) were read on 2026-12-23.
+Plausible's [documentation](https://github.com/plausible/docs) and [export code](https://github.com/plausible/analytics/blob/master/lib/plausible/exports.ex) were read on 2026-12-23. The move was rehearsed with invented companies and files made to those formats, never with a real Plausible account. So compare the counts of your first file with Plausible before you import the rest, and again before you cancel anything.
 
 ## Before you start
 
@@ -75,6 +75,10 @@ Once a week, export from Plausible again and send only the new days of `visitors
 
 Page views should match within a few percent. A gap on one hostname usually means that its tag went missing. The cause `hostname_without_page_loads` names the hostname and its empty days. Use `vane.tracking.diagnose` and look at the page.
 
+If a tag was missing for a time, ask the owner to record it under **Settings → Tracking outages**. What Vane missed then is unknown, so the comparison names those days under `tracking_outage` and leaves them out of its totals. Read them in Plausible.
+
+Ask the owner to set a warning for tags that stop arriving, under **Settings → Traffic alerts**: **Pageviews in the last 60 minutes**, **Below**, a fixed threshold of 1, a cool-down of 1 hour, and quiet hours over every hour that is sometimes empty. It works from the first day. A small site can get a false alarm after an empty hour. It watches the whole site, so one hostname that goes silent beside a busy one raises nothing: look for that in the weekly comparison. The **Tracking health** alerts need at least four earlier days of the same weekday, so they stay silent for the first four weeks.
+
 For a question about last year, use `vane.history.read` with the report, such as `Plausible.goal__utm_campaign` or `Plausible.pages`. `to` is the day after the last one you want. For the same week last year, move both dates back 364 days.
 
 Campaign names stay as they were tagged. `launch_week` and `Launch-Week` are two rows in both products, and so are a goal's old and new names.
@@ -100,6 +104,6 @@ Keep it for at least four full weeks beside Vane, on every hostname, and until a
 
 Then remove Plausible's script and choose **Cancel plan** under **Team → Subscription** in its settings. The dashboard stays open until the paid period ends. After that Plausible [may delete the site](https://github.com/plausible/docs/blob/master/docs/cancel-subscription.md) and says so by email first.
 
-If somebody wants to go back while Plausible still runs, nothing is missing there. For a new Plausible site, import the files of the saved ZIP and those of Vane's site ZIP (**Report → Whole site as a ZIP of CSVs**) under **Import from CSV**, at most five imports. Plausible takes the ten files named after its own tables. It has no import for properties, revenue or notes, so those files are for any other tool.
+If somebody wants to go back while Plausible still runs, nothing is missing there. For a new Plausible site, import the files of the saved ZIP and those of Vane's site ZIP (**Report → Whole site as a ZIP of CSVs**) under **Import from CSV**, at most five imports. Plausible takes the ten files named after its own tables. It has no import for properties, revenue or notes, so those files, such as `revenue_*.csv`, are for any other tool.
 
 The history you brought is in Vane's ZIP too, as `plausible_*.csv` files with one row for each day and label. Plausible does not take those, which is why the saved ZIP matters. Days Vane counted itself are left out of them, even where you brought Plausible's figures too. The last day in Vane's ZIP is the day you made it, still half counted, as in Plausible's own.

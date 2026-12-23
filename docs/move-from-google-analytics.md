@@ -18,7 +18,7 @@ Ask the owner once for all of this:
 
 ## Export from Google Analytics
 
-Viewer access is enough. Google's pages were read on 2026-12-22.
+Viewer access is enough. Google's pages were read on 2026-12-22. The move was rehearsed with invented companies and files made to those pages, never with a real Google Analytics account. Google publishes no layout for comment lines, totals rows or translated headings in a CSV, so those were assumed. Compare the counts of your first file with Google Analytics before you import the rest, and again before you switch anything off.
 
 | What you need | Where to get it | Limits |
 | --- | --- | --- |
@@ -93,6 +93,8 @@ These differences make the first month look like a rise or a fall that never hap
 | Purchases with a repeated transaction ID [count once](https://support.google.com/analytics/answer/12313109) | Every event sent counts | More purchases in Vane if a thank-you page sends again on reload |
 
 While both run, import Google's daily totals and key events for the shared days, without `cutover`. Then call `vane.history.read` with `side_by_side: true` and up to 31 days. It gives each day, the totals, the causes Vane can measure and the part it cannot explain. On shared days reports show Vane alone.
+
+If a tag was missing for a time, ask the owner to record it under **Settings → Tracking outages**. What Vane missed then is unknown, so the comparison names those days under `tracking_outage` and leaves them out of its totals. Read them in Google Analytics.
 
 Ask the owner to set a warning for tags that stop arriving, under **Settings → Traffic alerts**: **Pageviews in the last 60 minutes**, **Below**, a fixed threshold of 1, a cool-down of 1 hour, and quiet hours over every hour that is sometimes empty. It works from the first day. A small site can get a false alarm after an empty hour. The **Tracking health** alerts need at least four earlier days of the same weekday, so they stay silent for the first four weeks.
 

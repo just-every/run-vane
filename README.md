@@ -54,7 +54,7 @@ It does this only while the installation has no site, never in a demo, and write
 
 ## Coming from Google Analytics or another product
 
-Follow [Move from Google Analytics 4](docs/move-from-google-analytics.md): which files to export, how an agent or the owner brings years of history in, how key events become goals, when Google Analytics can be switched off, and how to take everything out again. Other products are under [Import, undo and portability](#import-undo-and-portability).
+Follow [Move from Google Analytics 4](docs/move-from-google-analytics.md) or [Move from Plausible](docs/move-from-plausible.md): which files to export, how an agent brings years of history in, how goals carry over, when the old product can be switched off, and how to take everything out again. Other products are under [Import, undo and portability](#import-undo-and-portability).
 
 ## First website
 
