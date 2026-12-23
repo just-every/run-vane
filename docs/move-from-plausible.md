@@ -62,9 +62,10 @@ Leave Plausible's script and every `plausible(...)` call where they are, and add
 - Save a goal for each custom event with `vane.goals.save` under the event's exact name. Use `revenue: true` and the currency where money is involved. Vane counts a goal from the moment it is saved, so save them before the tag goes live.
 - Pageview goals become goals on a path.
 - Outbound links, file downloads and 404 pages stand under **Automatic events** in the report. They are not goals, so a goal named `Outbound Link: Click` or `File Download` stays at zero.
+- A page that calls `plausible('404')` itself is different. Save a goal for the event `404` and leave out `<meta name="vane-404">`, which would count the page a second time as an automatic event.
 - Property names arrive in lower case, with `_` for spaces and other characters: `Team Size` becomes `team_size` and `billingCycle` becomes `billingcycle`. Imported history keeps Plausible's spelling. A value over 100 characters is left out and its event still counts.
 - An event with an email address in a property is refused whole. Change the page that sends it. `vane.stats.query` counts refused events under `coverage.refused_events`, so look there when a goal is lower in Vane.
-- Rebuild funnels with `vane.funnels.save` and notes with `vane.annotations.save`.
+- Rebuild funnels with `vane.funnels.save` and notes with `vane.annotations.save`. A Vane funnel works like Plausible's **Sequential** type: every step in order, within one visit, with other pages allowed in between. It has no **Flexible** or **Strict** type.
 
 If the website and the app get the tag on different days, reports show Vane alone from the first day it counts anything. Those days miss the hostname that has no tag yet. Put both live on one day, or mark the days on the chart.
 
@@ -85,7 +86,7 @@ Plausible writes `/da/vilkår` where Vane keeps the address as the browser sends
 - **Owner:** add the site, grant the agent `vane:history`, choose consent and retention, and approve what company policy holds.
 - **Whoever can change the website:** add the tag to every hostname.
 - **Each reader:** subscribe their own address to the weekly report under the site's **Settings**. The owner can add outside addresses, such as an investor's.
-- **Owner:** replace each shared link with one from **Settings**, send it, and then remove the old email reports and links in Plausible, so nobody gets two.
+- **Owner:** replace each shared link with one from **Settings**, with a password if the old one had it, send it, and then remove the old email reports and links in Plausible, so nobody gets two.
 
 ## When you can cancel Plausible
 
