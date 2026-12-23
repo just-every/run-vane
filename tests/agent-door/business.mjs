@@ -83,6 +83,15 @@ export async function companyAgent(a, { signer }, { email = 'owner@example.test'
     const r = await a.post('/api/rer/agent-access/revoke', { revocation })
     if (!r.ok) throw new Error('Token retirement refused: ' + r.status)
   }
+  // What the Business does with a held call: it takes the ids the agent passed on and reads the request here with a signed pull.
+  call.today = async (request, claims = {}) => {
+    const iat = seconds()
+    const pull = await signJws(signer.privateKey, signer.kid, 'rer-native-approval-read+jwt', { v: 1, iss: signer.issuer, aud: a.origin, sub: signer.installationId,
+      business, owner: sub, manager: request.actor, approval: request.id, decision: request.decision, jti: randomUUID(), iat, exp: iat + 60, ...claims })
+    const r = await a.request('/api/rer/native-approval-read', { method: 'POST', headers: { 'content-type': 'application/json', 'Rer-Business-Today': 'v1',
+      'Rer-Native-Approval-Owner-Authority': 'v1', 'Rer-Native-Approval-Policy-Change': 'v1' }, body: JSON.stringify({ pull }) })
+    return { status: r.status, ...r.ok ? await r.json() : {} }
+  }
   let settingsRevision = 1
   call.settings = async (installationId = signer.installationId, stop = false) => {
     const iat = seconds()

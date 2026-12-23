@@ -28,7 +28,9 @@ export async function businessRequest(rt: Runtime, id: string, saved: SavedAppro
   return { business: authority.business, owner, installation: authority.installation, native_owner: principal.person.id, actor: principal.agent.id,
     tool: saved.tool, rule: rule && RULE.test(rule) ? rule : 'tool-rule', id, decision: saved.decision_id, summary_sha256: saved.summary_sha256,
     effect: saved.standing?.fingerprint ?? saved.digest, url: `${rt.options.origin}/agents/approvals/${id}`, expires_at: saved.expires_at,
-    policy: { catalogue: CATALOGUE, revision: state.revision, sequence: state.seq, digest: await document_sha256(state.document) }, classes: saved.classes }
+    policy: { catalogue: CATALOGUE, revision: state.revision, sequence: state.seq, digest: await document_sha256(state.document) },
+    // The agent carries this. How much a read would return stays unsaid until the owner lets it run: it asks for one read.
+    classes: saved.key === null ? saved.classes.map(item => ({ ...item, facts: { ...item.facts, measure: 1 } })) : saved.classes }
 }
 
 const size = (text: string) => new TextEncoder().encode(JSON.stringify(text)).byteLength
