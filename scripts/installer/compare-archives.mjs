@@ -11,6 +11,9 @@ if (!before || !after) { console.error('Usage: node scripts/installer/compare-ar
 const EXPECTED = {
  oa_operators: 'team members wait for a new invitation',
  oa_invitation_cancellations: 'team members wait for a new invitation',
+ oa_auth_settings: 'sign-in through an identity provider is off until the owner turns it on again',
+ oa_identity_providers: 'the identity provider is linked again by the owner',
+ rer_dependency_link: 'the company’s connection is linked again by the owner',
  vane_restore: 'the restore itself',
 };
 async function read(path) {

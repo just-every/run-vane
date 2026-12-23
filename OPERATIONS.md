@@ -129,6 +129,8 @@ Restore into a new folder and keep the old one until the owner has checked the n
      should still have access. Their own report subscriptions wait for that.
    - **Checkout:** turn each site's checkout webhook on again and give the shop the
      new secret. That secret is never in a backup.
+   - **Company sign-in:** if the team signs in through an identity provider, turn that on
+     again.
    - **Agents:** connect them again.
 
 Tell the owner which days are missing: everything between the backup and the restore.
