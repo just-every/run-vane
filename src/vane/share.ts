@@ -5,6 +5,7 @@ import { digest, inScope, insist, role, rows, site, statement, uid, VaneError, t
 import { auditStatement } from './audit'
 import { clock } from './clock'
 import { createInsightsService } from './reports'
+import { publicBody } from './public-cache'
 import { PUBLIC_REPORTS } from './public-reports'
 import { segment } from './segments'
 import { escape } from './views/html'
@@ -92,8 +93,13 @@ export async function shareResponse(request:Request,env:Env):Promise<Response|nu
   if(!signedIn)return document(env,value,link,passwordPage(value),dark,401);
  } else if(request.method==='POST')return notFound();
  try {
-  const report=await createInsightsService(env,value,now,{from:url.searchParams.get('from'),to:url.searchParams.get('to'),segment:link.segment_id,imported:url.searchParams.get('imported')}).list();
-  const response=await document(env,value,link,`${link.segment_id?`<p class="vane-help">Segment: ${escape(report.segment?.name??'')}</p>`:''}${publicStats(value,JSON.parse(link.reports_json),report,env.AUTH_ORIGIN)}`,dark);
+  const from=url.searchParams.get('from'),to=url.searchParams.get('to'),imported=url.searchParams.get('imported')==='off'?'off':null;
+  // Only a request that passed the link's expiry and password above gets here. The link's own ID keeps links apart.
+  const body=await publicBody(env,value,['link',link.id,link.segment_id,link.reports_json,from,to,imported],async()=>{
+   const report=await createInsightsService(env,value,now,{from,to,segment:link.segment_id,imported}).list();
+   return `${link.segment_id?`<p class="vane-help">Segment: ${escape(report.segment?.name??'')}</p>`:''}${publicStats(value,JSON.parse(link.reports_json),report,env.AUTH_ORIGIN)}`;
+  });
+  const response=await document(env,value,link,body,dark);
   return request.method==='HEAD'?new Response(null,{headers:response.headers}):response;
  } catch(error) { if(error instanceof VaneError&&error.status===404)return notFound(); throw error }
 }
