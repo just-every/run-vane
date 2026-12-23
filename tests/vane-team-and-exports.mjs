@@ -82,6 +82,14 @@ test('TEAM-001 an analyst invited to one site and a viewer invited to two act on
  assert.deepEqual([await stats(A),await stats(B)],[200,200])
  assert.equal((await a.form({operation:'team.grant',operatorId:nearId,scope:'chosen',['site_'+A]:'on'},a.owner)).status,303)
  assert.deepEqual([await stats(A),await stats(B)],[200,403])
+ // An invitation whose email the provider refuses is not called sent, and whoever made it can send it again.
+ for(const [cookie,email] of [[a.owner,'late@example.test'],[near,'later@example.test']]){
+  const again=()=>a.form({operation:'team.invite',email,role:'viewer',scope:'chosen',['site_'+A]:'on'},cookie),notice=async()=>new URL((await again()).headers.get('location')??'/',a.origin).searchParams.get('notice')
+  a.fixtureSites['https://api.resend.com']=()=>new Response('{}',{status:422})
+  assert.match(await notice()??'',/could not be sent/)
+  delete a.fixtureSites['https://api.resend.com']
+  assert.equal(await notice(),'Invitation sent.');assert.deepEqual(await sitesOf(await a.accept(email)),[A])
+ }
  assert.equal((await a.post('/auth/operator/role',{operatorId:nearId,role:'member'},a.owner)).status,200);assert.equal(await stats(A),403)
  // The owner makes an admin a viewer of one site on the team page, and that is what they are from then on.
  const lead=await join('lead@example.test','admin'),leadId=(await a.dump()).oa_operators.find(p=>p.email==='lead@example.test').id

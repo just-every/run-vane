@@ -50,9 +50,14 @@ export async function invite(env:Env,actor:Actor,request:Request,input:any) {
  // somebody a restore keeps waiting with their sites, too.
  const waiting=(await rows<{id:string}>(env,"SELECT o.id FROM oa_operators o LEFT JOIN vane_grants g ON g.operator_id=o.id WHERE o.email=? AND (o.status='invited' OR o.status='inactive' AND g.operator_id IS NOT NULL AND g.site_ids IS NOT '[]')",email))[0];
  if(waiting)await person(env,actor,waiting.id);
- await operatorAuth(env).invite(request,{email,role:ROLES[role]!.base,displayName:String(input.displayName??'').trim()||email.split('@')[0]});
+ // When the mail provider refuses the message the person is saved all the same. Their role and sites are saved with them,
+ // so whoever invited them can do it again, and the page says that no email went out.
+ let mailed=true;
+ try{const outcome:{delivery?:string}=await operatorAuth(env).invite(request,{email,role:ROLES[role]!.base,displayName:String(input.displayName??'').trim()||email.split('@')[0]});mailed=outcome.delivery!=='failed'}
+ catch(error){if((error as {code?:string}).code!=='mail_unavailable')throw error;mailed=false}
  const invited=(await rows<{id:string}>(env,'SELECT id FROM oa_operators WHERE email=?',email))[0];insist(invited,'invite','The invitation was not recorded.',409);
  await env.DB.batch([grantSql(env,actor,invited.id,role,ids),auditStatement(env,actor.id,'team.invite',invited.id,`${role} for ${scopeText(ids)}`)]);
+ return {mailed};
 }
 // A person with no site belongs to no site-scoped admin: only the owner or an installation-wide admin sees them.
 const within=(held:string[]|null|undefined,own:string[])=>Boolean(held?.length&&held.every(id=>own.includes(id)));
