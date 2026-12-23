@@ -26,8 +26,7 @@ export function cleanRevenue(input:unknown):Revenue|null {
  insist(typeof amount==='number'&&Number.isFinite(amount)&&amount>=0&&amount<=1e9,'revenue','A revenue amount is a number from 0 to 1,000,000,000.');
  return {micros:Math.round(amount*10**minorDigits(code))*10**(6-minorDigits(code)),currency:code};
 }
-// An amount a browser sent, ready to be added up. SQLite refuses a whole statement when a sum of integers passes 2^63,
-// so a few absurd purchases would end every report of the site; a real sum never does, and is exact up to 2^53.
+// An amount ready to be added up. A sum of reals always has an answer and is exact up to 2^53.
 export const amountSql=(value:string)=>`CAST(${value} AS REAL)`
 const literal=(value:string)=>`'${value.replace(/'/g,"''")}'`
 // The SQL value of a custom event's revenue in the reporting currency, or NULL when it has none or no rate converts

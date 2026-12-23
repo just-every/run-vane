@@ -34,7 +34,7 @@ each of those connections must be entered again. No one can recover it.
 
 The unsubscribe link in report emails is made from it too. With a new secret, the links
 in emails already sent work until that reader's next report goes out. After that they
-say that the link has ended and point to the newest email, and nobody is unsubscribed
+say that the link has ended and point to the newest email, and no one is unsubscribed
 by them. A reader who has only an old email asks the owner, who ends the subscription
 in the site's settings. With the old secret back, the old links work again after the
 reader's next report.
