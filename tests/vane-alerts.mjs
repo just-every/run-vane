@@ -40,7 +40,8 @@ test('REPORT-001 two weekly subscribers get the Monday 8:00 New York report once
  await at('2026-03-02T13:06:00Z');await at('2026-03-03T13:01:00Z');await at('2026-03-07T13:01:00Z');assert.equal(mails.length,2,'once each, and on no other day')
  // After the change to daylight time (8 March), 8:00 EDT is 12:00 UTC.
  await at('2026-03-09T11:58:00Z');assert.equal(mails.length,2);await at('2026-03-09T12:01:00Z');assert.equal(mails.length,4);assert.ok(mails.slice(2).every(m=>/2026-03-02 to 2026-03-08/.test(m.subject)))
- const link=new URL(to('cfo@client.example').at(-1).text.match(/Unsubscribe with one click: (\S+)/)[1]);assert.equal((await a.request(link.pathname)).status,200);assert.equal((await a.request(link.pathname)).status,404)
+ // The link in the first week's email still works after the second week's was sent.
+ const link=new URL(to('cfo@client.example').at(0).text.match(/Unsubscribe with one click: (\S+)/)[1]);assert.equal((await a.request(link.pathname)).status,200);assert.equal((await a.request(link.pathname)).status,404)
  await at('2026-03-16T12:01:00Z');assert.deepEqual(mails.slice(4).map(m=>m.to),['owner@example.test'],'unsubscribed recipients get no more')
  // Daily reports at 6:00 (10:00 UTC): temporary failures retry after 15 minutes and 2 hours with the same delivery ID.
  for(const email of ['retry@client.example','down@client.example','gone@client.example'])assert.equal((await subscribe({email,frequency:'daily',hour:'6'})).status,303)

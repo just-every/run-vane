@@ -41,6 +41,12 @@ export function nextDue(s:Pick<Subscription,'frequency'|'weekday'|'hour'>,timeZo
  throw new VaneError('schedule','No send date found.')
 }
 export const reportPeriod=(frequency:Frequency,day:string)=>frequency==='daily'?[shift(day,-1),day]:frequency==='weekly'?[shift(day,-7),day]:[new Date(Date.UTC(+day.slice(0,4),+day.slice(5,7)-2,1)).toISOString().slice(0,10),day]
+// One link for the whole subscription, so the one in an older email or an earlier attempt still ends it. It is derived
+// from the installation's secret, and only its SHA-256 is stored.
+async function unsubscribeToken(env:Env,subscriptionId:string) {
+ const utf8=new TextEncoder(),key=await crypto.subtle.importKey('raw',utf8.encode(`vane-unsubscribe-v1\0${env.SESSION_SECRET}`),{name:'HMAC',hash:'SHA-256'},false,['sign'])
+ return 'vane_u_'+Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',key,utf8.encode(subscriptionId))).slice(0,24),b=>b.toString(16).padStart(2,'0')).join('')
+}
 export async function subscribe(env:Env,actor:Actor,p:any) {
  allow(actor,'viewer');const value=await site(env,String(p.siteId??''));inScope(actor,value.id)
  const own=(await rows<{email:string}>(env,'SELECT email FROM oa_operators WHERE id=?',actor.id))[0]!.email,email=String(p.email??'').trim().toLowerCase()||own
@@ -51,8 +57,8 @@ export async function subscribe(env:Env,actor:Actor,p:any) {
  if(segment)insist((await rows(env,'SELECT 1 FROM vane_segments WHERE id=? AND site_id=?',segment,value.id)).length,'segment','Choose one of this site’s segments.')
  insist(Number((await rows(env,'SELECT COUNT(*) AS n FROM vane_report_subscriptions WHERE site_id=?',value.id))[0].n)<50,'subscriptions','A site has at most 50 report subscriptions.')
  insist(!(await rows(env,'SELECT 1 FROM vane_report_subscriptions WHERE site_id=? AND email=? AND frequency=?',value.id,email,frequency)).length,'duplicate','This address already gets this report.',409)
- const token='vane_u_'+Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join('')
- await env.DB.batch([statement(env,'INSERT INTO vane_report_subscriptions(id,site_id,segment_id,email,operator_id,frequency,weekday,hour,token_hash,next_at,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',uid(),value.id,segment,email,email===own.toLowerCase()?actor.id:null,frequency,weekday,hour,await digest(token),nextDue({frequency,weekday,hour},value.config.timeZone??'UTC',clock()),actor.id,clock()),auditStatement(env,actor.id,'report.subscribe',value.id,`${frequency} report for ${email===own.toLowerCase()?'their own address':'an external recipient'}`)])
+ const id=uid(),token=await unsubscribeToken(env,id)
+ await env.DB.batch([statement(env,'INSERT INTO vane_report_subscriptions(id,site_id,segment_id,email,operator_id,frequency,weekday,hour,token_hash,next_at,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',id,value.id,segment,email,email===own.toLowerCase()?actor.id:null,frequency,weekday,hour,await digest(token),nextDue({frequency,weekday,hour},value.config.timeZone??'UTC',clock()),actor.id,clock()),auditStatement(env,actor.id,'report.subscribe',value.id,`${frequency} report for ${email===own.toLowerCase()?'their own address':'an external recipient'}`)])
  return {siteId:value.id,token}
 }
 export async function unsubscribe(env:Env,actor:Actor,id:string) {
@@ -93,7 +99,7 @@ export async function unsubscribeResponse(request:Request,env:Env):Promise<Respo
  const page=(status:number,text:string)=>new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Vane reports</title><p>${escape(text)}</p></html>`,{status,headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','content-security-policy':"default-src 'none'"}})
  if(!['GET','POST'].includes(request.method))return page(405,'Open the link from the email.')
  const found=(await rows<Subscription>(env,'SELECT * FROM vane_report_subscriptions WHERE token_hash=?',await digest(match[1]!)))[0]
- if(!found)return page(404,'This address is already unsubscribed from this report.')
+ if(!found)return page(404,'This link has ended. If these reports still arrive, use the link in the newest one.')
  await env.DB.batch([statement(env,'DELETE FROM vane_report_subscriptions WHERE id=?',found.id),auditStatement(env,'unsubscribe-link','report.unsubscribe',found.site_id,`${found.frequency} report, by its one-click link`)])
  return page(200,`Unsubscribed: ${found.email} no longer gets this ${found.frequency} report.`)
 }
@@ -136,10 +142,9 @@ async function deliver(env:Env,send:{id:string,subscription_id:string,site_id:st
  const stop=await mailStop(env,send.email)
  if(stop)return statement(env,"UPDATE vane_report_sends SET state='failed',next_at=?,reason=? WHERE id=?",now,`not sent: the mail provider reported an earlier report email to this address ${STOPS[stop.status]} on ${new Date(stop.occurred_at).toISOString().slice(0,10)}; reports to it stopped`,send.id).run()
  const value=await site(env,send.site_id),r=await createInsightsService(env,value,now,{from:send.period_from,to:send.period_to,compare:'previous',segment:s.segment_id}).list() as any
- // A fresh token per send keeps the link working while only its SHA-256 is stored.
  if(!await subscriptionAllowed(env,s))return statement(env,"UPDATE vane_report_sends SET state='failed',reason=? WHERE id=?",'recipient no longer has access to this site; not sent',send.id).run()
  const origin=await reportOrigin(env,send.site_id),brand=await brandFor(env,send.site_id)
- const token='vane_u_'+Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join(''),link=`${origin.replace(/\/$/,'')}/reports/unsubscribe/${token}`
+ const token=await unsubscribeToken(env,s.id),link=`${origin.replace(/\/$/,'')}/reports/unsubscribe/${token}`
  const resends=await weeklyResendLinks(env,s,send.period_from,send.period_to)
  // A saved segment has no counterpart in imported totals, so a segmented report makes no last-year claim.
  const [lastYear,missing]=await Promise.all([s.segment_id?[]:lastYearLines(env,value,s.frequency,send.period_from,send.period_to,now),missingBefore(env,value.id,send.period_from)])
