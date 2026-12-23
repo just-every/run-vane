@@ -11,7 +11,7 @@ const listed = (pages: string[]) => pages.slice(0, 5).map(page => labelled(page)
 /** What still keeps a site from being counted, as one message to the people who can change it. The tag belongs to
  * whoever edits the website. Whether visitors must be asked belongs to Vane's owner, so it is explained, never advised. */
 export function handover(env: Env, { id, origin, config }: Site, report: InstrumentationReport, crawled: boolean) {
-  const { problems, inspectedPages, pageviews, unread, countedLately, taggedElsewhere, lapsedSince } = report, vane = new URL(env.AUTH_ORIGIN).origin
+  const { problems, inspectedPages, pageviews, unread, countedLately, taggedElsewhere, lapsedSince, tagManager } = report, vane = new URL(env.AUTH_ORIGIN).origin
   // A page whose tag another script adds needs no second one, which would count every page load twice.
   const bare = problems.flatMap(p => p.kind === 'missing-script' && !taggedElsewhere?.includes(p.page!) ? [p.page!] : [])
   // A page the site leaves out of its count needs no tag. It still shows that a site nobody has counted has none.
@@ -37,7 +37,8 @@ export function handover(env: Env, { id, origin, config }: Site, report: Instrum
     const before = lapsedSince ? `Vane counted these pages until ${lapsedSince}. If a tag manager added the tag, restore it there, check what was last published, and do not add the one below. Otherwise, ` : ''
     steps.push({ missing: 'tag', who: editor, ask: `${before}${unseen ? `Vane did not read a page of the site${why}, so first check whether this tag is already there. If not, add it` : 'unless another script, such as a tag manager, already adds it (two tags count every page load twice), add this tag'} once to ${where} before </head>, replacing any older Vane tag, and publish:
 ${trackingSnippet(env.AUTH_ORIGIN, { id, config })}
-If the website tool has its own Vane setting, enter ${vane} and ${id} there instead. If the site sends a Content Security Policy, allow ${vane} in script-src and connect-src.` })
+If the website tool has its own Vane setting, enter ${vane} and ${id} there instead. If the site sends a Content Security Policy, allow ${vane} in script-src and connect-src.${tagManager ? `
+This site loads Google Tag Manager. If its other tags live there, add Vane there instead, never both ways: import ${vane}/connectors/gtm/template.tpl as a tag template and enter ${vane} and ${id}. Guide: https://github.com/just-every/run-vane/blob/main/docs/google-tag-manager.md.` : ''}` })
   }
   if (consent) steps.push({ missing: 'consent', who: owner, ask: `the site is set to "Consent required"${config.consentRegions?.length ? ` in ${config.consentRegions.join(', ')}` : ''}. Vane then counts a visit only after the page tells it that the visitor agreed. ${unseen ? 'Vane has not seen whether yours does.' : 'No page Vane read does, so the tag alone counts nothing there.'} Whether visitors must be asked is your company's legal choice, so please decide:
 - If they must be asked, keep the setting. Then ${editor} has the consent banner set window.vaneConsent = true before the tag runs (Google Consent Mode also works), or you choose your consent manager under More settings.

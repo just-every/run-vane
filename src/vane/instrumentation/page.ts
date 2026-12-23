@@ -8,6 +8,7 @@ export interface NativePage {
  controls:{tag:string;ordinal:number;selector:string}[]
  consent?:boolean // absent from scans saved before it was looked for
  otherScripts?:true // some other script runs here, so it could add the tag
+ tagManager?:true // the page loads Google Tag Manager
 }
 // Keep structural evidence only: no page body, element text, input value, link destination or script contents.
 // Candidate IDs contain words only; identifier-looking values never become a suggested selector.
@@ -16,7 +17,7 @@ export async function nativeScriptUrls(env:Env,value:Site):Promise<string[]> {
  return [new URL('/vane.js',env.AUTH_ORIGIN).href,...connections.map(c=>`https://${c.hostname}${c.public_prefix}/script.js`)]
 }
 export async function inspectPage(html:string,value:Site,scriptUrls:string[]):Promise<NativePage> {
- const native:NativePage={scripts:0,selectors:[],controls:[],consent:passesConsent(html)},counts=new Map<string,number>()
+ const native:NativePage={scripts:0,selectors:[],controls:[],consent:passesConsent(html),...(/googletagmanager\.com\/gtm\.js/.test(html)?{tagManager:true as const}:{})},counts=new Map<string,number>()
  const output=new HTMLRewriter().on('script',{element(el){
   const src=el.getAttribute('src')
   if(src!==null)try {const u=new URL(src,value.origin)
