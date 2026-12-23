@@ -60,6 +60,31 @@ export async function unsubscribe(env:Env,actor:Actor,id:string) {
  await env.DB.batch([statement(env,'DELETE FROM vane_report_subscriptions WHERE id=?',id),auditStatement(env,actor.id,'report.unsubscribe',found.site_id,`${found.frequency} report`)])
  return found.site_id
 }
+// What stands in an audit entry where an erased address was; a restore of an older backup looks for it.
+export const ERASED_ADDRESS='[erased address]'
+// Somebody outside the team asks to be deleted: their address goes from every site's subscriptions, sends, mail stops
+// and audit entries. An older backup still holds it, so its restore needs a newer export beside it (--journal).
+export async function eraseAddress(env:Env,actor:Actor,p:any) {
+ allow(actor,'owner');const email=String(p.email??'').trim().toLowerCase();insist(/^[^\s@]+@[^\s@]+$/.test(email),'email','Enter the email address to erase.')
+ insist(!(await rows(env,'SELECT 1 FROM oa_operators WHERE lower(email)=?',email)).length,'team','This address has a team account, which keeps its name and address. Remove the person on the Team page; only their report subscriptions end with it.',409)
+ const [counts]=await rows<{reports:number,sends:number,stops:number}>(env,`SELECT (SELECT COUNT(*) FROM vane_report_subscriptions WHERE email=?) AS reports,(SELECT COUNT(*) FROM vane_report_sends WHERE email=?) AS sends,
+  (SELECT COUNT(*) FROM vane_mail_stops WHERE email=?) AS stops`,email,email,email)
+ // The whole address only: erasing ann@example.com leaves joann@example.com alone.
+ const whole=new RegExp(`(?<![\\w.+-])${email.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}(?![\\w-]|\\.\\w)`,'gi')
+ const entries=(await rows<{id:string,detail:string}>(env,'SELECT id,detail FROM vane_audit WHERE instr(lower(detail),?)>0',email)).filter(entry=>entry.detail.search(whole)>=0)
+ insist(counts!.reports+counts!.sends+counts!.stops+entries.length>0,'address','Vane holds nothing with this address.',404)
+ await env.DB.batch([
+  statement(env,'DELETE FROM vane_report_subscriptions WHERE email=?',email),
+  statement(env,'DELETE FROM vane_report_sends WHERE email=?',email),
+  statement(env,'DELETE FROM vane_mail_stops WHERE email=?',email),
+  // The provider's signed events about this recipient; their sends are gone, so a repeated event finds nothing to change.
+  statement(env,'DELETE FROM rer_mail_event_states WHERE lower(recipient)=?',email),
+  statement(env,"DELETE FROM rer_mail_event_receipts WHERE instr(lower(event_json),?)>0",JSON.stringify(email)),
+  ...entries.map(entry=>statement(env,'UPDATE vane_audit SET detail=? WHERE id=?',entry.detail.replace(whole,ERASED_ADDRESS),entry.id)),
+  auditStatement(env,actor.id,'address.erase','installation',`${counts!.reports} report subscriptions and ${counts!.sends} sends to one address`),
+ ])
+ return `Erased: ${counts!.reports} report subscriptions, ${counts!.sends} sends and ${entries.length} mentions in the audit history. Backups made before now still hold the address: when you restore one, give rer import a newer export with --journal.`
+}
 // The public one-click door: GET (the link) or POST (List-Unsubscribe-Post) with the token ends the subscription.
 export async function unsubscribeResponse(request:Request,env:Env):Promise<Response|null> {
  const match=new URL(request.url).pathname.match(/^\/reports\/unsubscribe\/(vane_u_[0-9a-f]{48})$/);if(!match)return null

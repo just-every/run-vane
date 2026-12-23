@@ -80,6 +80,11 @@ test('REPORT-001 two weekly subscribers get the Monday 8:00 New York report once
  assert.match((await row('owner@example.test'))[0],/<td>failed<\/td><td class="vane-number">0<\/td><td>not sent: the mail provider reported an earlier report email to this address marked as spam on 2026-03-18; reports to it stopped<\/td>/)
  assert.ok(to('down@client.example').length>4,'other addresses keep their reports')
  assert.ok(!JSON.stringify(await a.dump()).includes(link.pathname.split('/').pop()),'only the unsubscribe token\'s hash is kept')
+ // An outside recipient asks to be deleted: nothing in the installation names them afterwards, and others keep their reports.
+ assert.ok(JSON.stringify(await a.dump()).includes('retry@client.example'))
+ assert.equal((await a.form({operation:'address.erase',siteId:id,email:'Retry@client.example'},a.owner)).status,303)
+ const left=await a.dump(),erased=JSON.stringify(left);assert.deepEqual(Object.keys(left).filter(name=>JSON.stringify(left[name]).toLowerCase().includes('retry@client.example')),[]);assert.ok(!erased.toLowerCase().includes('retry@client.example'));assert.ok(erased.includes('down@client.example'))
+ assert.equal((await a.form({operation:'address.erase',siteId:id,email:'viewer@example.test'},a.owner)).status,409,'a team account ends on the Team page')
 })
 test('ALERT-001 a current-visitors alert above 50 is sent by email within 15 minutes of the crossing with the crossing and send times logged, sends once while the value stays past it, is held by its cool-down when it crosses again, only analysts and up set alerts, goes to the chosen people and signed webhooks, sleeps in quiet hours, and a segment alert counts only the segment\'s visits',async t=>{
  const a=await withApp(t),owner={headers:{cookie:a.owner}},id=await a.addSite({paths:[]}),T=Date.parse('2026-04-01T12:00:00Z')

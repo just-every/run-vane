@@ -9,8 +9,10 @@ import { fileRecords } from '@runeditrun/rer/modules/portability/files';
 // The value names each table's key. A row that the later archive no longer has was taken away in between.
 const ENDED = {
  vane_report_subscriptions: 'id', vane_report_sends: 'id', vane_chat_schedules: 'id', vane_chat_connections: 'id', vane_webhooks: 'id',
- vane_push_subscriptions: 'id', vane_share_links: 'id', vane_api_keys: 'id', vane_exports: 'site_id', vane_grants: 'operator_id',
+ vane_push_subscriptions: 'id', vane_share_links: 'id', vane_api_keys: 'id', vane_exports: 'site_id', vane_grants: 'operator_id', vane_mail_stops: 'email',
+ rer_mail_event_states: 'provider,tenant_id,event_namespace,provider_message_id,recipient', rer_mail_event_receipts: 'provider,tenant_id,event_namespace,event_id',
 };
+const keyOf = (row, key) => `(${key.split(',').map(column => text(row[column])).join(',')})`;
 const text = value => `'${String(value).replaceAll("'", "''")}'`;
 const literal = value => value === null || value === undefined ? 'NULL' : typeof value === 'number' ? String(value) : text(value);
 
@@ -31,20 +33,20 @@ export async function restoredStatements(path, journal) {
  const older = await archive(path, journal ? Object.keys(ENDED) : []), statements = [], ended = {};
  statements.push(`INSERT INTO vane_restore(id,digest,restored_by,at) VALUES(${text(`unsettled:${Date.parse(older.manifest.exportedAt)}:${randomUUID()}`)},${text(older.contentHash)},'rer import',${Date.now()})`);
  if (journal) {
-  const later = await archive(journal, [...Object.keys(ENDED), 'vane_mail_stops', 'vane_audit']);
+  const later = await archive(journal, [...Object.keys(ENDED), 'vane_audit']);
   for (const [table, key] of Object.entries(ENDED)) {
-   const kept = new Set(later.rows[table].map(row => row[key])), gone = older.rows[table].map(row => row[key]).filter(id => !kept.has(id));
+   const kept = new Set(later.rows[table].map(row => keyOf(row, key))), gone = older.rows[table].map(row => keyOf(row, key)).filter(id => !kept.has(id));
    if (gone.length) ended[table] = gone.length;
-   for (let at = 0; at < gone.length; at += 200) statements.push(`DELETE FROM ${table} WHERE ${key} IN (${gone.slice(at, at + 200).map(text).join(',')})`);
+   for (let at = 0; at < gone.length; at += 200) statements.push(`DELETE FROM ${table} WHERE (${key}) IN (VALUES ${gone.slice(at, at + 200).join(',')})`);
   }
   const usable = new Set(older.rows.vane_api_keys.filter(row => row.revoked_at === null).map(row => row.id));
   for (const row of later.rows.vane_api_keys) if (row.revoked_at !== null && usable.has(row.id)) {
    ended.vane_api_keys = (ended.vane_api_keys ?? 0) + 1;
    statements.push(`UPDATE vane_api_keys SET revoked_at=${literal(row.revoked_at)} WHERE id=${text(row.id)}`);
   }
-  if (later.rows.vane_mail_stops.length) ended.vane_mail_stops = later.rows.vane_mail_stops.length;
+  if (later.rows.vane_mail_stops.length) ended.vane_mail_stops = (ended.vane_mail_stops ?? 0) + later.rows.vane_mail_stops.length;
   for (const row of later.rows.vane_mail_stops) statements.push(`INSERT OR REPLACE INTO vane_mail_stops(email,status,occurred_at,created_at) VALUES(${[row.email, row.status, row.occurred_at, row.created_at].map(literal).join(',')})`);
-  // An erased address left its audit entries behind without the address.
+  // An erased address (eraseAddress in src/vane/email-reports.ts) leaves its audit entries behind without it.
   for (const row of later.rows.vane_audit) if (row.detail?.includes('[erased address]')) statements.push(`UPDATE vane_audit SET detail=${text(row.detail)} WHERE id=${text(row.id)}`);
  }
  return { statements, ended };
