@@ -6315,7 +6315,7 @@
       "executable": false
     },
     "tests/search-console.test.mjs": {
-      "sha256": "39e1192f03c3378de125fedc99132d1a08f35e41affb29dc61695a834e91c790",
+      "sha256": "7b1fd66bca6d3a6d35dd4667afab02ebaa1bac2ecfd609439813909c5fe2236b",
       "executable": false
     },
     "tests/search-pages.test.mjs": {
