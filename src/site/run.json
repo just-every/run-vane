@@ -3,7 +3,7 @@
   "repository": "https://github.com/just-every/run-vane",
   "clone": "npx -y @runeditrun/rer dev just-every/run-vane",
   "folder": "run-vane",
-  "requirements": "Runs on macOS, Linux or Windows with WSL2, with git. The installer brings Node when it is missing, and rer brings pnpm.",
+  "requirements": "Runs on macOS, Linux or Windows with WSL2, with git. The installer brings Node when it is missing, and rer brings pnpm. This runs Vane on your computer; to count a live website, put it in your own Cloudflare account as the README describes.",
   "licence": "MIT",
   "docs": true,
   "hosted": []
