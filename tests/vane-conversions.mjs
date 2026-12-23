@@ -362,7 +362,7 @@ test('CONV-002 Signup with plan=pro and plan=free through vane() and CSS classes
  assert.deepEqual(all.customEvents.map(r=>[r.name,r.events,r.visitors]),[['Signup',4,4],['Callback',1,1]])
  assert.deepEqual(all.eventProps.map(r=>[r.name,r.key,r.value,r.events]),[['Signup','plan','free',2],['Signup','plan','pro',2]])
  assert.deepEqual(all.pageProps.map(r=>[r.key,r.value,r.pageviews]),[['author','jo',1],['author','sam',1]])
- assert.deepEqual(all.exclusions,[{reason:'dropped-property',count:1}]);assert.ok(!JSON.stringify(await a.dump()).includes('123-4567'),'the phone number is not stored')
+ assert.deepEqual(all.exclusions,[{reason:'dropped-property',count:1},{reason:'refused-event',count:3}],'the three refused events above are counted');assert.ok(!JSON.stringify(await a.dump()).includes('123-4567'),'the phone number is not stored')
  // The funnel step on Signup with plan=pro, and the DASH-007 filters, count only the pro signups.
  assert.deepEqual(all.funnels[0].steps.map(s=>s.visits),[4,2])
  for(const [filter,visits] of [['prop.plan:is:pro',2],['prop.plan:is_not:pro',4],['event:is:Signup',4],['prop.author:is:jo',1]])assert.equal((await summary('filter='+encodeURIComponent(filter))).visits,visits,filter)

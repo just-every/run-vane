@@ -9,6 +9,7 @@ import type { TrafficReason } from './traffic'
 // COLLECT-003 adds the traffic reasons: excluded IP, excluded country, bot, data-centre and referrer spam.
 // collection-error (ALERT-002): page loads refused as malformed, from an unregistered origin or conflicting.
 // removed-tag:FIELD: admitted page loads whose UTM or ref value looked personal, so the value was removed and the load kept.
+// refused-event: custom events of an accepted visitor that Vane refused for their name, properties or revenue. Not page loads.
 export const REMOVED_TAG = 'removed-tag:'
 /** Page loads over site-local days whose tag of this field was removed. Null when none was counted: loads collected before
  * Vane counted them, or before the days kept here, leave no trace. Counts cover the site, whatever a report filters. */
@@ -17,7 +18,7 @@ export async function removedTags(env:Env,siteId:string,field:string,from:string
  return {page_loads:row?.n??null}
 }
 export const MAX_DAILY_EXCLUSION_COUNT = 100000
-export const countExclusion=(env:Env,siteId:string,day:string,reason:'consent-declined'|'excluded-path'|'own-browser'|'collection-error'|TrafficReason)=>statement(env,'INSERT INTO vane_exclusions(site_id,day,reason,count) VALUES(?,?,?,1) ON CONFLICT(site_id,day,reason) DO UPDATE SET count=count+1 WHERE count<?',siteId,day,reason,MAX_DAILY_EXCLUSION_COUNT)
+export const countExclusion=(env:Env,siteId:string,day:string,reason:'consent-declined'|'excluded-path'|'own-browser'|'collection-error'|'refused-event'|TrafficReason)=>statement(env,'INSERT INTO vane_exclusions(site_id,day,reason,count) VALUES(?,?,?,1) ON CONFLICT(site_id,day,reason) DO UPDATE SET count=count+1 WHERE count<?',siteId,day,reason,MAX_DAILY_EXCLUSION_COUNT)
 // COLLECT-003: own-browser, one empty count for each page load of a browser the owner opted out with vane_ignore.
 export async function declinedResponse(request:Request,env:Env):Promise<Response|null> {
  const match=new URL(request.url).pathname.match(/^\/api\/vane\/(declined|ignored)\/([\w-]+)$/),own=match?.[1]==='ignored';

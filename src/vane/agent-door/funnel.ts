@@ -38,7 +38,7 @@ export async function queryFunnel(env: Env, args: Record<string, unknown>) {
     rows<{ first_day: string | null, erased: string | null, excluded: number, unlinked: number, sampled: number }>(env, `SELECT
       (SELECT MIN(day) FROM vane_admission WHERE site_id=?1) AS first_day,
       (SELECT MAX(before_day) FROM vane_deletions WHERE site_id=?1) AS erased,
-      EXISTS(SELECT 1 FROM vane_exclusions WHERE site_id=?1 AND day>=?2 AND day<?3 AND substr(reason,1,${REMOVED_TAG.length})<>'${REMOVED_TAG}') AS excluded,
+      EXISTS(SELECT 1 FROM vane_exclusions WHERE site_id=?1 AND day>=?2 AND day<?3 AND reason<>'refused-event' AND substr(reason,1,${REMOVED_TAG.length})<>'${REMOVED_TAG}') AS excluded,
       MAX(visitor IS NULL OR at IS NULL) AS unlinked, MAX(sample_rate<100) AS sampled
       FROM vane_events WHERE site_id=?1 AND day>=?2 AND day<?3 AND kind='pageview'`, value.id, from, to),
   ])

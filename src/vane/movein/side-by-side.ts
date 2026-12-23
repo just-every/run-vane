@@ -1,7 +1,7 @@
 import { rows, type Env, type Site } from '../core'
 import { createInsightsService } from '../reports'
 import { goalSettings } from '../goal-settings'
-import { excludedLoads } from '../agent-door/stats-status'
+import { excludedLoads, refusedEvents } from '../agent-door/stats-status'
 import { clock } from '../clock'
 import { localMidnight } from '../periods'
 import { daysBetween } from './imported-totals'
@@ -59,6 +59,8 @@ export async function sideBySide(env: Env, value: Site, from: string, to: string
   } else if (!zones.length) causes.push({ cause: 'time_zone', [key]: null, vane: zone, detail: source.zone })
   const excluded = await excludedLoads(env, value.id, from, to)
   if (excluded.length) causes.push({ cause: 'loads_vane_left_out', excluded, detail: source.excluded })
+  const refused = await refusedEvents(env, value.id, from, to)
+  if (refused) causes.push({ cause: 'events_vane_refused', ...refused })
   causes.push({ cause: 'consent', detail: source.consent[value.config.consent === 'required' ? 0 : 1] })
   if (value.config.sampleRate < 100) causes.push({ cause: 'sampling', vane_sample_rate: value.config.sampleRate })
   causes.push({ cause: 'definition', detail: source.definition })
