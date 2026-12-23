@@ -117,7 +117,7 @@ test('a hosted installation is backed up without its GitHub release key, and an 
   const [kept, unknown] = team.map(email => agent.as(email))
   for (const call of [agent, kept]) assert.equal((await call('vane.sites.list', {})).sites.length, 2)
   const older = join(folder, 'older.rer'), later = join(folder, 'later.rer')
-  assert.match(await backup(api, older), /Hosted backup complete: \d+ rows[\s\S]*Not in it: the GitHub release key of 1 site\./)
+  assert.match(await backup(api, older), /Hosted backup complete: \d+ rows[\s\S]*Not in it: the GitHub release key of 1 site\.[\s\S]*not in \.rer\/deploy\/production\.secrets\.env: SESSION_SECRET\./)
 
   const first = await contents(older)
   assert.equal(first.rows.vane_sites.length, 2)

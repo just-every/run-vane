@@ -98,7 +98,10 @@ try {
  const rows = receipt.tables.reduce((sum, table) => sum + table.count, 0);
  console.log(`Hosted backup complete: ${rows} rows in ${receipt.tables.length} tables. SHA-256 ${createHash('sha256').update(await readFile(resolve(root, values.out))).digest('hex')}`);
  if (githubKeys) console.log(`Not in it: the GitHub release key of ${githubKeys} site${githubKeys === 1 ? '' : 's'}. Create it again after a restore.`);
- console.log(`Keep .rer/deploy/${values.environment}.secrets.env with it: without its SESSION_SECRET the restored connections stay locked.`);
+ // A first deployment that stopped before its health check has a Worker with a generated secret that was never saved here.
+ const settings = `.rer/deploy/${values.environment}.secrets.env`, kept = /^SESSION_SECRET=./m.test(await readFile(join(root, settings), 'utf8').catch(() => ''));
+ console.log(kept ? `Keep ${settings} with it: without its SESSION_SECRET the restored connections stay locked.`
+  : `Not in it, and not in ${settings}: SESSION_SECRET. After a restore no stored connection opens without it. If you chose its value yourself, keep that with the backup. Otherwise nobody has it: run rer deploy --rotate-secret SESSION_SECRET, enter each connection again under Settings and make a new backup.`);
 } catch (error) {
  console.error(error.message);
  process.exitCode = 1;
