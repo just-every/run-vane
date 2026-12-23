@@ -35,7 +35,7 @@ Make one file per question. These cover most companies:
 | Campaigns | `date`, `sessionCampaignName`, `sessionSourceMedium` | `sessions`, `keyEvents` |
 | Key events | `date`, `eventName` | `eventCount`, `keyEvents` |
 
-End the last day two days ago. Google still revises the newest days, and a later file with other figures for a held day is refused until you undo the first import.
+End the last day two days ago, and put the last seven days in a file of their own. Google can still revise them, and a later file with other figures for a held day is refused until you undo the import that holds it. With the newest week apart, that undo takes back one small file. Export that week again a week later and compare.
 
 Signed-in owners can also read a property directly under **History → Connect GA4 read-only**. See [Back up and restore](history.md#connect-google-analytics-4).
 
