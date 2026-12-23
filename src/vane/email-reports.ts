@@ -38,7 +38,7 @@ export function nextDue(s:Pick<Subscription,'frequency'|'weekday'|'hour'>,timeZo
   const at=instant(day,s.hour,timeZone);if(at>after)return at}
  throw new VaneError('schedule','No send date found.')
 }
-const period=(frequency:Frequency,day:string)=>frequency==='daily'?[shift(day,-1),day]:frequency==='weekly'?[shift(day,-7),day]:[new Date(Date.UTC(+day.slice(0,4),+day.slice(5,7)-2,1)).toISOString().slice(0,10),day]
+export const reportPeriod=(frequency:Frequency,day:string)=>frequency==='daily'?[shift(day,-1),day]:frequency==='weekly'?[shift(day,-7),day]:[new Date(Date.UTC(+day.slice(0,4),+day.slice(5,7)-2,1)).toISOString().slice(0,10),day]
 export async function subscribe(env:Env,actor:Actor,p:any) {
  allow(actor,'viewer');const value=await site(env,String(p.siteId??''));inScope(actor,value.id)
  const own=(await rows<{email:string}>(env,'SELECT email FROM oa_operators WHERE id=?',actor.id))[0]!.email,email=String(p.email??'').trim().toLowerCase()||own
@@ -134,7 +134,7 @@ export async function runReports(env:Env,now=clock()) {
  // Due subscriptions become sends (a removed member's own subscription ends instead).
  for(const s of await rows<Subscription&{status:string|null}>(env,'SELECT s.*,o.status FROM vane_report_subscriptions s LEFT JOIN oa_operators o ON o.id=s.operator_id WHERE s.next_at<=?',now)){
   if(s.operator_id&&s.status!=='active'||!await subscriptionAllowed(env,s)){await statement(env,'DELETE FROM vane_report_subscriptions WHERE id=?',s.id).run();continue}
-  const value=await site(env,s.site_id),zone=value.config.timeZone??'UTC',[from,to]=period(s.frequency,localDay(s.next_at,zone))
+  const value=await site(env,s.site_id),zone=value.config.timeZone??'UTC',[from,to]=reportPeriod(s.frequency,localDay(s.next_at,zone))
   // The still-due subscription claims this period once, even when two cron ticks overlap.
   await env.DB.batch([
    statement(env,`INSERT INTO vane_report_sends(id,subscription_id,site_id,email,period_from,period_to,state,attempts,next_at,created_at)
