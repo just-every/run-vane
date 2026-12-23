@@ -101,8 +101,9 @@ export async function callTool(rt: Runtime, name: string, input: unknown, princi
       const ctx = context(rt, principal, door, [], approvers)
       const disposition = { agents_paused: 'paused', policy_unset: 'unset', policy_unavailable: 'unavailable' }[refusal.code] ?? 'none'
       let classes: Awaited<ReturnType<typeof classify>> = []
-      // Under Pause no tool code runs. The record names the tool, its agent and person, and no computed facts.
-      if (validInput && refusal.code !== 'agents_paused') try {
+      // Under Pause no writing tool's code runs. Its record names the tool, its agent and person, and no computed facts.
+      // A refused read still records how much it asked for, which the owner reads in the audit and the agent never sees.
+      if (validInput && (refusal.code !== 'agents_paused' || tool.readOnly)) try {
         const target = await nativeTarget(tool, args, ctx)
         if (name !== 'resources/read') row.resource = target
         classes = await classify(tool, args, ctx)
@@ -339,6 +340,7 @@ export async function callTool(rt: Runtime, name: string, input: unknown, princi
         if (fresh.result.outcome !== 'done') { result = fresh.result; return { result } }
         confirmRead = paid ? () => paid.confirm(policy, fresh.confirmRead!) : fresh.confirmRead
         if (paid) result = verifiedPage(fresh.result, cached)
+        else if (tool.presentAnswer) result = { ...cached, ...fresh.result }
         else {
           const named = namedAnswer(tool, fresh.result, cached)
           result = named.result

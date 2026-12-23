@@ -78,6 +78,9 @@ export interface UndoContext {
 export interface ToolDefinition {
   /** Resolve a write-capable tool's existing-record branch before admission. */
   readsExisting?(args: Record<string, unknown>, ctx: ToolContext): Promise<boolean>
+  /** The answer holds the company's own figures and settings, no records about people. An approval of a read then covers the
+   * whole present answer, as asked for: dropping changed rows would leave totals that no longer add up. */
+  presentAnswer?: boolean
   name: string; title: string; description: string; scope: string; readOnly: boolean
   /** Only invoke may call this tool; omitted keeps MCP discovery and calls. */
   exposure?: 'invoke'

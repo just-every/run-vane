@@ -27,7 +27,7 @@ async function manager(env: Env, ctx: ToolContext) {
 
 export function rollupTools(env: Env, recheck: Recheck, native: <T>(fn: () => Promise<T>) => Promise<T>): ToolDefinition[] {
   const base = { scope: 'vane:rollup', classes: ['standard'] as ['standard'], clauses: ['DASH-010', 'TEAM-001', 'API-004'],
-    untrusted: true, outputSchema: { type: 'object' } }
+    untrusted: true, presentAnswer: true, outputSchema: { type: 'object' } }
   const plan = async (args: Args, ctx: ToolContext) => {
     const actor = await manager(env, ctx)
     return { actor, input: await rollupInput(env, actor, args.name, args.site_ids) }

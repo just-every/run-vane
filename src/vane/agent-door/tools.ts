@@ -107,7 +107,7 @@ export function vaneTools(env: Bindings, recheck: Recheck, hideBrief = false): T
   const search = preparedRead((args: Record<string, unknown>, ctx: ToolContext) => native(async () =>
     searchPages(env, await doorActor(env, ctx.person), String(args.site_id), String(args.from), String(args.to), args.source, args.page)))
   const listing = preparedRead((_args:Record<string,unknown>,ctx:ToolContext)=>list(env,ctx))
-  const common = { scope: 'vane:read', readOnly: true, classes: ['standard'] as ['standard'], outputSchema: { type: 'object' }, untrusted: true }
+  const common = { scope: 'vane:read', readOnly: true, classes: ['standard'] as ['standard'], outputSchema: { type: 'object' }, untrusted: true, presentAnswer: true }
   return [
     ...trackingTools(env,recheck,native),
     inspectManagement(env,recheck,native),

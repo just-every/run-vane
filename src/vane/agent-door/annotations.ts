@@ -11,7 +11,7 @@ const date = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' }
 const site_id = { type: 'string', minLength: 1, maxLength: 100 }
 
 export function annotationTools(env: Env, recheck: Recheck, native: <T>(fn: () => Promise<T>) => Promise<T>): ToolDefinition[] {
-  const base = { scope, clauses: ['DASH-009', 'TEAM-001', 'API-004'], untrusted: true, outputSchema: { type: 'object' } }
+  const base = { scope, clauses: ['DASH-009', 'TEAM-001', 'API-004'], untrusted: true, presentAnswer: true, outputSchema: { type: 'object' } }
   return [{
     ...base, name: list, title: 'Inspect your manual chart notes', readOnly: true, classes: ['standard'],
     description: 'With vane:read and vane:annotations and site analyst access, inspect your own current chart notes over site-local dates from inclusive to exclusive (up to 366 days). In day then ID order, limit 1–100 (default 100). Repeat the same query with cursor set to next_cursor until null. Restart after changes or conflict. Check time_zone, origin, site_version, history_version and revision. Saved investigations are historical snapshots. Ask a current owner to rerun. Timing alone cannot establish attribution.',

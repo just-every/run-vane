@@ -112,8 +112,8 @@ and `src/modules/agent-access-revocation` are refreshed to it together.
 runner imports `RUNNING_PATH` from it. Vane copies no `portability` module. It
 runs the one in the pinned rer package, so the pin refreshes it.
 
-Vane's own changes to the copies, all in `src/modules/agent-door` and all for
-`vane.growth.brief`, which reads a saved brief or saves a new one:
+Vane's own changes to the copies, all in `src/modules/agent-door`. The first
+four are for `vane.growth.brief`, which reads a saved brief or saves a new one:
 
 - `types.ts`: `readsExisting` on a tool, `confirmRead` on its context and
   `mixedRead` on a call's result.
@@ -123,6 +123,17 @@ Vane's own changes to the copies, all in `src/modules/agent-door` and all for
   under the key that claimed it.
 - `execution.ts`: hands `confirmRead` to the tool, which tracking checks also
   use before each public page they fetch.
+- `business-today.ts`: hands over a held read as one read, because
+  `vane.sites.list` counts the sites it would show and that count stays private
+  until the owner answers.
+- `types.ts` and `pipeline.ts`: `presentAnswer` on a tool. Base gives an approved
+  read again only with the records of its first answer, compared by `id`, `uri`,
+  `email` or whole value. A row of figures has none of those names, so a changed
+  count looked like a new record and its row was left out. Vane's tools answer
+  with the company's own figures and settings, never records about people, and
+  declare it: their approved read gives the whole present answer, as before.
+- `pipeline.ts`: a read refused under Pause still records in the audit how much
+  it asked for. Base records that for no call under Pause. A write stays so.
 
 Every other copied file is Base's again, including the conformance features,
 the `relatedDecisions` export and the 409 fields that were left out before, and

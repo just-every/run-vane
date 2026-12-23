@@ -67,7 +67,7 @@ async function newestLoad(env:Env,siteId:string,from:string,to:string) {
 }
 
 export function trackingTools(env:Env,recheck:Recheck,native:<T>(fn:()=>Promise<T>)=>Promise<T>):ToolDefinition[] {
- const base={scope:'vane:repair',readOnly:false,classes:['standard'] as ['standard'],clauses:['AGENT-001','API-004'],outputSchema:{type:'object'},untrusted:true,
+ const base={scope:'vane:repair',readOnly:false,classes:['standard'] as ['standard'],clauses:['AGENT-001','API-004'],outputSchema:{type:'object'},untrusted:true,presentAnswer:true,
   classify:async(args:Args,ctx:ToolContext)=>{
    await native(()=>access(env,ctx,args))
    return [{class:'standard' as const,facts:{measure:1}}]

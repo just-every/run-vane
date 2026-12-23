@@ -109,7 +109,7 @@ function describe(value: Site, review: Awaited<ReturnType<typeof reviewed>>) {
 }
 
 export function historyTools(env: Env, recheck: Recheck, native: <T>(fn: () => Promise<T>) => Promise<T>): ToolDefinition[] {
-  const base = { scope, clauses: ['IMPORT-002', 'IMPORT-007', 'TEAM-001', 'API-004'], untrusted: true, outputSchema: { type: 'object' } }
+  const base = { scope, clauses: ['IMPORT-002', 'IMPORT-007', 'TEAM-001', 'API-004'], untrusted: true, presentAnswer: true, outputSchema: { type: 'object' } }
   const owner = async (args: Args, ctx: ToolContext) => {
     const found = await access(env, args, ctx, scope)
     insist(found.actor.role === 'owner', 'forbidden', 'Only an owner can move history.', 403)

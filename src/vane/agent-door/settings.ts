@@ -62,7 +62,7 @@ export function inspectManagement(env: Env, recheck: Recheck, native: <T>(call: 
   const scope = 'vane:manage', name = 'vane.management.inspect'
   return {
     name, scope, title: 'Check delegated measurement rights', readOnly: true, classes: ['standard'],
-    clauses: ['TEAM-001', 'API-004'], untrusted: true, outputSchema: { type: 'object' },
+    clauses: ['TEAM-001', 'API-004'], untrusted: true, presentAnswer: true, outputSchema: { type: 'object' },
     description: 'With vane:read and vane:manage, check your own standing rights for one site. Also request vane:goals or vane:funnels. Check retire_goals separately from goals. Only use delegation_revision for the indicated saves. The owner grants and ends delegation in Team. Company live policy still applies.',
     inputSchema: object({ site_id: { type: 'string', minLength: 1, maxLength: 100 } }),
     summary: args => privateSelection(name, args),
@@ -98,7 +98,7 @@ export function settingTools(spec: SettingTools, env: Env, recheck: Recheck, nat
     return { actor, value, grant: current.grant }
   }
   const base = { scope: spec.scope, clauses: spec.clauses,
-    untrusted: true, outputSchema: { type: 'object' } }
+    untrusted: true, presentAnswer: true, outputSchema: { type: 'object' } }
   return [{
     ...base, name: spec.list, title: spec.listTitle, readOnly: true, classes: ['standard'],
     description: spec.listDescription,
