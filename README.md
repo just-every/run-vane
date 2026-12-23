@@ -366,6 +366,8 @@ credentials or redirects, under API-002's host rules.
 
 ### Recover Plausible definitions
 
+Moving a company with its agent? [Move from Plausible](docs/move-from-plausible.md) brings the whole dated export and revenue across. The form below recovers goal definitions and reads one period.
+
 Open a site's History, then **Recover Plausible definitions**. Upload the dashboard
 ZIP and label its selected period with a date inside that period, or use a Stats
 API or Enterprise Sites API key for the fixed official `https://plausible.io`
@@ -387,8 +389,8 @@ recovered goal display names, in order, to prepare a native funnel. It counts
 live visits after approval; source summary counts cannot reconstruct historical
 steps. Existing Matomo goals use the same guided rebuild.
 
-Enable **Keep Plausible and Fathom tracking calls counting** in Collection settings before swapping
-the snippet for `vane.js`. Queued and later Plausible event calls, properties,
+Enable **Keep Plausible and Fathom tracking calls counting** in Collection settings before adding
+`vane.js`. While Plausible's own script is still on the page, both products count each call. Queued and later Plausible event calls, properties,
 revenue and the `plausible-event-name=…` and `plausible-event-name--…` class forms
 use the native collection rules. Fathom's `trackEvent` amount uses minor units
 (`_value: 4999` is 49.99 in the site's currency). This is a partial cut-over:
