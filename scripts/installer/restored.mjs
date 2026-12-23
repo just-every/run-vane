@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { readdir, rm, writeFile } from 'node:fs/promises';
+import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { RerError } from '@runeditrun/rer/errors';
 import { readArchive } from '@runeditrun/rer/modules/portability';
@@ -171,5 +171,7 @@ export async function finishLocalRestore({ root, path, journal, store, signal, o
  if (changed.length) store.report(`Settings were changed since the backup and are again as they were then, for ${changed.join(', ')}: look at consent, the public stats page and retention before anyone relies on them.`);
  if (undone.length) store.report(`An import of older figures was undone since the backup and is back in the figures of ${undone.join(', ')}: undo it again under Data history.`);
  if (added.length) store.report(`Added since the backup, and not restored: ${added.join(', ')}. Where the old installation still opens, download the site there under Data history and transfer it in here; else add it again.`);
+ // Setup makes a new secret when it finds none, and says nothing.
+ if (!/^SESSION_SECRET=./m.test(await readFile(join(root, '.dev.vars'), 'utf8').catch(() => ''))) store.report('Before setup, put the SESSION_SECRET of the backup back into .dev.vars here (a local backup has the whole file, a hosted one the line in production.secrets.env). Setup makes a new one without it, and every stored connection then stays locked.');
  return ended;
 }

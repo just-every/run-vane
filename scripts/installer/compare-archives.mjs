@@ -84,6 +84,7 @@ for (const name of [...new Set([...left.keys(), ...right.keys()])].sort()) {
 console.log(`${rows} rows in the backup; ${same} tables are identical, ${unexpected} differ unexpectedly.`);
 if (left.get('vane_sites')?.size && !right.get('vane_sites')?.size) console.log('The restored copy holds no site: the import into it did not finish. Run rer import again, then export and compare.');
 let locked = 0;
+if (!settings) console.log('Not tried: whether the kept SESSION_SECRET opens the stored connections. Name the settings file of the backup after the two archives to try it.');
 if (settings) {
  if (!secret) console.log('The settings file holds no SESSION_SECRET.');
  if (!connections.size) console.log('The backup holds no stored connection, so the SESSION_SECRET could not be tried.');
