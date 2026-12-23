@@ -1,6 +1,6 @@
 import { canRetire, management } from '../management'
 import { agentWrite } from './write'
-import { privateSelection } from './selection'
+import { ownSelection, privateSelection, settingWords } from './selection'
 import type { JsonSchemaObject, ToolContext, ToolDefinition } from '../../modules/agent-door/index.ts'
 import { allow, digest, inScope, insist, site, statement, type Env, type Site } from '../core'
 import { applySetting, type SettingChange } from '../delegated-settings'
@@ -133,8 +133,8 @@ export function settingTools(spec: SettingTools, env: Env, recheck: Recheck, nat
     }),
     summary: (args, ctx) => native(async () => {
       const { value } = await saveAccess(args, ctx)
-      const { before } = spec.change(value, args)
-      return privateSelection(spec.save, args, before)
+      const change = spec.change(value, args)
+      return ownSelection(ctx, value, settingWords(change, args.mode), privateSelection(spec.save, args, change.before))
     }),
     run: (args, ctx) => native(async () => {
       const fence = await businessFence(env, ctx)
