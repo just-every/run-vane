@@ -9,6 +9,7 @@ import { exportArchive, fileRecords, importArchive } from '@runeditrun/rer/modul
 import { migrationReplay } from '@runeditrun/rer/modules/portability/migration-history'
 import { appliedMigrations, platformMigrationDeclaration } from '@runeditrun/rer/portability-migrations'
 import { installationPolicy } from '../scripts/installer/portability-policy.mjs'
+import { freshDeploymentPolicy } from '../scripts/installer/remote-import.mjs'
 import { restoredStatements, unfinishedRestore } from '../scripts/installer/restored.mjs'
 import { localWorker } from './local-worker.mjs'
 const { unstable_splitSqlQuery: split } = createRequire(import.meta.url)('wrangler')
@@ -60,7 +61,7 @@ export async function contents(path) {
   return { manifest, rows }
 }
 // What `rer import` does with an archive in an empty database, and then scripts/installer/restored.mjs.
-export async function restore(t, path, journal) {
+export async function restore(t, path, journal, claimed) {
   const worker = localWorker({ modules: true, script: 'export default {fetch(){return new Response(null)}}', d1Databases: { DB: 'restored' } })
   t.after(() => worker.mf.dispose())
   await worker.ready()
@@ -69,7 +70,12 @@ export async function restore(t, path, journal) {
   await ledger(db)
   worker.done()
   const declaration = platformMigrationDeclaration()
-  const service = await createPortability({ db, policy: installationPolicy, migrations: async () => migrationReplay(await appliedMigrations(process.cwd(), db, 'DB', declaration, split), installationPolicy, declaration) })
+  // `rer deploy` has claimed the owner of a fresh deployment before anything can be imported into it.
+  if (claimed) {
+    await db.batch(["INSERT INTO oa_operators(id,email,display_name,role,status,created_at) VALUES('claimed','new-owner@example.test','Owner','owner','active',1)", "INSERT INTO oa_bootstrap(singleton,claim_id,claimed_at) VALUES(1,'claimed',1)"].map(sql => db.prepare(sql)))
+    assert.equal((await freshDeploymentPolicy(db)).replaceableTables.length, 4)
+  }
+  const service = await createPortability({ db, policy: await freshDeploymentPolicy(db), migrations: async () => migrationReplay(await appliedMigrations(process.cwd(), db, 'DB', declaration, split), installationPolicy, declaration) })
   const unfinished = () => unfinishedRestore(path, journal, async sql => (await db.prepare(sql).all()).results)
   assert.equal(await unfinished(), undefined, 'an empty installation has nothing to finish')
   await importArchive(service, path, [], journal)

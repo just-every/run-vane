@@ -98,7 +98,7 @@ test('a hosted installation is backed up without its GitHub release key, and an 
   assert.equal((await contents(later)).manifest.sourceIdentity, first.manifest.sourceIdentity, 'both archives name the same installation')
   assert.ok(api.calls.every(call => /\/(query|export|copy\.sql)$/.test(call)))
 
-  const restored = await restore(t, older, later)
+  const restored = await restore(t, older, later, true)
   assert.deepEqual((await restored.all('SELECT email FROM vane_report_subscriptions')).map(row => row.email), ['stays@client.example'])
   assert.ok((await restored.all('SELECT revoked_at FROM vane_api_keys'))[0].revoked_at)
   const held = async copy => Object.fromEntries((await copy.all('SELECT o.email,o.role AS account,o.status,g.role,g.site_ids,m.client_id FROM oa_operators o JOIN vane_grants g ON g.operator_id=o.id LEFT JOIN vane_agency_members m ON m.operator_id=o.id')).map(row => {
