@@ -80,7 +80,7 @@ export async function restore(t, path, journal, claimed) {
   assert.equal(await unfinished(), undefined, 'an empty installation has nothing to finish')
   await importArchive(service, path, [], journal)
   // Cut off here, the same command finishes the restore; once finished, it is refused as before.
-  assert.ok((await unfinished()).tables.some(table => table.name === 'vane_sites' && table.count > 0))
+  assert.ok((await unfinished()).tables.some(table => table.name === 'oa_operators' && table.count > 0))
   const { statements, ended, changed, undone, added } = await restoredStatements(path, journal)
   await db.batch(statements.map(sql => db.prepare(sql)))
   assert.equal(await unfinished(), undefined)

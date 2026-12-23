@@ -9,7 +9,11 @@ import { fileRecords } from '@runeditrun/rer/modules/portability/files';
 // The value names each table's key. A row that the later archive no longer has was taken away in between.
 const ENDED = {
  vane_report_subscriptions: 'id', vane_report_sends: 'id', vane_chat_schedules: 'id', vane_chat_connections: 'id', vane_webhooks: 'id',
- vane_push_subscriptions: 'id', vane_share_links: 'id', vane_api_keys: 'id', vane_exports: 'site_id', vane_mail_stops: 'email', vane_alerts: 'id',
+ vane_push_subscriptions: 'id', vane_share_links: 'id', vane_api_keys: 'id', vane_mail_stops: 'email', vane_alerts: 'id',
+ // Daily files go to the latest place with the latest key, or nowhere.
+ vane_exports: 'site_id,endpoint,bucket,prefix,access_key_id,sealed_secret',
+ // An address domain that no longer lets its people in through the company's sign-in.
+ oa_domain_rules: 'domain,provider_id',
  // The owner's lasting yes to an agent's sends. Taking one back marks its row (below).
  agent_door_standing_approvals: 'id',
  // Making a new secret or connection ends the one before it.
@@ -22,8 +26,14 @@ const ENDED = {
  rer_mail_event_states: 'provider,tenant_id,event_namespace,provider_message_id,recipient', rer_mail_event_receipts: 'provider,tenant_id,event_namespace,event_id',
 };
 // Rows that stay and say something else afterwards.
-const CHANGED = ['vane_follow_policy', 'vane_sites', 'vane_proxy_connections', 'vane_security_management',
+const CHANGED = ['vane_follow_policy', 'vane_sites', 'vane_proxy_connections', 'vane_security_management', 'vane_security_policy', 'vane_totp_credentials', 'vane_totp_recovery',
+ 'vane_proposals', 'vane_follow_items', 'vane_agent_dismissals', 'vane_agency_brands',
  'agent_door_agents', 'agent_door_state', 'agent_door_approvals', 'agent_door_access_revocations', 'bs_settings'];
+// What a site may collect, from whom, for how long and what it shows to everyone: the owner's latest word counts, whole.
+// Goals, funnels, names and the other settings are the site's own record and go back with it.
+const LIMITS = ['consent', 'consentRegions', 'consentAdapter', 'consentedVisitors', 'consentLifetimeMonths', 'declinedCounter', 'signalCounter', 'sampleRate',
+ 'retentionDays', 'retentionMonths', 'retainForever', 'paths', 'excludePaths', 'excludeIps', 'excludeCountries', 'rewrites', 'queryKeys', 'searchParam', 'propertyNames', 'propertySources',
+ 'origins', 'autoEvents', 'publicReports', 'publicIndexing'];
 // Who may look, and where. NOTHING is what somebody removed holds (remove in src/vane/team.ts).
 const PEOPLE = ['oa_operators', 'oa_invitation_cancellations', 'vane_grants', 'vane_agency_members'];
 const NOTHING = { role: 'viewer', site_ids: '[]' };
@@ -38,11 +48,58 @@ const narrower = (now, was) => RANK[now.role] < RANK[was.role] || sitesOf(now) !
 const keyOf = (row, key) => `(${key.split(',').map(column => text(row[column])).join(',')})`;
 const text = value => `'${String(value).replaceAll("'", "''")}'`;
 const literal = value => value === null || value === undefined ? 'NULL' : typeof value === 'number' ? String(value) : text(value);
+const insert = (table, row) => `INSERT INTO ${table}(${Object.keys(row).join(',')}) VALUES(${Object.values(row).map(literal).join(',')})`;
+const upsert = (table, key, row, columns) => `${insert(table, row)} ON CONFLICT(${key}) DO UPDATE SET ${columns.map(name => `${name}=excluded.${name}`).join(',')}`;
+const assign = (row, columns) => columns.map(name => `${name}=${literal(row[name])}`).join(',');
+
+// Rules that were tightened since, and questions that were settled.
+function endedRules(older, later, ended) {
+ const statements = [], end = (table, ...sql) => { ended[table] = (ended[table] ?? 0) + 1; statements.push(...sql); };
+ const byId = rows => new Map(rows.map(row => [row.id, row])), known = byId(older.vane_sites), people = byId(older.oa_operators);
+ const sites = byId(later.vane_sites), limits = config => JSON.stringify(LIMITS.map(name => config[name] ?? null));
+ for (const row of older.vane_sites) if (sites.has(row.id)) {
+  const was = JSON.parse(row.config_json), now = JSON.parse(sites.get(row.id).config_json);
+  if (limits(was) === limits(now)) continue;
+  const config = Object.fromEntries([...Object.entries(was).filter(([name]) => !LIMITS.includes(name)), ...LIMITS.filter(name => now[name] !== undefined).map(name => [name, now[name]])]);
+  if (config.origins) config.origins = config.origins.filter(origin => origin !== row.origin);
+  end('vane_sites', `UPDATE vane_sites SET config_json=${text(JSON.stringify(config))} WHERE id=${text(row.id)}`);
+ }
+ // How people must sign in, with the authenticators and unused recovery codes that go with it. An authenticator is the only
+ // way in once a second step is required, so it comes along with the requirement.
+ const [policy] = later.vane_security_policy;
+ if (policy && canonicalJson(policy) !== canonicalJson(older.vane_security_policy[0] ?? null)) end('vane_security_policy', upsert('vane_security_policy', 'singleton', policy, ['require_sso', 'require_second']));
+ const steps = ['vane_totp_credentials', 'vane_totp_recovery'], held = (rows, table) => new Set(rows[table].filter(row => people.has(row.operator_id)).map(canonicalJson));
+ const missing = (a, b) => [...a].filter(row => !b.has(row)).length, differ = table => Math.max(missing(held(older, table), held(later, table)), missing(held(later, table), held(older, table)));
+ if (steps.some(differ)) {
+  for (const table of steps) if (differ(table)) ended[table] = differ(table);
+  statements.push(...steps.toReversed().map(table => `DELETE FROM ${table}`), ...steps.flatMap(table => later[table].filter(row => people.has(row.operator_id)).map(row => insert(table, row))));
+ }
+ // The address somebody gave up does not open their account again.
+ const addresses = new Set(older.oa_operators.map(row => row.email));
+ for (const { id, email } of later.oa_operators) if (people.has(id) && people.get(id).email !== email && !addresses.has(email)) end('oa_operators', `UPDATE oa_operators SET email=${text(email)} WHERE id=${text(id)}`);
+ // A proposal that was rejected does not wait again. One that was approved does: what it changed is not in the backup.
+ const proposals = byId(later.vane_proposals);
+ for (const { id, state } of older.vane_proposals) if (state === 'pending' && proposals.get(id)?.state === 'rejected') end('vane_proposals', `UPDATE vane_proposals SET ${assign(proposals.get(id), ['state', 'approved_by', 'approved_at'])} WHERE id=${text(id)}`);
+ // A follow-up item that somebody took, handed on or resolved reminds nobody of it again.
+ const items = byId(later.vane_follow_items), answer = ['state', 'responsible', 'next_action', 'outcome', 'resolved_by', 'resolved_at'];
+ for (const row of older.vane_follow_items) if (row.state !== 'resolved' && items.has(row.id) && answer.some(name => items.get(row.id)[name] !== row[name])) end('vane_follow_items', `UPDATE vane_follow_items SET ${assign(items.get(row.id), answer)} WHERE id=${text(row.id)}`);
+ const dismissed = row => JSON.stringify([row.site_id, row.type]), hidden = new Set(older.vane_agent_dismissals.map(dismissed));
+ for (const row of later.vane_agent_dismissals) if (known.has(row.site_id) && !hidden.has(dismissed(row))) end('vane_agent_dismissals', insert('vane_agent_dismissals', row));
+ // Shared links, reports and alerts show what their segment lets through.
+ const segments = byId(later.vane_segments);
+ for (const { id, filters_json: was } of older.vane_segments) if (segments.has(id) && segments.get(id).filters_json !== was) end('vane_segments', `UPDATE vane_segments SET ${assign(segments.get(id), ['filters_json'])} WHERE id=${text(id)}`);
+ // A client's own address or look that was switched off.
+ const brands = byId(later.vane_agency_brands);
+ for (const row of older.vane_agency_brands) {
+  const now = brands.get(row.id), off = row.enabled && !now?.enabled, left = row.custom_origin && now?.custom_origin !== row.custom_origin;
+  if (off || left) end('vane_agency_brands', `UPDATE vane_agency_brands SET ${[...off ? ['enabled=0'] : [], ...left ? ['custom_origin=NULL'] : []].join(',')} WHERE id=${text(row.id)}`);
+ }
+ return statements;
+}
 
 // Agents that were stopped or paused, the rules they work by, and the requests somebody has answered.
 function endedAgents(older, later, ended) {
  const statements = [], end = (table, ...sql) => { ended[table] = (ended[table] ?? 0) + 1; statements.push(...sql); };
- const upsert = (table, key, row, columns) => `INSERT INTO ${table}(${Object.keys(row).join(',')}) VALUES(${Object.values(row).map(literal).join(',')}) ON CONFLICT(${key}) DO UPDATE SET ${columns.map(name => `${name}=excluded.${name}`).join(',')}`;
  // The latest rules count whole: they say who is paused, who may act and who asks first.
  const rules = ['envelope', 'local_document', 'local_revision', 'local_paused'], [was] = older.agent_door_state, [now] = later.agent_door_state;
  if (now && rules.some(name => now[name] !== was?.[name])) end('agent_door_state', upsert('agent_door_state', 'id', { ...now, decision_lock: null, decision_until: null }, rules));
@@ -54,14 +111,15 @@ function endedAgents(older, later, ended) {
  for (const row of later.agent_door_agents) if (row.revoked && !stopped.has(row.id)) end('agent_door_agents', upsert('agent_door_agents', 'id', row, ['revoked']));
  const retired = new Set(older.agent_door_access_revocations.map(row => row.token_id));
  for (const row of later.agent_door_access_revocations) if (!retired.has(row.token_id)) end('agent_door_access_revocations', `INSERT OR IGNORE INTO agent_door_access_revocations(${Object.keys(row).join(',')}) VALUES(${Object.values(row).map(literal).join(',')})`);
- const acting = new Set(later.vane_security_management.filter(row => row.active).map(row => row.agent));
- for (const row of older.vane_security_management) if (row.active && !acting.has(row.agent)) end('vane_security_management', `UPDATE vane_security_management SET active=0 WHERE agent=${text(row.agent)}`);
+ // Every new delegation has a revision of its own and ends the one before it: another person, site or smaller permission.
+ const acting = new Set(later.vane_security_management.filter(row => row.active).map(row => row.revision));
+ for (const row of older.vane_security_management) if (row.active && !acting.has(row.revision)) end('vane_security_management', `UPDATE vane_security_management SET active=0 WHERE agent=${text(row.agent)}`);
  if (later.bs_settings[0]?.stopped && older.bs_settings[0]?.stopped === 0) end('bs_settings', 'UPDATE bs_settings SET stopped=1 WHERE singleton=1');
  // A request that was approved, refused or withdrawn since does not wait for an answer again.
  const requests = new Map(later.agent_door_approvals.map(row => [row.id, row]));
  for (const { id, state } of older.agent_door_approvals) if (state === 'pending' && requests.get(id)?.state !== 'pending') {
   const row = requests.get(id);
-  end('agent_door_approvals', row ? `UPDATE agent_door_approvals SET ${['state', 'saved', 'approvals', 'result', 'version'].map(name => `${name}=${literal(row[name])}`).join(',')} WHERE id=${text(id)}` : `DELETE FROM agent_door_approvals WHERE id=${text(id)}`);
+  end('agent_door_approvals', row ? `UPDATE agent_door_approvals SET ${assign(row, ['state', 'saved', 'approvals', 'result', 'version'])} WHERE id=${text(id)}` : `DELETE FROM agent_door_approvals WHERE id=${text(id)}`);
  }
  return statements;
 }
@@ -121,7 +179,8 @@ export async function restoredStatements(path, journal) {
    ended.vane_follow_policy = (ended.vane_follow_policy ?? 0) + 1;
    statements.push(`INSERT OR REPLACE INTO vane_follow_policy(${Object.keys(row).join(',')}) VALUES(${Object.values(row).map(literal).join(',')})`);
   }
-  // Settings are the site's own record and go back with it, so the owner is told whose were changed since.
+  statements.push(...endedRules(older.rows, later.rows, ended));
+  // The other settings are the site's own record and go back with it, so the owner is told whose were changed since.
   const settings = new Map(later.rows.vane_sites.map(row => [row.id, row.config_json]));
   changed.push(...older.rows.vane_sites.filter(row => settings.has(row.id) && settings.get(row.id) !== row.config_json).map(row => row.name));
   // Figures are the backup's own as well: an import that was undone since is back, and a site that was added since is not there.
@@ -161,14 +220,18 @@ export async function restoredStatements(path, journal) {
 
 /** Read before anything is imported: with the two archives swapped, everything made between them would be taken for ended.
  * An erasure of history or of a site (src/vane/deletion-fence.ts) leaves only a checkpoint, not the names of the erased
- * rows, so a backup from before it cannot be cleaned. */
+ * rows, so a backup from before it cannot be cleaned. A backup from before the ownership was handed over admits the former
+ * owner and holds everybody else out, the new owner included. */
 export async function refuseEarlierJournal(path, journal) {
- const manifest = async file => { for await (const record of fileRecords(file, readArchive)) if (record.kind === 'manifest') return record; };
- const older = await manifest(path), later = await manifest(journal);
+ const [{ manifest: older, rows: { oa_operators: before } }, { manifest: later, rows: { oa_operators: after } }] = [await archive(path, ['oa_operators']), await archive(journal, ['oa_operators'])];
  if (later.sourceIdentity === older.sourceIdentity && later.epoch > older.epoch && later.journal.includes(await sha256(canonicalJson([older.sourceIdentity, 'rer_portability_state', { id: 1 }])))) {
   throw new RerError('safety_refusal', 'History or a whole site was erased after the backup given with --input was made, and that backup still holds it, so nothing was imported. Restore the later export alone: give it with --input and leave --journal out.', 4);
  }
  if (Date.parse(later.exportedAt) < Date.parse(older.exportedAt)) throw new RerError('safety_refusal', 'The archive given with --journal was made before the one given with --input, so nothing was imported. --input takes the backup to restore, --journal the later export.', 4);
+ const owners = new Set(after.filter(row => row.role === 'owner' && row.status === 'active').map(row => row.id));
+ if (later.sourceIdentity === older.sourceIdentity && before.some(row => row.role === 'owner' && row.status === 'active' && !owners.has(row.id))) {
+  throw new RerError('safety_refusal', 'This Vane was handed over to another owner after the backup given with --input was made, and that backup would give it back to the former one, so nothing was imported. Restore the later export alone: give it with --input and leave --journal out.', 4);
+ }
 }
 
 /** A restore that was cut off after its archive went in and before the statements above ran holds everybody who left since,
@@ -214,7 +277,7 @@ export async function finishLocalRestore({ root, path, journal, store, signal, o
  store.report(`The backup was made on ${made}; what was recorded after that is not in it.`);
  const kept = Object.entries(ended).map(([table, count]) => `${table} ${count}`).join(', ');
  if (journal) store.report(kept ? `Stopped, revoked or erased since the backup, and kept so: ${kept}.` : 'No subscription, key, connection, access or address had been ended since the backup.');
- if (changed.length) store.report(`Settings were changed since the backup and are again as they were then, for ${changed.join(', ')}: look at consent, the public stats page and retention before anyone relies on them.`);
+ if (changed.length) store.report(`Settings were changed since the backup, for ${changed.join(', ')}. What the site may collect, consent, retention and the public stats page follow the later export; goals, funnels and its other settings are again as they were then: look at them before anyone relies on them.`);
  if (undone.length) store.report(`An import of older figures was undone since the backup and is back in the figures of ${undone.join(', ')}: undo it again under Data history.`);
  if (added.length) store.report(`Added since the backup, and not restored: ${added.join(', ')}. Where the old installation still opens, download the site there under Data history and transfer it in here; else add it again.`);
  // Setup makes a new secret when it finds none, and says nothing.

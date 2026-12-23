@@ -129,9 +129,10 @@ test('a hosted installation is backed up without its GitHub release key, and an 
   assert.deepEqual((await restored.all('SELECT site_id FROM vane_alerts')).map(row => row.site_id), [second])
   assert.deepEqual(await restored.all('SELECT * FROM vane_annotation_hooks'), [], 'the revoked annotation secret opens nothing')
   assert.deepEqual(await restored.all('SELECT site_id,ended FROM vane_follow_policy'), [{ site_id: second, ended: 1 }])
-  assert.deepEqual(restored.changed, ['Oak Bakery'], 'settings go back to the backup, and the owner is told of which site')
+  assert.deepEqual(restored.changed, ['Oak Bakery'], 'the owner is told whose settings were changed since')
+  assert.equal(JSON.parse((await restored.all(`SELECT config_json FROM vane_sites WHERE id='${second}'`))[0].config_json).consent, 'required', 'consent that was made necessary since is still asked for')
   assert.deepEqual([restored.undone, restored.added], [['Fern Studio'], ['Elm Books']], 'so do figures, and a site added since is named')
-  assert.deepEqual(restored.ended, { vane_report_subscriptions: 2, vane_alerts: 1, vane_annotation_hooks: 1, vane_agency_sites: 1, vane_grants: 6, vane_agency_members: 1, oa_operators: 1, vane_follow_policy: 1, vane_api_keys: 1, agent_door_agents: 2, agent_door_state: 1, vane_heat_pages: 1, vane_ask_sites: 1, vane_proxy_connections: 2 })
+  assert.deepEqual(restored.ended, { vane_sites: 1, vane_report_subscriptions: 2, vane_alerts: 1, vane_annotation_hooks: 1, vane_agency_sites: 1, vane_grants: 6, vane_agency_members: 1, oa_operators: 1, vane_follow_policy: 1, vane_api_keys: 1, agent_door_agents: 2, agent_door_state: 1, vane_heat_pages: 1, vane_ask_sites: 1, vane_proxy_connections: 2 })
   // The proof of the copy counts what the later export kept ended apart from what is really missing.
   const copy = join(folder, 'copy.rer'), short = join(folder, 'short.rer')
   await restored.archive(copy)

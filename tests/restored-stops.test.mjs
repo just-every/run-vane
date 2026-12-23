@@ -73,6 +73,87 @@ test('agents, connections and choices that were stopped after a backup stay stop
   assert.equal(ended.agent_door_state, 1)
 })
 
+test('rules that were tightened and questions that were settled after a backup stay so, and everything else goes back', async t => {
+  const { app, id, api, older, later, sql, owner } = await start(t)
+  const command = async (name, input) => { const response = await app.post('/api/vane/commands', { command: name, input }, app.owner); assert.equal(response.status, 201, await response.clone().text()); return (await response.json()).id }
+  const configure = async change => {
+    const site = (await app.dump()).vane_sites.find(row => row.id === id)
+    await owner({ operation: 'proposal.approve', id: await command('site.configure', { siteId: id, name: site.name, origin: site.origin, config: { ...JSON.parse(site.config_json), ...change } }) })
+  }
+  const bucket = name => owner({ operation: 'export.save', siteId: id, endpoint: 'https://files.example', bucket: name, accessKeyId: 'SYNTHETIC1', secretAccessKey: 'synthetic-secret' })
+  const segment = path => owner({ operation: 'segment.save', siteId: id, name: 'Journal', filters: 'page:is:' + path })
+  const brand = more => owner({ operation: 'agency.brand.save', brandId: 'agency', name: 'Fern', accent: '#112233', background: '#ffffff', ...more })
+  const [{ id: ownerId }] = (await app.dump()).oa_operators.filter(row => row.role === 'owner')
+  await configure({ consent: 'not-required', publicReports: ['pages'], publicIndexing: true, retentionDays: 365, queryKeys: ['plan'], goals: { signup: '/thanks' } })
+  await bucket('first-place')
+  await segment('/journal')
+  await brand({ enabled: 'on', customOrigin: 'https://stats.fern.example', domainAttestation: 'on' })
+  const refused = await command('history.erase', { siteId: id }), waiting = await command('history.erase', { siteId: id })
+  const follow = "INSERT INTO vane_follow_items(id,site_id,alert_id,title,responsible,state,next_action,due_at,escalate_at,created_at) VALUES(?,?,'alert','Fewer visits',?,'open','Look',9999999999999,9999999999999,1)"
+  for (const item of ['settled', 'open']) await sql(follow, item, id, ownerId)
+  await sql("INSERT INTO vane_security_management(agent,sponsor,owner,site_id,revision,active,goals,funnels) VALUES('narrowed','person',?,?,'one',1,1,1),('same','person',?,?,'two',1,1,1)", ownerId, id, ownerId, id)
+  await sql("INSERT INTO oa_domain_rules(domain,provider_id,created_by,created_at) VALUES('old.example','auth',?,1),('fern.example','auth',?,1)", ownerId, ownerId)
+  // Written straight into the store around each backup: this owner's own requests carry no second step.
+  const authenticator = async (...codes) => {
+    await sql("INSERT INTO vane_totp_credentials(operator_id,secret_sealed,last_step,created_at) VALUES(?,'sealed-first',1,1)", ownerId)
+    for (const code of codes) await sql('INSERT INTO vane_totp_recovery(operator_id,code_hash) VALUES(?,?)', ownerId, code)
+  }
+  await authenticator('used', 'unused')
+  await backup(api, older)
+  await sql('DELETE FROM vane_totp_credentials')
+
+  await configure({ consent: 'required', consentRegions: ['EU'], publicReports: [], publicIndexing: false, retentionDays: 30, queryKeys: [], excludePaths: ['/private/**'], goals: { signup: '/thanks', contact: '/contact' } })
+  await bucket('second-place')
+  await segment('/journal/public')
+  await brand({})
+  await owner({ operation: 'proposal.reject', id: refused })
+  await sql("UPDATE vane_follow_items SET state='resolved',outcome='expected',resolved_by=?,resolved_at=5,next_action='None' WHERE id='settled'", ownerId)
+  await authenticator('unused')
+  await sql('INSERT INTO vane_security_policy(singleton,require_sso,require_second) VALUES(1,0,1)')
+  await sql("UPDATE vane_security_management SET revision='three',funnels=0 WHERE agent='narrowed'")
+  await sql("DELETE FROM oa_domain_rules WHERE domain='old.example'")
+  await sql("INSERT INTO vane_agent_dismissals(site_id,type,actor,at) VALUES(?,'broken-link',?,5)", id, ownerId)
+  await sql("UPDATE oa_operators SET email='new-address@example.test' WHERE id=?", ownerId)
+  await backup(api, later)
+
+  await refuseEarlierJournal(older, later)
+  const { all, changed } = await restore(t, older, later, true)
+  const config = JSON.parse((await all('SELECT config_json FROM vane_sites'))[0].config_json)
+  assert.deepEqual([config.consent, config.consentRegions, config.publicReports, config.publicIndexing, config.retentionDays, config.queryKeys, config.excludePaths], ['required', ['EU'], undefined, undefined, 30, undefined, ['/private/**']])
+  assert.deepEqual(config.goals, { signup: '/thanks' }, 'goals are the site’s own record')
+  assert.deepEqual(changed, [(await all('SELECT name FROM vane_sites'))[0].name])
+  assert.deepEqual(await all('SELECT * FROM vane_exports'), [], 'nothing goes to the place that was given up')
+  assert.match((await all('SELECT filters_json FROM vane_segments'))[0].filters_json, /\/journal\/public/)
+  assert.deepEqual(await all('SELECT enabled,custom_origin FROM vane_agency_brands'), [{ enabled: 0, custom_origin: null }])
+  assert.deepEqual(Object.fromEntries((await all("SELECT id,state FROM vane_proposals WHERE command='history.erase'")).map(row => [row.id, row.state])), { [refused]: 'rejected', [waiting]: 'pending' })
+  assert.deepEqual(await all('SELECT id,state FROM vane_follow_items ORDER BY id'), [{ id: 'open', state: 'open' }, { id: 'settled', state: 'resolved' }])
+  assert.deepEqual(await all('SELECT require_sso,require_second FROM vane_security_policy'), [{ require_sso: 0, require_second: 1 }])
+  assert.deepEqual(await all('SELECT secret_sealed FROM vane_totp_credentials'), [{ secret_sealed: 'sealed-first' }], 'the owner can still pass the step that is now required')
+  assert.deepEqual(await all('SELECT code_hash FROM vane_totp_recovery'), [{ code_hash: 'unused' }])
+  assert.deepEqual(await all('SELECT agent,active FROM vane_security_management ORDER BY agent'), [{ agent: 'narrowed', active: 0 }, { agent: 'same', active: 1 }])
+  assert.deepEqual(await all('SELECT domain FROM oa_domain_rules'), [{ domain: 'fern.example' }])
+  assert.deepEqual(await all('SELECT type FROM vane_agent_dismissals'), [{ type: 'broken-link' }])
+  assert.deepEqual(await all("SELECT email FROM oa_operators WHERE role='owner'"), [{ email: 'new-address@example.test' }])
+
+  // With nothing ended in between, nothing is changed.
+  const { ended } = await restore(t, later, later)
+  assert.deepEqual(ended, {})
+})
+
+test('a backup from before the ownership was handed over is refused beside a later export, before anything is written, and the later export restores alone', async t => {
+  const { app, api, older, later, sql } = await start(t)
+  await sql("INSERT INTO oa_operators(id,email,display_name,role,status,created_at) VALUES('next','next@example.test','Next','admin','active',2)")
+  await backup(api, older)
+  await sql("UPDATE oa_operators SET role='owner' WHERE id='next'")
+  await sql("UPDATE oa_operators SET role='admin' WHERE role='owner' AND id!='next'")
+  await backup(api, later)
+  await assert.rejects(refuseEarlierJournal(older, later), error => error.exitCode === 4 && /handed over to another owner.*so nothing was imported\. Restore the later export alone/.test(error.message))
+  await refuseEarlierJournal(later, later)
+  const { all } = await restore(t, later)
+  assert.deepEqual(await all("SELECT id FROM oa_operators WHERE status='active'"), [{ id: 'next' }])
+  assert.equal((await app.dump()).oa_operators.length, 2)
+})
+
 for (const command of ['history.erase', 'site.delete']) test(`a backup from before ${command} is refused beside a later export, before anything is written, and the later export restores alone`, async t => {
   const { app, id, api, older, later, owner } = await start(t)
   assert.equal((await app.collect(app.event(id))).status, 202)
