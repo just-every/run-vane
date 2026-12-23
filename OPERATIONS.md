@@ -119,6 +119,9 @@ Restore into a new folder and keep the old one until the owner has checked the n
    be older. Then clone the newest folder you have: an older archive restores into a
    newer release.
 
+   At its end the import says when the backup was made and what `--journal` kept ended.
+   Check that date: a folder's name can be wrong.
+
    Leave out `--journal …` only when no later export exists. Then ask the owner who
    was deleted, unsubscribed or lost access since the backup, and end those again by
    hand before step 4. An import that refuses the journal with a later deletion means
@@ -131,7 +134,9 @@ Restore into a new folder and keep the old one until the owner has checked the n
    rer setup --owner-email OWNER_EMAIL
    ```
 4. Start it with `rer dev --detach --idle-timeout 31536000`, open the printed `RER_OPEN`
-   address and complete **Finish setup** with the owner.
+   address and complete **Finish setup** with the owner. The settings carry the old
+   address, so the websites go on reporting. Never start the old folder again beside it:
+   both would send the same reports.
 5. The first scheduled run, within five minutes, settles what the backup had waiting.
    Reports and webhook messages that were due before the restore are closed as
    `not sent`, because they may already have gone out. Schedules go on from their next
@@ -186,7 +191,8 @@ Tell the owner which days are missing: everything between the backup and the res
    else from the release. Never edit a file in `migrations/`.
 4. Check: `/health` answers 200; the owner can open every site; the figures for last
    month are what they were; **Audit history** and **Settings** open; and the next
-   scheduled run, within five minutes, prints `RER_SCHEDULED … ok`.
+   scheduled run, within five minutes, went well. The start names a private server log;
+   each run adds a line there with `"event":"scheduled"` and `"ok":true`.
 
 Work that was waiting is sent once after the start, for example a webhook message
 that was due while Vane was stopped. If a start is interrupted, run it again: it goes
@@ -241,8 +247,8 @@ Look in this order. Do not start Vane or run `rer setup` before step 1 is answer
    scheduled export and of Bing, Google and GitHub. HTTP 401 or 403 means a wrong or
    expired key. Only the owner can make a new one, at the provider; enter it on the
    same form. The export then sends the days it missed.
-6. **Did one scheduled job fail?** `RER_SCHEDULED` lines and `rer logs` name it. The
-   other jobs go on.
+6. **Did one scheduled job fail?** The server log that `rer dev --detach` names at its
+   start has a line for each run and the error above it. The other jobs go on.
 
 Tell the owner what was not sent and which days were not measured. Do not say a
 report was sent because its state says `sent`; read its reason.
