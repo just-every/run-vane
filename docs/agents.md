@@ -1,4 +1,50 @@
-# Local agent work
+# Agents in Vane
+
+## Let your own agent in
+
+An owner lets an agent on their own computer in without a Business account and
+without mail, on a hosted Vane or a [local copy](../README.md#run-locally):
+
+1. Sign in as the owner and choose **Connect your agent** in the menu, or open
+   `/agents/keys` on your Vane.
+2. Name the agent, choose what it may do and for how long, and choose **Make key**.
+3. Give the agent the line for Claude Code, the lines for Codex, or the address
+   (it ends in `/mcp`) with the key as `Authorization: Bearer`. The key is shown once.
+4. **Stop** it on the same page. Its next call is refused, and what it asked for
+   can no longer run. Your other keys go on.
+
+A local copy answers only on its own computer and only while it runs. Run the
+agent there. Its address and keys stay the same when you start it again.
+
+| Key | What the agent can do |
+| --- | --- |
+| **Look only** | List your sites, read statistics, funnels and goal outcomes, organic landing pages and growth opportunities, and diagnose tracking. It is offered no tool that writes |
+| **Look and work** | Also read and save goals, funnels, chart notes and roll-ups, and capture, repair and verify tracking |
+
+Neither key imports or removes history, retires a goal, saves the weekly growth
+brief or changes the team. An agent connected through a Business can be given
+those. A key acts for the owner who made it. It ends on its end date, when the
+owner stops it and when that owner's role or access changes. Requiring single
+sign-on stops every agent. Requiring a second step stops the keys of an owner
+who has not set one up.
+
+Without a Business Vane carries out a **Look and work** call without asking.
+To answer first, open **Agents** at `/agents`. Under **Agent policy** set
+**Running services** to **Ask first** and choose **Save policy**. That covers goals,
+funnels, chart notes and tracking repairs. The agent then gets `approval_required`
+with a link. Open the link, approve or refuse, and let the agent call again with the
+same arguments and `idempotency_key`. **Pause** on the same page holds every agent.
+
+If a Business runs this Vane, its policy applies to your own keys too. Open Vane
+from the Business once before you make a key or approve. A sign-in with the owner
+key or an `rer signin` link can read and stop agents, and it cannot make a key.
+
+For the agent: start with `vane.sites.list`, then pass a site's `id` as `site_id`.
+`tools/list` holds every argument. Refusals carry `code`, `message` and `next`.
+A 401 means that the key was stopped, has ended or was copied incompletely: ask the
+owner for a new one.
+
+## Local agent work
 
 The owner can request reviewable local work through the authenticated Vane HTTP API. These routes require the current native owner session and same-origin POST requests. The existing instrumentation GitHub connection remains limited to its approved exact script diff.
 
