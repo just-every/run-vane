@@ -34,7 +34,9 @@ function plain(key: string, value: unknown): string {
   if (typeof value === 'object') { const entries = Object.entries(value as Record<string, unknown>); return entries.length ? entries.map(([k, v]) => `${k}: ${v && typeof v === 'object' ? Object.values(v as object).join(' at ') : v}`).join(', ') : 'None' }
   return String(value)
 }
-function values(data: ViewData, proposal: any): string {
+export const isPending = (proposal: any) => proposal.state === 'pending' || proposal.state === 'prepared'
+/** What approving a proposal does, in the words the owner decides on. Every approve button stands beside it. */
+export function proposedValues(data: ViewData, proposal: any): string {
   let parsed: any
   try { parsed = JSON.parse(proposal.payload_json) } catch { return `<p>${escape(proposal.payload_json)}</p>` }
   const site = (data.sites ?? []).find(s => s.id === parsed?.siteId)
@@ -45,10 +47,13 @@ function values(data: ViewData, proposal: any): string {
   const config: Record<string, unknown> = parsed?.config ? settings(parsed.config) : {}
   if (proposal.command === 'metro.names') return `${site ? `<dl><dt>Site</dt><dd>${escape(site.name)}</dd></dl>` : ''}${metroProposal(parsed)}`
   const rows: [string, string][] = [...(site && !parsed.name ? [['Site', site.name] as [string, string]] : []), ...(['name', 'origin'] as const).filter(k => parsed?.[k] !== undefined).map(k => [label(k), plain(k, parsed[k])] as [string, string])]
-  // A settings change lists what differs from the site's settings now first; every value stays one fold away.
-  const current: Record<string, unknown> = site ? settings(site.config) : {}, keys = Object.keys(config)
-  const compared = current.siteCategory && !Object.hasOwn(config, 'siteCategory') ? [...keys, 'siteCategory'] : keys
-  const changed = proposal.command.includes('config') || proposal.command === 'site.configure' ? compared.filter(k => JSON.stringify(config[k]) !== JSON.stringify(current[k])) : []
+  // A settings change lists what differs from the site's settings now first; every value stays one fold away. A setting
+  // a waiting proposal leaves out is removed on approval, so it is listed too. Dated definitions are kept, not replaced.
+  const configures = proposal.command.includes('config') || proposal.command === 'site.configure', waiting = configures && isPending(proposal)
+  const { definitions: _kept, ...current }: Record<string, unknown> = site ? settings(site.config) : {}
+  const keys = [...new Set([...Object.keys(config), ...(waiting && parsed?.config ? Object.keys(current) : [])])]
+  const changed = configures ? keys.filter(k => k !== 'definitions' &&JSON.stringify(config[k]) !== JSON.stringify(current[k])) : []
+  const identity = waiting && site ? (['name', 'origin'] as const).filter(k => parsed[k] !== undefined && parsed[k] !== site[k]).map(k => [label(k), `${plain(k, site[k])} → ${plain(k, parsed[k])}`] as [string, string]) : []
   const list = (pairs: [string, string][]) => `<dl>${pairs.map(([k, v]) => `<dt>${escape(k)}</dt><dd>${escape(v)}</dd>`).join('')}</dl>`
   const evidence=(parsed.definitionEvidence??[]).map((d:any)=>`<h4>Call-site evidence for ${escape(d.name)}</h4>${d.callSites.map((c:any)=>`<p>${escape(c.kind)} on ${escape(c.url)} · ${escape(new Date(c.at).toISOString())}</p><pre class="vane-code"><code>${escape(c.rewrite)}</code></pre>`).join('')}`).join('');
   const source=parsed.instrumentationApproval?`<h4>Approved source diff</h4><p>Script-only edit in ${escape(parsed.instrumentationApproval.files.join(', '))}. Any diff change voids this approval.</p><pre class="vane-code"><code>SHA-256: ${escape(parsed.instrumentationApproval.diffHash)}</code></pre>`:''
@@ -61,16 +66,16 @@ function values(data: ViewData, proposal: any): string {
       ['Agent operation', parsed.authority.operation])
   }
   const all = source+evidence+list([...rows, ...keys.map(k => [label(k), plain(k, config[k])] as [string, string])])
-  return changed.length ? `${list(changed.map(k => [`${label(k)}`, `${plain(k, current[k])} → ${plain(k, config[k])}`]))}<details><summary>Every proposed setting</summary>${all}</details>` : all
+  return changed.length || identity.length ? `${list([...identity, ...changed.map(k => [label(k), `${plain(k, current[k])} → ${plain(k, config[k])}`] as [string, string])])}<details><summary>Every proposed setting</summary>${all}</details>` : all
 }
 
 export function approvalsPage(data: ViewData): string {
   const proposals = data.proposals ?? []
   if (!proposals.length) return panel('Approvals', '<p class="vane-empty">No proposed changes to review.</p>')
   return panel('Approvals', `<p>Review the full values of pending proposals before approving. Applied selector, goal and funnel changes show the company decision in their settings history.</p><div class="vane-proposals">${proposals.map(proposal => {
-    const pending = proposal.state === 'pending' || proposal.state === 'prepared'
+    const pending = isPending(proposal)
     const erase = String(proposal.command).includes('erase') || proposal.command === 'site.delete'
     const person = (name: unknown) => escape(name ?? 'Someone no longer on the team')
-    return `<article class="vane-proposal" data-proposal="${escape(proposal.id)}"><div class="vane-row"><h3>${escape(commands[proposal.command] ?? proposal.command)}</h3><span class="vane-badge">${escape(proposal.state)}</span></div><dl><dt>Prepared by</dt><dd>${person(proposal.prepared_name ?? (proposal.prepared_by?.startsWith('agent:') ? 'Company agent' : null))}</dd><dt>Prepared on</dt><dd>${date(proposal.created_at)}</dd>${proposal.approved_by ? `<dt>Approved by</dt><dd>${person(proposal.approved_name)}</dd><dt>Approved on</dt><dd>${date(proposal.approved_at)}</dd>` : ''}</dl><details${pending ? ' open' : ''}><summary>Proposed values</summary>${values(data, proposal)}</details>${proposal.command === 'site.delete' ? '<p>Approving deletion removes this site, its settings and all of its analytics history, and records a fence so no older archive brings it back. Download a site archive first to transfer it.</p>' : erase ? '<p>Approving erasure removes this site’s analytics history and records a fence against restoring erased data from older archives. Export any history you need first.</p>' : ''}${data.actor.role === 'owner' && pending ? `<div class="vane-actions"><form method="post" action="/app/action">${operation('proposal.approve')}${hidden('id', proposal.id)}<button type="submit"${erase ? ' class="vane-danger"' : ''}>${erase ? 'Approve erasure' : 'Approve change'}</button></form><form method="post" action="/app/action">${operation('proposal.reject')}${hidden('id', proposal.id)}<button class="vane-secondary" type="submit">Reject change</button></form></div>` : pending ? '<p class="vane-help">Waiting for owner approval.</p>' : ''}</article>`
+    return `<article class="vane-proposal" data-proposal="${escape(proposal.id)}"><div class="vane-row"><h3>${escape(commands[proposal.command] ?? proposal.command)}</h3><span class="vane-badge">${escape(proposal.state)}</span></div><dl><dt>Prepared by</dt><dd>${person(proposal.prepared_name ?? (proposal.prepared_by?.startsWith('agent:') ? 'Company agent' : null))}</dd><dt>Prepared on</dt><dd>${date(proposal.created_at)}</dd>${proposal.approved_by ? `<dt>Approved by</dt><dd>${person(proposal.approved_name)}</dd><dt>Approved on</dt><dd>${date(proposal.approved_at)}</dd>` : ''}</dl><details${pending ? ' open' : ''}><summary>Proposed values</summary>${proposedValues(data, proposal)}</details>${proposal.command === 'site.delete' ? '<p>Approving deletion removes this site, its settings and all of its analytics history, and records a fence so no older archive brings it back. Download a site archive first to transfer it.</p>' : erase ? '<p>Approving erasure removes this site’s analytics history and records a fence against restoring erased data from older archives. Export any history you need first.</p>' : ''}${data.actor.role === 'owner' && pending ? `<div class="vane-actions"><form method="post" action="/app/action">${operation('proposal.approve')}${hidden('id', proposal.id)}<button type="submit"${erase ? ' class="vane-danger"' : ''}>${erase ? 'Approve erasure' : 'Approve change'}</button></form><form method="post" action="/app/action">${operation('proposal.reject')}${hidden('id', proposal.id)}<button class="vane-secondary" type="submit">Reject change</button></form></div>` : pending ? '<p class="vane-help">Waiting for owner approval.</p>' : ''}</article>`
   }).join('')}</div>`)
 }

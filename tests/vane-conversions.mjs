@@ -601,4 +601,8 @@ test('SITE-002 a marketer adds a site by typing its domain: the name defaults, w
  assert.ok(location.includes(`/app/sites/${payload.siteId}`)&&!location.includes('section=approvals'),location)
  assert.ok((await (await a.request(location,owner)).text()).includes('data-install-hint'),'the new site opens on its report with the script to install')
  assert.ok(!(await (await a.request('/app',owner)).text()).includes('Review proposed changes'),'decided changes are not counted as waiting')
+ // Beside every approve button the owner reads what a change takes away and where the site's address moves.
+ const {origins:_,...rest}=payload.config
+ assert.equal((await a.post('/api/vane/commands',{command:'site.configure',input:{siteId:payload.siteId,name:payload.name,origin:'https://just.example',config:rest}},await a.invite('admin@example.test','admin'))).status,201)
+ for(const path of ['/app?section=approvals',`/app/sites/${payload.siteId}`]){const page=await (await a.request(path,owner)).text();assert.match(page,/Address<\/dt><dd>https:\/\/justevery\.example → https:\/\/just\.example</,path);assert.match(page,/Extra allowed addresses<\/dt><dd>https:\/\/www\.justevery\.example → None</,path)}
 })

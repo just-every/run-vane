@@ -2,7 +2,7 @@ import { REMOVED_TAG } from '../exclusions'
 import { count, date, escape, hidden, operation, shortDay, siteLink, timeOfDay } from './html'
 import { icon, type IconName } from './icons'
 import { flaggedDays, runningDay } from './chart'
-import { commands } from './approvals'
+import { commands, proposedValues } from './approvals'
 import { ANNOTATION_KINDS } from '../annotations'
 import { unitOf, type Mover } from '../explain'
 import type { ViewData } from './types'
@@ -48,7 +48,7 @@ export function movedPanel(data: ViewData, report: any): string {
   // The change waiting for the owner on this site, with the owner's approval in place.
   const site = data.rollup ? null : data.site, waiting = site ? (data.proposals ?? []).filter(p => (p.state === 'pending' || p.state === 'prepared') && (() => { try { return JSON.parse(p.payload_json).siteId === site.id } catch { return false } })()) : []
   const first = waiting[0], erase = first && (String(first.command).includes('erase') || first.command === 'site.delete')
-  const proposed = site ? `<h3>Proposed change</h3>${first ? `<div class="vane-proposed">${icon('code')}<span><strong>${escape(commands[first.command] ?? first.command)}</strong><small>Prepared ${date(first.created_at)} by ${escape(first.prepared_name ?? 'someone no longer on the team')}${waiting.length > 1 ? ` · ${waiting.length - 1} more waiting` : ''}</small></span></div><div class="vane-moved-actions">${data.actor.role === 'owner' ? `<form method="post" action="/app/action">${operation('proposal.approve')}${hidden('id', first.id)}<button type="submit"${erase ? ' class="vane-danger"' : ''}>${erase ? 'Approve erasure' : 'Approve change'}</button></form>` : '<p class="vane-help">Waiting for owner approval.</p>'}<a class="vane-button vane-secondary" href="${siteLink(site.id, 'approvals')}">Review change</a></div>` : '<p class="vane-empty">No change is waiting for approval.</p>'}<p class="vane-authority">${icon('lock')}Administrators, analysts and the command API prepare changes; only the owner approves them.</p>` : ''
+  const proposed = site ? `<h3>Proposed change</h3>${first ? `<div class="vane-proposed">${icon('code')}<span><strong>${escape(commands[first.command] ?? first.command)}</strong><small>Prepared ${date(first.created_at)} by ${escape(first.prepared_name ?? 'someone no longer on the team')}${waiting.length > 1 ? ` · ${waiting.length - 1} more waiting` : ''}</small></span></div>${proposedValues(data, first)}<div class="vane-moved-actions">${data.actor.role === 'owner' ? `<form method="post" action="/app/action">${operation('proposal.approve')}${hidden('id', first.id)}<button type="submit"${erase ? ' class="vane-danger"' : ''}>${erase ? 'Approve erasure' : 'Approve change'}</button></form>` : '<p class="vane-help">Waiting for owner approval.</p>'}<a class="vane-button vane-secondary" href="${siteLink(site.id, 'approvals')}">Review change</a></div>` : '<p class="vane-empty">No change is waiting for approval.</p>'}<p class="vane-authority">${icon('lock')}Administrators, analysts and the command API prepare changes; only the owner approves them.</p>` : ''
   // The latest judged day: back within normal variation after a flagged day, still outside, or every day within.
   const running = runningDay(report), days = (e?.variation ?? []).filter((d: any) => d.metrics && d.day !== running), latest = days[days.length - 1]
   let result = ''
