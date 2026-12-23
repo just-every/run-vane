@@ -92,6 +92,9 @@ test('IMPORT-002 an owner\'s agent brings Google Analytics files, reads last yea
   assert.match(mail, /Revenue in CAD, in no total: 49\.5 from 1 event\. This site reports in EUR/)
   const sold = await call('vane.stats.query', { site_id, from: '2026-03-02', to: '2026-03-09', dimension: 'utm_campaign' })
   assert.match(sold.not_measured.revenue, /CAD 49\.5 from 1 event\. The owner can change the site's currency/)
+  // The files an owner takes away hold the money too.
+  const zip = Buffer.from(await (await app.request('/api/vane/site-zip?siteId=' + site_id, { headers: { cookie: app.owner } })).arrayBuffer()).toString()
+  assert.match(zip, /date,name,path,utm_campaign,currency,events,amount\r\n2026-03-02,order,[^,]+,[^,]*,CAD,1,49\.5\r\n/)
 
   assert.equal((await preview(daily())).rows_new, 0)
   assert.equal((await apply(daily(), await preview(daily()))).rows_done, 0)
