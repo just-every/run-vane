@@ -22,5 +22,5 @@ export async function timeSeries(env:Env,siteId:string,from:string,to:string,int
  ])
  const by=(result:any)=>new Map<string,any>(result.results.map((r:any)=>[String(r.k),r]))
  const e=by(events),v=by(visitRows?{results:await visitRows}:rawVisits),m=by(money)
- return bucketsOf(interval,from,to,timeZone).map(({key,label})=>{const a=e.get(key),b=v.get(key),n=Number(b?.visits??0);return {key,label,visitors:Number(a?.visitors??0),visits:n,pageviews:Number(a?.pageviews??0),bounceRate:n?Math.round(Number(b.bounces)/n*1000)/10:null,duration:n?Math.round(Number(b.duration)/1000):null,conversions:Number(a?.conversions??0),revenue:Number(m.get(key)?.revenue??0)/1e6}})
+ return bucketsOf(interval,from,to,timeZone).map(({key,label})=>{const a=e.get(key),b=v.get(key),n=Number(b?.visits??0);return {key,label,visitors:Number(a?.visitors??0),visits:n,pageviews:Number(a?.pageviews??0),bounceRate:n?Math.round(Number(b.bounces)/n*1000)/10:null,duration:typeof b?.duration==='number'?Math.round(b.duration/1000):null,conversions:Number(a?.conversions??0),revenue:Number(m.get(key)?.revenue??0)/1e6}})
 }

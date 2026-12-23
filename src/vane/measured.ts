@@ -3,8 +3,12 @@ import { firstRecordedDay } from './goal-outcome'
 import { localMidnight } from './periods'
 import { localDay } from './visitors'
 
-/** Why a period has no conversions or no revenue figure. An absent key means Vane counted, so a zero is a real zero. */
-export interface NotMeasured { conversions?: string; revenue?: string }
+/** Why a period has no conversions, revenue or visit duration figure. An absent key means Vane counted, so a zero is a real zero. */
+export interface NotMeasured { conversions?: string; revenue?: string; visit_duration?: string }
+
+/** A visit of one page load without an engagement signal has a start and no known end. */
+export const untimedVisits = ({ visits, averageDuration }: { visits: number; averageDuration: number | null }): NotMeasured => visits && averageDuration === null
+  ? { visit_duration: 'Every visit in this period was one page load that sent no engagement signal, so how long they lasted is unknown.' } : {}
 interface Period { from: string; to: string }
 type Member = { id: string; config: Config }
 type Money = { sent: unknown[]; orders: number }

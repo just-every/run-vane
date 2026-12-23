@@ -112,6 +112,14 @@ test('An agent sees what nobody measures as unknown, and learns that its goal ad
   const dashboard = await (await a.request(`/app/sites/${site_id}`, { headers: { cookie: a.owner } })).text()
   assert.match(dashboard, /No goal is set for this site, so nothing counts conversions\./)
 
+  // One page load without an engagement signal has no known end: unknown at every door, never 0 seconds.
+  const timed = await query('page', ['visits', 'bounce_rate', 'visit_duration'])
+  assert.deepEqual(timed.results, { visits: 1, bounce_rate: 100, visit_duration: null })
+  assert.match(timed.not_measured.visit_duration, /how long they lasted is unknown/)
+  const [row] = timed.breakdown
+  assert.deepEqual([row.averageDuration, row.medianDuration, row.averageTimeOnPage, row.medianTimeOnPage], [null, null, null, null])
+  assert.match(dashboard, /No timed visits in this period\./)
+
   // A breakdown without visits says so.
   const browsers = await query('browser', ['visits', 'pageviews'])
   assert.equal(browsers.breakdown[0].visits, null)

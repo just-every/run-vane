@@ -55,6 +55,8 @@ The plugin uses Vane's usual consent and exclusion rules. For a test order, visi
 
 `rer dev` runs Vane on your own computer at `http://127.0.0.1`. Chrome does not let a page served from a public website send requests to `127.0.0.1` or `localhost` (Local Network Access) unless the visitor allows it, so a tag pasted into your live website does not reach a local Vane, and the page shows no error. To try the script locally, serve a test page from your computer as well: for example, put the tag in an `index.html` in an empty folder, run `npx serve` there, and add a site whose origin is that page's exact address, such as `http://localhost:3000`. For your live website, deploy Vane and copy the tag from the deployed installation.
 
+Open the test page in an ordinary browser. An automated browser such as headless Chrome names itself in its user agent, so Vane counts its page loads as bots and leaves them out of the visits, here as on a live site. A copy on your own computer never sees Cloudflare's edge, so a visit's place stays unknown.
+
 Owners and administrators can then choose **Verify installation**. Enter a path on your registered site or leave the default `/` for the homepage. Vane checks the script, its site ID, your origin, your Content Security Policy, the consent flag and the path. It then waits up to 60 seconds for a tracked pageview, so open the page in another tab while it waits. Until a first page load arrives, the site shows **Awaiting first event** on the sites overview.
 
 Your agent can do this too: `vane.tracking.diagnose` returns one message with the exact tag, any open consent choice and who does each. See [From a new site to a first decision](agents.md#from-a-new-site-to-a-first-decision).

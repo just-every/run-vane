@@ -23,6 +23,6 @@ export async function analyticsReportSeries(env: Env, range: AnalyticsRange, int
   const visit = v.get(bucket.key), count = Number(visit?.visits ?? 0), history = h.get(bucket.key)
   return { ...bucket, pageviews: bucket.pageviews + Number(history?.pageviews ?? 0), conversions: bucket.conversions + Number(history?.conversions ?? 0),
    visits: count, bounceRate: count ? Math.round(Number(visit.bounces) / count * 1000) / 10 : null,
-   duration: count ? Math.round(Number(visit.duration) / 1000) : null, revenue: Number(money.get(bucket.key)?.revenue ?? 0) / 1e6 }
+   duration: typeof visit?.duration === 'number' ? Math.round(visit.duration / 1000) : null, revenue: Number(money.get(bucket.key)?.revenue ?? 0) / 1e6 }
  })
 }
