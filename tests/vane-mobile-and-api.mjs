@@ -273,5 +273,11 @@ test('API-003 a signed webhook receives a goal burst as per-minute counts once e
  await a.clock(T+600000);await a.scheduled();assert.equal(received.length,3,'each delivery succeeds once')
  const log=await (await a.request(`/app/sites/${id}?section=settings`,owner)).text();assert.match(log,/<td class="vane-number">500<\/td><td>HTTP 500; retry in 1 min<\/td>/);assert.equal((log.match(/<td>delivered<\/td>/g)??[]).length,2)
  assert.ok(a.egress.every(url=>url.startsWith('https://hooks.fixture.example/')||url.includes('resend')),'deliveries go only to the endpoint')
+ // A move that left SESSION_SECRET behind locks the signing secret: nothing leaves, no attempt is spent, and the delivery goes once it opens again.
+ const {sealed_secret:sealed}=await a.inspectDb.prepare('SELECT sealed_secret FROM vane_webhooks').first(),lock=value=>a.inspectDb.prepare('UPDATE vane_webhooks SET sealed_secret=?').bind(value).run()
+ await lock(sealed.replace(/^./,first=>first==='A'?'B':'A'));await load(T+660000,5)
+ for(let hour=0;hour<12;hour++){await a.clock(T+780000+hour*3600000);await a.scheduled()}
+ assert.equal(received.length,3);assert.match(await (await a.request(`/app/sites/${id}?section=settings`,owner)).text(),/<td>not sent: the signing secret cannot be opened with this installation’s SESSION_SECRET/)
+ await lock(sealed);await a.clock(T+780000+13*3600000);await a.scheduled();assert.equal(received.length,4);assert.ok(received[3].valid)
  const hook=(await a.dump()).vane_webhooks[0].id;assert.equal((await a.form({operation:'webhook.delete',id:hook},a.owner)).status,303);assert.ok((await a.dump()).vane_audit.some(e=>e.action==='webhook.delete'))
 })

@@ -1,7 +1,7 @@
 import { allow, role, inScope, insist, rows, site, statement, uid, type Actor, type Env } from './core'
 import { auditStatement } from './audit'
 import { clock } from './clock'
-import { seal, unseal } from './sealed'
+import { LOCKED, seal, unseal } from './sealed'
 import { publicHttps } from './warehouse'
 // API-003: signed webhooks. Events: goal.conversions, one delivery per site, goal and ended UTC minute with its count,
 // never per person; traffic.alert, one delivery per sent ALERT-001 alert that names webhooks among its recipients, with
@@ -61,16 +61,23 @@ export function reportGenerated(env:Env, siteId:string, reportId:string, report:
    AND EXISTS(${claim})
   ON CONFLICT(id) DO NOTHING`, reportId,payload,now,now,siteId,reportId)
 }
+const HELD_MS=3600000
+const attemptStatement=(env:Env,id:string,attempt:number,siteId:string,at:number,status:number|null,outcome:string)=>statement(env,'INSERT OR REPLACE INTO vane_webhook_attempts(delivery_id,attempt,site_id,at,status,outcome) VALUES(?,?,?,?,?,?)',id,attempt,siteId,at,status,outcome)
 async function deliver(env:Env,hook:Webhook,delivery:{id:string,event:string,payload:string,attempts:number},now:number) {
- let status:number|null=null,outcome='delivered'
+ let status:number|null=null,outcome='delivered',secret=''
+ try{secret=await unseal(env,PURPOSE,hook.id,hook.sealed_secret)}catch{
+  // Nothing left this installation, so no attempt is spent: the delivery waits for the secret.
+  await env.DB.batch([statement(env,'UPDATE vane_webhook_deliveries SET next_at=? WHERE id=?',now+HELD_MS,delivery.id),attemptStatement(env,delivery.id,delivery.attempts+1,hook.site_id,now,null,`not sent: the signing secret ${LOCKED}`)])
+  return
+ }
  try{
-  const secret=await unseal(env,PURPOSE,hook.id,hook.sealed_secret),t=Math.floor(Date.now()/1000)
+  const t=Math.floor(Date.now()/1000)
   const signature=hex(await crypto.subtle.sign('HMAC',await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']),new TextEncoder().encode(`${t}.${delivery.payload}`)))
   const r=await fetch(hook.url,{method:'POST',redirect:'manual',headers:{'content-type':'application/json','user-agent':'Vane-Webhooks/1','vane-event':delivery.event,'vane-delivery':delivery.id,'vane-signature':`t=${t},v1=${signature}`},body:delivery.payload})
   status=r.status;if(!r.ok)outcome=`HTTP ${r.status}`
  }catch{outcome='no answer'}
  const attempt=delivery.attempts+1,ok=outcome==='delivered',state=ok?'delivered':attempt>BACKOFF.length?'failed':'pending'
- await env.DB.batch([statement(env,'UPDATE vane_webhook_deliveries SET state=?,attempts=?,next_at=? WHERE id=?',state,attempt,ok||state==='failed'?now:now+BACKOFF[attempt-1]!,delivery.id),statement(env,'INSERT INTO vane_webhook_attempts(delivery_id,attempt,site_id,at,status,outcome) VALUES(?,?,?,?,?,?)',delivery.id,attempt,hook.site_id,now,status,ok?'delivered':state==='failed'?`${outcome}; failed after ${attempt} attempts`:`${outcome}; retry in ${BACKOFF[attempt-1]!/60000} min`)])
+ await env.DB.batch([statement(env,'UPDATE vane_webhook_deliveries SET state=?,attempts=?,next_at=? WHERE id=?',state,attempt,ok||state==='failed'?now:now+BACKOFF[attempt-1]!,delivery.id),attemptStatement(env,delivery.id,attempt,hook.site_id,now,status,ok?'delivered':state==='failed'?`${outcome}; failed after ${attempt} attempts`:`${outcome}; retry in ${BACKOFF[attempt-1]!/60000} min`)])
 }
 export async function runWebhooks(env:Env,now=clock()) {
  await queue(env,now)

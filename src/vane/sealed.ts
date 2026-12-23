@@ -2,6 +2,8 @@ import type { Env } from './core'
 // Owner-entered secrets an outbound integration needs in full (DASH-009's GitHub key, API-002's warehouse key) are
 // sealed with AES-GCM under a key derived from the installation's session secret and a purpose label, bound to the
 // record that holds them, and never shown again.
+// What the owner reads when a restore or move left SESSION_SECRET behind: the stored value is intact, only locked.
+export const LOCKED='cannot be opened with this installation’s SESSION_SECRET; put back the SESSION_SECRET it was saved with, or enter it again'
 const utf8=new TextEncoder()
 const b64=(bytes:ArrayBuffer|Uint8Array)=>btoa(String.fromCharCode(...new Uint8Array(bytes))),unb64=(value:string)=>Uint8Array.from(atob(value),c=>c.charCodeAt(0))
 const sealingKey=async(env:Env,purpose:string)=>crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',utf8.encode(`${purpose}\0${env.SESSION_SECRET}`)),'AES-GCM',false,['encrypt','decrypt'])
