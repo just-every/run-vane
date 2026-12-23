@@ -86,7 +86,11 @@ found stopped as it was, unless the owner wants it to run. A site's pages are
    must open all of each kind, such as `opens 1 of 1`. Exit 0 means that both are right.
 4. Delete `../vane-proof` and the archive in the installation's `exports/`. Move the
    backup folder off this computer to a private, encrypted place; a copy on the same
-   disk is lost with it. Never commit it.
+   disk is lost with it. Never commit it. Keep the backup before it too, unless somebody
+   was deleted since: a file can be damaged after it was proven.
+
+Vane makes no backups by itself. Agree with the owner how often you make one, and make
+one before every update and after every deletion.
 
 Tell the owner the date, the number of rows compared, where the copy is, and that
 whoever holds the folder can read everything in it.
@@ -129,6 +133,13 @@ Restore into a new folder and keep the old one until the owner has checked the n
    same folder: it starts over, or finishes what was left. Do not start a copy whose
    import never said `Restored the local copy`: whoever left since the backup is back in
    it, and it could send what was already sent.
+
+   **The archive is refused as damaged or incomplete.** Nothing was changed. Look for
+   another copy of the same backup first, then take the backup before it. A damaged
+   archive cannot serve as `--journal` either, but it is text, one JSON part in each
+   line: what can still be read shows who was removed and what was added since the older
+   backup. Ask the owner about the rest. Keep the damaged file until the owner has
+   checked the restored Vane.
 
    A backup folder made before this release has no `source.bundle` and its program may
    be older. Then clone the newest folder you have: an older archive restores into a
