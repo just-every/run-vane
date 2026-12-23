@@ -53,7 +53,7 @@ async function planned(env: MoveinEnvironment, actor: MoveinActor, input: Docume
     if (conflict || mixedFormats) throw new MoveinError('FATHOM_CHANGED_GROUP_REQUIRES_UNDO', 409,
       'A Fathom row for the same day and breakdown already has different measures or values. Undo the earlier import, then upload a CSV with all the measures you want to keep.');
   }
-  if ('aggregates' in normalized && normalized.candidates.provider === 'ga4') {
+  if ('aggregates' in normalized && ['ga4', 'plausible'].includes(normalized.candidates.provider)) {
     await refuseChangedRows(env,site.id,normalized.aggregates);
     await refuseRelabelled(env,site,normalized.aggregates);
   }

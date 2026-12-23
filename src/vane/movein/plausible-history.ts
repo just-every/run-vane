@@ -1,7 +1,8 @@
 import { inScope, insist, role, site as loadSite, type Actor, type Env } from '../core'
 import { localDate } from '../annotations'
-import { pathAllowed, storedPath } from '../paths'
+import { pathAllowed, publicTag, storedPath } from '../paths'
 import { csvRows } from './csv'
+import { isWithheld } from './withheld'
 import { normalizePlausible, plausibleCurrency } from './plausible-definitions'
 import { readPlausible } from './plausible-reader'
 import type { AggregateRecord } from './aggregate-types'
@@ -11,7 +12,7 @@ import type { ImportSite, SitePolicy } from './types'
 // https://github.com/plausible/analytics/blob/master/lib/plausible/stats/dashboard/csv_export.ex
 // https://github.com/plausible/analytics/blob/master/assets/js/dashboard/stats/csv-export/csv-export-body.ts
 // https://plausible.io/docs/stats-api
-const reports:Record<string,{dimensions:string[],api:string[]}> = {
+const reports:Record<string,{dimensions:string[],optional?:string[],api:string[]}> = {
  visitors:{dimensions:['date'],api:['time:day']},
  pages:{dimensions:['page'],api:['event:page']},
  entry_pages:{dimensions:['entry_page'],api:['visit:entry_page']},
@@ -34,25 +35,50 @@ const reports:Record<string,{dimensions:string[],api:string[]}> = {
  cities:{dimensions:['city'],api:['visit:city_name']},
  goalHistory:{dimensions:['goal'],api:['event:goal']},
  propertyHistory:{dimensions:['property','value'],api:[]},
+ // Tables of the dated export that no dashboard report has. Labels a row leaves out were empty.
+ acquisition:{dimensions:['source'],optional:['referrer','utm_source','utm_medium','utm_campaign','utm_content','utm_term'],api:[]},
+ events:{dimensions:['name'],optional:['link_url','path'],api:[]},
+ locations:{dimensions:['country_code'],optional:['region_code','city_geoname_id'],api:[]},
 }
-const API_METRICS=['visitors','visits','pageviews','views_per_visit','bounce_rate','visit_duration','events','scroll_depth','percentage','conversion_rate','group_conversion_rate','average_revenue','total_revenue','time_on_page']
-const CSV_METRICS=[...API_METRICS,'exit_rate','unique_conversions','total_conversions','conversions','unique_entrances','total_entrances','unique_exits','total_exits']
-const COUNTS=new Set(['visitors','visits','pageviews','events','unique_conversions','total_conversions','conversions','unique_entrances','total_entrances','unique_exits','total_exits'])
+/** Dimensions of the Stats API v2 and the label each becomes in a dated answer. */
+const API_LABELS:Record<string,string>={...Object.fromEntries(Object.values(reports).filter(s=>s.api.length===1&&s.dimensions[0]!=='date').map(s=>[s.api[0]!,s.dimensions[0]!])),
+ 'visit:browser_version':'browser_version','visit:os_version':'os_version','event:hostname':'hostname','event:name':'name','visit:country':'country_code','visit:region':'region_code','visit:city':'city_geoname_id'}
+const LABELS=new Set([...Object.values(API_LABELS),'property','value'])
+/** A report by name. Several labels together, such as goal__utm_campaign, are a breakdown the export does not have. */
+function specOf(name:string):{dimensions:string[],optional?:string[]}|null {
+ if(Object.hasOwn(reports,name))return reports[name]!
+ const labels=name.split('__')
+ return labels.length<=4&&new Set(labels).size===labels.length&&labels.every(l=>LABELS.has(l))?{dimensions:labels}:null
+}
+/** The report a dated Stats API answer belongs to, by its dimensions beside time:day. One custom property adds its own name. */
+export function apiReport(dims:string[]):{name:string,keys:Record<string,string>,fixed:Record<string,string>}|null {
+ const props=dims.filter(d=>d.startsWith('event:props:'))
+ if(dims.length>3||props.length>1||new Set(dims).size!==dims.length||dims.some(d=>!props.includes(d)&&!Object.hasOwn(API_LABELS,d)))return null
+ const keys=Object.fromEntries(dims.map(d=>[d,props.includes(d)?'value':API_LABELS[d]!])),fixed:Record<string,string>=props.length?{property:props[0]!.slice(12)}:{}
+ if(!dims.length)return {name:'visitors',keys,fixed}
+ const known=Object.entries(reports).find(([,s])=>s.api.length===dims.length&&s.api.every(d=>dims.includes(d)))
+ const name=known?known[0]:props.length&&dims.length===1?'propertyHistory':[...Object.keys(fixed),...Object.values(keys)].sort().join('__')
+ return {name,keys,fixed}
+}
+export const API_METRICS=['visitors','visits','pageviews','views_per_visit','bounce_rate','visit_duration','events','scroll_depth','percentage','conversion_rate','group_conversion_rate','average_revenue','total_revenue','time_on_page']
+const CSV_METRICS=[...API_METRICS,'exit_rate','unique_conversions','total_conversions','conversions','unique_entrances','total_entrances','unique_exits','total_exits','bounces','entrances','exits','total_visit_duration','total_scroll_depth','total_scroll_depth_visits','total_time_on_page','total_time_on_page_visits']
+const COUNTS=new Set(['visitors','visits','pageviews','events','unique_conversions','total_conversions','conversions','unique_entrances','total_entrances','unique_exits','total_exits','bounces','entrances','exits'])
 const PERCENTAGES=new Set(['bounce_rate','scroll_depth','percentage','conversion_rate','group_conversion_rate','exit_rate'])
 const object=(v:unknown):Record<string,any>=>{insist(v&&typeof v==='object'&&!Array.isArray(v),'plausible_history','Use a Plausible report object.');return v as Record<string,any>}
-function number(value:unknown,key:string) {
+export function number(value:unknown,key:string) {
  insist(typeof value==='number'&&Number.isFinite(value)&&Math.abs(value)<=Number.MAX_SAFE_INTEGER&&(key.endsWith('revenue')||value>=0),'plausible_metric','Invalid Plausible history metric.')
  insist(!COUNTS.has(key)||Number.isSafeInteger(value),'plausible_metric','Source counts must be whole numbers.')
  insist(!PERCENTAGES.has(key)||value<=100,'plausible_metric','Source percentages must be between zero and 100.')
  return value
 }
-function dimension(value:unknown,key:string,policy:SitePolicy) {
+export function dimension(value:unknown,key:string,policy:SitePolicy) {
  insist(typeof value==='string'&&value.length<=200&&!/[<>@\u0000-\u001f]/.test(value),'plausible_dimension','A source dimension contains private or unsupported text. Choose a privacy-safe source report.')
- insist(!/%40|\b\d[\d ().-]{5,}\d\b/i.test(value)||['date','browser_version','os_version'].includes(key),'plausible_dimension','A source dimension may contain personal data.')
+ // A withheld label carries the counts of a label Vane does not keep.
+ if(isWithheld(value))return value
+ insist(!/%40/i.test(value)&&(!/\b\d[\d ().-]{5,}\d\b/.test(value)||['date','browser_version','os_version','city_geoname_id'].includes(key)||key.startsWith('utm_')&&publicTag(value)),'plausible_dimension','A source dimension may contain personal data.')
  if(['page','entry_page','exit_page'].includes(key)){
   insist(/^\/(?!\/)[^?#\s]*$/.test(value)&&storedPath(policy,value)===value&&pathAllowed(policy,value),'plausible_path','A source page does not fit this site’s path and privacy settings. Export a matching report.')
  }
- if(key==='property')insist(/^[a-z0-9_-]{1,40}$/.test(value),'plausible_property','Use a property name supported by this site.')
  // Summary dimensions are never a way to smuggle raw query strings into custody.
  insist(!/[?#]/.test(value)&&!/^https?:\/\/[^/]*@/i.test(value),'plausible_dimension','Remove raw URL queries from the source report.')
  return value
@@ -63,18 +89,18 @@ function csv(text:unknown) {
  insist(header&&header.length>0&&new Set(header).size===header.length&&rows.length<=500&&rows.every(r=>r.length===header.length),'plausible_csv','Use distinct headers and at most 500 complete rows per CSV.')
  return {header,rows}
 }
-function make(day:string,name:string,dimensions:Record<string,string>,metrics:Record<string,number>):AggregateRecord {
+export function historyRow(day:string,name:string,dimensions:Record<string,string>,metrics:Record<string,number>):AggregateRecord {
  return {id:'',day,provider:'plausible',report:'Plausible.'+name,dimensions,metrics,definitions:[]}
 }
 function validate(raw:unknown,policy:SitePolicy):AggregateRecord {
- const r=object(raw),name=String(r.report).replace(/^Plausible\./,''),spec=reports[name]
+ const r=object(raw),name=String(r.report).replace(/^Plausible\./,''),spec=specOf(name)
  insist(r.provider==='plausible'&&r.report==='Plausible.'+name&&spec&&Array.isArray(r.definitions)&&r.definitions.length===0,'plausible_history','Invalid Plausible history row.')
  const dimensions:Record<string,string>={},metrics:Record<string,number>={}
- for(const [key,value] of Object.entries(object(r.dimensions))){insist([...spec.dimensions,'currency'].includes(key),'plausible_dimension','Unsupported report dimension.');dimensions[key]=key==='currency'?plausibleCurrency(value):dimension(value,key,policy)}
+ for(const [key,value] of Object.entries(object(r.dimensions))){insist([...spec.dimensions,...spec.optional??[],'currency'].includes(key),'plausible_dimension','Unsupported report dimension.');dimensions[key]=key==='currency'?plausibleCurrency(value):dimension(value,key,policy)}
  insist(spec.dimensions.every(key=>Object.hasOwn(dimensions,key)),'plausible_dimension','A report dimension is missing.')
  for(const [key,value] of Object.entries(object(r.metrics))){insist(CSV_METRICS.includes(key),'plausible_metric','Unsupported source metric.');metrics[key]=number(value,key)}
  insist(!Object.keys(metrics).some(k=>k.endsWith('revenue'))||dimensions.currency,'plausible_currency','Revenue needs its source currency.')
- return make(localDate(r.day),name,dimensions,metrics)
+ return historyRow(localDate(r.day),name,dimensions,metrics)
 }
 function dashboard(input:Record<string,any>,sourceSite:ImportSite,policy:SitePolicy) {
  const files=object(input.files),label=localDate(input.day),out:AggregateRecord[]=[]
@@ -89,7 +115,7 @@ function dashboard(input:Record<string,any>,sourceSite:ImportSite,policy:SitePol
    for(let i=columns.length;i<header.length;i++){const raw=cells[i]!,key=header[i]!;if(raw===''||raw==='null')continue;insist(/^-?\d+(?:\.\d+)?$/.test(raw),'plausible_metric','Use Plausible’s unformatted numeric CSV values.');metrics[key]=number(Number(raw),key)}
    insist(!Object.keys(metrics).some(k=>k.endsWith('revenue')),'plausible_currency','Dashboard exports do not establish revenue currency. Read revenue through the Stats API.')
    let day=label;if(name==='visitors'){insist(/^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})?)?$/.test(dims.date!),'plausible_date','Use a dated Plausible time series.');day=localDate(dims.date!.slice(0,10))}
-   out.push(make(day,name,dims,metrics))
+   out.push(historyRow(day,name,dims,metrics))
   }
  }
  // Reuse the established typed definition recovery; history never invents triggers.
@@ -117,7 +143,7 @@ function api(input:Record<string,any>,policy:SitePolicy) {
    else spec.api.forEach((key,i)=>{dimensions[spec.dimensions[i]!]=dimension(row.dimensions[dims.indexOf(key)],spec.dimensions[i]!,policy)})
    keys.forEach((key:string,i:number)=>{const value=row.metrics[i];if(value===null)return;if(key.endsWith('revenue')){const money=object(value),currency=plausibleCurrency(money.currency);insist(!dimensions.currency||dimensions.currency===currency,'plausible_currency','A row cannot mix revenue currencies.');dimensions.currency=currency;metrics[key]=number(money.value,key)}else metrics[key]=number(value,key)})
    if(name==='visitors')insist(dimensions.date===label,'plausible_date','The API returned a different source day.')
-   out.push(make(label,name,dimensions,metrics))
+   out.push(historyRow(label,name,dimensions,metrics))
   }
  }
  return out
@@ -132,7 +158,7 @@ export function normalizePlausibleHistory(document:unknown,sourceSite:ImportSite
  let records:AggregateRecord[]
  if(input.format==='vane-plausible-history-normalized/1'){
   insist(Array.isArray(input.records),'plausible_history','Use normalized source rows.')
-  if(input.records.some((r:any)=>!reports[String(r?.report).replace(/^Plausible\./,'')]))return null
+  if(input.records.some((r:any)=>!specOf(String(r?.report).replace(/^Plausible\./,''))))return null
   records=input.records.map((r:unknown)=>validate(r,policy))
  }else{
   records=input.format==='vane-plausible-dashboard/1'?dashboard(input,sourceSite,policy):api(input,policy)
@@ -149,7 +175,7 @@ export async function readPlausibleHistory(env:Env,actor:Actor,p:any) {
  const definitions=await readPlausible(env,actor,p),day=localDate(p.day),queries:any[]=[]
  const props=definitions.properties.custom_properties.map((v:any)=>object(v).property)
  insist(props.length<=25&&props.every((v:unknown)=>typeof v==='string'&&/^[a-z0-9_-]{1,40}$/.test(v)),'plausible_property','Read at most 25 supported custom properties per import.')
- const specs=Object.entries(reports).filter(([name])=>name!=='propertyHistory').map(([name,spec])=>({name,dimensions:spec.api,metrics:name==='goalHistory'?['visitors','events','conversion_rate','total_revenue','average_revenue']:name==='pages'?['visitors','visits','pageviews','bounce_rate','time_on_page','scroll_depth']:['visitors','visits','pageviews','views_per_visit','bounce_rate','visit_duration']}))
+ const specs=Object.entries(reports).filter(([,spec])=>spec.api.length).map(([name,spec])=>({name,dimensions:spec.api,metrics:name==='goalHistory'?['visitors','events','conversion_rate','total_revenue','average_revenue']:name==='pages'?['visitors','visits','pageviews','bounce_rate','time_on_page','scroll_depth']:['visitors','visits','pageviews','views_per_visit','bounce_rate','visit_duration']}))
  specs.push(...props.map((key:string)=>({name:'propertyHistory',dimensions:['event:props:'+key],metrics:['visitors','events','percentage']})))
  let budget=0,rowCount=0
  async function read(spec:typeof specs[number]) {

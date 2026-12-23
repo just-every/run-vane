@@ -32,7 +32,7 @@ export function carriedSkips(input:any):string[] {
 // D1 refuses one bound value over 2 MB.
 const VALUE_BYTES=1_000_000
 
-/** Google revises its newest days for a day or two, so a later export can restate a held row. Say which days, before review. */
+/** Google revises its newest days for a day or two, and Plausible counts the day of an export on, so a later export can restate a held row. Say which days, before review. */
 export async function refuseChangedRows(env:MoveinEnvironment,siteId:string,aggregates:AggregateRecord[]) {
  const results:{day:string;job:string;n:number}[]=[]
  for(const wanted of jsonChunks(aggregates.map(r=>[r.id,canonicalJson(r.metrics)]),VALUE_BYTES))results.push(...(await env.DB.prepare(`SELECT i.day,i.import_job AS job,COUNT(*) AS n FROM json_each(?2) wanted CROSS JOIN vane_import_reports i ON i.id=json_extract(wanted.value,'$[0]') AND i.site_id=?1
@@ -54,16 +54,16 @@ export async function refuseOtherDetails(env:MoveinEnvironment,siteId:string,agg
 
 const SOURCE_DETAILS=new Set(['date','sourceProperty','sourceTimeZone','sourceCoverage','currency'])
 
-/** Whether a label is kept depends on the site's settings and on the reader, so one Google row can come back under its
+/** Whether a label is kept depends on the site's settings and on the reader, so one source row can come back under its
  * withheld mark, or without it, and would stand beside itself. A kept label is compared by the mark it would have had. */
 export async function refuseRelabelled(env:MoveinEnvironment,site:ImportSite,aggregates:AggregateRecord[]) {
  const labels=(d:Record<string,string>)=>Object.entries(d).filter(([name])=>!SOURCE_DETAILS.has(name)),marked=(d:Record<string,string>)=>labels(d).some(([,label])=>isWithheld(label))
  const plain=(d:Record<string,string>)=>canonicalJson(Object.fromEntries(labels(d)))
  const same=(day:string,report:string,d:Record<string,string>)=>canonicalJson([day,report,d.sourceProperty??'',Object.fromEntries(labels(d).map(([name,label])=>[name,isWithheld(label)?label:withheldMark(site.label_key,day,name,label)]))])
- const rows=aggregates.filter(r=>r.provider==='ga4'&&labels(r.dimensions).length)
+ const provider=aggregates[0]?.provider,rows=aggregates.filter(r=>labels(r.dimensions).length)
  if(!rows.length)return
- const {results}=await env.DB.prepare(`SELECT day,report,dimensions_json,import_job AS job FROM vane_import_reports WHERE site_id=?1 AND provider='ga4' AND day IN (SELECT value FROM json_each(?2)) AND report IN (SELECT value FROM json_each(?3))
-  AND (dimensions_json LIKE '%"(withheld %' OR day IN (SELECT value FROM json_each(?4)))`).bind(site.id,...[rows,rows.map(r=>({day:r.report})),rows.filter(r=>marked(r.dimensions))].map(list=>JSON.stringify([...new Set(list.map(r=>r.day))]))).all<{day:string;report:string;dimensions_json:string;job:string}>()
+ const {results}=await env.DB.prepare(`SELECT day,report,dimensions_json,import_job AS job FROM vane_import_reports WHERE site_id=?1 AND provider=?5 AND day IN (SELECT value FROM json_each(?2)) AND report IN (SELECT value FROM json_each(?3))
+  AND (dimensions_json LIKE '%"(withheld %' OR day IN (SELECT value FROM json_each(?4)))`).bind(site.id,...[rows,rows.map(r=>({day:r.report})),rows.filter(r=>marked(r.dimensions))].map(list=>JSON.stringify([...new Set(list.map(r=>r.day))])),provider).all<{day:string;report:string;dimensions_json:string;job:string}>()
  if(!results.length)return
  const held=new Map(results.map(r=>{const d=JSON.parse(r.dimensions_json) as Record<string,string>;return [same(r.day,r.report,d),{text:plain(d),job:r.job}]})),days=new Set(results.map(r=>r.day))
  const twice=rows.filter(r=>{const other=days.has(r.day)?held.get(same(r.day,r.report,r.dimensions)):undefined;return other&&other.text!==plain(r.dimensions)})
