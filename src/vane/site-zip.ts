@@ -52,6 +52,10 @@ SELECT day,${Object.keys(columns).map(name=>`"${name}"`).join(',')},COUNT(DISTIN
   file('browsers',['date','browser','browser_version',...VISIT],measured(browsers!.results,['browser','browser_version'])),
   file('operating_systems',['date','operating_system','operating_system_version',...VISIT],measured(systems!.results,['operating_system','operating_system_version'])),
  ]
+ // Plausible's event file has no column for money, so the amounts, as sent and in their own currency, are a file of their own.
+ const paid=await rows<Record<string,unknown>>(env,`SELECT ce.day AS date,ce.name,p.path,COALESCE(NULLIF(p.campaign,'none'),'') AS utm_campaign,ce.currency,COUNT(*) AS events,SUM(ce.revenue_micros)/1e6 AS amount FROM vane_custom_events ce JOIN vane_events p ON p.id=ce.page_id
+  WHERE ce.site_id=? AND ce.revenue_micros IS NOT NULL GROUP BY 1,2,3,4,5 ORDER BY 1,2,3,4,5`,value.id);
+ if(paid.length)files.push({name:`revenue_${first}_${last}.csv`,text:toCsv(paid)});
  const sourceReports=includeImports?await importedReports(env,[value.id],ALL[0],ALL[1]):[];
  for(const method of new Set(sourceReports.map(r=>r.report))){const records=sourceReports.filter(r=>r.report===method);files.push({name:`${records[0]!.provider}_${method}_${records[0]!.day}_${records.at(-1)!.day}.csv`,text:toCsv(records.map(aggregateCsvRow))})}
  const bingRows=await rows<Record<string,unknown>>(env,'SELECT property,day,kind,query,page,clicks,impressions,CASE WHEN impressions>0 THEN 1.0*clicks/impressions ELSE NULL END AS ctr,CASE WHEN position_weight>0 THEN position_sum/position_weight ELSE NULL END AS position FROM vane_bing_rows WHERE site_id=? ORDER BY day,kind,query,page',value.id);
