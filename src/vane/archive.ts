@@ -2,6 +2,7 @@ import { RAW_COLUMNS, RAW_TABLES } from './raw'
 import { rebuildAnalyticsStatements } from './analytics'
 import { rebuildVisitFactsStatements } from './analytics/visits'
 import { atomic, digest, insist, role, rows, statement, uid, type Actor, type Env } from './core'
+import { unsettledRestore } from './after-restore'
 import { cleanSite } from './privacy'
 interface Payload { format:'vane-history/1'; exportedAt:number; tables:Record<string,Record<string,any>[]> }
 interface Archive { payload:Payload; sha256:string }
@@ -78,7 +79,7 @@ export async function restoreHistory(env:Env,actor:Actor,input:any,journal?:any)
  // Recover JSON numbers through SQLite JSON parsing so integer dimensions keep their exact cell keys.
  for(const name of ordered.filter(name=>!name.startsWith('vane_analytics_')))for(const record of data[name]) { const columns=Object.keys(record); inserts.push(statement(env,`INSERT INTO "${name}" (${columns.map(c=>'"'+c+'"').join(',')}) VALUES(${columns.map(c=>typeof record[c]==='number'?"json_extract(?,'$')":'?').join(',')})`,...columns.map(c=>typeof record[c]==='number'?JSON.stringify(record[c]):decodeCell(record[c])))); }
  inserts.push(...rebuildAnalyticsStatements(env),...rebuildVisitFactsStatements(env));
- inserts.push(statement(env,'INSERT INTO vane_restore(id,digest,restored_by,at) VALUES(?,?,?,?)',uid(),archive.sha256,actor.id,Date.now()));
+ inserts.push(statement(env,'INSERT INTO vane_restore(id,digest,restored_by,at) VALUES(?,?,?,?)',unsettledRestore(archive.payload.exportedAt),archive.sha256,actor.id,Date.now()));
  inserts.push(...triggers.map(t=>statement(env,t.sql)));
  await atomic(env,actor,inserts);
  return {restored:true,rows:count};

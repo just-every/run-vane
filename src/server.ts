@@ -26,6 +26,7 @@ import { expireKept } from './vane/segments'
 import { runExports } from './vane/warehouse'
 import { runWebhooks } from './vane/webhooks'
 import { runCompanyNumbers } from './vane/company-numbers'
+import { settleRestored } from './vane/after-restore'
 import { runReports, unsubscribeResponse } from './vane/email-reports'
 import { mailEventResponse } from './vane/mail-events'
 import { sync as syncSearchConsole } from './vane/search-console'
@@ -130,6 +131,8 @@ export default withDemo(withFirstRun<Bindings, ExportedHandler<Bindings>>({
   // API-002: each scheduled warehouse export sends the dates that have ended since its last run.
   async scheduled(_controller, env) {
     const bindings=runtimeBindings(env)
+    // Before anything is sent: a restored backup must not repeat what its source already sent.
+    await settleRestored(bindings, clock())
     const sources=Promise.allSettled([syncSearchConsole(bindings, clock()),syncBing(bindings, clock())])
     // One job that fails must not hold back the ones after it: a refused export or a damaged row would otherwise stop
     // every report, alert and health check on every tick. Each runs in turn; the tick still ends as failed.

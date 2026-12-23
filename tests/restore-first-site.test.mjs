@@ -36,3 +36,23 @@ test('moving history into an installation set up for a company replaces its unto
  await installerDraft(touched);await touched.addSite({name:'Owner site',origin:'https://owner.example',paths:[],goals:{}})
  assert.equal((await touched.post('/api/vane/restore',{archive},touched.owner)).status,409,'a second site is the owner\'s data: nothing is replaced')
 })
+
+test('a month-old backup restored elsewhere sends nothing a second time, and the month nobody measured is a recorded outage, not days without visitors', async t=>{
+ const opened=[];t.after(()=>Promise.all(opened.map(app=>app.close())))
+ const source=await installation();opened.push(source)
+ const id=await source.addSite(),made=Date.now(),day=86400000
+ for(const frequency of ['daily','monthly'])assert.equal((await source.form({operation:'report.subscribe',siteId:id,email:'partner@client.example',frequency,hour:'8',weekday:'1'},source.owner)).status,303)
+ const archive=await source.archive()
+
+ const app=await installation();opened.push(app)
+ await json(await app.post('/api/vane/restore',{archive},app.owner))
+ const later=made+33*day,reports=()=>app.sentMail.filter(mail=>JSON.stringify(mail.to).includes('partner@client.example')).length
+ await app.clock(later);await app.scheduled();await app.scheduled()
+ assert.equal(reports(),0,'what came due between the backup and the restore was sent by the installation it came from')
+ let dump=await app.dump()
+ assert.equal(dump.vane_report_subscriptions.length,2,'both reports go on')
+ for(const send of dump.vane_report_sends)assert.match(send.state+' '+send.reason,/^failed not sent: .*may already have been sent/)
+ assert.deepEqual(dump.vane_tracking_outages.map(outage=>[outage.site_id,Math.round((outage.end_at-outage.start_at)/day)]),[[id,33]])
+ await app.clock(Math.min(...dump.vane_report_subscriptions.map(report=>report.next_at)));await app.scheduled()
+ assert.equal(reports(),1,'the next report goes out once, on its day')
+})
