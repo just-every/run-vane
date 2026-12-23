@@ -78,6 +78,8 @@ For a question about last year, use `vane.history.read` with the report, such as
 
 Campaign names stay as they were tagged. `launch_week` and `Launch-Week` are two rows in both products, and so are a goal's old and new names.
 
+Plausible writes `/da/vilkår` where Vane keeps the address as the browser sends it, `/da/vilk%C3%A5r`. Count the two as one page across the change-over. A page goal takes no such letters, so write it as `/da/vilk*`.
+
 ## What only people can do
 
 - **Owner:** add the site, grant the agent `vane:history`, choose consent and retention, and approve what company policy holds.
@@ -98,3 +100,5 @@ Keep it for at least four full weeks beside Vane, on every hostname, and until a
 Then remove Plausible's script and choose **Cancel plan** under **Team → Subscription** in its settings. The dashboard stays open until the paid period ends. After that Plausible [may delete the site](https://github.com/plausible/docs/blob/master/docs/cancel-subscription.md) and says so by email first.
 
 If somebody wants to go back while Plausible still runs, nothing is missing there. For a new Plausible site, import the files of the saved ZIP and those of Vane's site ZIP (**Report → Whole site as a ZIP of CSVs**) under **Import from CSV**, at most five imports. Plausible takes the ten files named after its own tables. It has no import for properties, revenue or notes, so those files are for any other tool.
+
+The history you brought is in Vane's ZIP too, as `plausible_*.csv` files with one row for each day and label. Plausible does not take those, which is why the saved ZIP matters.
