@@ -102,6 +102,11 @@ test('MOBILE-001 the app installs as a PWA, a browser that turns on alerts recei
  assert.deepEqual((await a.dump()).vane_push_subscriptions,[])
  answer=201;await subscribe('https://push.example/send/browser-2');assert.equal((await a.post('/api/vane/push/unsubscribe',{endpoint:'https://push.example/send/browser-2'},a.owner)).status,200)
  assert.deepEqual((await a.dump()).vane_push_subscriptions,[])
+ // One person's browsers are bounded, so one alert never makes hundreds of calls: the latest 10 stay.
+ for(let i=0;i<14;i++){await a.clock(Date.now()+i);assert.equal((await subscribe(`https://push.example/send/many-${i}`)).status,201)}
+ assert.deepEqual((await a.dump()).vane_push_subscriptions.map(s=>+s.endpoint.split('-').at(-1)).sort((x,y)=>x-y),[4,5,6,7,8,9,10,11,12,13])
+ assert.equal((await subscribe('https://push.example/send/many-4')).status,201);assert.equal((await a.dump()).vane_push_subscriptions.length,10,'the same browser again takes no second place')
+ for(let i=4;i<14;i++)assert.equal((await a.post('/api/vane/push/unsubscribe',{endpoint:`https://push.example/send/many-${i}`},a.owner)).status,200)
  // Removing a team member (TEAM-001) deletes their browsers' subscriptions.
  const member=await a.invite('alerts@example.test','member');assert.equal((await subscribe('https://push.example/send/member',member)).status,201)
  const operators=await (await a.request('/auth/operators',{headers:{cookie:a.owner}})).json(),list=Array.isArray(operators)?operators:operators.operators
