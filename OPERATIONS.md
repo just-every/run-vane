@@ -184,8 +184,8 @@ Restore into a new folder and keep the old one until the owner has checked the n
    for them. Revoke an agent as in [Company agents](docs/agents.md#company-agents), and
    the key it used. An erased address then stays in unused space of this database file:
    see [Delete a person](#delete-a-person), 5.
-   An import that refuses the journal with a later deletion means that a site's history
-   was erased since: use a backup made after that.
+   An import that says that history was erased, or that another owner took over, since the
+   backup has changed nothing: restore the later export alone.
    The import's last lines may say that the "readability of any restored factors is
    unverified". The comparison above answers that: it tries the `SESSION_SECRET` on
    everything that is stored sealed.
@@ -201,11 +201,26 @@ Restore into a new folder and keep the old one until the owner has checked the n
    After step 4 enter each connection again under **Settings**: webhooks get a new
    signing secret, which their receivers need too. If a computer was stolen, the owner
    also has the old keys cancelled at each provider.
+
+   Authenticators and recovery codes open with the lost `SESSION_SECRET` only, or with that
+   of the later export when the comparison says that the kept one opens none. Whoever used
+   one could not sign in, so remove them after setup and before step 4. Each person then
+   sets up a new one after signing in, at once if the owner requires it:
+
+   ```sh
+   node_modules/.bin/wrangler d1 execute foundation --local --persist-to .wrangler/state \
+     --command "DELETE FROM vane_totp_credentials"
+   ```
 4. Start it with `rer dev --detach --idle-timeout 31536000`, open the printed `RER_OPEN`
    address and complete **Finish setup** with the owner. The owner's old sign-in address
    belongs to the old folder: hand over the new one privately. The settings carry the old
    address, so the websites go on reporting. Never start the old folder again beside it:
    both would send the same reports.
+
+   Where the owner required single sign-on, the page says that it is held for that: no
+   identity provider is connected in a restored copy. Lift it as in
+   [Owner recovery during an identity-provider outage](docs/sign-in-security.md#owner-recovery-during-an-identity-provider-outage),
+   connect the provider and require it again.
 5. The first scheduled run, within five minutes, settles what the backup had waiting.
    Reports and webhook messages that were due before the restore are closed as
    `not sent`, because they may already have gone out. Schedules go on from their next
@@ -501,7 +516,8 @@ anybody did something else is refused.
    Then go on with steps 5 and 6 of [Restore a backup](#restore-a-backup). The owner signs in by email
    at the address that the deploy prints and confirms **Finish setup** once more; no page
    opens before that. `rer signin --mail` sends that email and so proves that mail works,
-   and `rer signin` makes a private link without mail. If the address is the old one, the
+   and `rer signin` makes a private link without mail, which is also the way in where single
+   sign-on is required ([step 4](#restore-a-backup)). If the address is the old one, the
    websites go on reporting: check that a new visit arrives.
 
 ## Before you change the program

@@ -33,7 +33,7 @@ const CHANGED = ['vane_follow_policy', 'vane_sites', 'vane_proxy_connections', '
 // Goals, funnels, names and the other settings are the site's own record and go back with it.
 const LIMITS = ['consent', 'consentRegions', 'consentAdapter', 'consentedVisitors', 'consentLifetimeMonths', 'declinedCounter', 'signalCounter', 'sampleRate',
  'retentionDays', 'retentionMonths', 'retainForever', 'paths', 'excludePaths', 'excludeIps', 'excludeCountries', 'rewrites', 'queryKeys', 'searchParam', 'propertyNames', 'propertySources',
- 'origins', 'autoEvents', 'publicReports', 'publicIndexing'];
+ 'origins', 'autoEvents', 'incumbentCompatibility', 'eventDefinitions', 'publicReports', 'publicIndexing'];
 // Who may look, and where. NOTHING is what somebody removed holds (remove in src/vane/team.ts).
 const PEOPLE = ['oa_operators', 'oa_invitation_cancellations', 'vane_grants', 'vane_agency_members'];
 const NOTHING = { role: 'viewer', site_ids: '[]' };
@@ -75,8 +75,15 @@ function endedRules(older, later, ended) {
   statements.push(...steps.toReversed().map(table => `DELETE FROM ${table}`), ...steps.flatMap(table => later[table].filter(row => people.has(row.operator_id)).map(row => insert(table, row))));
  }
  // The address somebody gave up does not open their account again.
- const addresses = new Set(older.oa_operators.map(row => row.email));
- for (const { id, email } of later.oa_operators) if (people.has(id) && people.get(id).email !== email && !addresses.has(email)) end('oa_operators', `UPDATE oa_operators SET email=${text(email)} WHERE id=${text(id)}`);
+ // It may be somebody else's now, so all of them are given up before the new ones are written.
+ let moved = later.oa_operators.filter(({ id, email }) => people.has(id) && people.get(id).email !== email);
+ for (let before; before !== moved.length;) {
+  before = moved.length;
+  const ids = new Set(moved.map(row => row.id)), taken = new Set(older.oa_operators.filter(row => !ids.has(row.id)).map(row => row.email));
+  moved = moved.filter(row => !taken.has(row.email));
+ }
+ statements.push(...moved.map(({ id }) => `UPDATE oa_operators SET email=${text(`moving:${id}`)} WHERE id=${text(id)}`));
+ for (const { id, email } of moved) end('oa_operators', `UPDATE oa_operators SET email=${text(email)} WHERE id=${text(id)}`);
  // A proposal that was rejected does not wait again. One that was approved does: what it changed is not in the backup.
  const proposals = byId(later.vane_proposals);
  for (const { id, state } of older.vane_proposals) if (state === 'pending' && proposals.get(id)?.state === 'rejected') end('vane_proposals', `UPDATE vane_proposals SET ${assign(proposals.get(id), ['state', 'approved_by', 'approved_at'])} WHERE id=${text(id)}`);
@@ -97,15 +104,26 @@ function endedRules(older, later, ended) {
  return statements;
 }
 
+// A call that can no longer run needs no arguments. The door drops them at its next cleanup (src/modules/agent-door/
+// held-payload.ts), and they can be larger than one statement may be.
+function withoutCall({ state, saved }) {
+ if (!['rejected', 'refused', 'expired', 'uncertain'].includes(state)) return saved;
+ const { args, reads, returned, ...rest } = JSON.parse(saved);
+ return args === undefined && reads === undefined && returned === undefined ? saved : JSON.stringify(rest);
+}
+
 // Agents that were stopped or paused, the rules they work by, and the requests somebody has answered.
 function endedAgents(older, later, ended) {
  const statements = [], end = (table, ...sql) => { ended[table] = (ended[table] ?? 0) + 1; statements.push(...sql); };
  // The latest rules count whole: they say who is paused, who may act and who asks first.
  const rules = ['envelope', 'local_document', 'local_revision', 'local_paused'], [was] = older.agent_door_state, [now] = later.agent_door_state;
  if (now && rules.some(name => now[name] !== was?.[name])) end('agent_door_state', upsert('agent_door_state', 'id', { ...now, decision_lock: null, decision_until: null }, rules));
- // An owner's "off" for records coming in is an active row of its own (src/modules/owner-claim/import-switch.mjs).
+ const standing = new Set(older.agent_door_standing_approvals.filter(row => row.revoked_at === null).map(row => row.id));
+ for (const row of later.agent_door_standing_approvals) if (row.revoked_at !== null && standing.has(row.id)) end('agent_door_standing_approvals', `UPDATE agent_door_standing_approvals SET ${assign(row, ['revoked_at', 'revoked_by'])} WHERE id=${text(row.id)}`);
+ // An owner's "off" for records coming in is an active row of its own (src/modules/owner-claim/import-switch.mjs), and a
+ // new one each time, of which one can be active: the earlier ones are closed above.
  const closed = rows => rows.agent_door_standing_approvals.find(row => row.surface === 'imports-off' && row.revoked_at === null), off = closed(later);
- if (off && !closed(older)) end('agent_door_standing_approvals', upsert('agent_door_standing_approvals', 'id', off, ['revoked_at']));
+ if (off && closed(older)?.id !== off.id) end('agent_door_standing_approvals', upsert('agent_door_standing_approvals', 'id', off, ['revoked_at']));
  // Also one that first came after the backup: it would be a new agent here, and let in.
  const stopped = new Set(older.agent_door_agents.filter(row => row.revoked).map(row => row.id));
  for (const row of later.agent_door_agents) if (row.revoked && !stopped.has(row.id)) end('agent_door_agents', upsert('agent_door_agents', 'id', row, ['revoked']));
@@ -118,7 +136,7 @@ function endedAgents(older, later, ended) {
  // A request that was approved, refused or withdrawn since does not wait for an answer again.
  const requests = new Map(later.agent_door_approvals.map(row => [row.id, row]));
  for (const { id, state } of older.agent_door_approvals) if (state === 'pending' && requests.get(id)?.state !== 'pending') {
-  const row = requests.get(id);
+  const found = requests.get(id), row = found && { ...found, saved: withoutCall(found) };
   end('agent_door_approvals', row ? `UPDATE agent_door_approvals SET ${assign(row, ['state', 'saved', 'approvals', 'result', 'version'])} WHERE id=${text(id)}` : `DELETE FROM agent_door_approvals WHERE id=${text(id)}`);
  }
  return statements;
@@ -203,11 +221,6 @@ export async function restoredStatements(path, journal) {
    statements.push(`UPDATE vane_proxy_connections SET revoked_at=${literal(row.revoked_at)},credential_hash=${literal(row.credential_hash)},rotated_at=${literal(row.rotated_at)} WHERE id=${text(row.id)}`);
   }
   statements.push(...endedAgents(older.rows, later.rows, ended));
-  const standing = new Set(older.rows.agent_door_standing_approvals.filter(row => row.revoked_at === null).map(row => row.id));
-  for (const row of later.rows.agent_door_standing_approvals) if (row.revoked_at !== null && standing.has(row.id)) {
-   ended.agent_door_standing_approvals = (ended.agent_door_standing_approvals ?? 0) + 1;
-   statements.push(`UPDATE agent_door_standing_approvals SET revoked_at=${text(row.revoked_at)},revoked_by=${text(row.revoked_by)} WHERE id=${text(row.id)}`);
-  }
   if (later.rows.vane_mail_stops.length) ended.vane_mail_stops = (ended.vane_mail_stops ?? 0) + later.rows.vane_mail_stops.length;
   for (const row of later.rows.vane_mail_stops) statements.push(`INSERT OR REPLACE INTO vane_mail_stops(email,status,occurred_at,created_at) VALUES(${[row.email, row.status, row.occurred_at, row.created_at].map(literal).join(',')})`);
   // An erased address (eraseAddress in src/vane/email-reports.ts) leaves its audit entries behind without it.

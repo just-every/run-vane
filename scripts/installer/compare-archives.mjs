@@ -59,7 +59,8 @@ async function read(path) {
   if (record.kind === 'part') for (const item of record.items) if (item.kind === 'row') {
    const row = createHash('sha256').update(JSON.stringify(Object.entries(item.row).sort(([a], [b]) => a < b ? -1 : 1))).digest('base64'), seen = tables.get(item.table);
    seen.set(row, (seen.get(row) ?? 0) + 1);
-   if (path === before && settings) await check(item.table, item.row);
+   // Authenticators can come from the later export, so they are tried as the restored copy holds them.
+   if (settings && path === (item.table === 'vane_totp_credentials' ? after : before)) await check(item.table, item.row);
   }
  }
  return tables;
@@ -69,6 +70,8 @@ const [left, right] = [await read(before), await read(after)], only = (a, b) => 
 // difference to look at.
 const { statements, ended } = await restoredStatements(before, journal), kept = { ...ended };
 for (const statement of statements) { const table = statement.match(/^UPDATE (\w+)/)?.[1]; if (table && !Object.hasOwn(ended, table)) kept[table] = (kept[table] ?? 0) + 1; }
+// The door lists a request anew for the Business once it is answered.
+if (kept.agent_door_approvals) kept.agent_door_relay = kept.agent_door_approvals;
 let rows = 0, same = 0, unexpected = 0;
 for (const name of [...new Set([...left.keys(), ...right.keys()])].sort()) {
  const missing = only(left.get(name), right.get(name)), added = only(right.get(name), left.get(name));

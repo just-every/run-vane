@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -38,7 +39,8 @@ test('agents, connections and choices that were stopped after a backup stay stop
   }
   await owner({ operation: 'heat.configure', siteId: id, path: '/', enabled: 'on' })
   await sql("INSERT INTO vane_scim_credentials(issuer,token_hash,created_by,created_at) SELECT 'https://directory.example','scim',id,1 FROM oa_operators WHERE role='owner'")
-  await sql("INSERT INTO agent_door_approvals(id,state,saved) VALUES('answered','pending','{}'),('waiting','pending','{}')")
+  await sql(`INSERT INTO agent_door_approvals(id,state,saved) VALUES('answered','pending','{"decision_id":"asked"}'),('waiting','pending','{}')`)
+  await sql("INSERT INTO agent_door_relay(decision_id,business) VALUES('asked','https://business.example')")
   await backup(api, older)
   assert.equal((await contents(older)).rows.agent_door_installer_grants, undefined, 'no key of the owner travels, so a stopped one cannot come back')
 
@@ -54,11 +56,15 @@ test('agents, connections and choices that were stopped after a backup stay stop
   await sql('UPDATE vane_proxy_connections SET revoked_at=5 WHERE site_id=?', id)
   await sql("UPDATE vane_proxy_connections SET credential_hash='second',rotated_at=5 WHERE site_id=?", kept)
   await sql('UPDATE vane_scim_credentials SET revoked_at=5')
-  await sql("UPDATE agent_door_approvals SET state='rejected' WHERE id='answered'")
+  // The largest call that can wait. Its arguments are larger than one statement may be, and nobody needs them any more.
+  await sql("UPDATE agent_door_approvals SET state='refused',saved=json_set(saved,'$.args',json_object('text',?)) WHERE id='answered'", 'x'.repeat(900_000))
   await backup(api, later)
 
   await refuseEarlierJournal(older, later)
-  const { all, ended } = await restore(t, older, later)
+  const { all, ended, archive } = await restore(t, older, later), copy = older.replace('older', 'copy')
+  await archive(copy)
+  const compared = spawnSync(process.execPath, ['scripts/installer/compare-archives.mjs', older, copy, '--journal', later], { encoding: 'utf8' })
+  assert.deepEqual([compared.status, compared.stderr.includes('Error')], [0, false], compared.stdout)
   assert.deepEqual(await all(`SELECT revoked FROM agent_door_agents WHERE id='${agentId}'`), [{ revoked: 1 }])
   assert.deepEqual(await all(`SELECT revoked FROM agent_door_agents WHERE id='${made.key.agent}'`), [{ revoked: 1 }])
   assert.deepEqual(await all('SELECT local_paused FROM agent_door_state'), [{ local_paused: 1 }])
@@ -68,7 +74,7 @@ test('agents, connections and choices that were stopped after a backup stay stop
   assert.deepEqual(await all('SELECT * FROM vane_heat_pages'), [])
   assert.deepEqual(await all(`SELECT credential_hash,revoked_at FROM vane_proxy_connections ORDER BY site_id='${id}' DESC`), [{ credential_hash: 'first', revoked_at: 5 }, { credential_hash: 'second', revoked_at: null }])
   assert.deepEqual((await all('SELECT revoked_at FROM vane_scim_credentials')).filter(row => row.revoked_at === null), [])
-  assert.deepEqual(await all('SELECT id,state FROM agent_door_approvals ORDER BY id'), [{ id: 'answered', state: 'rejected' }, { id: 'waiting', state: 'pending' }])
+  assert.deepEqual(await all('SELECT id,state FROM agent_door_approvals ORDER BY id'), [{ id: 'answered', state: 'refused' }, { id: 'waiting', state: 'pending' }])
   assert.deepEqual(await all('SELECT surface,revoked_at FROM agent_door_standing_approvals'), [{ surface: 'imports-off', revoked_at: null }], 'records coming in stay off')
   assert.equal(ended.agent_door_state, 1)
 })
@@ -99,7 +105,15 @@ test('rules that were tightened and questions that were settled after a backup s
     for (const code of codes) await sql('INSERT INTO vane_totp_recovery(operator_id,code_hash) VALUES(?,?)', ownerId, code)
   }
   await authenticator('used', 'unused')
+  await sql("INSERT INTO oa_operators(id,email,display_name,role,status,created_at) VALUES('one','one@example.test','One','member','active',2),('two','two@example.test','Two','member','active',2)")
+  const imports = row => sql("INSERT INTO agent_door_standing_approvals(id,business,installation,owner,native_owner,surface,rule,classes,granted_at,granted_by_approval) VALUES(?,'b','i','o','o','imports-off','r','[]','2026-03-01','owner')", row)
+  await imports('off-first')
   await backup(api, older)
+  await sql("UPDATE agent_door_standing_approvals SET revoked_at='2026-03-02',revoked_by='owner'")
+  await imports('off-again')
+  // The address that one person gave up is another's now.
+  await sql("UPDATE oa_operators SET email='one-new@example.test' WHERE id='one'")
+  await sql("UPDATE oa_operators SET email='one@example.test' WHERE id='two'")
   await sql('DELETE FROM vane_totp_credentials')
 
   await configure({ consent: 'required', consentRegions: ['EU'], publicReports: [], publicIndexing: false, retentionDays: 30, queryKeys: [], excludePaths: ['/private/**'], goals: { signup: '/thanks', contact: '/' } })
@@ -134,6 +148,8 @@ test('rules that were tightened and questions that were settled after a backup s
   assert.deepEqual(await all('SELECT domain FROM oa_domain_rules'), [{ domain: 'fern.example' }])
   assert.deepEqual(await all('SELECT type FROM vane_agent_dismissals'), [{ type: 'broken-link' }])
   assert.deepEqual(await all("SELECT email FROM oa_operators WHERE role='owner'"), [{ email: 'new-address@example.test' }])
+  assert.deepEqual(await all("SELECT id,email FROM oa_operators WHERE id IN ('one','two') ORDER BY id"), [{ id: 'one', email: 'one-new@example.test' }, { id: 'two', email: 'one@example.test' }])
+  assert.deepEqual(await all("SELECT id FROM agent_door_standing_approvals WHERE surface='imports-off' AND revoked_at IS NULL"), [{ id: 'off-again' }])
 
   // With nothing ended in between, nothing is changed.
   const { ended } = await restore(t, later, later)
