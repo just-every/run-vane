@@ -91,9 +91,11 @@ export async function transferOwnership(env:Env,actor:Actor,request:Request,inpu
  await env.DB.batch([statement(env,'DELETE FROM vane_grants WHERE operator_id=?',found.id),auditStatement(env,actor.id,'team.transfer',found.id,'ownership transferred')]);
  await auth.setRole(request,actor.id,'admin');
 }
+// A restore holds everyone but the owner out until they accept a new invitation (oa_invitation_cancellations). They
+// keep their grant, unlike a removed person, and are listed so that the owner can see whom to invite again.
 export async function team(env:Env,actor:Actor) {
  insist(actor.access==='owner'||actor.access==='admin','forbidden','This page requires owner or admin.',403);
- const people=await rows<{id:string,email:string,display_name:string,role:string,status:string,grant_role:string|null,site_ids:string|null}>(env,"SELECT o.id,o.email,o.display_name,o.role,o.status,g.role AS grant_role,g.site_ids FROM oa_operators o LEFT JOIN vane_grants g ON g.operator_id=o.id WHERE o.status!='inactive' ORDER BY o.created_at,o.id");
+ const people=await rows<{id:string,email:string,display_name:string,role:string,status:string,grant_role:string|null,site_ids:string|null}>(env,"SELECT o.id,o.email,o.display_name,o.role,CASE o.status WHEN 'inactive' THEN 'restored' ELSE o.status END AS status,g.role AS grant_role,g.site_ids FROM oa_operators o LEFT JOIN vane_grants g ON g.operator_id=o.id WHERE o.status!='inactive' OR g.operator_id IS NOT NULL AND EXISTS(SELECT 1 FROM oa_invitation_cancellations c WHERE c.operator_id=o.id) ORDER BY o.created_at,o.id");
  return (await Promise.all(people.map(async p=>{const actor=await teamActor(env,p);return {id:p.id,email:p.email,name:p.display_name,status:p.status,access:actor.access!,sites:actor.sites??null}})))
   .filter(p=>!actor.sites||p.access!=='owner'&&within(p.sites,actor.sites));
 }

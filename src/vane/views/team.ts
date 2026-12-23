@@ -37,13 +37,19 @@ function delegation(data: ViewData, person: NonNullable<ViewData['people']>[numb
   }).join('')
 }
 
+// The same person, role and sites as in the restored backup; only the invitation is new.
+function inviteAgain(data: ViewData, person: NonNullable<ViewData['people']>[number]): string {
+  const sites = person.sites ? hidden('scope', 'chosen') + data.sites.filter(site => person.sites!.includes(site.id)).map(site => hidden(`site_${site.id}`, 'on')).join('') : hidden('scope', 'all')
+  return `<form action="/app/action" method="post">${operation('team.invite')}${hidden('email', person.email)}${hidden('displayName', person.name)}${hidden('role', person.access)}${sites}<button type="submit" class="vane-secondary">Invite again</button></form>`
+}
+
 export function teamPage(data: ViewData): string {
   const owner = data.actor.access === 'owner', people = data.people ?? []
   const rows = people.map(person => {
     const sites = person.sites ? person.sites.map(id => data.sites.find(site => site.id === id)?.name ?? id).join(', ') || 'No sites' : 'Every site'
     const manage = person.access !== 'owner' && person.id !== data.actor.id && (owner || person.access !== 'admin')
-    const change = manage ? `<details><summary>Change access</summary><form action="/app/action" method="post">${operation('team.grant')}${hidden('operatorId', person.id)}${person.access === 'admin' ? '' : roles(false, person.access)}${scope(data, person)}<button type="submit" class="vane-secondary">Save access</button></form><form action="/app/action" method="post">${operation('team.remove')}${hidden('operatorId', person.id)}<button type="submit" class="vane-secondary">Remove from the team</button></form></details>` : ''
-    return `<tr data-person="${escape(person.email)}"><td>${escape(person.name)}<br><span class="vane-help">${escape(person.email)}</span></td><td><span class="vane-badge">${escape(person.access)}</span>${person.status === 'invited' ? ' invited' : ''}</td><td>${escape(sites)}</td><td>${change}${delegation(data, person)}</td></tr>`
+    const change = person.status === 'restored' ? manage ? inviteAgain(data, person) : '' : manage ? `<details><summary>Change access</summary><form action="/app/action" method="post">${operation('team.grant')}${hidden('operatorId', person.id)}${person.access === 'admin' ? '' : roles(false, person.access)}${scope(data, person)}<button type="submit" class="vane-secondary">Save access</button></form><form action="/app/action" method="post">${operation('team.remove')}${hidden('operatorId', person.id)}<button type="submit" class="vane-secondary">Remove from the team</button></form></details>` : ''
+    return `<tr data-person="${escape(person.email)}"><td>${escape(person.name)}<br><span class="vane-help">${escape(person.email)}</span></td><td><span class="vane-badge">${escape(person.access)}</span>${person.status === 'invited' ? ' invited' : person.status === 'restored' ? ' restored from a backup; needs a new invitation' : ''}</td><td>${escape(sites)}</td><td>${change}${delegation(data, person)}</td></tr>`
   }).join('')
   const table = `<div class="vane-table-scroll" role="region" aria-label="Team" tabindex="0"><table><caption class="vane-sr-only">Team members, their roles and sites</caption><thead><tr><th scope="col">Person</th><th scope="col">Role</th><th scope="col">Sites</th><th scope="col">Manage</th></tr></thead><tbody>${rows}</tbody></table></div>`
   const invite = `<form action="/app/action" method="post">${operation('team.invite')}${field('Email address', 'email', '', 'type="email" required maxlength="254" autocomplete="off"')}${field('Name', 'displayName', '', 'maxlength="80"')}${roles(owner)}<p class="vane-help">${ROLE_HELP}</p>${scope(data)}<button type="submit">Send invitation</button></form>`
