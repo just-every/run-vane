@@ -10,7 +10,7 @@ export async function goalSettings(env: Env, value: Site) {
     const current = ruleRevisions(history, goal, rule)?.at(-1)
     return { goal, rule, revision: current?.revision ?? null, since: current ? new Date(current.since).toISOString() : null }
   })
-  return { site_id: value.id, origin: value.origin, site_version: value.version, time_zone: config.timeZone ?? 'UTC', goals }
+  return { site_id: value.id, origin: value.origin, site_version: value.version, time_zone: config.timeZone ?? 'UTC', currency: config.currency ?? 'USD', goals }
 }
 
 /** Page and scroll goals are written as name=/path, so their names hold no spaces. Event goals keep any plain text. */

@@ -11,7 +11,9 @@ export const untimedVisits = ({ visits, averageDuration }: { visits: number; ave
   ? { visit_duration: 'Every visit in this period was one page load that sent no engagement signal, so how long they lasted is unknown.' } : {}
 interface Period { from: string; to: string }
 type Member = { id: string; config: Config }
-type Money = { sent: unknown[]; orders: number }
+type Money = { sent: unknown[]; orders: number; unconverted: { currency: string; amount: number; orders: number }[] }
+
+const shown = (amount: number) => amount.toLocaleString('en-US', { maximumFractionDigits: 3 })
 
 const goalNames = ({ goals, scrollGoals, customGoals }: Config) => [goals, scrollGoals, customGoals].flatMap(map => Object.keys(map ?? {}))
 const dayBefore = (day: string) => new Date(Date.parse(day) - 86400000).toISOString().slice(0, 10)
@@ -52,7 +54,7 @@ export async function notMeasured(env: Env, sites: Member[], periods: Period[], 
       : `No goal is set for ${many ? 'these sites' : 'this site'}, so nothing counts conversions.`
     const known = arrived.some((yes, j) => yes && periods[j]!.from < period.to) || await earned(period)
     const revenue = !known ? 'No event sent an amount of money in this period or the one it is compared with, so nothing counted revenue.'
-      : money[i]!.sent.length && !money[i]!.orders ? 'Every amount in this period is in a currency without an exchange rate, so none is in this figure.' : undefined
+      : money[i]!.sent.length && !money[i]!.orders ? `Every amount in this period is in a currency without an exchange rate, so none is in this figure: ${money[i]!.unconverted.map(u => `${u.currency} ${shown(u.amount)} from ${u.orders} ${u.orders === 1 ? 'event' : 'events'}`).join(', ')}. The owner can change the site's currency in Settings, which counts past days too, or add a rate, which counts from its date.` : undefined
     return { ...(conversions ? { conversions } : {}), ...(revenue ? { revenue } : {}) }
   }))
 }
