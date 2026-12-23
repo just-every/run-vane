@@ -263,7 +263,9 @@ Local export creates a private archive with an integrity receipt and explicit
 exclusions. Import validates the archive and restores into an empty destination.
 After import, run setup to establish the owner and local configuration. Auth,
 outbox, private settings and transient runtime state are excluded. Vane also supports the owner-operated local-to-Cloudflare move below.
-Hosted export remains unsupported and fails visibly.
+`rer export --target remote --output exports/hosted.rer` backs up a hosted
+installation into the same kind of archive. [OPERATIONS.md](OPERATIONS.md) has the
+whole order: back up, prove the copy, restore, update, go back and mend.
 
 Real deployment uses the owner-account procedure and its private credentials.
 `rer deploy --dry-run` validates and builds locally without a

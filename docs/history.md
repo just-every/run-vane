@@ -203,26 +203,32 @@ For larger installations, use RER's installation archive:
 
 ```sh
 rer dev --stop
-rer export --output ../vane-installation.rer
+rer export --output exports/installation.rer
 ```
 
-In an empty destination checkout, after `rer install`:
+Copy the archive into the `exports/` folder of an empty destination checkout. There, after `rer install`:
 
 ```sh
-rer import --input ../vane-installation.rer --yes
+rer import --input exports/installation.rer --yes
 ```
 
-These installation archives also carry access-control records, suspend local development identities, exclude sessions and secrets, and preserve migration history. Supply `--journal ../later-installation.rer` after erasure. Keep archives and private settings outside source control.
+These installation archives also carry access-control records, suspend local development identities, exclude sessions and secrets, and preserve migration history. The keys of your connections are in them, locked with the installation's `SESSION_SECRET`: keep `.dev.vars` with each archive, or every connection must be entered again. Team members need a new invitation after a restore, and checkout webhooks a new secret.
+
+When you restore anything but the newest archive, supply a later one with `--journal exports/later.rer`. The restored copy then keeps what ended in between: erased addresses, unsubscribes, mail stops, deleted webhooks and connections, and revoked keys. Without it all of them come back. Reports and messages that were waiting in the archive are not sent again.
+
+[OPERATIONS.md](../OPERATIONS.md) has the whole order, with the proof that a copy works and the backup of a hosted installation. Keep archives and private settings outside source control.
 
 ## Retention and erasure
 
 Choose 30, 90 or 365 days, 13 or 25 months, or as long as the installation exists in collection settings. **Apply retention** erases events older than the window and nothing on a keep-forever site. Retention runs manually and erases one imported row per run; repeat until imported rows are processed.
 
-The History page shows how full the store is against its capacity, D1's 10,240 MB database limit on Workers Paid (set `VANE_STORE_LIMIT_MB` to 500 on Workers Free). From 80% every app page warns and names the choices: a shorter retention window, or a scheduled warehouse export once that ships. Vane never drops or rolls up events to make room.
+The History page shows how full the store is against its capacity, D1's 10,240 MB database limit on Workers Paid (set `VANE_STORE_LIMIT_MB` to 500 on Workers Free). From 80% every app page warns and names the choices: a shorter retention window, or a scheduled export to your own bucket before you shorten it. Vane never drops or rolls up events to make room.
 
 For a site's full history, select **Prepare history erasure**, then review and approve the permanent deletion as owner. Deletion retires affected import custody and records a deletion fence.
 
-`rer reset --yes` destroys local state. Export first if you need to retain it.
+Someone who receives your reports and asks to be deleted: as owner, open a site's **Settings → Email reports → Erase an email address**. It removes the address from every site's subscriptions, past sends, mail stops and the audit history. Unsubscribing alone keeps it in the past sends. Archives made before still hold it, so restore one only with a later archive as `--journal`. Website visitors are never stored with a name or an address.
+
+`rer reset --yes` destroys local state, and `.dev.vars` with it. Export and copy `.dev.vars` first if you need to retain them.
 
 ## Audit history
 

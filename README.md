@@ -127,16 +127,21 @@ installations:
 
 ```sh
 rer dev --stop
-rer export --output ../vane-installation.rer
-# In an empty destination checkout, after rer install:
-rer import --input ../vane-installation.rer --yes
+rer export --output exports/installation.rer
+# Copy it to exports/ of an empty destination checkout; there, after rer install:
+rer import --input exports/installation.rer --yes
 ```
 
 RER installation archives also carry access-control records, suspend local dev
-identities, exclude sessions/secrets and preserve migration history. Supply
-`--journal ../later-installation.rer` after erasure. Keep private settings and
-archives outside source control. `rer reset --yes` destroys local state; export
-before using it.
+identities, exclude sessions/secrets and preserve migration history. Copy
+`.dev.vars` with each archive: its `SESSION_SECRET` opens the connections in it.
+When restoring an older archive supply a later one with
+`--journal exports/later.rer`, or deleted people, unsubscribes and
+revoked keys come back. Keep private settings and archives outside source
+control. `rer reset --yes` destroys local state and `.dev.vars`; copy both first.
+
+[OPERATIONS.md](OPERATIONS.md) has the steps in order: back up and prove the
+copy, restore, update, go back, mend, delete a person, and the hosted backup.
 
 The owner can **Prepare history erasure**, then approve the permanent deletion.
 **Apply retention** erases events older than the configured window: 30, 90 or 365 days, 13 or 25 months, or never on a keep-forever site.
@@ -317,7 +322,7 @@ Search history stays bound to its source property. Disconnect and reconnect to t
 
 ### Bing Webmaster Tools
 
-The owner supplies a Bing Webmaster Tools API key and an exact verified property URL in site settings. Vane reads only Microsoft’s fixed official Webmaster JSON endpoints. The key is sealed, excluded from archives and deleted on disconnect; already fetched aggregate history remains exportable. Bing’s source query/page sets are weekly top rows, with separate daily site totals across search verticals. Dates retain the source’s calendar label; absent rows never imply measured zero.
+The owner supplies a Bing Webmaster Tools API key and an exact verified property URL in site settings. Vane reads only Microsoft’s fixed official Webmaster JSON endpoints. The key is sealed and deleted on disconnect; an installation archive carries it only in its sealed form; already fetched aggregate history remains exportable. Bing’s source query/page sets are weekly top rows, with separate daily site totals across search verticals. Dates retain the source’s calendar label; absent rows never imply measured zero.
 
 
 ### Slack and Teams reports

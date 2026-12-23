@@ -1,65 +1,275 @@
-# Foundation operations
+# Operating Vane for a year
 
-Run all first-party operations from the composed, runnable edition checkout
-with `rer`. To get a runnable checkout, run `npx -y @runeditrun/rer dev just-every/run-vane` (set up only: `npx -y @runeditrun/rer setup just-every/run-vane`; without Node: `curl -fsSL https://runeditrun.com/install.sh | sh -s -- dev just-every/run-vane`). Inside that checkout, `rer dev` alone launches it for review. The detailed flags and effects are in
-`RUN-LOCALLY.md` and `SEED-COMMAND-CONTRACT.md`.
+For the agent of the company that runs this installation. Each section is
+complete and in order: read the one you need, once.
 
-```sh
-rer install
-rer setup --owner-email you@example.com
-rer dev
-```
+- [Before you start](#before-you-start)
+- [Back up, and prove that the copy works](#back-up-and-prove-that-the-copy-works)
+- [Restore a backup](#restore-a-backup)
+- [Update to a newer release](#update-to-a-newer-release)
+- [Go back to the release before](#go-back-to-the-release-before)
+- [Mend an installation that stopped working](#mend-an-installation-that-stopped-working)
+- [Delete a person](#delete-a-person)
+- [Hosted on Cloudflare](#hosted-on-cloudflare)
 
-Use the setup prompt instead of the owner-email flag when entering the real
-mailbox. Follow the newest ordinary sign-in message in the printed local
-outbox; no external email is sent. Stop `dev` with
-`rer dev --stop` or Ctrl-C, and stop `preview` with
-`rer preview --stop` before build or verification.
+## Before you start
 
-```sh
-rer verify
-rer reset --yes
-rer export --output exports/installation.rer
-rer import --input exports/installation.rer --yes
-rer deploy
-rer describe
-```
+`rer` below means `npx -y @runeditrun/rer`, run in the installation's folder. Do
+not type `npx rer`: without installed dependencies that is another package.
 
-Use `rer describe` to inspect the checkout's actual
-capabilities. `rer check --profile first-party` validates the
-declared command contract; it does not run application journeys or contact a
-provider.
+An installation is four things. A backup needs all four.
 
-## Local data and recovery
+| What | Where | In the `.rer` archive |
+| --- | --- | --- |
+| Records: sites, visits, goals, reports, team, audit history | `.wrangler/state`, or D1 when hosted | yes |
+| Private settings, above all `SESSION_SECRET` | `.dev.vars`; hosted: `.rer/deploy/production.secrets.env` | **no** |
+| The company's name, colours and first answers | commits on the `company` branch | **no** |
+| Which release it runs | the same Git history | **no** |
 
-Setup and development use explicit owner identity and real local migrations.
-Dev and preview use the same owner and canonical `.wrangler/state`; the local
-development outbox is available only on loopback. Any process with access to
-the machine can read that outbox and sign in as the owner. Private settings are
-kept in `.dev.vars` with mode 0600 and are not copied into build output.
+`SESSION_SECRET` opens every key that Vane stores: webhook signing secrets, Slack
+and Teams addresses, the scheduled export's bucket keys, Bing, Google and GitHub
+connections, and authenticator sign-in. Without it the figures are all there, but
+each of those connections must be entered again. No one can recover it.
 
-Local export creates a private archive with an integrity receipt and explicit
-exclusions. The foundation has no product-domain tables or background jobs; an
-edition's archive contains the supported domain tables and resources that its
-adapter declares. Owner/auth, outbox, bookkeeping, private settings and
-transient runtime state are excluded. Import validates and restores atomically
-into an empty destination; confirmed reset preserves export archives. Run setup
-after restore to establish a fresh owner. Each first-party seed verifies local
-export/import/export equivalence across its supported resources. Remote transfer
-is available only when the adapter declares complete resource coverage.
+A local installation cannot send email. Its reports are prepared, and marked as
+having reached nobody. An invited member signs in on this computer through
+`rer dev --as THEIR_EMAIL`. Webhooks, Slack, Teams and the scheduled export do work.
 
-Preserve ambiguous state and applied migration history. Never place a remote
-credential, owner secret or local resource ID in source. A schema change needs
-a forward migration and verified transition/recovery.
+## Back up, and prove that the copy works
 
-## Deployment
+1. Stop Vane, so that nothing changes during the copy, and make one private folder
+   for this backup outside the installation.
 
-`rer deploy --dry-run` validates the real owner-account
-deployment declaration and builds locally without provider requests. Real
-deployment requires privately supplied `CLOUDFLARE_ACCOUNT_ID` and
-`CLOUDFLARE_API_TOKEN`, the declared owner/session/setup secrets, and a real
-verified mail sender in `deploy.json`. Follow the owner-account deploy-kit
-instructions under `node_modules/@runeditrun/rer/modules/deploy-kit`; account scope,
-resource ownership, migrations, receipt and health checks are defined there.
-Local validation does not prove hosted acceptance, provider delivery or remote
-health.
+   ```sh
+   rer dev --stop
+   rer export --output exports/2026-12-23.rer
+   mkdir -m 700 ../vane-backup-2026-12-23
+   cp -p exports/2026-12-23.rer ../vane-backup-2026-12-23/vane.rer
+   cp -p .dev.vars ../vane-backup-2026-12-23/
+   git bundle create ../vane-backup-2026-12-23/source.bundle HEAD --branches
+   rer dev --detach
+   ```
+
+   Visits are not counted while Vane is stopped, usually under a minute. Do the proof
+   after starting it. `rer` reads and writes archives inside its own folder only, in
+   `exports/`, and refuses a path with `..`.
+2. Restore the copy into a new, empty folder. Do not start Vane there: a running
+   copy sends the same reports and webhooks as the original.
+
+   ```sh
+   git clone . ../vane-proof
+   cd ../vane-proof
+   rer install
+   mkdir -m 700 exports
+   cp -p ../vane-backup-2026-12-23/vane.rer exports/backup.rer
+   rer import --input exports/backup.rer --yes
+   rer export --output exports/restored.rer
+   node scripts/installer/compare-archives.mjs exports/backup.rer exports/restored.rer
+   ```
+
+   The last command compares every row of every table. It ends with
+   `0 differ unexpectedly` and exit 0 when the copy is complete. It names the tables
+   that a restore changes on purpose, such as team members who need a new invitation.
+3. Check that `.dev.vars` in the backup is the same file as in the installation
+   (`cmp`), and that `git bundle verify` accepts the source.
+4. Delete `../vane-proof`. Move the backup folder off this computer to a private,
+   encrypted place; a copy on the same disk is lost with it. Never commit it.
+
+Tell the owner the date, the number of rows compared, where the copy is, and that
+whoever holds the folder can read everything in it.
+
+## Restore a backup
+
+Never reset the damaged installation first: `rer reset` deletes `.dev.vars` as well.
+Restore into a new folder and keep the old one until the owner has checked the new.
+
+1. If the old installation still opens, stop it and take a fresh export of it. That
+   export knows who was deleted, who unsubscribed and which keys were revoked since
+   the backup. **Without it they all come back.**
+
+   ```sh
+   rer dev --stop
+   rer export --output exports/later.rer
+   cp -p exports/later.rer ../vane-backup-2026-11-22/
+   ```
+2. Make the new folder from the source in the backup, or clone the old folder.
+
+   ```sh
+   git clone ../vane-backup-2026-11-22/source.bundle ../vane-restored
+   cd ../vane-restored
+   rer install
+   mkdir -m 700 exports
+   cp -p ../vane-backup-2026-11-22/*.rer exports/
+   rer import --input exports/vane.rer --journal exports/later.rer --yes
+   ```
+
+   A backup folder made before this release has no `source.bundle` and its program may
+   be older. Then clone the newest folder you have: an older archive restores into a
+   newer release.
+
+   Leave out `--journal …` only when no later export exists. Then ask the owner who
+   was deleted, unsubscribed or lost access since the backup, and end those again by
+   hand before step 4. An import that refuses the journal with a later deletion means
+   that a site's history was erased since: use a backup made after that.
+3. Put the settings back **before** setup. Setup makes a new `SESSION_SECRET` when it
+   finds none, and says nothing.
+
+   ```sh
+   cp -p ../vane-backup-2026-11-22/.dev.vars .dev.vars
+   rer setup --owner-email OWNER_EMAIL
+   ```
+4. Start it with `rer dev --detach`, open the printed `RER_OPEN` address and complete
+   **Finish setup** with the owner.
+5. The first scheduled run, within five minutes, settles what the backup had waiting.
+   Reports and webhook messages that were due before the restore are closed as
+   `not sent`, because they may already have gone out. Schedules go on from their next
+   date, and the time between backup and restore is marked as not measured.
+6. Finish by hand:
+   - **Team:** every member but the owner waits. Press **Invite again** for those who
+     should still have access. Their own report subscriptions wait for that.
+   - **Checkout:** turn each site's checkout webhook on again and give the shop the
+     new secret. That secret is never in a backup.
+   - **Agents:** connect them again.
+
+Tell the owner which days are missing: everything between the backup and the restore.
+
+## Update to a newer release
+
+1. Read what the new release says, before changing anything. Replace `vX.Y.Z`.
+
+   ```sh
+   git fetch https://github.com/just-every/run-vane.git refs/tags/vX.Y.Z:refs/tags/vX.Y.Z
+   git show vX.Y.Z:RELEASE.json
+   ```
+
+   In every release after yours, `migrations` lists the database changes and
+   `breaking` says whether anything that worked will stop. `agentUpdateInstructions`
+   matters only for agents connected to Vane, and its last part, `Undo`, says what
+   changes when you go back. CHANGELOG.md has the releases in between.
+2. Make a backup (step 1 of [Back up](#back-up-and-prove-that-the-copy-works)), but
+   leave Vane stopped. Write down the commit you are on:
+
+   ```sh
+   git status --short
+   git rev-parse HEAD
+   ```
+
+   Commit the company's own changes first if there are any.
+3. Merge, install and start. Starting applies the new migrations.
+
+   ```sh
+   git merge vX.Y.Z
+   rer install
+   rer dev --detach
+   ```
+
+   In a conflict keep the company's name, colours and answers, and take everything
+   else from the release. Never edit a file in `migrations/`.
+4. Check: `/health` answers 200; the owner can open every site; the figures for last
+   month are what they were; **Audit history** and **Settings** open; and the next
+   scheduled run, within five minutes, prints `RER_SCHEDULED … ok`.
+
+Work that was waiting is sent once after the start, for example a webhook message
+that was due while Vane was stopped. If a start is interrupted, run it again: it goes
+on with the migrations that are left.
+
+## Go back to the release before
+
+The records stay as they are; only the program changes. Do not restore the backup for
+this: that loses everything since. Do not use `git revert`: the next update would then
+leave the reverted changes out.
+
+1. Read the `Undo` part of the newer release's `agentUpdateInstructions`. If the
+   newer release brought migrations, they stay in place.
+2. Move the branch back to the commit you wrote down:
+
+   ```sh
+   rer dev --stop
+   git branch before-going-back
+   git reset --keep COMMIT_BEFORE_THE_UPDATE
+   rer install
+   rer dev --detach
+   ```
+3. Make the same checks as after an update.
+
+## Mend an installation that stopped working
+
+Take a backup before you change anything, also of a broken installation, and look in
+this order.
+
+1. **Is it running?** Open `/health`. A local Vane stops after 12 hours without a
+   request and does not start again with the computer. Reports, exports and webhooks
+   run only while it runs. Start it with
+   `rer dev --detach --idle-timeout 31536000`, which lets it run for a year. What was
+   overdue goes out at the start: each webhook message, and the last due report of each
+   subscription once. Periods missed in between are not sent; the figures are in Vane.
+2. **Did an update stop half way?** `rer doctor` does not notice it. Run
+   `rer dev --detach` again and it applies the migrations that are left.
+3. **Is `SESSION_SECRET` missing or new?** Then connections say that their stored
+   secret is locked. Stop Vane and look for the old value first: the backup's
+   `.dev.vars`, and hosted `.rer/deploy/production.secrets.env`. Put it back and start:
+   everything opens again. `rer dev` and `rer setup` write a new secret when none is
+   there, so a secret in the file is not yet the right one. Only when the old value is
+   gone, enter each connection again. Waiting webhook messages are held meanwhile.
+4. **Has a provider refused a key?** **Settings** shows the last result of the
+   scheduled export and of Bing, Google and GitHub. HTTP 401 or 403 means a wrong or
+   expired key. Only the owner can make a new one, at the provider; enter it on the
+   same form. The export then sends the days it missed.
+5. **Did one scheduled job fail?** `RER_SCHEDULED` lines and `rer logs` name it. The
+   other jobs go on.
+
+Tell the owner what was not sent and which days were not measured. Do not say a
+report was sent because its state says `sent`; read its reason.
+
+## Delete a person
+
+Vane stores no name or address of a website's visitors. Look for these:
+
+1. **Someone who receives reports.** As owner open a site's **Settings → Email
+   reports → Erase an email address**. It removes the address from every site's
+   subscriptions, sends, mail stops and the audit history.
+2. **A team member.** Remove them on the **Team** page. That ends their access and
+   their own subscriptions. The account's name and address stay in the installation's
+   sign-in records; say so to the owner.
+3. **Names in free text.** Search notes, segment names and alerts yourself.
+4. **Outside Vane.** Report emails already received, files in the export bucket and
+   messages in Slack or Teams are not Vane's to delete. Name them to the owner.
+
+Backups made before the deletion still hold the person. Take a new backup now, then
+delete the older ones when the owner agrees. If an older one is ever restored, give
+the import a newer export with `--journal`, as in [Restore](#restore-a-backup): the
+person stays deleted, and unsubscribes, mail stops and revoked keys stay as they are.
+
+## Hosted on Cloudflare
+
+Use the folder that Vane was deployed from. Give `CLOUDFLARE_ACCOUNT_ID` and
+`CLOUDFLARE_API_TOKEN` in the private environment, never on a command line.
+
+- **Back up:** `rer export --target remote --output exports/DATE.rer`.
+  Vane answers nothing while Cloudflare makes the copy, usually a few seconds. Copy
+  `.rer/deploy/` with it, which holds `SESSION_SECRET` and the record of what was
+  deployed. Prove the copy locally as above. The SQL file that `wrangler d1 export`
+  writes does not load again with `wrangler d1 execute`; use the archive.
+- **Restore:** make a fresh deployment and import into it with
+  `rer import --target remote`, as described in
+  [RUN-LOCALLY.md](RUN-LOCALLY.md#move-a-stopped-local-installation-to-cloudflare).
+  `--journal` works for a local restore only. When people were deleted since the
+  backup, first restore locally with `--journal`, do not start that copy, export it,
+  and import that export.
+- **Update:** back up, merge as above, then `rer deploy --dry-run` and `rer deploy`
+  with the same `--env-file`. The database stays; new migrations are applied.
+- **Go back:** move the branch back as above and run `rer deploy` again.
+- **A setting is missing after a deploy:** `rer deploy --set-secret NAME` with the
+  value from the backup in the private environment. Never `--rotate-secret
+  SESSION_SECRET`: that locks every stored connection.
+
+`rer deploy --dry-run` makes no provider request, so it does not prove the account,
+the mail sender or the hosted health. First deployment:
+[README.md](README.md#deploy). All flags: [RUN-LOCALLY.md](RUN-LOCALLY.md) and
+`rer describe`.
+
+## Before you change the program
+
+Run `rer check --profile first-party` and `rer verify`. Applied migration files stay
+byte for byte; a schema change needs a new one. Never put a credential, a secret or a
+local resource ID in the source.
