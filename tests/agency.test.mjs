@@ -74,6 +74,12 @@ test('AGENCY-001 two clients isolate every site door; agency and client brands r
  for(const path of ['/app','/signin','/auth/operators','/api/vane/sites','/api/v1/stats?site_id='+A,'/vane.js','/site/','/health'])assert.equal((await domain(clientOrigin,path,{headers:{cookie:a.owner}})).status,404,path)
  assert.equal((await domain(clientOrigin,'/vane.css')).status,200);assert.equal((await domain(clientOrigin,'/ui/shell.css')).status,200)
  assert.equal((await domain('https://unknown.example','/stats/'+A)).status,404)
+ // Someone first invited as a client user by mistake, then removed and invited to the team, opens the team's site only.
+ const mistaken='mistaken@example.test',opens=async cookie=>(await(await a.request('/api/vane/sites',{headers:{cookie}})).json()).map(s=>s.id)
+ assert.equal((await op('agency.invite',{email:mistaken,clientId:fern.id})).status,303)
+ assert.equal((await op('team.remove',{operatorId:(await a.dump()).oa_operators.find(p=>p.email===mistaken).id})).status,303)
+ assert.equal((await op('team.invite',{email:mistaken,role:'analyst',scope:'chosen',['site_'+B]:'on'})).status,303)
+ assert.deepEqual(await opens(await a.accept(mistaken)),[B])
  // Moving a site revokes the old client's live reads and due mail; an empty client never means all sites.
  assert.equal((await op('agency.site.assign',{siteId:A,clientId:oak.id})).status,303)
  assert.deepEqual(await(await a.request('/api/vane/sites',{headers:{cookie:fernUser}})).json(),[])

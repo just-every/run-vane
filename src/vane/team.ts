@@ -80,7 +80,8 @@ export async function remove(env:Env,actor:Actor,request:Request,operatorId:stri
  const found=await person(env,actor,operatorId);
  if(found.status==='invited')await operatorAuth(env).cancelInvitation(request,found.id);else await operatorAuth(env).setOperatorStatus(request,found.id,'inactive');
  // Keep an empty grant: no grant means every site, so a later reactivation would open them all.
- await env.DB.batch([grantSql(env,actor,found.id,'viewer',[]),statement(env,'DELETE FROM vane_push_subscriptions WHERE operator_id=?',found.id),auditStatement(env,actor.id,'team.remove',found.id,'access ended')]);
+ // A client user's place with the client ends too, or it would decide their sites if they are ever invited again.
+ await env.DB.batch([grantSql(env,actor,found.id,'viewer',[]),statement(env,'DELETE FROM vane_agency_members WHERE operator_id=?',found.id),statement(env,'DELETE FROM vane_push_subscriptions WHERE operator_id=?',found.id),auditStatement(env,actor.id,'team.remove',found.id,'access ended')]);
 }
 // Ownership moves only on the current owner's confirmation: the owner types the new owner's email address, and Base's
 // owner-role change asks for a fresh sign-in proof. The new owner holds every site; the former owner becomes an admin.
