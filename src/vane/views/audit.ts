@@ -14,7 +14,7 @@ const ACTIONS: Record<string, string> = {
   'annotation-hook.create': 'Created the annotation secret', 'annotation-hook.revoke': 'Revoked the annotation secret', 'annotation-github.create': 'Created the GitHub key', 'annotation-github.revoke': 'Revoked the GitHub key',
   'apikey.create': 'Created an API key', 'apikey.revoke': 'Revoked an API key', 'segment.save': 'Saved a segment', 'segment.delete': 'Deleted a segment', 'rollup.create': 'Created a roll-up',
   'share.create': 'Created a shared link', 'share.revoke': 'Revoked a shared link', 'export.configure': 'Set up the scheduled export', 'export.delete': 'Removed the scheduled export', 'scheduled-export': 'Scheduled export ran',
-  'webhook.create': 'Added a webhook', 'webhook.delete': 'Removed a webhook', 'report.subscribe': 'Subscribed to email reports', 'report.unsubscribe': 'Unsubscribed from email reports', 'unsubscribe-link': 'Unsubscribed by email link',
+  'webhook.create': 'Added a webhook', 'webhook.delete': 'Removed a webhook', 'report.subscribe': 'Subscribed to email reports', 'report.unsubscribe': 'Unsubscribed from email reports', 'unsubscribe-link': 'Unsubscribed by email link', 'address.erase': 'Erased an email address',
   'agent.goal.retire': 'Retired a goal', 'agent.goal.save': 'Saved a goal',
   'team.delegate': 'Delegated site measurement', 'team.revoke': 'Ended site measurement delegation',
   'team.invite': 'Invited a person', 'team.grant': 'Changed a person’s access', 'team.remove': 'Removed a person', 'team.transfer': 'Transferred ownership',

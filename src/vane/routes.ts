@@ -39,7 +39,7 @@ import { csvTables, toCsv } from './csv'
 import { siteZip } from './site-zip'
 import { deleteExport, exportOf, runExportNow, saveExport } from './warehouse'
 import { createWebhook, deleteWebhook, deliveryLog, webhooks } from './webhooks'
-import { reportSends, reportSubscriptions, subscribe, unsubscribe } from './email-reports'
+import { eraseAddress, reportSends, reportSubscriptions, subscribe, unsubscribe } from './email-reports'
 import { eventsConnected, mailStops } from './mail-events'
 import { alertLog, createAlert, deleteAlert, siteAlerts, sitePeople } from './traffic-alerts'
 import { healthOf, setHealthTime } from './tracking-health'
@@ -313,6 +313,7 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
     // REPORT-001: email report subscriptions.
     if(p.operation==='report.subscribe'){const made=await subscribe(env,actor,p);return redirect(`/app/sites/${encodeURIComponent(made.siteId)}?${new URLSearchParams({section:'settings',notice:'Subscribed to the email report.'})}`)}
     if(p.operation==='report.unsubscribe'){const id=await unsubscribe(env,actor,String(p.id??''));return redirect(`/app/sites/${encodeURIComponent(id)}?${new URLSearchParams({section:'settings',notice:'Unsubscribed from the email report.'})}`)}
+    if(p.operation==='address.erase'){const notice=await eraseAddress(env,actor,p);return redirect(`/app/sites/${encodeURIComponent(String(p.siteId))}?${new URLSearchParams({section:'settings',notice})}`)}
     // API-003: a signing secret is rendered once in this response, never put in a redirect URL.
     if(p.operation==='webhook.create'){const made=await createWebhook(env,actor,p);return view(made.siteId,{section:'settings',notice:'Webhook added. Copy its signing secret now: it is not shown again.',webhookSecret:made.secret})}
     if(p.operation==='webhook.delete'){const id=await deleteWebhook(env,actor,String(p.id??''));return redirect(`/app/sites/${encodeURIComponent(id)}?${new URLSearchParams({section:'settings',notice:'Webhook deleted; its pending deliveries are dropped.'})}`)}
