@@ -80,8 +80,10 @@ after upgrading. Independent visit reports can continue.
 A company's own agent connects to Vane through one door at `/mcp` (MCP
 2026-07-28, 2025-11-25 and 2025-06-18). It acts for one person in Vane, its
 sponsor, and sees only the sites that person may open (`TEAM-001`). People
-manage it on the **Agents** page at `/agents`: company policy, Pause, the audit
-of every call and revoking an agent.
+manage it on the **Agents** page at `/agents`: company policy, Pause and the audit
+of every call. The page has no button for ending a single agent. With the owner's
+session, `GET /agents/api/agents` lists the agents with their `id`, and
+`POST /agents/api/agents/ID/revoke` ends one for good; the others go on.
 
 | Tool | What it does | Class | Clauses |
 | --- | --- | --- | --- |
