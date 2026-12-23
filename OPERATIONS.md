@@ -53,25 +53,30 @@ having reached nobody. An invited member signs in on this computer through
    Visits are not counted while Vane is stopped, usually under a minute. Do the proof
    after starting it. `rer` reads and writes archives inside its own folder only, in
    `exports/`, and refuses a path with `..`.
-2. Restore the copy into a new, empty folder. Do not start Vane there: a running
-   copy sends the same reports and webhooks as the original.
+2. Restore the copy into a new, empty folder, from the backup folder alone. Do not start
+   Vane there, whatever the import prints as its next step: a running copy sends the
+   same reports and webhooks as the original.
 
    ```sh
-   git clone . ../vane-proof
+   git clone ../vane-backup-2026-12-23/source.bundle ../vane-proof
    cd ../vane-proof
    rer install
    mkdir -m 700 exports
    cp -p ../vane-backup-2026-12-23/vane.rer exports/backup.rer
    rer import --input exports/backup.rer --yes
    rer export --output exports/restored.rer
-   node scripts/installer/compare-archives.mjs exports/backup.rer exports/restored.rer
+   node scripts/installer/compare-archives.mjs exports/backup.rer exports/restored.rer \
+     ../vane-backup-2026-12-23/.dev.vars
    ```
 
-   The last command compares every row of every table. It ends with
-   `0 differ unexpectedly` and exit 0 when the copy is complete. It names the tables
-   that a restore changes on purpose, such as team members who need a new invitation.
-3. Check that `.dev.vars` in the backup is the same file as in the installation (`cmp`)
-   and holds a `SESSION_SECRET=` line, and that `git bundle verify` accepts the source.
+   The import takes about three minutes for a year of a small company. An export or
+   import can stop with `ERR_ASSERTION` on a busy computer and changes nothing then:
+   run the same command again before you go on.
+3. Read what the last command says. It compares every row of every table and ends with
+   `0 differ unexpectedly` when the copy is complete. It names the tables that a restore
+   changes on purpose, such as team members who need a new invitation. It also tries the
+   backup's `SESSION_SECRET` on every stored connection, without contacting anyone:
+   `opens 2 of 2` is right. Exit 0 means that both are.
 4. Delete `../vane-proof` and the archive in the installation's `exports/`. Move the
    backup folder off this computer to a private, encrypted place; a copy on the same
    disk is lost with it. Never commit it.
