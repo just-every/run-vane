@@ -11,7 +11,7 @@ import { fileRecords, importArchive } from '@runeditrun/rer/modules/portability/
 import { migrationReplay } from '@runeditrun/rer/modules/portability/migration-history'
 import { appliedMigrations, platformMigrationDeclaration } from '@runeditrun/rer/portability-migrations'
 import { installationPolicy } from '../scripts/installer/portability-policy.mjs'
-import { refuseEarlierJournal, restoredStatements } from '../scripts/installer/restored.mjs'
+import { refuseEarlierJournal, restoredStatements, unfinishedRestore } from '../scripts/installer/restored.mjs'
 import { businessRing, companyAgent } from './agent-door/business.mjs'
 import { installation } from './harness.mjs'
 import { localWorker } from './local-worker.mjs'
@@ -74,9 +74,14 @@ async function restore(t, path, journal) {
   worker.done()
   const declaration = platformMigrationDeclaration()
   const service = await createPortability({ db, policy: installationPolicy, migrations: async () => migrationReplay(await appliedMigrations(process.cwd(), db, 'DB', declaration, split), installationPolicy, declaration) })
+  const unfinished = () => unfinishedRestore(path, journal, async sql => (await db.prepare(sql).all()).results)
+  assert.equal(await unfinished(), undefined, 'an empty installation has nothing to finish')
   await importArchive(service, path, [], journal)
+  // Cut off here, the same command finishes the restore; once finished, it is refused as before.
+  assert.ok((await unfinished()).tables.some(table => table.name === 'vane_sites' && table.count === 2))
   const { statements, ended, changed } = await restoredStatements(path, journal)
   await db.batch(statements.map(sql => db.prepare(sql)))
+  assert.equal(await unfinished(), undefined)
   return { db, ended, changed, all: async sql => (await db.prepare(sql).all()).results }
 }
 

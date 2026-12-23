@@ -7,7 +7,7 @@ import { fileRecords, importArchive } from '@runeditrun/rer/modules/portability/
 import { migrationReplay } from '@runeditrun/rer/modules/portability/migration-history';
 import { appliedMigrations, platformMigrationDeclaration } from '@runeditrun/rer/portability-migrations';
 import { portabilityPlan, ensurePortabilitySchema } from '@runeditrun/rer/internal/modules/container/portability-schema.mjs';
-import { restoredStatements } from './restored.mjs';
+import { restoredStatements, unfinishedRestore } from './restored.mjs';
 import { installationPolicy } from './portability-policy.mjs';
 
 function refuse(message) { throw new RerError('safety_refusal', message, 4); }
@@ -46,13 +46,15 @@ export async function remoteImport({ root, path, journal, platform, legacyRecove
   // data. The shared importer verifies the exact schema and refuses occupied data.
   await ensurePortabilitySchema(proxy.env.DB, await portabilityPlan(unstable_splitSqlQuery));
   const service = await createPortability({ db: proxy.env.DB, policy: installationPolicy, migrations });
-  const receipt = await importArchive(service, path, ['local runtime caches and logs'], undefined,
+  const unfinished = await unfinishedRestore(path, undefined, async sql => (await proxy.env.DB.prepare(sql).all()).results);
+  if (unfinished) store.report('This archive went in before, and the restore was cut off after that. Finishing it now.');
+  const receipt = unfinished ?? await importArchive(service, path, ['local runtime caches and logs'], undefined,
    progress => { if (progress.phase) store.report(`Hosted restore: ${progress.phase}`); });
   try {
    const { statements } = await restoredStatements(path);
    await proxy.env.DB.batch(statements.map(sql => proxy.env.DB.prepare(sql)));
   } catch {
-   throw new RerError('transfer_failed', 'The archive is restored, but the restore was not finished: messages that were already sent could be sent again. Do not start this deployment. Import the archive again into an empty one.', 1);
+   throw new RerError('transfer_failed', 'The archive is restored, but the restore was not finished: messages that were already sent could be sent again. Do not start this deployment. Run the same import again: it finishes the restore.', 1);
   }
   return { ...receipt, target: 'remote', input: relative(root, path) };
  } catch (error) {

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { readdir, rm, writeFile } from 'node:fs/promises';
+import { join, relative } from 'node:path';
 import { RerError } from '@runeditrun/rer/errors';
 import { readArchive } from '@runeditrun/rer/modules/portability';
 import { fileRecords } from '@runeditrun/rer/modules/portability/files';
@@ -113,6 +113,35 @@ export async function refuseEarlierJournal(path, journal) {
  if (await madeAt(journal) < await madeAt(path)) throw new RerError('safety_refusal', 'The archive given with --journal was made before the one given with --input, so nothing was imported. --input takes the backup to restore, --journal the later export.', 4);
 }
 
+/** A restore that was cut off after its archive went in and before the statements above ran holds everybody who left since,
+ * and nothing says so. Returns that import's receipt, so that the same command finishes it, unless somebody has signed in
+ * there or the later export belongs to a stricter restore. `all` answers a statement with its rows. */
+export async function unfinishedRestore(path, journal, all) {
+ if (!(await all("SELECT 1 FROM sqlite_master WHERE name='rer_portability_jobs'")).length) return undefined;
+ const { contentHash } = await archive(path, []);
+ const [job] = await all(`SELECT metadata FROM rer_portability_jobs WHERE kind='import' AND phase='complete' AND json_extract(metadata,'$.contentHash')=${text(contentHash)}
+  AND EXISTS(SELECT 1 FROM rer_portability_parts) AND NOT EXISTS(SELECT 1 FROM oa_sessions) AND NOT EXISTS(SELECT 1 FROM vane_restore WHERE digest=${text(contentHash)})`);
+ if (!job) return undefined;
+ const { manifest, heldStaff } = JSON.parse(job.metadata), later = journal && (await archive(journal, [])).manifest;
+ if (later && (later.sourceIdentity !== manifest.sourceIdentity || later.epoch !== manifest.epoch)) return undefined;
+ return { tables: manifest.tables.map(({ name, count }) => ({ name, count })), heldStaff };
+}
+
+/** The same for a local installation, whose database is a file that nothing else has open during an import. */
+export async function unfinishedLocalRestore({ root, path, journal, store }) {
+ const state = join(root, '.wrangler/state'), files = (await readdir(state, { recursive: true }).catch(() => [])).filter(name => name.includes('d1/') && name.endsWith('.sqlite') && !name.endsWith('metadata.sqlite'));
+ if (files.length !== 1) return undefined;
+ const { DatabaseSync } = await import('node:sqlite'), db = new DatabaseSync(join(state, files[0]));
+ try {
+  const receipt = await unfinishedRestore(path, journal, async sql => db.prepare(sql).all());
+  if (!receipt) return undefined;
+  // What the interrupted attempt was about to run, with the addresses that were erased.
+  for (const name of await readdir(join(root, '.wrangler'))) if (/^vane-restored-\d+\.sql$/.test(name)) await rm(join(root, '.wrangler', name));
+  store.report('This archive went in before, and the restore was cut off after that. Finishing it now.');
+  return { target: 'local', input: relative(root, path), ...receipt };
+ } finally { db.close(); }
+}
+
 /** Local restores: the import above has completed and released its storage. */
 export async function finishLocalRestore({ root, path, journal, store, signal, operationToken }) {
  const { statements, ended, changed, made } = await restoredStatements(path, journal), file = join(root, '.wrangler', `vane-restored-${process.pid}.sql`);
@@ -122,7 +151,7 @@ export async function finishLocalRestore({ root, path, journal, store, signal, o
    { cwd: root, signal, env: { ...process.env, RER_LOCAL_OPERATION: operationToken, WRANGLER_SEND_METRICS: 'false', CLOUDFLARE_CF_FETCH_ENABLED: 'false' } });
  } catch (error) {
   if (signal?.aborted) throw error;
-  throw new RerError('transfer_failed', `The archive is restored, but the restore was not finished: ${journal ? 'what was stopped, revoked or erased since the backup is back, and ' : ''}messages that were already sent could be sent again. Do not start this installation. Import the archive again into a fresh checkout.`, 1);
+  throw new RerError('transfer_failed', `The archive is restored, but the restore was not finished: ${journal ? 'what was stopped, revoked or erased since the backup is back, and ' : ''}messages that were already sent could be sent again. Do not start this installation. Run the same import again: it finishes the restore.`, 1);
  } finally { await rm(file, { force: true }); }
  store.report(`The backup was made on ${made}; what was recorded after that is not in it.`);
  const kept = Object.entries(ended).map(([table, count]) => `${table} ${count}`).join(', ');
