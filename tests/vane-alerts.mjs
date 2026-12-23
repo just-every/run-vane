@@ -98,6 +98,9 @@ test('REPORT-001 a report whose saved segment was removed or whose figures canno
  assert.equal((await a.form({operation:'alert.create',siteId:other,metric:'pageviews',direction:'above',threshold:'0',cooldown:'1'},a.owner)).status,303)
  assert.equal((await a.form({operation:'segment.delete',id:segment,siteId:first},a.owner)).status,303)
  await a.inspectDb.prepare("UPDATE vane_sites SET config_json=json_set(config_json,'$.rates',5) WHERE id=?").bind(broken).run()
+ for(const siteId of [broken,other])assert.equal((await a.form({operation:'webhook.create',siteId,url:'https://hooks.fixture.example/vane','event_goal.conversions':'on'},a.owner)).status,200)
+ await a.inspectDb.prepare("UPDATE vane_webhooks SET events_json='damaged' WHERE site_id=?").bind(broken).run()
+ const minute=()=>a.inspectDb.prepare('SELECT last_minute FROM vane_webhooks WHERE site_id=?').bind(other).first().then(row=>row.last_minute),counted=await minute()
  await a.clock(start+86400000);assert.equal((await a.collect(a.event(other),'https://oak.example')).status,202)
  await a.scheduled().catch(()=>{})
  const mails=a.sentMail.filter(m=>m.to[0].endsWith('@client.example')).map(m=>m.to[0])
@@ -106,6 +109,7 @@ test('REPORT-001 a report whose saved segment was removed or whose figures canno
  assert.deepEqual(sends[1],{email:'first@client.example',state:'failed',reason:'the saved segment of this report was removed; not sent'})
  assert.deepEqual(sends[0],{email:'broken@client.example',state:'pending',reason:'the report could not be made; retry in 15 min'})
  assert.equal((await a.inspectDb.prepare('SELECT COUNT(*) AS n FROM vane_alert_log WHERE site_id=?').bind(other).first()).n,1,'and its alert is judged')
+ assert.ok(await minute()>counted,'and its webhook is served')
 })
 
 test('ALERT-001 a current-visitors alert above 50 is sent by email within 15 minutes of the crossing with the crossing and send times logged, sends once while the value stays past it, is held by its cool-down when it crosses again, only analysts and up set alerts, goes to the chosen people and signed webhooks, sleeps in quiet hours, and a segment alert counts only the segment\'s visits',async t=>{

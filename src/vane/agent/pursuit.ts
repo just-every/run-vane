@@ -1,5 +1,6 @@
 import { agentCommitGuard, agentHistoryStamp } from '../agent-fence'
 import { atomic, insist, uid, rows, site, statement, type Actor, type Config, type Env, type Site } from '../core'
+import { each } from '../each'
 import { investigateMovement } from '../movement'
 import { followAction, followChange, type Item, type TrackingOutage } from '../follow-up'
 import { healthOf } from '../tracking-health'
@@ -138,7 +139,7 @@ async function verifyOutageRecovery(env:Env,value:Site,actor:Actor,item:Tracking
 }
 
 export async function runTrackingPursuits(env:Env,now:number) {
- for(const item of await rows<TrackingItem>(env,`SELECT i.*,o.id AS owner_id,w.id AS evidence_id ${activeOutages} ORDER BY i.created_at`)){
+ await each(await rows<TrackingItem>(env,`SELECT i.*,o.id AS owner_id,w.id AS evidence_id ${activeOutages} ORDER BY i.created_at`),async item=>{
   const outage=JSON.parse(item.outage_json) as TrackingOutage
   const actor:Actor={id:item.owner_id,role:'owner'}
   try {
@@ -150,5 +151,5 @@ export async function runTrackingPursuits(env:Env,now:number) {
    const [current]=await rows<TrackingItem>(env,`SELECT w.id AS evidence_id ${activeOutages} AND i.id=? AND o.id=?`,item.id,item.owner_id)
    if(current&&current.evidence_id===item.evidence_id)throw error
   }
- }
+ })
 }

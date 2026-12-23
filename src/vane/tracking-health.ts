@@ -102,10 +102,10 @@ export async function runHealth(env:Env,now=clock()) {
    WHERE vane_health.checked_day IS NULL OR (vane_health.checked_day<>excluded.checked_day AND vane_health.checked_at<excluded.checked_at)`,value.id,minute,today,now,JSON.stringify(result)).run()
   if(!saved.meta.changes)return
   const from=instant(result.day,0,zone),to=instant(shift(result.day,1),0,zone)
-  for(const alert of await rows<Alert>(env,'SELECT * FROM vane_alerts WHERE site_id=? AND metric IN (SELECT value FROM json_each(?)) ORDER BY created_at',value.id,metrics)){
+  await each(await rows<Alert>(env,'SELECT * FROM vane_alerts WHERE site_id=? AND metric IN (SELECT value FROM json_each(?)) ORDER BY created_at',value.id,metrics),async alert=>{
    const outage=alert.metric==='silent-site'&&result.siteSilent?{day:result.day,baseline:result.baseline,version:value.version}:undefined
    await raiseHealth(env,alert,value,finding(alert,result,zone),now,from,to,outage)
-  }
+  })
  })
 }
 // Only the owner sets the daily check's local time; the change is audited.

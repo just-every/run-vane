@@ -1,6 +1,7 @@
 import { allow, atomic, inScope, insist, rows, site, statement, uid, type Actor, type Env, type Site } from './core'
 import { auditStatement } from './audit'
 import { clock } from './clock'
+import { each } from './each'
 import { instant } from './email-reports'
 import { localDay } from './visitors'
 import { sendPush } from './push'
@@ -87,16 +88,16 @@ async function deliver(env:Env,value:Site,item:Item,to:string,step:keyof typeof 
  await env.DB.batch(followChange(env,item,'system',step,`${subject} ${sent}`,now,item.state))
 }
 export async function runFollowUps(env:Env,now=clock()) {
- for(const item of await rows<Item>(env,`SELECT i.* FROM vane_follow_items i LEFT JOIN vane_follow_policy p ON p.site_id=i.site_id
+ await each(await rows<Item>(env,`SELECT i.* FROM vane_follow_items i LEFT JOIN vane_follow_policy p ON p.site_id=i.site_id
   WHERE i.state='open' AND COALESCE(p.ended,0)=0
   AND (i.outage_json IS NULL OR (${trackingDeliveryAllowed}))
   AND (i.outage_json IS NOT NULL AND i.notified_at IS NULL OR i.reminded_at IS NULL AND i.due_at<=?
-    OR p.second_id IS NOT NULL AND i.escalated_at IS NULL AND i.escalate_at<=?) ORDER BY i.created_at LIMIT 100`,now,now)){
+    OR p.second_id IS NOT NULL AND i.escalated_at IS NULL AND i.escalate_at<=?) ORDER BY i.created_at LIMIT 100`,now,now),async item=>{
   const value=await site(env,item.site_id),p=await policyOf(env,value.id)
   if(item.outage_json&&item.notified_at===null)await deliver(env,value,item,item.responsible,'notify',now)
   if(item.reminded_at===null&&item.due_at<=now)await deliver(env,value,item,item.responsible,'remind',now)
   if(item.escalated_at===null&&item.escalate_at<=now&&p.second_id)await deliver(env,value,item,p.second_id,'escalate',now)
- }
+ })
 }
 async function load(env:Env,actor:Actor,id:string) {
  const item=(await rows<Item>(env,'SELECT * FROM vane_follow_items WHERE id=?',id))[0];insist(item,'item','This follow-up item no longer exists.',404);inScope(actor,item.site_id);return item

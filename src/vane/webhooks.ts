@@ -1,6 +1,7 @@
 import { allow, role, inScope, insist, rows, site, statement, uid, type Actor, type Env } from './core'
 import { auditStatement } from './audit'
 import { clock } from './clock'
+import { each } from './each'
 import { LOCKED, seal, unseal } from './sealed'
 import { publicHttps } from './warehouse'
 // API-003: signed webhooks. Events: goal.conversions, one delivery per site, goal and ended UTC minute with its count,
@@ -34,11 +35,11 @@ export const deliveryLog=(env:Env,siteId:string)=>rows<{delivery_id:string,attem
 // Queues each ended minute's goal conversions for every endpoint that takes them.
 async function queue(env:Env,now:number) {
  const ended=Math.floor(now/MINUTE)
- for(const hook of await rows<Webhook>(env,'SELECT * FROM vane_webhooks')){
-  if(hook.last_minute>=ended-1)continue
+ await each(await rows<Webhook>(env,'SELECT * FROM vane_webhooks'),async hook=>{
+  if(hook.last_minute>=ended-1)return
   const counts=JSON.parse(hook.events_json).includes('goal.conversions')?await rows<{goal:string,minute:number,count:number}>(env,"SELECT kind AS goal,at/60000 AS minute,COUNT(*) AS count FROM vane_events WHERE site_id=? AND kind<>'pageview' AND at>=? AND at<? GROUP BY kind,at/60000 ORDER BY minute,goal",hook.site_id,(hook.last_minute+1)*MINUTE,ended*MINUTE):[]
   await env.DB.batch([...counts.map(c=>{const minute=new Date(Number(c.minute)*MINUTE).toISOString();return statement(env,"INSERT INTO vane_webhook_deliveries(id,webhook_id,site_id,event,payload,state,attempts,next_at,created_at) VALUES(?,?,?,'goal.conversions',?,'pending',0,?,?)",uid(),hook.id,hook.site_id,JSON.stringify({event:'goal.conversions',site_id:hook.site_id,goal:c.goal,minute,count:Number(c.count)}),now,now)}),statement(env,'UPDATE vane_webhooks SET last_minute=? WHERE id=?',ended-1,hook.id)])
- }
+ })
 }
 type GeneratedReport =
  | {kind:'chat'}
@@ -81,10 +82,10 @@ async function deliver(env:Env,hook:Webhook,delivery:{id:string,event:string,pay
  await env.DB.batch([statement(env,'UPDATE vane_webhook_deliveries SET state=?,attempts=?,next_at=? WHERE id=?',state,attempt,ok||state==='failed'?now:now+BACKOFF[attempt-1]!,delivery.id),attemptStatement(env,delivery.id,attempt,hook.site_id,now,status,ok?'delivered':state==='failed'?`${outcome}; failed after ${attempt} attempts`:`${outcome}; retry in ${BACKOFF[attempt-1]!/60000} min`)])
  return silent
 }
-export async function runWebhooks(env:Env,now=clock()) {
- await queue(env,now)
+export const runWebhooks=(env:Env,now=clock())=>each([()=>queue(env,now),()=>send(env,now)],step=>step())
+async function send(env:Env,now:number) {
  const hooks=new Map((await rows<Webhook>(env,'SELECT * FROM vane_webhooks')).map(h=>[h.id,h])),silent=new Set<string>()
  // An endpoint that kept the job waiting gets no further call in this run: its other deliveries stay due, with no attempt
  // counted, and the longest due goes first next time. Endpoints take turns, so one long queue leaves room for the rest.
- for(const d of await rows<{id:string,webhook_id:string,event:string,payload:string,attempts:number}>(env,"SELECT id,webhook_id,event,payload,attempts FROM vane_webhook_deliveries WHERE state='pending' AND next_at<=? ORDER BY ROW_NUMBER() OVER (PARTITION BY webhook_id ORDER BY next_at,created_at),created_at LIMIT 200",now)){const hook=hooks.get(d.webhook_id);if(hook&&!silent.has(hook.id)&&await deliver(env,hook,d,now))silent.add(hook.id)}
+ await each(await rows<{id:string,webhook_id:string,event:string,payload:string,attempts:number}>(env,"SELECT id,webhook_id,event,payload,attempts FROM vane_webhook_deliveries WHERE state='pending' AND next_at<=? ORDER BY ROW_NUMBER() OVER (PARTITION BY webhook_id ORDER BY next_at,created_at),created_at LIMIT 200",now),async d=>{const hook=hooks.get(d.webhook_id);if(hook&&!silent.has(hook.id)&&await deliver(env,hook,d,now))silent.add(hook.id)})
 }
