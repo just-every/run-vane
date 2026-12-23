@@ -103,7 +103,9 @@ whoever holds the folder can read everything in it.
 Never reset the damaged installation first: `rer reset` deletes `.dev.vars` as well.
 Restore into a new folder and keep the old one until the owner has checked the new.
 
-1. If the old installation still opens, stop it and take a fresh export of it. That
+1. If the old installation still opens, look whether a site was added since the backup and
+   download it there first: **Download site archive** in the site's **Data history**. Then
+   stop the old installation and take a fresh export of it. That
    export knows who was deleted, who unsubscribed and which keys were revoked since
    the backup. **Without it they all come back.**
 
@@ -155,8 +157,10 @@ Restore into a new folder and keep the old one until the owner has checked the n
 
    It also names a site where an import of older figures was undone since, because those
    figures are back: undo the import again under **Data history**. And it names the sites
-   that were added since. While the old installation still opens, its site page downloads
-   such a site with its history, and **Data history** here transfers it in.
+   that were added since: after step 4, **Data history** on the company's page transfers in
+   the archive you downloaded in step 1. Other things added since, such as a report
+   subscription, are not named; `compare-archives.mjs exports/later.rer exports/restored.rer`
+   counts them for each table, and the owner or the old audit history knows what they were.
 
    Prove the copy before you go on, as in step 2 of
    [Back up](#back-up-and-prove-that-the-copy-works), and add `--journal exports/later.rer`
@@ -183,7 +187,8 @@ Restore into a new folder and keep the old one until the owner has checked the n
    signing secret, which their receivers need too. If a computer was stolen, the owner
    also has the old keys cancelled at each provider.
 4. Start it with `rer dev --detach --idle-timeout 31536000`, open the printed `RER_OPEN`
-   address and complete **Finish setup** with the owner. The settings carry the old
+   address and complete **Finish setup** with the owner. The owner's old sign-in address
+   belongs to the old folder: hand over the new one privately. The settings carry the old
    address, so the websites go on reporting. Never start the old folder again beside it:
    both would send the same reports.
 5. The first scheduled run, within five minutes, settles what the backup had waiting.
