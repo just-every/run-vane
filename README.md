@@ -13,21 +13,28 @@ The public site is at https://run-vane.com.
 
 You need no Business account and no mail set-up, also in a [local copy](#run-locally).
 
-1. Sign in to your Vane as the owner and choose **Connect your agent** in the menu.
-   That is the page `/agents/keys`.
-2. Name the agent and choose **Look only** (it reads your statistics) or **Look and
+1. Sign in to your Vane as the owner. For a local copy open the private `RER_OPEN` link
+   that starting it printed, and finish set-up if it asks. Add your website under
+   **Sites** if there is none yet: without one the agent has nothing to read.
+2. Choose **Connect your agent** in the menu, or open `/agents/keys` on your Vane.
+   Name the agent and choose **Look only** (it reads your statistics) or **Look and
    work** (it also sets goals, funnels, chart notes and roll-ups, and repairs tracking).
-   Choose **Make key**.
+   The key ends after 30 days unless you choose 7 or 90. Choose **Make key**.
 3. Run the line shown for Claude Code, or add the lines shown for Codex, on the
    computer where the agent runs. Then start a new session of the agent and ask it
    "Which sites are in Vane?". Any other MCP client takes the address, which ends in
    `/mcp`, and the key as a bearer token. The key is shown once: keep it private.
-4. See what the agent did last, or **Stop** it, on the same page at any time.
+   The lines call the connection `vane`. For a second key on the same computer write
+   another name there, such as `vane-work`.
+4. See when the agent last called, or **Stop** it, on the same page at any time.
+   `/agents` lists what every agent did and what waits for your yes.
 
 A local copy answers only on the computer it runs on and only while it runs, so run
 the agent there too. Vane carries out what a **Look and work** key asks without asking
 you first. To say yes yourself, open `/agents`, set **Running services** to **Ask
-first** under **Agent policy**, and save. [What each key can do](docs/agents.md).
+first** under **Agent policy**, and save. Goals, funnels, chart notes and tracking
+repairs then wait for you. Roll-ups and saved tracking evidence change nothing on your
+website and still go ahead. [What each key can do](docs/agents.md).
 
 ## Run locally
 
@@ -200,7 +207,7 @@ Owners can select `report.generated` for scheduled email and chat reports. Each 
 
 ### Assistants (MCP)
 
-Point an MCP client at `POST <installation>/api/v1/mcp` with the header `Authorization: Bearer <Stats API key>`. Use `list_sites` to confirm access. The read-only `query_stats` tool returns the native Stats answer. See [signup visits by source](docs/agents.md#check-signup-visits-by-source-with-a-stats-key) for exact goal filters and excluding imported history.
+For an agent on your own computer, use [Connect your agent](#let-the-agent-on-your-computer-work-in-vane) and its `/mcp` address. This older, separate address reads statistics only and takes a Stats API key. Point an MCP client at `POST <installation>/api/v1/mcp` with the header `Authorization: Bearer <Stats API key>`. Use `list_sites` to confirm access. The read-only `query_stats` tool returns the native Stats answer. See [signup visits by source](docs/agents.md#check-signup-visits-by-source-with-a-stats-key) for exact goal filters and excluding imported history.
 
 ## Commands and roles
 
