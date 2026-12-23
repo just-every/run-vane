@@ -2,6 +2,7 @@ import { transportSummary } from './proxy/summary'
 import { allow, digest, inScope, insist, rows, site, statement, uid, VaneError, type Actor, type Env, type Site } from './core'
 import { auditStatement } from './audit'
 import { clock } from './clock'
+import { each } from './each'
 import { oneLine } from './paths'
 import { stagedArchives } from './deletion-fence'
 import { localDay } from './visitors'
@@ -141,6 +142,7 @@ async function deliver(env:Env,send:{id:string,subscription_id:string,site_id:st
  if(!s)return statement(env,"UPDATE vane_report_sends SET state='failed',reason=? WHERE id=?",'unsubscribed before it was sent',send.id).run()
  const stop=await mailStop(env,send.email)
  if(stop)return statement(env,"UPDATE vane_report_sends SET state='failed',next_at=?,reason=? WHERE id=?",now,`not sent: the mail provider reported an earlier report email to this address ${STOPS[stop.status]} on ${new Date(stop.occurred_at).toISOString().slice(0,10)}; reports to it stopped`,send.id).run()
+ if(s.segment_id&&!(await rows(env,'SELECT 1 FROM vane_segments WHERE id=? AND site_id=?',s.segment_id,send.site_id)).length)return statement(env,"UPDATE vane_report_sends SET state='failed',reason=? WHERE id=?",'the saved segment of this report was removed; not sent',send.id).run()
  const value=await site(env,send.site_id),r=await createInsightsService(env,value,now,{from:send.period_from,to:send.period_to,compare:'previous',segment:s.segment_id}).list() as any
  if(!await subscriptionAllowed(env,s))return statement(env,"UPDATE vane_report_sends SET state='failed',reason=? WHERE id=?",'recipient no longer has access to this site; not sent',send.id).run()
  const origin=await reportOrigin(env,send.site_id),brand=await brandFor(env,send.site_id)
@@ -170,12 +172,13 @@ export async function runReports(env:Env,now=clock()) {
  // Due subscriptions become sends (a removed member's own subscription ends instead). A restore leaves every member of
  // the team out until they accept a new invitation: their reports wait for that, unsent, and go on afterwards. It marks
  // somebody removed before the backup the same way; their empty grant tells them apart, and their subscription ends.
- for(const s of await rows<Subscription&{status:string|null;waiting:number}>(env,`SELECT s.*,o.status,
+ const due=await rows<Subscription&{status:string|null;waiting:number}>(env,`SELECT s.*,o.status,
   s.operator_id IS NOT NULL AND o.id IS NULL OR o.status IN ('inactive','invited') AND EXISTS(SELECT 1 FROM oa_invitation_cancellations c WHERE c.operator_id=o.id)
    AND NOT EXISTS(SELECT 1 FROM vane_grants g WHERE g.operator_id=o.id AND g.site_ids='[]') AS waiting
-  FROM vane_report_subscriptions s LEFT JOIN oa_operators o ON CASE WHEN s.operator_id IS NULL THEN o.email=s.email ELSE o.id=s.operator_id END WHERE s.next_at<=?`,now)){
-  if(s.waiting){await statement(env,'UPDATE vane_report_subscriptions SET next_at=? WHERE id=? AND next_at=?',nextDue(s,(await site(env,s.site_id)).config.timeZone??'UTC',now),s.id,s.next_at).run();continue}
-  if(s.operator_id&&s.status!=='active'||!await subscriptionAllowed(env,s)){await statement(env,'DELETE FROM vane_report_subscriptions WHERE id=?',s.id).run();continue}
+  FROM vane_report_subscriptions s LEFT JOIN oa_operators o ON CASE WHEN s.operator_id IS NULL THEN o.email=s.email ELSE o.id=s.operator_id END WHERE s.next_at<=?`,now)
+ const claim=async (s:typeof due[number])=>{
+  if(s.waiting)return statement(env,'UPDATE vane_report_subscriptions SET next_at=? WHERE id=? AND next_at=?',nextDue(s,(await site(env,s.site_id)).config.timeZone??'UTC',now),s.id,s.next_at).run()
+  if(s.operator_id&&s.status!=='active'||!await subscriptionAllowed(env,s))return statement(env,'DELETE FROM vane_report_subscriptions WHERE id=?',s.id).run()
   const value=await site(env,s.site_id),zone=value.config.timeZone??'UTC',[from,to]=reportPeriod(s.frequency,localDay(s.next_at,zone))
   // The still-due subscription claims this period once, even when two cron ticks overlap.
   await env.DB.batch([
@@ -185,7 +188,19 @@ export async function runReports(env:Env,now=clock()) {
    statement(env,'UPDATE vane_report_subscriptions SET next_at=? WHERE id=? AND next_at=?',nextDue(s,zone,now),s.id,s.next_at)
   ])
  }
- for(const send of await rows<any>(env,"SELECT * FROM vane_report_sends WHERE state='pending' AND next_at<=? ORDER BY created_at LIMIT 50",now))await deliver(env,send,now)
+ const send=async (due:any)=>{
+  try{await deliver(env,due,now)}
+  catch(error){
+   // Wait, and give up after a day, so a report whose figures cannot be read takes no turn from the others.
+   const over=now-due.created_at>=DAY
+   await statement(env,"UPDATE vane_report_sends SET state=?,next_at=?,reason=? WHERE id=? AND state='pending'",over?'failed':'pending',now+RETRIES[0]!,over?'the report could not be made for a day; not sent':'the report could not be made; retry in 15 min',due.id).run()
+   throw error
+  }
+ }
+ await each([
+  ()=>each(due,claim),
+  async()=>each(await rows<any>(env,"SELECT * FROM vane_report_sends WHERE state='pending' AND next_at<=? ORDER BY created_at LIMIT 50",now),send),
+ ],step=>step())
 }
 export const reportSubscriptions=(env:Env,siteId:string)=>rows<Subscription>(env,'SELECT * FROM vane_report_subscriptions WHERE site_id=? ORDER BY created_at',siteId)
 export const reportSends=(env:Env,siteId:string)=>rows<{id:string,email:string,period_from:string,period_to:string,state:string,attempts:number,reason:string|null,created_at:number,sent_at:number|null,provider_status:string|null,provider_at:number|null}>(env,'SELECT id,email,period_from,period_to,state,attempts,reason,created_at,sent_at,provider_status,provider_at FROM vane_report_sends WHERE site_id=? ORDER BY created_at DESC LIMIT 20',siteId)

@@ -2,6 +2,7 @@ import { transportSummary } from '../proxy/summary'
 import { digest, allow, inScope, insist, role, rows, site, statement, uid, type Actor, type Env } from '../core'
 import { reportGenerated } from '../webhooks'
 import { clock } from '../clock'
+import { each } from '../each'
 import { auditStatement } from '../audit'
 import { teamActor } from '../team'
 import { localDay } from '../visitors'
@@ -71,13 +72,13 @@ export async function testDelivery(env:Env,actor:Actor,id:string) {
 }
 export async function runChatReports(env:Env,now=clock()) {
  await statement(env,'DELETE FROM vane_chat_states WHERE expires_at<=?',now).run()
- for(const s of await rows<Schedule>(env,'SELECT * FROM vane_chat_schedules WHERE next_at<=?',now)){
-  if(!await creatorActive(env,s.created_by,s.site_id,true)){await statement(env,'DELETE FROM vane_chat_schedules WHERE id=?',s.id).run();continue}
-  const c=(await connections(env,s.site_id)).find(c=>c.id===s.connection_id);if(!c)continue
+ await each(await rows<Schedule>(env,'SELECT * FROM vane_chat_schedules WHERE next_at<=?',now),async s=>{
+  if(!await creatorActive(env,s.created_by,s.site_id,true)){await statement(env,'DELETE FROM vane_chat_schedules WHERE id=?',s.id).run();return}
+  const c=(await connections(env,s.site_id)).find(c=>c.id===s.connection_id);if(!c)return
   const value=await site(env,s.site_id),zone=value.config.timeZone??'UTC',to=localDay(s.next_at,zone),from=s.frequency==='monthly'?new Date(Date.UTC(+to.slice(0,4),+to.slice(5,7)-2,1)).toISOString().slice(0,10):shift(to,s.frequency==='weekly'?-7:-1)
   await report(env,c,'report',s.id+':'+to,from,to,s.segment_id)
   await statement(env,'UPDATE vane_chat_schedules SET next_at=? WHERE id=? AND next_at=?',nextDue(s,zone,now),s.id,s.next_at).run()
- }
+ })
 }
 export async function alertDestinations(env:Env,actor:Actor,siteId:string,p:any) {
  const ids=Object.keys(p).filter(k=>k.startsWith('chat_')&&p[k]==='on').map(k=>k.slice(5));if(!ids.length)return []

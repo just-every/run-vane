@@ -89,6 +89,25 @@ test('REPORT-001 two weekly subscribers get the Monday 8:00 New York report once
  const left=await a.dump(),erased=JSON.stringify(left);assert.deepEqual(Object.keys(left).filter(name=>JSON.stringify(left[name]).toLowerCase().includes('retry@client.example')),[]);assert.ok(!erased.toLowerCase().includes('retry@client.example'));assert.ok(erased.includes('down@client.example'))
  assert.equal((await a.form({operation:'address.erase',siteId:id,email:'viewer@example.test'},a.owner)).status,409,'a team account ends on the Team page')
 })
+test('REPORT-001 a report whose saved segment was removed or whose figures cannot be read never holds up another site’s mail or the jobs after it',async t=>{
+ const start=Date.parse('2026-03-02T12:00:00Z'),a=await installation();t.after(()=>a.close());await a.clock(start)
+ const first=await a.addSite(),broken=await a.addSite({name:'Elm',origin:'https://elm.example'}),other=await a.addSite({name:'Oak',origin:'https://oak.example'})
+ assert.equal((await a.form({operation:'segment.save',siteId:first,name:'Search visits',filters:'source:is:search.example'},a.owner)).status,303)
+ const {id:segment}=await a.inspectDb.prepare('SELECT id FROM vane_segments').first()
+ for(const [siteId,email,extra] of [[first,'first@client.example',{segment}],[broken,'broken@client.example',{}],[other,'other@client.example',{}]])assert.equal((await a.form({operation:'report.subscribe',siteId,frequency:'daily',hour:'8',email,...extra},a.owner)).status,303)
+ assert.equal((await a.form({operation:'alert.create',siteId:other,metric:'pageviews',direction:'above',threshold:'0',cooldown:'1'},a.owner)).status,303)
+ assert.equal((await a.form({operation:'segment.delete',id:segment,siteId:first},a.owner)).status,303)
+ await a.inspectDb.prepare("UPDATE vane_sites SET config_json=json_set(config_json,'$.rates',5) WHERE id=?").bind(broken).run()
+ await a.clock(start+86400000);assert.equal((await a.collect(a.event(other),'https://oak.example')).status,202)
+ await a.scheduled().catch(()=>{})
+ const mails=a.sentMail.filter(m=>m.to[0].endsWith('@client.example')).map(m=>m.to[0])
+ assert.deepEqual(mails,['other@client.example'],'the other site’s report goes out')
+ const sends=(await a.inspectDb.prepare('SELECT email,state,reason FROM vane_report_sends ORDER BY email').all()).results
+ assert.deepEqual(sends[1],{email:'first@client.example',state:'failed',reason:'the saved segment of this report was removed; not sent'})
+ assert.deepEqual(sends[0],{email:'broken@client.example',state:'pending',reason:'the report could not be made; retry in 15 min'})
+ assert.equal((await a.inspectDb.prepare('SELECT COUNT(*) AS n FROM vane_alert_log WHERE site_id=?').bind(other).first()).n,1,'and its alert is judged')
+})
+
 test('ALERT-001 a current-visitors alert above 50 is sent by email within 15 minutes of the crossing with the crossing and send times logged, sends once while the value stays past it, is held by its cool-down when it crosses again, only analysts and up set alerts, goes to the chosen people and signed webhooks, sleeps in quiet hours, and a segment alert counts only the segment\'s visits',async t=>{
  const a=await withApp(t),owner={headers:{cookie:a.owner}},id=await a.addSite({paths:[]}),T=Date.parse('2026-04-01T12:00:00Z')
  assert.equal((await a.form({operation:'team.invite',email:'analyst@example.test',role:'analyst',scope:'all'},a.owner)).status,303);assert.equal((await a.form({operation:'team.invite',email:'viewer@example.test',role:'viewer',scope:'all'},a.owner)).status,303)

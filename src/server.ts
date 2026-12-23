@@ -44,6 +44,7 @@ import { githubReleaseDoor } from './vane/github-releases'
 import { rejectedResponse } from './base/rejected-response'
 import start from '@tanstack/react-start/server-entry'
 import { Hono } from 'hono'
+import { each } from './vane/each'
 import { dispatch } from './base/dispatch'
 import { staticAssetResponse } from './base/static-assets'
 import { deploymentHealth } from './base/deployment-health'
@@ -136,8 +137,7 @@ export default withDemo(withFirstRun<Bindings, ExportedHandler<Bindings>>({
     const sources=Promise.allSettled([syncSearchConsole(bindings, clock()),syncBing(bindings, clock())])
     // One job that fails must not hold back the ones after it: a refused export or a damaged row would otherwise stop
     // every report, alert and health check on every tick. Each runs in turn; the tick still ends as failed.
-    const failures:unknown[]=[]
-    for(const job of [
+    await each([
       ()=>expireSalts(bindings, clock()),
       ()=>expireAgentAuthority(bindings.DB),
       ()=>expireKept(bindings, clock()),
@@ -156,8 +156,7 @@ export default withDemo(withFirstRun<Bindings, ExportedHandler<Bindings>>({
       ()=>runFollowUps(bindings, clock()),
       // Each ended hour's visits to the company's Run Edit Run Business (MAIL_PROVIDER=rer only).
       ()=>runCompanyNumbers(bindings, clock()),
-    ])try{await job()}catch(error){failures.push(error)}
-    for(const result of await sources)if(result.status==='rejected')failures.push(result.reason)
-    if(failures.length)throw failures[0]
+      async()=>{for(const result of await sources)if(result.status==='rejected')throw result.reason},
+    ], job=>job())
   },
 } satisfies ExportedHandler<Bindings>, { content: (firstRun as { content?: FirstRunContent }).content, apply: applyFirstRun }), { seed: seedDemo })

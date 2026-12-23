@@ -1,6 +1,7 @@
 import { insist, role, rows, site, sites, statement, type Actor, type Env, type Site } from './core'
 import { auditStatement } from './audit'
 import { clock } from './clock'
+import { each } from './each'
 import { localDay } from './visitors'
 import { createInsightsService } from './reports'
 import { LOCKED, seal, unseal } from './sealed'
@@ -97,7 +98,7 @@ export async function runExport(env:Env,config:ExportConfig,now=clock()):Promise
 // The cron: every configured export that is not held back after a refusal.
 export async function runExports(env:Env,now=clock()) {
  const known=new Set((await sites(env)).map(s=>s.id))
- for(const config of await rows<ExportConfig>(env,'SELECT * FROM vane_exports WHERE next_attempt_at IS NULL OR next_attempt_at<=?',now))if(known.has(config.site_id))await runExport(env,config,now)
+ await each(await rows<ExportConfig>(env,'SELECT * FROM vane_exports WHERE next_attempt_at IS NULL OR next_attempt_at<=?',now),async config=>{if(known.has(config.site_id))await runExport(env,config,now)})
 }
 // The owner's Run now: the same run for one site, held back or not.
 export async function runExportNow(env:Env,actor:Actor,siteId:string) {

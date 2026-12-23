@@ -2,6 +2,7 @@ import { alertDestinations, sendChatAlert } from './chat/delivery'
 import { allow, inScope, insist, rows, site, statement, uid, type Actor, type Env, type Site } from './core'
 import { auditStatement } from './audit'
 import { clock } from './clock'
+import { each } from './each'
 import { keptVisits } from './segments'
 import { openItem, type TrackingOutage } from './follow-up'
 import { unmeasured } from './tracking-outages'
@@ -108,28 +109,28 @@ async function anomaly(env:Env,alert:Alert,value:Site,now:number,events:string) 
  if(!reason)await openItem(env,value,alert.id,alertName(alert,value.config.currency??'USD'),alert.created_by,now)
 }
 export async function runAlerts(env:Env,now=clock()) {
- for(const alert of await rows<Alert>(env,'SELECT * FROM vane_alerts ORDER BY created_at')){
-  if(isHealth(alert.metric))continue
+ await each(await rows<Alert>(env,'SELECT * FROM vane_alerts ORDER BY created_at'),async alert=>{
+  if(isHealth(alert.metric))return
   const value=await site(env,alert.site_id),zone=value.config.timeZone??'UTC'
   // A segment alert reads only the segment's kept visits, found once per check over the days its windows need.
   const filters=alert.segment_id?(await rows<{filters_json:string}>(env,'SELECT filters_json FROM vane_segments WHERE id=? AND site_id=?',alert.segment_id,value.id))[0]:null
-  if(alert.segment_id&&!filters)continue
+  if(alert.segment_id&&!filters)return
   const kept=filters?await keptVisits(env,JSON.stringify([value.id]),JSON.parse(filters.filters_json),localDay(now-(alert.condition==='anomaly'?58:9)*86400000,zone),localDay(now+86400000,zone),'vane_events',value.config.sourceRules??[]):null,events=kept?.events??'vane_events'
   try{
-  if(alert.condition==='anomaly'){await anomaly(env,alert,value,now,events);continue}
+  if(alert.condition==='anomaly'){await anomaly(env,alert,value,now,events);return}
   const count=await measure(env,value,alert.metric,now,events,alert.goal)
-  if(count===null)continue
+  if(count===null)return
   const crossed=alert.direction==='above'?count>alert.threshold:count<alert.threshold
-  if(!crossed){if(alert.crossed)await statement(env,'UPDATE vane_alerts SET crossed=0 WHERE id=?',alert.id).run();continue}
-  if(alert.crossed)continue
+  if(!crossed){if(alert.crossed)await statement(env,'UPDATE vane_alerts SET crossed=0 WHERE id=?',alert.id).run();return}
+  if(alert.crossed)return
   // Part of the window was not measured: a low count is unknown and is judged again once the window is past the outage.
-  if(alert.direction==='below'){const from=now-(alert.metric==='current'?300000:HOUR);if((await unmeasured(env,value.id,from,now+1))(from,now+1))continue}
+  if(alert.direction==='below'){const from=now-(alert.metric==='current'?300000:HOUR);if((await unmeasured(env,value.id,from,now+1))(from,now+1))return}
   const reason=await held(env,alert,value,now,localDay(now,zone),localHour(now,zone))
   const outcome=reason??await notify(env,alert,value,`Now ${alertAmount(alert.metric,count,value.config.currency??'USD')}. ${await alertExplanation(env,value,now-(alert.metric==='current'?300000:HOUR),now,events)}`,now,count,alert.metric==='revenue'?alertAmount(alert.metric,alert.threshold,value.config.currency??'USD'):String(alert.threshold))
   await env.DB.batch([statement(env,'UPDATE vane_alerts SET crossed=1,last_sent_at=? WHERE id=?',reason?alert.last_sent_at:now,alert.id),log(env,alert,count,alert.threshold,now,!reason,outcome,alert.metric==='revenue'?value.config.currency??'USD':null)])
   if(!reason)await openItem(env,value,alert.id,alertName(alert,value.config.currency??'USD'),alert.created_by,now)
   }finally{await kept?.release()}
- }
+ })
 }
 // ALERT-002: a tracking-health finding of the daily check goes out like a fixed-threshold crossing: once when a check
 // finds it, again only after a check no longer does; inside quiet hours or the cool-down it is held and logged, not sent

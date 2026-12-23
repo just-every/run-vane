@@ -4,6 +4,7 @@ import { agentCommitGuard, agentHistoryStamp } from '../agent-fence'
 import { readEmailCampaigns } from '../analytics/visits/read'
 import { allow, inScope, site, atomic, day, uid, insist, rows, statement, type Actor, type Env, type NativeBatch } from '../core'
 import { clock } from '../clock'
+import { each } from '../each'
 import { auditStatement } from '../audit'
 import { localDate } from '../annotations'
 import { localDay } from '../visitors'
@@ -98,5 +99,5 @@ export async function growthBrief(env:Env,actor:Actor,p:any,preview=false,write?
 export async function runGrowthBriefs(env:Env,now:number){
  const owners=await rows<{id:string}>(env,"SELECT id FROM oa_operators WHERE role='owner' AND status='active' ORDER BY id LIMIT 1");if(!owners[0])return;
  const values=await rows<{id:string;config_json:string}>(env,'SELECT id,config_json FROM vane_sites ORDER BY id');
- for(const value of values){const today=localDay(now,JSON.parse(value.config_json).timeZone??'UTC'),weekday=new Date(today+'T00:00:00Z').getUTCDay(),to=day(Date.parse(today)-((weekday+6)%7)*86400000);await growthBrief(env,{id:owners[0].id,role:'owner'},{siteId:value.id,to});}
+ await each(values,async value=>{const today=localDay(now,JSON.parse(value.config_json).timeZone??'UTC'),weekday=new Date(today+'T00:00:00Z').getUTCDay(),to=day(Date.parse(today)-((weekday+6)%7)*86400000);await growthBrief(env,{id:owners[0].id,role:'owner'},{siteId:value.id,to});})
 }
