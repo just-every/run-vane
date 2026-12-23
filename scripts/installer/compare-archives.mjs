@@ -1,11 +1,14 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { readArchive } from '@runeditrun/rer/modules/portability';
 import { fileRecords } from '@runeditrun/rer/modules/portability/files';
 
 // Proof that a backup restores: export the restored copy and compare it with the backup, row by row, in every table.
-// node scripts/installer/compare-archives.mjs BACKUP.rer RESTORED.rer  (names and counts only; never a row's content)
-const [before, after] = process.argv.slice(2);
-if (!before || !after) { console.error('Usage: node scripts/installer/compare-archives.mjs BACKUP.rer RESTORED.rer'); process.exit(2); }
+// With the backup's settings file it also tries whether that SESSION_SECRET opens the stored connections.
+// node scripts/installer/compare-archives.mjs BACKUP.rer RESTORED.rer [.dev.vars]  (names and counts only; never a row's content or a secret)
+const [before, after, settings] = process.argv.slice(2);
+if (!before || !after) { console.error('Usage: node scripts/installer/compare-archives.mjs BACKUP.rer RESTORED.rer [.dev.vars]'); process.exit(2); }
+const secret = settings && readFileSync(settings, 'utf8').match(/^SESSION_SECRET=(["']?)(.*?)\1\s*$/m)?.[2];
 
 // What every restore changes on purpose.
 const EXPECTED = {
@@ -16,6 +19,34 @@ const EXPECTED = {
  rer_dependency_link: 'the company’s connection is linked again by the owner',
  vane_restore: 'the restore itself',
 };
+// Which secret each stored credential was sealed for and with (src/vane/sealed.ts); a new table is named as not checked.
+const SEALED = {
+ vane_bing_connections: ['Bing', 'vane-bing-api-key-v1', row => `${row.site_id}:${row.id}`],
+ vane_chat_connections: ['Slack and Teams', 'vane-chat-v1', row => row.id],
+ vane_exports: ['the scheduled export', 'vane-warehouse-key-v1', row => row.site_id],
+ vane_ga4_connections: ['Google Analytics', 'vane-ga4-tokens-v1', row => `${row.site_id}:${row.generation}`],
+ vane_github_keys: ['GitHub releases', 'vane-github-key-v1', row => row.site_id],
+ vane_push_keys: ['browser alerts', 'vane-vapid', row => row.public_key],
+ vane_totp_credentials: ['authenticator sign-in', 'vane-totp-credential-v1', row => row.operator_id],
+ vane_search_connections: ['Search Console', 'vane-search-console-tokens-v1', row => `${row.site_id}:${row.generation}`],
+ vane_webhooks: ['webhooks', 'vane-webhook-secret-v1', row => row.id],
+};
+const connections = new Map();
+async function check(table, row) {
+ const column = Object.keys(row).find(name => /^sealed_(key|secret|token|tokens|private)$|^secret_sealed$/.test(name)), known = SEALED[table];
+ if (!column || row[column] === null) return;
+ const name = known?.[0] ?? table, count = connections.get(name) ?? { opened: 0, locked: 0, unchecked: 0 };
+ count[!known ? 'unchecked' : secret && await opens(secret, known[1], known[2](row), row[column]) ? 'opened' : 'locked']++;
+ connections.set(name, count);
+}
+async function opens(secret, purpose, bound, sealed) {
+ const utf8 = new TextEncoder(), [iv, data] = String(sealed).split('.').map(part => Buffer.from(part, 'base64'));
+ try {
+  const key = await crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', utf8.encode(`${purpose}\0${secret}`)), 'AES-GCM', false, ['decrypt']);
+  await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: utf8.encode(bound) }, key, data);
+  return true;
+ } catch { return false; }
+}
 async function read(path) {
  const tables = new Map();
  for await (const record of fileRecords(path, readArchive)) {
@@ -23,6 +54,7 @@ async function read(path) {
   if (record.kind === 'part') for (const item of record.items) if (item.kind === 'row') {
    const row = createHash('sha256').update(JSON.stringify(Object.entries(item.row).sort(([a], [b]) => a < b ? -1 : 1))).digest('base64'), seen = tables.get(item.table);
    seen.set(row, (seen.get(row) ?? 0) + 1);
+   if (path === before && settings) await check(item.table, item.row);
   }
  }
  return tables;
@@ -37,4 +69,13 @@ for (const name of [...new Set([...left.keys(), ...right.keys()])].sort()) {
  console.log(`${name}: ${missing} rows only in the backup, ${added} only in the restored copy${EXPECTED[name] ? ` (expected: ${EXPECTED[name]})` : ''}`);
 }
 console.log(`${rows} rows in the backup; ${same} tables are identical, ${unexpected} differ unexpectedly.`);
-process.exitCode = unexpected ? 1 : 0;
+let locked = 0;
+if (settings) {
+ if (!secret) console.log('The settings file holds no SESSION_SECRET.');
+ if (!connections.size) console.log('The backup holds no stored connection, so the SESSION_SECRET could not be tried.');
+ for (const [name, count] of connections) {
+  locked += count.locked;
+  console.log(`${name}: ${count.unchecked ? `${count.unchecked} stored, not checked` : `the SESSION_SECRET opens ${count.opened} of ${count.opened + count.locked}`}`);
+ }
+}
+process.exitCode = unexpected || locked || settings && !secret ? 1 : 0;
