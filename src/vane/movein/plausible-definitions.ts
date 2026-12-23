@@ -61,6 +61,12 @@ export function normalizePlausible(document:unknown,_site:ImportSite,policy:Site
  }
  return validateRecords(records,policy)
 }
+/** A dashboard file of goals alone brings goals and their counts. Its other columns, revenue among them, are named, not dropped in silence. */
+export function plausibleDefinitionNotes(document:unknown):{left_out:string[]}|null {
+ const input=document as any;if(input?.format!=='vane-plausible-dashboard/1'||Object.keys(object(input.files)).some(name=>!['conversions.csv','custom_props.csv'].includes(name)))return null
+ const left=csv(object(input.files)['conversions.csv']).header.filter(name=>name!=='name'&&!numeric.includes(name))
+ return left.length?{left_out:left.map(name=>`column ${name} of conversions.csv${name.endsWith('revenue')?': read revenue by day and goal through the Stats API, which names its currency':''}`)}:null
+}
 function validateRecords(input:unknown,policy:SitePolicy):PlausibleRecord[] {
  insist(Array.isArray(input)&&input.length>0&&input.length<=500,'plausible_rows','Import 1 to 500 definition rows.');
  const found=new Set<string>();return input.map(raw=>{const r=object(raw);insist(r.provider==='plausible'&&['Plausible.conversions','Plausible.properties'].includes(r.report)&&Array.isArray(r.definitions)&&r.definitions.length===1,'plausible_row','Invalid Plausible definition row.');const d=object(r.definitions[0]),name=d.kind==='property'?property(d.name):eventName(d.name);insist(SOURCES.includes(d.source)&&['pageview','scroll','event','revenue','property'].includes(d.kind),'plausible_definition','Invalid recovered definition.');

@@ -257,6 +257,8 @@ test('IMPORT-003 an owner\'s agent brings the files of Plausible\'s export and i
   assert.deepEqual([later.rows, later.rows_new], [4, 1])
   assert.equal((await preview(plausible.visitors(9).replace('"2026-02-27",31', '"2026-02-27",30'))).error, 'import_changed_rows_require_undo')
   assert.equal((await preview('name,visitors,bounce_rate,visit_duration\nGoogle,12,40,95\n')).error, 'plausible_csv_undated')
+  const goals = await preview(JSON.stringify({ format: 'vane-plausible-dashboard/1', day: '2026-01-05', files: { 'conversions.csv': 'name,unique_conversions,total_conversions,total_revenue\nUpgrade,2,2,58\n' } }))
+  assert.match(goals.left_out.left_out[0], /^column total_revenue .*Stats API/, 'money that is not kept is named')
   const paid = await call('vane.history.read', { site_id, report: 'Plausible.goal__utm_campaign', from: '2026-02-26', to: '2026-02-27' })
   assert.deepEqual(paid.rows[1].label, { goal: 'Upgrade', utm_campaign: '(not set)' }, 'no campaign is nothing personal')
   assert.deepEqual([paid.rows[0].label, paid.rows[0].currency, paid.rows[0].totals], [{ goal: 'Upgrade', utm_campaign: 'launch_week' }, 'EUR', { events: 2, total_revenue: 98.5 }])
