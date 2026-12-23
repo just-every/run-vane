@@ -170,8 +170,8 @@ Restore into a new folder and keep the old one until the owner has checked the n
    figures are back: undo the import again under **Data history**. And it names the sites
    that were added since: after step 4, **Data history** on the company's page transfers in
    the archive you downloaded in step 1. Without that archive add the site anew: it gets a
-   new number, so its website needs the new script. Other things added since, such as a report
-   subscription, are not named; `compare-archives.mjs exports/later.rer exports/restored.rer`
+   new number, so its website needs the new script. Other things added since, such as a
+   report subscription, are not named; `compare-archives.mjs exports/later.rer exports/restored.rer`
    counts them for each table, and the owner or the old audit history knows what they were.
 
    Prove the copy before you go on, as in step 2 of
@@ -184,9 +184,10 @@ Restore into a new folder and keep the old one until the owner has checked the n
    have the list ready before step 4 and do it as the first thing afterwards, before the
    next report is due. The start itself sends no report that was due before the restore.
    Reports and people are under a site's **Settings → Email reports**, keys under
-   **Settings**, members under **Team**; revoke an agent as in
-   [Company agents](docs/agents.md#company-agents), and the key it used. The old address then stays in unused space of this
-   database file: see [Delete a person](#delete-a-person), 5.
+   **Settings**. A member who left stays out as long as nobody presses **Invite again**
+   for them. Revoke an agent as in [Company agents](docs/agents.md#company-agents), and
+   the key it used. An erased address then stays in unused space of this database file:
+   see [Delete a person](#delete-a-person), 5.
    An import that refuses the journal with a later deletion means that a site's history
    was erased since: use a backup made after that.
    The import's last lines may say that the "readability of any restored factors is
@@ -230,7 +231,10 @@ Restore into a new folder and keep the old one until the owner has checked the n
      backup either.
    - **Agents:** connect them again.
 
-Tell the owner which days are missing: everything between the backup and the restore.
+Tell the owner what is missing: everything between the backup and the restore. The visits
+that the old Vane still counted in that time are lost too, with their goals. A report marked
+`not sent` may have reached its reader before the loss. On a local installation say that no
+report reaches anybody by email.
 
 ## Update to a newer release
 
@@ -455,13 +459,18 @@ anybody did something else is refused.
    rer import --target remote --input exports/vane.rer --yes
    ```
 
-   If it is cut off, run the same command again.
+   It takes about two minutes. Lines such as `Broken pipe` do not matter when it ends with
+   `Restored the hosted install`; go on here and not with the `rer setup` that it names. If it
+   is cut off, run the same command again.
 7. Prove it: `rer export --target remote --output exports/restored.rer`, then
    `compare-archives.mjs` as for a local copy, with `.rer/deploy/production.secrets.env` in
    place of `.dev.vars`.
-8. Run `rer deploy` again. It keeps the owner and the records and puts the schedule back. Then go on
-   with steps 5 and 6 of [Restore a backup](#restore-a-backup). The owner signs in by email
-   at the address that the deploy prints; if it is the old one, the websites go on reporting.
+8. Run `rer deploy` again. It keeps the owner and the records and puts the schedule back.
+   Then go on with steps 5 and 6 of [Restore a backup](#restore-a-backup). The owner signs in by email
+   at the address that the deploy prints and confirms **Finish setup** once more; no page
+   opens before that. `rer signin --mail` sends that email and so proves that mail works,
+   and `rer signin` makes a private link without mail. If the address is the old one, the
+   websites go on reporting: check that a new visit arrives.
 
 ## Before you change the program
 
