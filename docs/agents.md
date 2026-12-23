@@ -990,7 +990,10 @@ result's structured content.
    the page where those visits began, `"entry_page"`. Without `dates` a goal
    uses UTC days, which can take in an evening outside your week. Compare
    `numerator` with `denominator` on each row. A source with few visits proves
-   little. Do not add up conversions by `page`: a visit counts in the row of
+   little. A read takes one dimension. For the page and the source together, read
+   `"entry_page"` once per source with `filters: ["source:is:newsletter"]`. When
+   every visit from a source began on one page, say that nothing can tell the two
+   apart. Do not add up conversions by `page`: a visit counts in the row of
    every page it opened.
 
    Then say what Vane cannot know. `coverage.never_counted` lists it. `complete`

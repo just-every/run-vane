@@ -56,6 +56,11 @@ Business settings paths. See `tests/agent-receipts.test.mjs` and, for the
 update, undo and return with waiting requests, `tests/door-return.journey.mjs`
 with `VANE_52_ROOT` set to a clean built 0.1.52 tree.
 
+`scripts/delivery/base/native-export.mjs` is no longer Base's bytes, so
+`base-copies.json` no longer lists it. Its path check could take exponential
+time on a long invalid path. The new expression accepts the same paths. Take
+Base's file again once Base carries an equal fix.
+
 ## Mail kinds and sign-in (2026-12-22)
 
 Vane 0.1.52 takes this on top of 0.1.51, whose agent door it keeps.

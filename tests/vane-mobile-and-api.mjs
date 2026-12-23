@@ -227,8 +227,8 @@ test('PRIVACY-003 each consent manager adapter and Google Consent Mode decide co
  for(const adapter of [...Object.keys(states),'consent-mode'])sites[adapter]=await a.addSite({name:'Fern '+adapter,origin:`https://${adapter}.fern.example`,paths:[],consent:'required',declinedCounter:true,consentRegions:regions,...(adapter==='consent-mode'?{}:{consentAdapter:adapter})})
  const pages={},page=(adapter,script)=>{const url=`https://${adapter}.fern.example/p${Object.keys(pages).length}`;pages[url]=`<!doctype html><title>Fixture</title><script>${script}</script><script src="${a.origin}/vane.js" data-site="${sites[adapter]}"></script>`;return url}
  const {context}=await browse(t,a,pages);let where={}
- // The visitor's location arrives as Cloudflare's request fields, as the edge sets them.
- await context.route(a.origin+'/**',async route=>{const request=route.request(),url=new URL(request.url()),response=await a.request(url.pathname+url.search,{method:request.method(),headers:request.headers(),body:request.postData()??undefined,cf:where});return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:Buffer.from(await response.arrayBuffer())})})
+ // The visitor's location and public address arrive from Cloudflare, as the edge sets them.
+ await context.route(a.origin+'/**',async route=>{const request=route.request(),url=new URL(request.url()),response=await a.request(url.pathname+url.search,{method:request.method(),headers:{...request.headers(),'cf-connecting-ip':'203.0.113.7'},body:request.postData()??undefined,cf:where});return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:Buffer.from(await response.arrayBuffer())})})
  const tab=await context.newPage()
  // One page load: the script either collects it or sends only the declined-consent count.
  const outcome=async(url,location)=>{where=location;const done=tab.waitForResponse(r=>/\/api\/vane\/(collect|declined\/)/.test(new URL(r.url()).pathname));await tab.goto(url);const r=await done;return new URL(r.url()).pathname==='/api/vane/collect'?[r.status(),JSON.parse(r.request().postData()).consent]:'declined'}
