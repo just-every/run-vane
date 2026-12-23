@@ -102,7 +102,7 @@ test('rules that were tightened and questions that were settled after a backup s
   await backup(api, older)
   await sql('DELETE FROM vane_totp_credentials')
 
-  await configure({ consent: 'required', consentRegions: ['EU'], publicReports: [], publicIndexing: false, retentionDays: 30, queryKeys: [], excludePaths: ['/private/**'], goals: { signup: '/thanks', contact: '/contact' } })
+  await configure({ consent: 'required', consentRegions: ['EU'], publicReports: [], publicIndexing: false, retentionDays: 30, queryKeys: [], excludePaths: ['/private/**'], goals: { signup: '/thanks', contact: '/' } })
   await bucket('second-place')
   await segment('/journal/public')
   await brand({})
