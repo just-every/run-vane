@@ -16,8 +16,8 @@ const chart = `<div class="funnel" role="img" aria-label="${steps.map(([step, va
   + steps.map(([step, value], i) => `<div class="funnel-step${i === steps.length - 1 ? ' step-gold' : ''}"><p class="funnel-name">${step}</p><span class="funnel-bar"><span style="--w:${share(value).toFixed(1)}%;height:${share(value).toFixed(1)}%"></span></span><p class="funnel-count">${n(value)}</p><p class="funnel-rate">${i ? `${Math.round(value / steps[i - 1][1] * 100)}%` : 'visits'}</p></div>`).join('') + '</div>'
 
 const money = [['Orders', n(order.subscribed)], ['Average order value', dollars(order.revenue / order.subscribed)], ['Revenue per visitor', dollars(order.revenue / (weekVisitors - yesterday))]]
-// Revenue counts under the source of the visit that ordered: 68, 121 and 28 orders of $24.
-const sources = [['green', 'Newsletter', 607, 68 * 24], ['blue', 'Google', 6890, 121 * 24], ['blue', 'Hacker News', hackerNews.week, 28 * 24]] as const
+// Revenue counts under the source of the visit that ordered: 171, 121, 68 and 28 orders of $24 make all 388.
+const sources = [['blue', 'Direct', 2980, 171 * 24], ['blue', 'Google', 6890, 121 * 24], ['green', 'Newsletter', 607, 68 * 24], ['blue', 'Hacker News', hackerNews.week, 28 * 24]] as const
 const orders = card('Cold brew subscription funnel, Oct 13 to 18', `<h3 class="funnel-title">Cold brew subscription <span class="sep">·</span> Oct 13–18</h3>${chart}`
   + `<div class="order-split"><div class="revenue"><p class="small-label">Revenue</p><p class="revenue-total">${dollars(order.revenue)}</p><dl class="money">${money.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl></div>`
   + `<div class="by-source"><p class="small-label">Revenue by source</p><ul>${sources.map(([tone, name, visitors, revenue]) => `<li class="source-${tone}"><span class="source-dot" aria-hidden="true"></span><p><span>${name}</span><span class="muted">${n(visitors)} visitors</span></p><b>${dollars(revenue)}</b></li>`).join('')}</ul></div></div>`, 'card-funnel')

@@ -104,7 +104,8 @@
 .public-totals div { padding: 9px 11px; border: 1px solid #e8edf4; border-radius: 9px; }
 .public-totals dt { color: #5f6880; font-size: 12px; }
 .public-totals dd { margin: 3px 0 0; font: 650 19px/1.15 var(--font-body); letter-spacing: -.01em; }
-.top-pages { margin-top: 14px; }
+.public-name .muted { margin-left: 4px; font-size: 14px; font-weight: 400; letter-spacing: 0; }
+.top-pages { display: flex; justify-content: space-between; margin-top: 14px; }
 .page-rows li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid #edf1f7; font-size: 14px; color: #1f2740; }
 .page-rows li span:last-child { font-variant-numeric: tabular-nums; }
 .page-rows li:last-child { border-bottom: 0; }

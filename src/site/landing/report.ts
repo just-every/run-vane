@@ -18,12 +18,12 @@ const email = card('The weekly report email', `<header class="mail-head"><span c
   + '<p class="mail-foot">Unsubscribe with one click</p>', 'card-mail')
 
 const totals = [['Unique visitors', weekVisitors], ['Visits', weekVisits], ['Pageviews', weekPageviews], ['Goal conversions', 1486]] as const
-const tables = [['Top pages', [[launchPost, 6930], ['/pricing', 3512], ['/', 2104]]], ['Sources', [['Google', 7912], ['Hacker News', hackerNews.week]]]] as const
+const tables = [['Top pages', [[launchPost, 6412], ['/pricing', 3512], ['/', 2104]]], ['Sources', [['Google', 7912], ['Hacker News', hackerNews.week]]]] as const
 const publicPage = card('The public stats page', `<header class="browser-bar"><span class="browser-dots" aria-hidden="true"><i></i><i></i><i></i></span><p>${vaneHost}/stats/jc</p></header>`
-  + `<div class="public-body"><p class="public-name">Juniper Coffee</p><dl class="public-totals">${totals.map(([label, value]) => `<div><dt>${label}</dt><dd>${n(value)}</dd></div>`).join('')}</dl>`
-  + tables.map(([title, rows]) => `<p class="small-label top-pages">${title}</p><ul class="page-rows">${rows.map(([name, value]) => `<li><span>${name}</span><span>${n(value)}</span></li>`).join('')}</ul>`).join('') + '</div>', 'card-public')
+  + `<div class="public-body"><p class="public-name">Juniper Coffee <span class="muted">Oct 12–18</span></p><dl class="public-totals">${totals.map(([label, value]) => `<div><dt>${label}</dt><dd>${n(value)}</dd></div>`).join('')}</dl>`
+  + tables.map(([title, rows]) => `<p class="small-label top-pages"><span>${title}</span><span>Visitors</span></p><ul class="page-rows">${rows.map(([name, value]) => `<li><span>${name}</span><span>${n(value)}</span></li>`).join('')}</ul>`).join('') + '</div>', 'card-public')
 
-const api = '<figure class="code-card api-card" aria-label="The same week from the Stats API"><p class="api-title">Stats API</p><pre><code><span class="verb">GET</span> /api/v1/stats?site_id=jc&amp;period=7d\n'
+const api = '<figure class="code-card api-card" aria-label="The same week from the Stats API"><p class="api-title">Stats API</p><pre><code><span class="verb">GET</span> /api/v1/stats?site_id=jc\n  &amp;from=2026-10-12&amp;to=2026-10-19\n'
   + `{ <span class="key">"results"</span>: { <span class="key">"visitors"</span>: <span class="num">${weekVisitors}</span>,\n  <span class="key">"visits"</span>: <span class="num">${weekVisits}</span>, <span class="key">"bounce_rate"</span>: <span class="num">41</span> } }</code></pre></figure>`
 
 export const report = () => `<section class="story report" id="report" aria-labelledby="report-title"><div class="col report-grid"><header class="story-head">`

@@ -66,6 +66,8 @@ test('HOME-001 the homepage shows the script Settings hands out, adds up to one 
   assert.equal(sources.reduce((sum, value) => sum + value, 0), visitors, 'each visitor of the day has one source')
   const orders = section('orders'), revenue = orders.match(/Revenue (\$[\d,.]+)/)[1]
   assert.equal(count(orders.match(/Orders (\d+)/)[1]) * count(orders.match(/Average order value (\$[\d.]+)/)[1]), count(revenue))
+  const bySource = [...orders.split('Revenue by source')[1].matchAll(/[\d,]+ visitors (\$[\d,.]+)/g)].map(match => count(match[1]))
+  assert.equal(bySource.reduce((sum, value) => sum + value, 0), count(revenue), 'the sources account for all of the revenue')
   assert.ok(section('report').includes(revenue), 'the weekly report repeats the week\'s revenue')
 
   // What needs an account or a service elsewhere says so where the page promises it.
@@ -115,7 +117,7 @@ test('DOCS-001 each built guide renders its Markdown code blocks, tables and hea
       await page.waitForFunction(() => document.querySelector('.docs-copy').textContent === 'Copied')
       assert.equal(await page.evaluate(() => navigator.clipboard.readText()), await block.locator('code').textContent(), `${guide} copy control copies its block`)
     }
-    for (const guide of ['agency', 'collection', 'collection-scale', 'google-tag-manager', 'sign-in-security', 'instrumentation', 'movement']) {
+    for (const guide of ['agency', 'collection', 'collection-scale', 'google-tag-manager', 'hosting-cost', 'sign-in-security', 'instrumentation', 'movement']) {
       await page.goto(`${base}/docs/${guide}`)
       await page.locator('h1').waitFor()
       for (const width of [1440, 390]) {
