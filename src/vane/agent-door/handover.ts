@@ -11,7 +11,7 @@ const listed = (pages: string[]) => pages.slice(0, 5).map(page => labelled(page)
 /** What still keeps a site from being counted, as one message to the people who can change it. The tag belongs to
  * whoever edits the website. Whether visitors must be asked belongs to Vane's owner, so it is explained, never advised. */
 export function handover(env: Env, { id, origin, config }: Site, report: InstrumentationReport, crawled: boolean) {
-  const { problems, inspectedPages, pageviews, unread, countedLately, taggedElsewhere } = report, vane = new URL(env.AUTH_ORIGIN).origin
+  const { problems, inspectedPages, pageviews, unread, countedLately, taggedElsewhere, lapsedSince } = report, vane = new URL(env.AUTH_ORIGIN).origin
   // A page whose tag another script adds needs no second one, which would count every page load twice.
   const bare = problems.flatMap(p => p.kind === 'missing-script' && !taggedElsewhere?.includes(p.page!) ? [p.page!] : [])
   // A page the site leaves out of its count needs no tag. It still shows that a site nobody has counted has none.
@@ -33,7 +33,9 @@ export function handover(env: Env, { id, origin, config }: Site, report: Instrum
   if (untagged.length || unseen) {
     const why = !crawled ? ' (it does so only for a site administrator)' : unread?.[0] ? ` (${unread[0].url} ${unread[0].why})` : ''
     const where = unseen || bare.length === inspectedPages ? 'every page, usually through the shared template,' : listed(untagged)
-    steps.push({ missing: 'tag', who: editor, ask: `${unseen ? `Vane did not read a page of the site${why}, so first check whether this tag is already there. If not, add it` : 'unless another script, such as a tag manager, already adds it (two tags count every page load twice), add this tag'} once to ${where} before </head>, replacing any older Vane tag, and publish:
+    // A second tag beside one that comes back in the tag manager would count every page load twice.
+    const before = lapsedSince ? `Vane counted these pages until ${lapsedSince}. If a tag manager added the tag, restore it there, check what was last published, and do not add the one below. Otherwise, ` : ''
+    steps.push({ missing: 'tag', who: editor, ask: `${before}${unseen ? `Vane did not read a page of the site${why}, so first check whether this tag is already there. If not, add it` : 'unless another script, such as a tag manager, already adds it (two tags count every page load twice), add this tag'} once to ${where} before </head>, replacing any older Vane tag, and publish:
 ${trackingSnippet(env.AUTH_ORIGIN, { id, config })}
 If the website tool has its own Vane setting, enter ${vane} and ${id} there instead. If the site sends a Content Security Policy, allow ${vane} in script-src and connect-src.` })
   }

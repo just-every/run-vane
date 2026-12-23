@@ -111,7 +111,7 @@ export function trackingTools(env:Env,recheck:Recheck,native:<T>(fn:()=>Promise<
    const opened=!capture&&(actor.access==='owner'||actor.access==='admin')?await goalAddresses(value,report.goals.map(({name})=>({name,rule:goalRule(value.config,name)})),fence.beforeFetch):undefined
    const newest=await newestLoad(env,value.id,report.from,report.to)
    if(!capture)await fence.check()
-   const {id,scanId,problems,unread,countedLately,taggedElsewhere,...detail}=report
+   const {id,scanId,problems,unread,countedLately,taggedElsewhere,lapsedSince,...detail}=report
    // An omitted field, not an empty one: no handover means nothing is known to be missing.
    const missing=handover(env,value,report,actor.access==='owner'||actor.access==='admin')
    const observed=report.pageviews.count>0,previous=report.pageviews.previous>0
