@@ -1,6 +1,7 @@
 import { rows, site, type Env } from '../core'
 import { REMOVED_TAG } from '../exclusions'
 import { clock } from '../clock'
+import { NEVER_COUNTED } from '../goal-outcome'
 import { localMidnight } from '../periods'
 import type { statsV1 } from '../stats-api'
 import { trackingOutagesFor } from '../tracking-outages'
@@ -61,7 +62,9 @@ export async function qualifiedStats(env: Env, stats: Stats) {
     !collected && Object.values(values).every(value => value === null) ? 'no_source' : why.length ? 'partial' : 'recorded'
   return {
     ...stats, status: status(current.collected, results, reasons), reasons, as_of: new Date(now).toISOString(),
-    coverage: { first_collected_day: first, last_collected_day: last, sample_rate: config.sampleRate, consent: config.consent, excluded },
+    coverage: { first_collected_day: first, last_collected_day: last, sample_rate: config.sampleRate, consent: config.consent, excluded, never_counted: NEVER_COUNTED },
+    // Every page of a visit has a row, so adding the rows up would count its one sign-up once per page.
+    ...(stats.dimension === 'page' ? { rows_overlap: 'A visit and its conversion stand in the row of every page it opened, so these rows never add up to results. For the page where converting visits began, use dimension entry_page.' } : {}),
     compare: { ...stats.compare, status: status(previous.collected, figures, previous.reasons), reasons: previous.reasons },
     results, previous: figures,
     ...(stats.untagged && !current.collected ? { untagged: unknownZeros(stats.untagged) } : {}),

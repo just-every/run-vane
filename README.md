@@ -54,8 +54,8 @@ It does this only while the installation has no site, never in a demo, and write
 
 ## First website
 
-1. In **Add a site**, enter a name and exact origin, such as
-   `https://fern.example`. Leave the include paths empty to collect every page, and enter
+1. In **Add a site**, enter a name and the website's domain, such as
+   `fern.example` (or its exact address, `https://fern.example`). Leave the include paths empty to collect every page, and enter
    `signup=/thanks` as a goal. Choose consent mode. Emails, UUIDs, long numbers
    and tokens in paths are replaced before storage, and query strings are dropped
    except UTM fields, `ref`, `source` and the parameters you keep.

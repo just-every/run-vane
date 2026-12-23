@@ -26,6 +26,7 @@ In **Add a site**, type the website's domain. For a website named Fern:
 | Website | `fern.example` (its www address counts too) |
 | Goals | `signup=/thanks` (optional) |
 | Consent | Your company's legal choice, explained below |
+| Time zone (under **More settings**) | Your company's own, such as `America/Chicago`. It starts as your browser's zone, and every report uses its dates |
 
 **Consent required** counts nothing until your page tells the script that the visitor agreed, so a site without a consent banner stays at zero even with the tag in place. **Consent not required** counts eligible page loads without asking. The form starts on **Consent required**, so nothing is counted before you have decided. Vane cannot tell you which one the law asks of your company.
 

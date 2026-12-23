@@ -10,8 +10,13 @@ const today = () => new Date().toISOString().slice(0, 10), tomorrow = () => new 
 test('A new site without a sitemap is counted once its editor and its owner have done what the agent handed them', async t => {
   const ring = await businessRing(), a = await installation({ vars: ring.vars })
   t.after(() => a.close())
-  const origin = 'https://fern.example', site_id = await a.addSite({ consent: 'required', paths: [], goals: {} })
   const call = await companyAgent(a, ring), state = { head: '', home: 200 }
+  // Only a person adds a website, so an empty list says everything that person has to enter.
+  const none = await call('vane.sites.list', {}, { scope: 'vane:read' })
+  assert.deepEqual(none.sites, [])
+  assert.match(none.next, /Add a site.*Website: .*Goals: .*Consent: .*legal choice.*Time zone.*Approve change/s)
+  const origin = 'https://fern.example', site_id = await a.addSite({ consent: 'required', paths: [], goals: {} })
+  assert.equal((await call('vane.sites.list', {}, { scope: 'vane:read' })).next, undefined)
   const page = () => `<!doctype html><html><head><title>Fern</title>${state.head}</head><body>Fern</body></html>`
   a.fixtureSites[origin] = async request => state.home === 301
     ? new Response(null, { status: 301, headers: { location: 'https://www.fern.example/invite/x7Kp9Q' } })
@@ -92,12 +97,12 @@ test('A new site without a sitemap is counted once its editor and its owner have
 test('An agent sees what nobody measures as unknown, and learns that its goal address is no page of its own', async t => {
   const ring = await businessRing(), a = await installation({ vars: ring.vars })
   t.after(() => a.close())
-  const origin = 'https://fern.example', site_id = await a.addSite({ paths: [], goals: {} }), state = { own: false }
+  const origin = 'https://fern.example', site_id = await a.addSite({ paths: [], goals: {} }), state = { own: false, robots: null }
   const call = await companyAgent(a, ring), scope = 'vane:read vane:goals', html = text => `<html><head><title>${text}</title></head><body>${text}</body></html>`
   a.fixtureSites[origin] = async request => {
     const { pathname } = new URL(request.url)
     // The shared page uses the goal's own word, which must not make the goal's address look like a page of its own.
-    return pathname === '/robots.txt' ? new Response('No', { status: 404 }) : new Response(html(state.own && pathname === '/thanks' ? 'We got it' : 'Fern says thanks'))
+    return pathname === '/robots.txt' ? state.robots ? new Response(state.robots) : new Response('No', { status: 404 }) : new Response(html(state.own && pathname === '/thanks' ? 'We got it' : 'Fern says thanks'))
   }
   assert.equal((await a.collect(a.event(site_id))).status, 202)
   const query = (dimension, metrics) => call('vane.stats.query', { site_id, from: today(), to: tomorrow(), dimension, metrics }, { scope })
@@ -134,6 +139,31 @@ test('An agent sees what nobody measures as unknown, and learns that its goal ad
   const now = await query('page', ['visits', 'conversion_rate'])
   assert.deepEqual(figures(now.breakdown[0]), { conversions: 0, conversionRate: 0, revenue: null, revenuePerVisitor: null })
   assert.equal(now.not_measured.conversions, undefined)
+
+  // A thank-you page is often closed to crawlers. Until a visit to it is counted, the check says that nobody saw its tag.
+  state.robots = 'User-agent: *\nDisallow: /welcome\n'
+  await save('replace', '/welcome')
+  const check = () => call('vane.tracking.diagnose', { site_id, from: today(), to: tomorrow() }, { scope }), unseen = /Goal page\(s\) neither read here nor counted.*\/welcome/
+  const before = await check()
+  assert.match(before.unknown.join(' '), unseen)
+  assert.doesNotMatch(before.unknown.join(' '), /[A-Z]+-\d{3}/, 'no internal codes in an answer to a stranger')
+  // One visit opens the page twice: two page loads, one sign-up, in every read.
+  for (const path of ['/', '/welcome', '/welcome']) assert.equal((await a.collect(a.event(site_id, { path }))).status, 202)
+  const after = await check(), { count, visits } = after.goals[0]
+  assert.doesNotMatch(after.unknown.join(' '), unseen)
+  assert.deepEqual([count, visits], [2, 1])
+  const goal = await call('vane.stats.query', { site_id, goal: 'signup', from: today(), to: tomorrow() }, { scope })
+  assert.equal(goal.value, 1)
+  // Every page of the visit has a row, and no status claims to know who was never counted.
+  const pages = await query('page', ['visits', 'conversion_rate'])
+  assert.ok(pages.breakdown.reduce((sum, row) => sum + row.conversions, 0) > 1)
+  assert.match(pages.rows_overlap, /entry_page/)
+  assert.equal((await query('source', ['visits'])).rows_overlap, undefined)
+  // A crawler left out is no gap in what people did, so a funnel does not call itself partial for it.
+  assert.equal((await a.request('/api/vane/collect', { method: 'POST', headers: { origin, 'content-type': 'application/json', 'user-agent': 'Googlebot/2.1' }, body: JSON.stringify(a.event(site_id)) })).status, 403)
+  const steps = await call('vane.stats.query', { site_id, dimension: 'funnel', steps: ['/', 'goal:signup'], from: today(), to: tomorrow() }, { scope })
+  assert.deepEqual([steps.reasons.includes('exclusions'), steps.funnels[0].steps.map(s => s.count)], [false, [1, 1]])
+  for (const read of [pages, goal]) assert.match(read.coverage.never_counted, /Do Not Track.*blocks the script.*own records/)
 })
 
 test('A page that passes the visitor consent on is counted with the setting unchanged', async t => {
