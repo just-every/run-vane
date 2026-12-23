@@ -6,7 +6,9 @@ registered origin, collection configuration, consent and anonymous field rules
 apply. The HTTP request supplies the actual shared visitor metadata. Payloads
 cannot supply client IP, user agent or trusted Cloudflare fields. The entire
 UTF-8 body is at most 524,288 bytes; each serialized record is at most 8,192
-characters, matching the ordinary record bound.
+characters, matching the ordinary record bound. To bound the rows one request can
+write, a batch holds at most 500 different page loads and 5,000 kept properties;
+beyond either it is refused whole with 413 `batch_size` before any write.
 
 Validation is all-or-nothing. A malformed or refused record rejects the entire
 batch with its zero-based `index`; no pageview, goal, property or visitor salt is

@@ -2,6 +2,11 @@ import { insist, VaneError } from '../core'
 
 export const BATCH_MAX_BYTES = 524288
 export const BATCH_MAX_RECORDS = 1000
+// What a sender can make one batch write, beside its page loads: each different page load adds about 33 database rows
+// and each kept property 3. One batch carries one visitor's page loads, so these stay far above a busy page. Goals are
+// the owner's rules and keep their own documented capacity (docs/goal-capacity.md).
+export const BATCH_MAX_DIFFERENT = 500
+export const BATCH_MAX_PROPERTIES = 5000
 export async function batchBody(request: Request) {
  const reader = request.body?.getReader(), chunks: Uint8Array[] = []; let size = 0
  if (reader) for (;;) {

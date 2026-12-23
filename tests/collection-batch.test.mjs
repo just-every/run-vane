@@ -70,6 +70,13 @@ test('batch validation is bounded, origin and consent scoped, refuses personal o
  }
  let custody=await a.dump()
  assert.deepEqual([custody.vane_events.length,custody.vane_event_props.length,custody.vane_salts.length,custody.vane_signals.length,custody.vane_collection_batch_admitted.length],[0,0,0,0,0],'validation creates neither events, identities, salts nor implicit signal counts')
+ // A batch is bounded in the rows it can cause, not only in its records, and a refused one writes nothing.
+ const props=(n,i=0)=>Object.fromEntries(Array.from({length:n},(_,k)=>['p'+k,i+k]))
+ for(const events of [Array.from({length:501},(_,i)=>({...valid(),path:'/d'+i})),Array.from({length:501},()=>({...valid(),props:props(10)}))]){
+  const refused=await json(await batch(a,events));assert.deepEqual([refused.status,refused.body.error,refused.body.accepted],[413,'batch_size',0])
+ }
+ custody=await a.dump()
+ assert.deepEqual([custody.vane_events.length,custody.vane_event_props.length,custody.vane_salts.length,custody.vane_admission.length],[0,0,0,0])
  const count=await a.request('/api/vane/signal/'+id,{method:'POST',headers:{...metadata,dnt:'1'},body:''});assert.equal(count.status,202)
  custody=await a.dump();assert.deepEqual([custody.vane_events.length,custody.vane_signals[0].count],[0,1])
  const accepted=await json(await batch(a,[valid()]));assert.deepEqual([accepted.status,accepted.body.accepted,accepted.body.results[0].status],[202,1,202])

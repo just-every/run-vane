@@ -22,6 +22,16 @@ collection, consent and privacy rules as `/api/vane/collect`. The request suppli
 shared visitor metadata; payloads cannot supply trusted IP, user-agent or
 Cloudflare fields.
 
+One batch may hold at most 500 different page loads (by site, page, source,
+campaign and the other stored fields; repeats of the same page load do not count
+again) and 5,000 properties in all. A larger one answers 413 with `batch_size` and
+records nothing: send it as smaller batches. That keeps one request to about
+42,000 database rows, plus five to ten for each goal a page load reaches under
+your own rules. In a local run, 1,000 loads of ten pages wrote about 7,400 rows. Vane's
+own script sends each page load by itself and never meets these limits. To limit
+how many requests one address may send, put a Cloudflare rate limiting rule on the
+collection paths, `/stats/*` and `/share/*`; Vane does not add one.
+
 Validation rejects the whole batch if a record is malformed or refused, naming
 its zero-based `index`. No pageview, goal, property or visitor salt is created by
 that failure; an existing exclusion counter may record the refusal. DNT/GPC and

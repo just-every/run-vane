@@ -104,7 +104,9 @@ The complete UTF-8 body is limited to 524,288 bytes (512 KiB); each serialized r
 has the ordinary 8,192-character bound. Registered origins, collection settings,
 consent and anonymous field rules apply to every record. The HTTP request supplies
 the actual shared visitor metadata; payloads cannot supply trusted IP, user-agent
-or Cloudflare fields.
+or Cloudflare fields. A batch holds at most 500 different page loads and 5,000
+properties; a larger one is refused whole with 413 `batch_size`. Goals keep the
+capacity in [goal capacity](goal-capacity.md#why-bound-overlap).
 
 Validation is all-or-nothing and identifies a refused record by its zero-based
 `index`. Such failure creates no pageview, goal, property or visitor salt; existing

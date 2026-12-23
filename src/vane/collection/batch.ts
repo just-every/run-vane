@@ -1,7 +1,7 @@
 import { insist, site, VaneError, type Env, type Site } from '../core'
 import { clock } from '../clock'
 import { admitPageviews } from './admit'
-import { batchBody } from './body'
+import { BATCH_MAX_DIFFERENT, BATCH_MAX_PROPERTIES, batchBody } from './body'
 import { IndexedCollectionError } from './error'
 import { countCollectionRefusal } from './refusal'
 import { validatePageview, type ValidatedPageview } from './validation'
@@ -34,6 +34,9 @@ export async function collectionBatchResponse(request: Request, env: Env): Promi
     throw new IndexedCollectionError(error, index)
    }
   }
+  const different = new Set(plans.map(plan => JSON.stringify([plan.value.id, plan.event, plan.search, plan.device, plan.identity]))).size
+  insist(different <= BATCH_MAX_DIFFERENT && plans.reduce((sum, plan) => sum + plan.props.kept.length, 0) <= BATCH_MAX_PROPERTIES,
+   'batch_size', `A collection batch holds at most ${BATCH_MAX_DIFFERENT} different page loads and ${BATCH_MAX_PROPERTIES} properties. Nothing was recorded: send it as smaller batches.`, 413)
   const results = await admitPageviews(request, env, plans)
   return Response.json({ atomic: true, accepted: results.filter(result => result.status === 202).length, results }, { status: 202, headers })
  } catch (error) {
