@@ -11,6 +11,15 @@ export async function installation({initialRoot='.',setup=true,vars:extra={},ori
   const paths=await readdir(root,{recursive:true})
   const entry=join(root,config.main)
   const modules=[entry,...paths.filter(p=>p.endsWith('.js')&&join(root,p)!==entry).map(p=>join(root,p))].map(path=>({type:'ESModule',path}))
+  // A sign-in request is answered before its mail goes out. Here the answer waits for that mail, so that a test can read it.
+  modules.unshift({type:'ESModule',path:join(root,'mail-sent.mjs'),contents:`
+ import app from './index.js'; export * from './index.js';
+ export default {...app,async fetch(request,env,ctx){
+  if(!new URL(request.url).pathname.startsWith('/auth/'))return app.fetch(request,env,ctx)
+  const work=[],response=await app.fetch(request,env,new Proxy(ctx,{get:(from,name)=>name==='waitUntil'?promise=>{work.push(promise);from.waitUntil(promise)}:typeof from[name]==='function'?from[name].bind(from):from[name]}))
+  await Promise.allSettled(work)
+  return response
+ }};`})
   return {modules,modulesRoot:root,compatibilityDate:config.compatibility_date,compatibilityFlags:config.compatibility_flags,
     assets:{directory:resolve(dist,'client'),binding:'ASSETS',routerConfig:{has_user_worker:true,invoke_user_worker_ahead_of_assets:true}}}
  }
@@ -19,7 +28,7 @@ export async function installation({initialRoot='.',setup=true,vars:extra={},ori
  // Optional observation of real D1 results for the hosting measurement; no data or answers are replaced.
  if(afterAudit)application.serviceBindings={AUDIT_OBSERVER:async()=>{await afterAudit();return new Response(null)}}
  if(meter||afterAudit)modules.unshift({type:'ESModule',path:join(root,'hosting-meter.mjs'),contents:`
- import app from './index.js'; export * from './index.js';
+ import app from './mail-sent.mjs'; export * from './index.js';
  let usage={requests:0,rowsRead:0,rowsWritten:0,elapsedMs:0};
  const record=result=>{usage.rowsRead+=result.meta?.rows_read??0;usage.rowsWritten+=result.meta?.rows_written??0;return result};
  export default {...app,async fetch(request,env,ctx){
@@ -42,7 +51,7 @@ export async function installation({initialRoot='.',setup=true,vars:extra={},ori
  // The agent door keeps real time, not the product's dev clock. A test that needs days to pass moves Date in the whole
  // built Worker, and in its own process, so that nobody waits. Imports run in order: Date moves before the app loads.
  if(movableTime)modules.unshift({type:'ESModule',path:join(root,'test-time.mjs'),contents:`
- import './test-date.mjs'; import app from './index.js'; export * from './index.js';
+ import './test-date.mjs'; import app from './mail-sent.mjs'; export * from './index.js';
  export default {...app,async fetch(request,env,ctx){
   if(new URL(request.url).pathname==='/__test/ahead'){globalThis.__ahead=(await request.json()).ahead;return new Response(null)}
   return app.fetch(request,env,ctx)
