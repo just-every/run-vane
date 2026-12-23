@@ -53,6 +53,11 @@ test('A new site without a sitemap is counted once its editor and its owner have
   assert.match(first.handover.request, /legal choice.*must be asked, keep the setting.*need not be asked, change Consent/s)
   assert.equal((await settings()).config.consent, 'required')
 
+  // Where Google Tag Manager runs, the same request names that way too, as an alternative.
+  assert.doesNotMatch(first.handover.request, /Google Tag Manager/)
+  state.head = "<script>j.src='https://www.googletagmanager.com/gtm.js?id='+i</script>"
+  assert.match((await diagnose()).handover.request, /add Vane there instead, never both ways: import \S+\/connectors\/gtm\/template\.tpl/)
+
   // The website's editor adds the tag. It sends nothing, and the agent still says what is missing.
   state.head = tag
   const { context } = await browse(t, a, { get [origin + '/']() { return page() } }), visitor = await context.newPage()
