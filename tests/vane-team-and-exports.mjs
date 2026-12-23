@@ -70,12 +70,19 @@ test('TEAM-001 an analyst invited to one site and a viewer invited to two act on
  assert.equal((await a.post('/auth/operator/status',{operatorId:id('viewer@example.test'),status:'active'},a.owner)).status,200)
  assert.equal((await a.post('/auth/magic-link',{email:'viewer@example.test'})).status,202);assert.deepEqual(await sitesOf(await a.accept('viewer@example.test')),[])
  // An admin of some sites neither sees nor removes a person without sites, and cannot replace an invitation to another site.
- const near=await join('near@example.test','admin',[A,B])
+ const near=await join('near@example.test','admin',[A,B]),nearId=(await a.dump()).oa_operators.find(p=>p.email==='near@example.test').id
  assert.ok(!(await (await a.request('/app?section=team',{headers:{cookie:near}})).text()).includes('viewer@example.test'))
  assert.equal((await a.form({operation:'team.remove',operatorId:id('viewer@example.test')},near)).status,403)
  const waiting=(role,site,cookie)=>a.form({operation:'team.invite',email:'waiting@example.test',role,scope:'chosen',['site_'+site]:'on'},cookie)
  assert.equal((await waiting('analyst',C,a.owner)).status,303);const grants=(await a.dump()).vane_grants
  assert.equal((await waiting('viewer',A,near)).status,403);assert.deepEqual((await a.dump()).vane_grants,grants)
+ // A key reaches no further than the person who made it does now.
+ const made=await a.form({operation:'apikey.create',kind:'stats',label:'Near',['site_'+A]:'on',['site_'+B]:'on'},near),key=(await made.text()).match(/data-api-key>(vane_k_[0-9a-f]{64})</)[1]
+ const stats=async site=>(await a.request('/api/v1/stats?site_id='+site,{headers:{authorization:'Bearer '+key}})).status
+ assert.deepEqual([await stats(A),await stats(B)],[200,200])
+ assert.equal((await a.form({operation:'team.grant',operatorId:nearId,scope:'chosen',['site_'+A]:'on'},a.owner)).status,303)
+ assert.deepEqual([await stats(A),await stats(B)],[200,403])
+ assert.equal((await a.post('/auth/operator/role',{operatorId:nearId,role:'member'},a.owner)).status,200);assert.equal(await stats(A),403)
  // Ownership moves only with the current owner's typed confirmation: the admin cannot take it, and a wrong confirmation changes nothing.
  assert.equal((await a.form({operation:'team.transfer',operatorId:id('admin@example.test'),confirm:'admin@example.test'},admin)).status,403)
  assert.equal((await a.form({operation:'team.transfer',operatorId:id('admin@example.test'),confirm:'someone@example.test'},a.owner)).status,400)

@@ -2,6 +2,7 @@ import { securityPolicy } from './security/policy'
 import { allow, digest, inScope, insist, rows, sites, statement, uid, VaneError, type Actor, type Env } from './core'
 import { auditStatement } from './audit'
 import { clock } from './clock'
+import { teamActor } from './team'
 // API-001: keys for the Stats API and the Sites API. A stats key reads only its chosen sites; a provisioning key is the
 // owner's standing approval for creating sites, goals and shared links. A key is shown once and kept only as SHA-256;
 // revoking it, or removing the person who created it, refuses it at once. An events token (INSTALL-008) sends
@@ -52,6 +53,14 @@ export async function keyOf(env:Env,request:Request,kind:KeyKind):Promise<ApiKey
  const security=await securityPolicy(env)
  if(security.secondStep&&!(await rows(env,'SELECT 1 FROM vane_totp_credentials WHERE operator_id=?',found.created_by)).length)throw new ApiRefusal('second_step_required','The key custodian must enroll a second step.',403)
  if(found.kind!==kind)throw new ApiRefusal('forbidden',{stats:'Use a Stats API key to read statistics.',events:'Use the site’s events token to send events.',provisioning:'Use a provisioning key to create sites, goals and shared links.'}[kind],403);
+ // TEAM-001: a stats key reads no further than its creator does now. An events token reads nothing and keeps working until
+ // its creator is removed (INSTALL-008); provisioning keys check their owner in provisioning.ts.
+ if(found.kind==='stats'){
+  const [creator]=await rows<{id:string,role:string}>(env,'SELECT id,role FROM oa_operators WHERE id=?',found.created_by),actor=await teamActor(env,creator!);
+  const ids=(JSON.parse(found.site_ids!) as string[]).filter(id=>!actor.sites||actor.sites.includes(id));
+  if(!['owner','admin'].includes(actor.access!)||!ids.length)throw new ApiRefusal('forbidden','The person who created this key no longer administers its sites. An owner or an admin of the site can create a new key.',403);
+  found.site_ids=JSON.stringify(ids);
+ }
  // Each request is kept only as these counts, and the UTC day's count (scope d) is the key's audit of its use.
  const limits=kind==='events'?{burst:EVENT_LIMITS.burst,hourly:{requests:Infinity,seconds:3600}}:RATE_LIMITS;
  const now=clock(),burst=Math.floor(now/(limits.burst.seconds*1000)),hour=Math.floor(now/(limits.hourly.seconds*1000)),today=Math.floor(now/86400000);
