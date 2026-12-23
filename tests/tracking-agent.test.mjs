@@ -539,6 +539,13 @@ test('A campaign page outside the sitemap that loses its tag is found and named'
  head='<script src="/tags.js"></script>'
  await a.clock(start+3*day)
  assert.match((await read()).handover.request,/Vane counted these pages until 2026-03-02\. If a tag manager added the tag, restore it there/)
+ // With an outage on record, neither that silent day nor the figures of the window prove anything.
+ for(const [from,to] of [['2026-03-02T09:00','2026-03-02T10:00'],['2026-03-05T01:00','2026-03-05T02:00']])assert.equal((await a.form({operation:'tracking-outage.record',siteId:site_id,start:from,end:to},a.owner)).status,303)
+ const unmeasured=await read(),offer=unmeasured.problems.find(p=>p.kind==='missing-script'&&p.page==='/offer')
+ assert.match(offer.detail,/A recorded tracking outage covers part of the last day, so whether another script, such as a tag manager, adds the tag is unknown\. Check that before adding one/)
+ assert.doesNotMatch(offer.detail,/No page load arrived from here/)
+ assert.doesNotMatch(unmeasured.handover.request,/restore it there/)
+ assert.match(unmeasured.unknown.join(' '),/A recorded tracking outage covers part of this window\. What it missed is unknown/)
 })
 
 test('A page known only by its redacted label is repaired from the sitemap address, which is requested once',async t=>{

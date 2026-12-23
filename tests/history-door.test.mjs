@@ -276,4 +276,17 @@ test('IMPORT-003 an owner\'s agent brings the files of Plausible\'s export and i
   assert.deepEqual(both.goals.map(({ goal, vane, plausible, vane_counts_only }) => [goal, vane, plausible, vane_counts_only]).sort(), [['team-upgrade', 0, null, { props: { plan: 'team' } }], ['upgrade', 0, 4, undefined]], 'every goal of the event, and which of them count part of it')
   assert.deepEqual(both.automatic_events, [{ event: 'File Download', vane: 1, plausible: 3 }, { event: 'Outbound Link: Click', vane: null, plausible: 5 }], 'links the site does not count are unknown, not zero')
   assert.equal(JSON.stringify(both).includes('Google') || JSON.stringify(both).includes('google'), false)
+
+  // The owner records that the tag was down that day. What Vane counted of it is unknown from then on, never a loss against Plausible.
+  assert.equal((await app.form({ operation: 'tracking-outage.record', siteId: site_id, start: '2026-03-03T10:00', end: '2026-03-03T12:00' }, app.owner)).status, 303)
+  const silent = await call('vane.history.read', { site_id, side_by_side: true, from: '2026-03-03', to: '2026-03-04' })
+  assert.deepEqual([silent.status, silent.days_only_in_plausible, silent.days_in_tracking_outage, silent.causes.map(c => [c.cause, c.days])], ['no_common_days', 0, 1, [['tracking_outage', ['2026-03-03']]]])
+  assert.equal((await app.collect(app.event(site_id))).status, 202)
+  await app.clock(Date.parse('2026-03-05T09:00Z'))
+  const next = '"date","visitors","pageviews","bounces","visits","visit_duration"\n"2026-03-04",5,6,1,5,200\n', { fingerprint } = await call('vane.history.preview', { site_id, document: next })
+  assert.equal((await call('vane.history.apply', { site_id, document: next, fingerprint, idempotency_key: key() })).complete, true)
+  const partly = await call('vane.history.read', { site_id, side_by_side: true, from: '2026-03-03', to: '2026-03-05' })
+  assert.deepEqual([partly.status, partly.common_days, partly.days.map(d => [d.day, d.vane.pageviews, d.plausible.pageviews]), partly.goals], ['partial', 1, [['2026-03-03', null, 14], ['2026-03-04', 1, 6]], []])
+  assert.deepEqual(partly.measures.map(m => [m.vane, m.vane_total, m.plausible_total]), [['visits', 1, 5], ['pageviews', 1, 6], ['sum_of_daily_visitors', 1, 5]], 'only the measured day is compared')
+  assert.equal(partly.causes[0].cause, 'tracking_outage')
 })
