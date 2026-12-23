@@ -1322,7 +1322,7 @@ The approved category review (16 October 2026) named what a hosted website analy
 | WordPress, Shopify, Webflow and Squarespace install paths, and a first-party proxy so ad blockers do not erase data | `INSTALL-001` to `INSTALL-008`, `COVERAGE-001` |
 | Push further: explain why traffic or conversions moved, propose and ship a change under granted authority, and measure the result against coverage gaps | `AGENT-001` to `AGENT-007` |
 
-The design-desk homepage (page-s1, approved 17 Oct 2026) now serves under `HOME-001`. [Homepage claims](#homepage-claims) maps every capability its copy and drawings claim to the clauses that promise it; the run-site gate checks those claims against the Status section before any deploy.
+The design-desk homepage (page-s1, approved 17 Oct 2026) serves under `HOME-001`. [Homepage claims](#homepage-claims) keeps every capability the approved copy and drawings claimed, mapped to the clauses that promise it. The published page says and draws only the part of them that Vane does today, and names the account or service a part needs; the run-site gate checks those claims against the Status section before any deploy.
 
 ## Homepage claims
 
