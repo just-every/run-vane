@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { RerError } from '@runeditrun/rer/errors';
-import { readArchive } from '@runeditrun/rer/modules/portability';
+import { canonicalJson, readArchive, sha256 } from '@runeditrun/rer/modules/portability';
 import { fileRecords } from '@runeditrun/rer/modules/portability/files';
 
 // What somebody ended after the older backup was made stays ended: who is written to, who is told, who may look.
@@ -12,14 +12,18 @@ const ENDED = {
  vane_push_subscriptions: 'id', vane_share_links: 'id', vane_api_keys: 'id', vane_exports: 'site_id', vane_mail_stops: 'email', vane_alerts: 'id',
  // The owner's lasting yes to an agent's sends. Taking one back marks its row (below).
  agent_door_standing_approvals: 'id',
- // Making a new annotation secret ends the one before it.
- vane_annotation_hooks: 'site_id,secret_hash',
+ // Making a new secret or connection ends the one before it.
+ vane_annotation_hooks: 'site_id,secret_hash', vane_scim_credentials: 'issuer,token_hash',
+ vane_search_connections: 'site_id,generation', vane_ga4_connections: 'site_id,generation', vane_bing_connections: 'id',
+ // What the owner had allowed for a site or page, and names in the team's own words.
+ vane_ask_sites: 'site_id', vane_heat_pages: 'site_id,path', vane_annotations: 'id', vane_segments: 'id',
  // A site that left a client is no longer that client's to see.
  vane_agency_sites: 'site_id,client_id',
  rer_mail_event_states: 'provider,tenant_id,event_namespace,provider_message_id,recipient', rer_mail_event_receipts: 'provider,tenant_id,event_namespace,event_id',
 };
 // Rows that stay and say something else afterwards.
-const CHANGED = ['vane_follow_policy', 'vane_sites'];
+const CHANGED = ['vane_follow_policy', 'vane_sites', 'vane_proxy_connections', 'vane_security_management',
+ 'agent_door_agents', 'agent_door_state', 'agent_door_approvals', 'agent_door_access_revocations', 'bs_settings'];
 // Who may look, and where. NOTHING is what somebody removed holds (remove in src/vane/team.ts).
 const PEOPLE = ['oa_operators', 'oa_invitation_cancellations', 'vane_grants', 'vane_agency_members'];
 const NOTHING = { role: 'viewer', site_ids: '[]' };
@@ -34,6 +38,30 @@ const narrower = (now, was) => RANK[now.role] < RANK[was.role] || sitesOf(now) !
 const keyOf = (row, key) => `(${key.split(',').map(column => text(row[column])).join(',')})`;
 const text = value => `'${String(value).replaceAll("'", "''")}'`;
 const literal = value => value === null || value === undefined ? 'NULL' : typeof value === 'number' ? String(value) : text(value);
+
+// Agents that were stopped or paused, the rules they work by, and the requests somebody has answered.
+function endedAgents(older, later, ended) {
+ const statements = [], end = (table, ...sql) => { ended[table] = (ended[table] ?? 0) + 1; statements.push(...sql); };
+ const upsert = (table, key, row, columns) => `INSERT INTO ${table}(${Object.keys(row).join(',')}) VALUES(${Object.values(row).map(literal).join(',')}) ON CONFLICT(${key}) DO UPDATE SET ${columns.map(name => `${name}=excluded.${name}`).join(',')}`;
+ // The latest rules count whole: they say who is paused, who may act and who asks first.
+ const rules = ['envelope', 'local_document', 'local_revision', 'local_paused'], [was] = older.agent_door_state, [now] = later.agent_door_state;
+ if (now && rules.some(name => now[name] !== was?.[name])) end('agent_door_state', upsert('agent_door_state', 'id', { ...now, decision_lock: null, decision_until: null }, rules));
+ // Also one that first came after the backup: it would be a new agent here, and let in.
+ const stopped = new Set(older.agent_door_agents.filter(row => row.revoked).map(row => row.id));
+ for (const row of later.agent_door_agents) if (row.revoked && !stopped.has(row.id)) end('agent_door_agents', upsert('agent_door_agents', 'id', row, ['revoked']));
+ const retired = new Set(older.agent_door_access_revocations.map(row => row.token_id));
+ for (const row of later.agent_door_access_revocations) if (!retired.has(row.token_id)) end('agent_door_access_revocations', `INSERT OR IGNORE INTO agent_door_access_revocations(${Object.keys(row).join(',')}) VALUES(${Object.values(row).map(literal).join(',')})`);
+ const acting = new Set(later.vane_security_management.filter(row => row.active).map(row => row.agent));
+ for (const row of older.vane_security_management) if (row.active && !acting.has(row.agent)) end('vane_security_management', `UPDATE vane_security_management SET active=0 WHERE agent=${text(row.agent)}`);
+ if (later.bs_settings[0]?.stopped && older.bs_settings[0]?.stopped === 0) end('bs_settings', 'UPDATE bs_settings SET stopped=1 WHERE singleton=1');
+ // A request that was approved, refused or withdrawn since does not wait for an answer again.
+ const requests = new Map(later.agent_door_approvals.map(row => [row.id, row]));
+ for (const { id, state } of older.agent_door_approvals) if (state === 'pending' && requests.get(id)?.state !== 'pending') {
+  const row = requests.get(id);
+  end('agent_door_approvals', row ? `UPDATE agent_door_approvals SET ${['state', 'saved', 'approvals', 'result', 'version'].map(name => `${name}=${literal(row[name])}`).join(',')} WHERE id=${text(id)}` : `DELETE FROM agent_door_approvals WHERE id=${text(id)}`);
+ }
+ return statements;
+}
 
 async function archive(path, tables) {
  const rows = Object.fromEntries(tables.map(table => [table, []]));
@@ -93,11 +121,22 @@ export async function restoredStatements(path, journal) {
   // Settings are the site's own record and go back with it, so the owner is told whose were changed since.
   const settings = new Map(later.rows.vane_sites.map(row => [row.id, row.config_json]));
   changed.push(...older.rows.vane_sites.filter(row => settings.has(row.id) && settings.get(row.id) !== row.config_json).map(row => row.name));
-  const usable = new Set(older.rows.vane_api_keys.filter(row => row.revoked_at === null).map(row => row.id));
-  for (const row of later.rows.vane_api_keys) if (row.revoked_at !== null && usable.has(row.id)) {
-   ended.vane_api_keys = (ended.vane_api_keys ?? 0) + 1;
-   statements.push(`UPDATE vane_api_keys SET revoked_at=${literal(row.revoked_at)} WHERE id=${text(row.id)}`);
+  for (const [table, key] of [['vane_api_keys', 'id'], ['vane_scim_credentials', 'token_hash']]) {
+   const usable = new Set(older.rows[table].filter(row => row.revoked_at === null).map(row => row[key]));
+   for (const row of later.rows[table]) if (row.revoked_at !== null && usable.has(row[key])) {
+    ended[table] = (ended[table] ?? 0) + 1;
+    statements.push(`UPDATE ${table} SET revoked_at=${literal(row.revoked_at)} WHERE ${key}=${text(row[key])}`);
+   }
   }
+  // A proxy that was revoked, or got a new credential, does not accept the old one again.
+  const proxies = new Map(older.rows.vane_proxy_connections.map(row => [row.id, row]));
+  for (const row of later.rows.vane_proxy_connections) {
+   const was = proxies.get(row.id);
+   if (!was || was.revoked_at === row.revoked_at && was.credential_hash === row.credential_hash) continue;
+   ended.vane_proxy_connections = (ended.vane_proxy_connections ?? 0) + 1;
+   statements.push(`UPDATE vane_proxy_connections SET revoked_at=${literal(row.revoked_at)},credential_hash=${literal(row.credential_hash)},rotated_at=${literal(row.rotated_at)} WHERE id=${text(row.id)}`);
+  }
+  statements.push(...endedAgents(older.rows, later.rows, ended));
   const standing = new Set(older.rows.agent_door_standing_approvals.filter(row => row.revoked_at === null).map(row => row.id));
   for (const row of later.rows.agent_door_standing_approvals) if (row.revoked_at !== null && standing.has(row.id)) {
    ended.agent_door_standing_approvals = (ended.agent_door_standing_approvals ?? 0) + 1;
@@ -113,10 +152,16 @@ export async function restoredStatements(path, journal) {
  return { statements, ended, changed, made: older.manifest.exportedAt };
 }
 
-/** Read before anything is imported: with the two archives swapped, everything made between them would be taken for ended. */
+/** Read before anything is imported: with the two archives swapped, everything made between them would be taken for ended.
+ * An erasure of history or of a site (src/vane/deletion-fence.ts) leaves only a checkpoint, not the names of the erased
+ * rows, so a backup from before it cannot be cleaned. */
 export async function refuseEarlierJournal(path, journal) {
- const madeAt = async file => { for await (const record of fileRecords(file, readArchive)) if (record.kind === 'manifest') return Date.parse(record.exportedAt); };
- if (await madeAt(journal) < await madeAt(path)) throw new RerError('safety_refusal', 'The archive given with --journal was made before the one given with --input, so nothing was imported. --input takes the backup to restore, --journal the later export.', 4);
+ const manifest = async file => { for await (const record of fileRecords(file, readArchive)) if (record.kind === 'manifest') return record; };
+ const older = await manifest(path), later = await manifest(journal);
+ if (later.sourceIdentity === older.sourceIdentity && later.epoch > older.epoch && later.journal.includes(await sha256(canonicalJson([older.sourceIdentity, 'rer_portability_state', { id: 1 }])))) {
+  throw new RerError('safety_refusal', 'History or a whole site was erased after the backup given with --input was made, and that backup still holds it, so nothing was imported. Restore the later export alone: give it with --input and leave --journal out.', 4);
+ }
+ if (Date.parse(later.exportedAt) < Date.parse(older.exportedAt)) throw new RerError('safety_refusal', 'The archive given with --journal was made before the one given with --input, so nothing was imported. --input takes the backup to restore, --journal the later export.', 4);
 }
 
 /** Local restores: the import above has completed and released its storage. */

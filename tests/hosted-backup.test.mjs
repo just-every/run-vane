@@ -1,85 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { createServer } from 'node:http'
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
-import { createRequire } from 'node:module'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { readArchive, createPortability } from '@runeditrun/rer/modules/portability'
-import { fileRecords, importArchive } from '@runeditrun/rer/modules/portability/files'
-import { migrationReplay } from '@runeditrun/rer/modules/portability/migration-history'
-import { appliedMigrations, platformMigrationDeclaration } from '@runeditrun/rer/portability-migrations'
-import { installationPolicy } from '../scripts/installer/portability-policy.mjs'
 import { refuseEarlierJournal, restoredStatements } from '../scripts/installer/restored.mjs'
 import { businessRing, companyAgent } from './agent-door/business.mjs'
 import { makeKey, ownAgent, ownKeys, stopKey } from './agent-door/own-key.mjs'
 import { installation } from './harness.mjs'
-import { localWorker } from './local-worker.mjs'
-const { unstable_splitSqlQuery: split } = createRequire(import.meta.url)('wrangler')
-
-const ACCOUNT = 'a'.repeat(32), DATABASE = '11111111-2222-4333-8444-555555555555'
-const files = (await readdir('migrations/core')).filter(name => name.endsWith('.sql')).sort()
-// The harness applies the migrations itself; Wrangler, which deploys them, also records each one.
-const ledger = db => db.batch([db.prepare('CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT UNIQUE,applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)'),
-  ...files.map(name => db.prepare('INSERT INTO d1_migrations(name) VALUES(?)').bind(name))])
-
-// Cloudflare's two D1 endpoints and the download, answering from the installation's own database.
-async function cloudflare(t, db) {
-  const calls = []
-  const server = createServer(async (request, response) => {
-    const url = new URL(request.url, 'http://127.0.0.1'), chunks = []
-    for await (const chunk of request) chunks.push(chunk)
-    calls.push(`${request.method} ${url.pathname}`)
-    const answer = result => response.setHeader('content-type', 'application/json').end(JSON.stringify({ success: true, errors: [], messages: [], result }))
-    if (url.pathname === '/copy.sql') return response.end((await db.prepare('PRAGMA miniflare_d1_export(?,?,?);').bind(0, 0).raw())[0].join('\n'))
-    if (url.pathname === `/accounts/${ACCOUNT}/d1/database/${DATABASE}/query`) {
-      const { sql } = JSON.parse(Buffer.concat(chunks))
-      return answer([{ results: (await db.prepare(sql).run()).results, success: true, meta: {} }])
-    }
-    if (url.pathname === `/accounts/${ACCOUNT}/d1/database/${DATABASE}/export`) return answer({ success: true, type: 'export', at_bookmark: 'one', status: 'complete', messages: [], result: { filename: 'copy.sql', signed_url: `http://127.0.0.1:${server.address().port}/copy.sql` } })
-    response.statusCode = 404
-    response.setHeader('content-type', 'application/json').end(JSON.stringify({ success: false, errors: [{ code: 7003, message: `No fixture for ${url.pathname}` }], messages: [], result: null }))
-  })
-  await new Promise(done => server.listen(0, '127.0.0.1', done))
-  t.after(() => new Promise(done => server.close(done)))
-  return { calls, url: `http://127.0.0.1:${server.address().port}` }
-}
-async function backup(api, out) {
-  const env = { ...process.env, CLOUDFLARE_API_BASE_URL: api.url, CLOUDFLARE_API_TOKEN: 'test-only-network-edge', CLOUDFLARE_ACCOUNT_ID: ACCOUNT, VANE_REMOTE_DATABASE_ID: DATABASE }
-  for (const name of Object.keys(env)) if (/^(https?|all)_proxy$/i.test(name)) delete env[name]
-  const child = spawn(process.execPath, ['scripts/installer/hosted-export.mjs', '--remote', '--out', out], { env, stdio: ['ignore', 'pipe', 'pipe'] })
-  let said = ''
-  for (const stream of [child.stdout, child.stderr]) stream.on('data', data => { said += data })
-  assert.equal(await new Promise(done => child.on('close', done)), 0, said)
-  assert.ok(!said.includes('/copy.sql'), 'the download link to the whole database is not printed')
-  return said
-}
-async function contents(path) {
-  let manifest
-  const rows = {}
-  for await (const record of fileRecords(path, readArchive)) {
-    if (record.kind === 'manifest') manifest = record
-    if (record.kind === 'part') for (const item of record.items) if (item.kind === 'row') (rows[item.table] ??= []).push(item.row)
-  }
-  return { manifest, rows }
-}
-// What `rer import` does with an archive in an empty database, and then scripts/installer/restored.mjs.
-async function restore(t, path, journal) {
-  const worker = localWorker({ modules: true, script: 'export default {fetch(){return new Response(null)}}', d1Databases: { DB: 'restored' } })
-  t.after(() => worker.mf.dispose())
-  await worker.ready()
-  const db = await worker.mf.getD1Database('DB')
-  for (const name of files) await db.batch(split(await readFile(join('migrations/core', name), 'utf8')).map(sql => db.prepare(sql)))
-  await ledger(db)
-  worker.done()
-  const declaration = platformMigrationDeclaration()
-  const service = await createPortability({ db, policy: installationPolicy, migrations: async () => migrationReplay(await appliedMigrations(process.cwd(), db, 'DB', declaration, split), installationPolicy, declaration) })
-  await importArchive(service, path, [], journal)
-  const { statements, ended, changed } = await restoredStatements(path, journal)
-  await db.batch(statements.map(sql => db.prepare(sql)))
-  return { db, ended, changed, all: async sql => (await db.prepare(sql).all()).results }
-}
+import { backup, cloudflare, contents, ledger, restore } from './hosted-archives.mjs'
 
 test('a hosted installation is backed up without its GitHub release key, and an older hosted backup restored beside a later one keeps the unsubscribed, erased and removed people out', async t => {
   const app = await installation()
