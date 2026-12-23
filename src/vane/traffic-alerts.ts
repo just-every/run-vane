@@ -4,6 +4,7 @@ import { auditStatement } from './audit'
 import { clock } from './clock'
 import { keptVisits } from './segments'
 import { openItem, type TrackingOutage } from './follow-up'
+import { unmeasured } from './tracking-outages'
 import { siteOperators } from './team'
 import { currentVisitors } from './realtime'
 import { sendPush } from './push'
@@ -76,15 +77,15 @@ async function notify(env:Env,alert:Alert,value:Site,text:string,now:number,coun
  const title=alertName(alert,value.config.currency??'USD'),link=`${env.AUTH_ORIGIN.replace(/\/$/,'')}/app/sites/${encodeURIComponent(value.id)}?section=${alert.metric==='current'?'realtime':'report'}`
  const chosen=JSON.parse(alert.recipients_json) as {people:string[],webhooks:boolean},people=(await sitePeople(env,value.id)).filter(p=>(chosen.people.length?chosen.people:[alert.created_by]).includes(p.id))
  const pushed=await sendPush(env,people.map(p=>p.id),{title,site:value.name,link}),mail=operatorMail(env),body=`${value.name}: ${title}. ${text}\n\nOpen Vane: ${link}`
- let emailed=0
+ let emailed=0,unclear=0
  // A person who set the alert for their own address asked for this notice. Anyone they added did not, so theirs carries no kind.
- for(const person of people){if(!mail)break;try{const r=await mail.send({deliveryId:uid(),from:env.MAIL_FROM!,to:[person.email],subject:`${value.name}: ${title}`,text:body,html:`<!doctype html><html><body><p>${escape(body.split('\n')[0])}</p><p><a href="${escape(link)}">Open Vane</a></p></body></html>`,...(person.id===alert.created_by&&{kind:'transactional'})} as any);if(r.status==='accepted')emailed++}catch{}}
+ for(const person of people){if(!mail)break;try{const r=await mail.send({deliveryId:uid(),from:env.MAIL_FROM!,to:[person.email],subject:`${value.name}: ${title}`,text:body,html:`<!doctype html><html><body><p>${escape(body.split('\n')[0])}</p><p><a href="${escape(link)}">Open Vane</a></p></body></html>`,...(person.id===alert.created_by&&{kind:'transactional'})} as any);if(r.status==='accepted')emailed++;else if(r.status==='uncertain')unclear++}catch{unclear++}}
  // API-003: one signed delivery per webhook that takes traffic alerts, with the alert's figures and no visitor field.
  const hooks=chosen.webhooks?(await rows<{id:string,events_json:string}>(env,'SELECT id,events_json FROM vane_webhooks WHERE site_id=?',value.id)).filter(h=>JSON.parse(h.events_json).includes('traffic.alert')):[]
  if(hooks.length)await env.DB.batch(hooks.map(h=>statement(env,"INSERT INTO vane_webhook_deliveries(id,webhook_id,site_id,event,payload,state,attempts,next_at,created_at) VALUES(?,?,?,'traffic.alert',?,'pending',0,?,?)",uid(),h.id,value.id,JSON.stringify({event:'traffic.alert',site_id:value.id,alert:title,metric:alert.metric,condition:isHealth(alert.metric)?'tracking-health':alert.condition,direction:alert.direction,value:count,bound,...(alert.metric==='revenue'?{currency:value.config.currency??'USD'}:{}),seen_at:new Date(now).toISOString()}),now,now)))
  await sendChatAlert(env,alert,title,count,bound,now)
  const n=(k:number,one:string,many:string)=>k===1?`one ${one}`:`${k} ${many}`
- return `${emailed||pushed||hooks.length||(JSON.parse(alert.recipients_json).chat??[]).length?'sent':'reached nobody'}: email accepted by the mail provider for ${n(emailed,'person','people')}; push accepted by ${n(pushed,'browser','browsers')}${chosen.webhooks?`; queued for ${n(hooks.length,'webhook','webhooks')}`:''}`
+ return `${emailed||pushed||hooks.length||(JSON.parse(alert.recipients_json).chat??[]).length?'sent':unclear?'not known to have reached anybody':'reached nobody'}: email accepted by the mail provider for ${n(emailed,'person','people')}${unclear?`, no clear answer for ${n(unclear,'person','people')}`:''}; push accepted by ${n(pushed,'browser','browsers')}${chosen.webhooks?`; queued for ${n(hooks.length,'webhook','webhooks')}`:''}`
 }
 const log=(env:Env,alert:Alert,value:number,bound:number,now:number,sent:boolean,outcome:string,currency:string|null)=>statement(env,'INSERT INTO vane_alert_log(id,alert_id,site_id,metric,condition,direction,threshold,value,seen_at,sent_at,outcome,currency) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',uid(),alert.id,alert.site_id,alert.metric,alert.condition,alert.direction,bound,value,now,sent?now:null,outcome,currency)
 async function held(env:Env,alert:Alert,value:Site,now:number,d:string,h:number,holidayName?:string,closedName?:string,maintenance=alert.direction==='below') {
@@ -99,7 +100,7 @@ async function held(env:Env,alert:Alert,value:Site,now:number,d:string,h:number,
 }
 async function anomaly(env:Env,alert:Alert,value:Site,now:number,events:string) {
  const zone=value.config.timeZone??'UTC',{day:d,hour:h}=hourToJudge(now,zone,alert.direction),j=await judge(env,value,alert.metric as Exclude<Traffic,'current'>,d,h,events,alert.goal)
- if(!j||alert.judged_hour===j.start||!(alert.direction==='above'?j.value>j.high:j.value<j.low))return
+ if(!j||j.unmeasured&&alert.direction==='below'||alert.judged_hour===j.start||!(alert.direction==='above'?j.value>j.high:j.value<j.low))return
  const hours=`${WEEKDAY_NAMES[(new Date(Date.parse(d)).getUTCDay()+6)%7]} ${d} ${String(h).padStart(2,'0')}:00–${String(h+1).padStart(2,'0')}:00`
  const text=`${alertAmount(alert.metric,j.value,value.config.currency??'USD')} ${NAMES[alert.metric].toLowerCase()}${goalOf(alert)} ${alert.direction==='above'?'so far in':'in'} ${hours} (${zone}); the usual range for this weekday and hour is ${alertAmount(alert.metric,j.low,value.config.currency??'USD')} to ${alertAmount(alert.metric,j.high,value.config.currency??'USD')}.`
  const reason=await held(env,alert,value,now,d,h,j.holiday,j.closed),outcome=reason??await notify(env,alert,value,`${text} ${await alertExplanation(env,value,j.start,Math.min(j.start+HOUR,now),events)}`,now,j.value,`${alertAmount(alert.metric,j.low,value.config.currency??'USD')} to ${alertAmount(alert.metric,j.high,value.config.currency??'USD')}`)
@@ -121,6 +122,8 @@ export async function runAlerts(env:Env,now=clock()) {
   const crossed=alert.direction==='above'?count>alert.threshold:count<alert.threshold
   if(!crossed){if(alert.crossed)await statement(env,'UPDATE vane_alerts SET crossed=0 WHERE id=?',alert.id).run();continue}
   if(alert.crossed)continue
+  // Part of the window was not measured: a low count is unknown and is judged again once the window is past the outage.
+  if(alert.direction==='below'){const from=now-(alert.metric==='current'?300000:HOUR);if((await unmeasured(env,value.id,from,now+1))(from,now+1))continue}
   const reason=await held(env,alert,value,now,localDay(now,zone),localHour(now,zone))
   const outcome=reason??await notify(env,alert,value,`Now ${alertAmount(alert.metric,count,value.config.currency??'USD')}. ${await alertExplanation(env,value,now-(alert.metric==='current'?300000:HOUR),now,events)}`,now,count,alert.metric==='revenue'?alertAmount(alert.metric,alert.threshold,value.config.currency??'USD'):String(alert.threshold))
   await env.DB.batch([statement(env,'UPDATE vane_alerts SET crossed=1,last_sent_at=? WHERE id=?',reason?alert.last_sent_at:now,alert.id),log(env,alert,count,alert.threshold,now,!reason,outcome,alert.metric==='revenue'?value.config.currency??'USD':null)])

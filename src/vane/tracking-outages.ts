@@ -10,6 +10,12 @@ export const trackingOutagesFor = (env: Env, scope: string, start: number, end: 
   rows<TrackingOutage>(env, `SELECT DISTINCT start_at,end_at FROM vane_tracking_outages
     WHERE site_id IN (SELECT value FROM json_each(?)) AND start_at<? AND end_at>? ORDER BY start_at,end_at`, scope, end, start)
 
+/** Whether part of [start, end) was not measured. A low or empty count of such a time is unknown, not a drop. */
+export async function unmeasured(env: Env, siteId: string, from: number, to: number) {
+  const outages = await trackingOutagesFor(env, JSON.stringify([siteId]), from, to)
+  return (start: number, end: number) => outages.some(outage => outage.start_at < end && outage.end_at > start)
+}
+
 function utcMinute(value: unknown): number {
   const text = String(value ?? '')
   const at = Date.parse(text + 'Z')

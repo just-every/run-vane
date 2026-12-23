@@ -3,6 +3,7 @@ import { auditStatement } from './audit'
 import { clock } from './clock'
 import { BASELINE_WEEKS, MIN_BASELINE_DAYS, usHolidays } from './explain'
 import { instant } from './email-reports'
+import { unmeasured } from './tracking-outages'
 import { localDay } from './visitors'
 import { timedFrom } from './visits'
 import { convertedSql, MICROS } from './revenue'
@@ -13,6 +14,7 @@ import { convertedSql, MICROS } from './revenue'
 // holiday is not judged against ordinary weeks: a crossing on it is logged as held. Maintenance windows are local times
 // in the site's time zone, one-off (a date) or weekly (a weekday), and a drop in an hour that overlaps one is held.
 // The business calendar's closed days (owner and admins) are left out of baselines too, and an hour on one is held.
+// An hour with a recorded tracking outage is left out of baselines, and a low count in one is unknown, not a drop.
 const HOUR=3600000,DAY=86400000
 export const T95:Record<number,number>={3:3.182,4:2.776,5:2.571,6:2.447,7:2.365}
 export const WEEKDAY_NAMES=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday']
@@ -46,12 +48,13 @@ export async function count(env:Env,value:Site,metric:Counted,from:number,to:num
  const base=`FROM ${events} e WHERE e.site_id=? AND e.kind='pageview' AND e.day>=? AND e.at>=? AND e.at<?`
  return Number((await rows<{n:number}>(env,metric==='pageviews'?`SELECT COUNT(*) AS n ${base}`:`SELECT COUNT(*) AS n FROM (SELECT DISTINCT e.day,e.visitor ${base} AND e.visitor IS NOT NULL)`,value.id,day,from,to))[0]?.n??0)
 }
-export interface Judgment { start:number; day:string; hour:number; value:number; low:number; high:number; holiday?:string; closed?:string }
+export interface Judgment { start:number; day:string; hour:number; value:number; low:number; high:number; holiday?:string; closed?:string; unmeasured?:true }
 // The hour starting at `start` (local day `d`, hour `h`) with its baseline interval, or null without 4 baseline hours.
 export async function judge(env:Env,value:Site,metric:Counted,d:string,h:number,events='vane_events',goal:string|null=null):Promise<Judgment|null> {
  const zone=value.config.timeZone??'UTC',start=instant(d,h,zone),first=(await rows<{d:string|null}>(env,"SELECT MIN(day) AS d FROM vane_events WHERE site_id=?",value.id))[0]?.d??null
  const closed=Object.fromEntries((await rows<{day:string,label:string}>(env,'SELECT day,label FROM vane_closed_days WHERE site_id=?',value.id)).map(r=>[r.day,r.label]))
- const base=Array.from({length:BASELINE_WEEKS},(_,i)=>shift(d,-7*(i+1))).filter(b=>!holiday(b)&&!closed[b]&&first!==null&&b>=first)
+ const gap=await unmeasured(env,value.id,instant(shift(d,-7*BASELINE_WEEKS),h,zone),start+HOUR),missed=(b:string)=>{const s=instant(b,h,zone);return gap(s,s+HOUR)}
+ const base=Array.from({length:BASELINE_WEEKS},(_,i)=>shift(d,-7*(i+1))).filter(b=>!holiday(b)&&!closed[b]&&!missed(b)&&first!==null&&b>=first)
  if(base.length<MIN_BASELINE_DAYS)return null
  const xs=await Promise.all(base.map(b=>{const s=instant(b,h,zone);return count(env,value,metric,s,s+HOUR,events,goal)}))
  if(xs.some(x=>x===null))return null
@@ -59,7 +62,7 @@ export async function judge(env:Env,value:Site,metric:Counted,d:string,h:number,
  const v=await count(env,value,metric,start,Math.min(start+HOUR,clock()+1),events,goal)
  if(v===null)return null
  const precision=metric==='revenue'?1e6:10
- return {start,day:d,hour:h,value:v,low:Math.round((mean-half)*precision)/precision,high:Math.round((mean+half)*precision)/precision,...(holiday(d)?{holiday:holiday(d)}:{}),...(closed[d]?{closed:closed[d]}:{})}
+ return {start,day:d,hour:h,value:v,low:Math.round((mean-half)*precision)/precision,high:Math.round((mean+half)*precision)/precision,...(holiday(d)?{holiday:holiday(d)}:{}),...(closed[d]?{closed:closed[d]}:{}),...(missed(d)?{unmeasured:true as const}:{})}
 }
 // The hour to judge now: the running one for a spike, the one just ended for a drop.
 export function hourToJudge(now:number,timeZone:string,direction:'above'|'below') {

@@ -3,6 +3,7 @@ import { auditStatement } from './audit'
 import { clock } from './clock'
 import { localDay } from './visitors'
 import { instant } from './email-reports'
+import { unmeasured } from './tracking-outages'
 import { BASELINE_WEEKS, MIN_BASELINE_DAYS } from './explain'
 import { holiday, localHour, T95, WEEKDAY_NAMES } from './alert-baseline'
 import { clockText, HEALTH_METRICS, raiseHealth, type Alert } from './traffic-alerts'
@@ -11,7 +12,8 @@ import { checkoutReport } from './ecommerce'
 // ALERT-002: the daily tracking-health check. Once a day, at the first 5-minute cron run at or after the local time the
 // owner sets (09:00 by default, in the site's time zone), Vane judges the local day before against its baseline days:
 // the same weekday in the 8 weeks before, leaving out US federal holidays, closed days and days before the site's first
-// event (REPORT-003's baseline days), with at least 4 of them. A US federal holiday or a closed day is not judged. It finds
+// event (REPORT-003's baseline days), with at least 4 of them. A US federal holiday or a closed day is not judged, nor is
+// a day with a recorded tracking outage, such as the one a restore leaves; both stay out of baselines. It finds
 // - a silent site: no page load on the day, after page loads on every baseline day;
 // - a silent goal: a goal with no conversion on the day, after conversions on every baseline day, while page loads
 //   continue; it names the latest deploy or release annotation (DASH-009) dated from its last conversion's day on;
@@ -36,7 +38,8 @@ export async function checkHealth(env:Env,value:Site,now:number):Promise<HealthR
   UNION ALL SELECT MIN(day) AS d FROM vane_checkout_orders WHERE site_id=?1 AND gross_minor IS NOT NULL
  )`,value.id))[0]?.d??null
  const closed=Object.fromEntries((await rows<{day:string,label:string}>(env,'SELECT day,label FROM vane_closed_days WHERE site_id=?',value.id)).map(r=>[r.day,r.label]))
- const baseline=Array.from({length:BASELINE_WEEKS},(_,i)=>shift(day,-7*(i+1))).filter(b=>!holiday(b)&&!closed[b]&&first!==null&&b>=first),days=JSON.stringify([day,...baseline])
+ const start=(d:string)=>instant(d,0,zone),gap=await unmeasured(env,value.id,start(shift(day,-7*BASELINE_WEEKS)),start(today)),missed=(d:string)=>gap(start(d),start(shift(d,1)))
+ const baseline=Array.from({length:BASELINE_WEEKS},(_,i)=>shift(day,-7*(i+1))).filter(b=>!holiday(b)&&!closed[b]&&!missed(b)&&first!==null&&b>=first),days=JSON.stringify([day,...baseline])
  const within='site_id=? AND day IN (SELECT value FROM json_each(?))'
  const [loads,converted,counted]=await Promise.all([
   rows<{day:string,n:number}>(env,`SELECT day,COUNT(*) AS n FROM vane_events WHERE ${within} AND kind='pageview' GROUP BY day`,value.id,days),
@@ -45,7 +48,7 @@ export async function checkHealth(env:Env,value:Site,now:number):Promise<HealthR
  const table=(list:{day:string,n:number}[],key:(r:any)=>string=()=>'')=>{const m=new Map<string,number>();for(const r of list)m.set(r.day+'\t'+key(r),(m.get(r.day+'\t'+key(r))??0)+Number(r.n));return (d:string,k='')=>m.get(d+'\t'+k)??0}
  const pageviewsOn=table(loads),conversionsOn=table(converted,r=>r.kind),errorsOn=table(counted.filter(r=>r.reason==='collection-error')),declinedOn=table(counted.filter(r=>r.reason==='consent-declined'))
  const pageviews=pageviewsOn(day),names=Object.keys({...value.config.goals,...value.config.scrollGoals,...value.config.customGoals}),goals=names.map(name=>({name,conversions:conversionsOn(day,name)}))
- const notJudged=holiday(day)?`${holiday(day)}, a US federal holiday`:closed[day]?`${closed[day]}, a closed day in the business calendar`:baseline.length<MIN_BASELINE_DAYS?`fewer than ${MIN_BASELINE_DAYS} earlier ${weekdayOf(day)}s to compare`:null
+ const notJudged=holiday(day)?`${holiday(day)}, a US federal holiday`:closed[day]?`${closed[day]}, a closed day in the business calendar`:missed(day)?'part of it was not measured, by the tracking outage on record':baseline.length<MIN_BASELINE_DAYS?`fewer than ${MIN_BASELINE_DAYS} earlier ${weekdayOf(day)}s to compare`:null
  const judged=notJudged===null,everyBaseline=(n:(d:string)=>number)=>baseline.every(d=>n(d)>0)
  const xs=baseline.map(d=>errorsOn(d)),n=xs.length,mean=n?xs.reduce((a,x)=>a+x,0)/n:0,sd=n>1?Math.sqrt(xs.reduce((a,x)=>a+(x-mean)**2,0)/(n-1)):0,half=judged?T95[n-1]!*sd*Math.sqrt(1+1/n):0
  const errors={count:errorsOn(day),low:Math.max(0,round1(mean-half)),high:round1(mean+half),surge:false};errors.surge=judged&&errors.count>=MIN_ERRORS&&errors.count>errors.high
