@@ -94,6 +94,8 @@ These differences make the first month look like a rise or a fall that never hap
 
 While both run, import Google's daily totals and key events for the shared days, without `cutover`. Then call `vane.history.read` with `side_by_side: true` and up to 31 days. It gives each day, the totals, the causes Vane can measure and the part it cannot explain. On shared days reports show Vane alone.
 
+Ask the owner to set a warning for tags that stop arriving, under **Settings → Traffic alerts**: **Pageviews in the last 60 minutes**, **Below**, a fixed threshold of 1, a cool-down of 1 hour, and quiet hours over every hour that is sometimes empty. It works from the first day. A small site can get a false alarm after an empty hour. The **Tracking health** alerts need at least four earlier days of the same weekday, so they stay silent for the first four weeks.
+
 For the same week last year, move both dates back 364 days so Monday meets Monday. `vane.stats.query` with `compare: "custom"` and those dates puts Google's totals under `imported_history`. The weekly email adds the same week last year by itself. `compare: "year"` uses the same calendar dates, so its weekdays differ.
 
 Campaign names stay as they were tagged. `summer_sale`, `Summer-Sale` and `summersale` are three rows in both products. Add them up when you answer a question, and agree on one spelling for new links.
