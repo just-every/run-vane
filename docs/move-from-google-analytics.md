@@ -6,7 +6,7 @@ Imported figures stay marked as Google Analytics. They never become Vane visits,
 
 ## Before you start
 
-Connect with `vane:read vane:history vane:goals vane:annotations` and an owner as sponsor. Only an owner can move history. Check the site's name, origin and time zone in `vane.sites.list`.
+Connect with `vane:read vane:history vane:goals vane:annotations` and an owner as sponsor. Only an owner can move history. An agent needs a connection through the company's Business for this: an [owner's own key](agents.md#let-your-own-agent-in) sets goals and chart notes and reads statistics, and it does not import history. Without a Business the owner connects Google Analytics read-only on the site's **History** page and imports from there. Check the site's name, origin and time zone in `vane.sites.list`.
 
 Ask the owner once for all of this:
 
