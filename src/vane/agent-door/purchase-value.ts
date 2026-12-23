@@ -7,7 +7,7 @@ import { creditedFrom, creditKey, firstReceipt, minorDigits, paymentOf, renewalG
 import { removedTags } from '../exclusions'
 import { localMidnight } from '../periods'
 import { packedIdSql } from '../raw/schema'
-import { MICROS } from '../revenue'
+import { amountSql, MICROS } from '../revenue'
 import { encodeFilter } from '../segments'
 import { trackingOutagesFor } from '../tracking-outages'
 
@@ -137,7 +137,7 @@ export async function queryPurchaseValue(env: Env, args: Record<string, unknown>
     coverage.until && coverage.until > to ? coverage.until : to)
   const groups = await rows<Group>(env, `${activity(creditedFrom(value))}
     SELECT ${label} AS label, first_raw IS NOT NULL AS linked, kind, currency,
-      COUNT(*) AS n, SUM(CASE WHEN kind!='with_items' THEN amount END) AS amount, SUM(refunds) AS refunds, gap, SUM(renewed) AS renewed, SUM(outside) AS outside
+      COUNT(*) AS n, SUM(CASE WHEN kind!='with_items' THEN ${amountSql('amount')} END) AS amount, SUM(refunds) AS refunds, gap, SUM(renewed) AS renewed, SUM(outside) AS outside
     FROM entries a WHERE ${filters.length ? 'first_raw IS NOT NULL AND' : ''} ${where.sql}
     GROUP BY label,linked,kind,currency,gap ORDER BY currency,label`, id, from, to, ...where.params)
   const buckets = new Map<string | null, Group[]>()

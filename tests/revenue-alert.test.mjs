@@ -5,6 +5,20 @@ import { join } from 'node:path'
 import { chromium } from '@playwright/test'
 import { installation } from './harness.mjs'
 
+test('CONV-006 and CONV-007 purchases with absurd amounts never end the site’s reports, exports or alerts, and ordinary revenue stays exact',async t=>{
+ const a=await installation();t.after(()=>a.close());const siteId=await a.addSite({paths:[],goals:{}}),owner={headers:{cookie:a.owner}}
+ const page=a.event(siteId,{path:'/checkout'});assert.equal((await a.collect(page)).status,202)
+ const purchase=items=>a.post('/api/vane/custom',{id:crypto.randomUUID(),siteId,page:page.id,name:'Purchase',consent:'not-required',items,currency:'USD'},'',{origin:'https://fern.example'})
+ const read=async()=>{for(const path of [`/api/vane/summary?siteId=${siteId}`,`/app/sites/${siteId}`,`/api/vane/site-zip?siteId=${siteId}`,`/api/vane/export?siteId=${siteId}`]){const r=await a.request(path,owner);assert.equal(r.status,200,path+' '+(r.status===200?'':await r.text()))}return (await (await a.request(`/api/vane/summary?siteId=${siteId}`,owner)).json()).revenue}
+ assert.equal((await purchase([{sku:'mug',name:'Mug',quantity:3,price:19.99}])).status,202)
+ const ordinary=await read();assert.match(JSON.stringify(ordinary),/59\.97/)
+ // Each is a whole number just under 2^63 millionths, so two of them pass it.
+ for(let i=0;i<3;i++)assert.equal((await purchase([{sku:'x',name:'x',quantity:9000,price:1e9}])).status,202)
+ await read()
+ assert.equal((await a.form({operation:'alert.create',siteId,metric:'revenue',direction:'above',threshold:'100',cooldown:6},a.owner)).status,303)
+ await a.scheduled();assert.equal((await a.dump()).vane_alert_log.length,1)
+})
+
 test('ALERT-002 revenue drops use site-currency amounts, dated conversion and hourly baselines; unavailable conversion never becomes a zero drop',async t=>{
  const a=await installation();t.after(()=>a.close())
  const id=await a.addSite({paths:[],goals:{},currency:'AUD',rates:[{currency:'EUR',rate:1.5,from:'2026-08-01'}],retainForever:true})
