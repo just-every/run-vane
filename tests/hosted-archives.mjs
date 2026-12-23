@@ -5,7 +5,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { readArchive, createPortability } from '@runeditrun/rer/modules/portability'
-import { fileRecords, importArchive } from '@runeditrun/rer/modules/portability/files'
+import { exportArchive, fileRecords, importArchive } from '@runeditrun/rer/modules/portability/files'
 import { migrationReplay } from '@runeditrun/rer/modules/portability/migration-history'
 import { appliedMigrations, platformMigrationDeclaration } from '@runeditrun/rer/portability-migrations'
 import { installationPolicy } from '../scripts/installer/portability-policy.mjs'
@@ -78,5 +78,5 @@ export async function restore(t, path, journal) {
   const { statements, ended, changed } = await restoredStatements(path, journal)
   await db.batch(statements.map(sql => db.prepare(sql)))
   assert.equal(await unfinished(), undefined)
-  return { db, ended, changed, all: async sql => (await db.prepare(sql).all()).results }
+  return { db, ended, changed, archive: out => exportArchive(service, out, []), all: async sql => (await db.prepare(sql).all()).results }
 }

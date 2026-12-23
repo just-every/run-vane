@@ -2,12 +2,15 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { readArchive } from '@runeditrun/rer/modules/portability';
 import { fileRecords } from '@runeditrun/rer/modules/portability/files';
+import { restoredStatements } from './restored.mjs';
 
 // Proof that a backup restores: export the restored copy and compare it with the backup, row by row, in every table.
 // With the backup's settings file it also tries whether that SESSION_SECRET opens the stored connections.
-// node scripts/installer/compare-archives.mjs BACKUP.rer RESTORED.rer [.dev.vars]  (names and counts only; never a row's content or a secret)
-const [before, after, settings] = process.argv.slice(2);
-if (!before || !after) { console.error('Usage: node scripts/installer/compare-archives.mjs BACKUP.rer RESTORED.rer [.dev.vars]'); process.exit(2); }
+// After a restore with --journal, give the same later export here: what it kept ended is then told apart from what is missing.
+// node scripts/installer/compare-archives.mjs BACKUP.rer RESTORED.rer [.dev.vars] [--journal LATER.rer]  (names and counts only; never a row's content or a secret)
+const args = process.argv.slice(2), at = args.indexOf('--journal'), journal = at < 0 ? undefined : args.splice(at, 2)[1];
+const [before, after, settings] = args;
+if (!before || !after || at >= 0 && !journal) { console.error('Usage: node scripts/installer/compare-archives.mjs BACKUP.rer RESTORED.rer [.dev.vars] [--journal LATER.rer]'); process.exit(2); }
 const secret = settings && readFileSync(settings, 'utf8').match(/^SESSION_SECRET=(["']?)(.*?)\1\s*$/m)?.[2];
 
 // What every restore changes on purpose.
@@ -19,8 +22,6 @@ const EXPECTED = {
  rer_dependency_link: 'the company’s connection is linked again by the owner',
  vane_restore: 'the restore itself',
  vane_scim_users: 'team members wait for a new invitation',
- vane_grants: 'people whose access had already ended keep no sites',
- vane_agency_members: 'people whose access had already ended keep no place with a client',
  vane_security_management: 'an agent’s delegation ends while its sponsor waits for a new invitation',
 };
 // Which secret each stored credential was sealed for and with (src/vane/sealed.ts); a new table is named as not checked.
@@ -64,13 +65,18 @@ async function read(path) {
  return tables;
 }
 const [left, right] = [await read(before), await read(after)], only = (a, b) => [...a ?? []].reduce((sum, [row, count]) => sum + Math.max(0, count - (b?.get(row) ?? 0)), 0);
+// How many rows of each table this restore ended or changed, by the backup alone or by the later export; more than that is a
+// difference to look at.
+const { statements, ended } = await restoredStatements(before, journal), kept = { ...ended };
+for (const statement of statements) { const table = statement.match(/^UPDATE (\w+)/)?.[1]; if (table && !Object.hasOwn(ended, table)) kept[table] = (kept[table] ?? 0) + 1; }
 let rows = 0, same = 0, unexpected = 0;
 for (const name of [...new Set([...left.keys(), ...right.keys()])].sort()) {
  const missing = only(left.get(name), right.get(name)), added = only(right.get(name), left.get(name));
  rows += only(left.get(name), new Map());
  if (!missing && !added) { same++; continue; }
- if (!EXPECTED[name]) unexpected++;
- console.log(`${name}: ${missing} rows only in the backup, ${added} only in the restored copy${EXPECTED[name] ? ` (expected: ${EXPECTED[name]})` : ''}`);
+ const why = EXPECTED[name] ?? (Math.max(missing, added) <= (kept[name] ?? 0) ? journal ? 'ended since, and kept so from the later export' : 'people whose access had already ended keep no sites and no place with a client' : undefined);
+ if (!why) unexpected++;
+ console.log(`${name}: ${missing} rows only in the backup, ${added} only in the restored copy${why ? ` (expected: ${why})` : ''}`);
 }
 console.log(`${rows} rows in the backup; ${same} tables are identical, ${unexpected} differ unexpectedly.`);
 if (left.get('vane_sites')?.size && !right.get('vane_sites')?.size) console.log('The restored copy holds no site: the import into it did not finish. Run rer import again, then export and compare.');

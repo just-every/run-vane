@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -126,6 +126,17 @@ test('a hosted installation is backed up without its GitHub release key, and an 
   assert.deepEqual(await restored.all('SELECT site_id,ended FROM vane_follow_policy'), [{ site_id: second, ended: 1 }])
   assert.deepEqual(restored.changed, ['Oak Bakery'], 'settings go back to the backup, and the owner is told of which site')
   assert.deepEqual(restored.ended, { vane_report_subscriptions: 2, vane_alerts: 1, vane_annotation_hooks: 1, vane_agency_sites: 1, vane_grants: 6, vane_agency_members: 1, oa_operators: 1, vane_follow_policy: 1, vane_api_keys: 1, agent_door_agents: 2, agent_door_state: 1, vane_heat_pages: 1, vane_ask_sites: 1, vane_proxy_connections: 2 })
+  // The proof of the copy counts what the later export kept ended apart from what is really missing.
+  const copy = join(folder, 'copy.rer'), short = join(folder, 'short.rer')
+  await restored.archive(copy)
+  await restored.db.prepare('DELETE FROM vane_report_subscriptions').run()
+  await restored.archive(short)
+  const compare = (...args) => { const ran = spawnSync(process.execPath, ['scripts/installer/compare-archives.mjs', older, ...args], { encoding: 'utf8' }); return [ran.status, ran.stdout] }
+  const [plain, said] = compare(copy), [proven, told] = compare(copy, '--journal', later)
+  assert.deepEqual([plain, /, 0 differ unexpectedly/.test(said)], [1, false], said)
+  assert.deepEqual([proven, /, 0 differ unexpectedly/.test(told)], [0, true], told)
+  assert.match(told, /vane_report_subscriptions: 2 rows only in the backup, 0 only in the restored copy \(expected: ended since, and kept so from the later export\)/)
+  assert.equal(compare(short, '--journal', later)[0], 1, 'a subscription that nobody ended is missed')
   await refuseEarlierJournal(older, later)
   await assert.rejects(refuseEarlierJournal(later, older), error => error.exitCode === 4 && /made before the one given with --input/.test(error.message))
   for (const { name } of await restored.all("SELECT name FROM sqlite_master WHERE type='table' AND (name GLOB 'vane_*' OR name GLOB 'rer_portability_*')")) assert.ok(!JSON.stringify(await restored.all(`SELECT * FROM "${name}"`)).includes('erased@client.example'), name)
