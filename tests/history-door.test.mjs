@@ -211,3 +211,44 @@ test('IMPORT-002 a long import can overlap another, stop half way and be taken b
   const undated = await call('vane.history.preview', { site_id, document: 'Page path,Views\n' + `/tours?ref=${'x'.repeat(40)},1\n`.repeat(45000), ga4, cutover })
   assert.equal(undated.error, 'ga4_csv_undated')
 })
+
+// The columns of Plausible's Export data ZIP, with what real accounts hold: a renamed goal, an address in a link,
+// property names as developers write them, Plausible's internal engagement rows and the unfinished day of the export.
+const plausible = {
+  visitors: (last = 3) => `"date","visitors","pageviews","bounces","visits","visit_duration"\n"2026-02-26",40,90,12,44,3960\n"2026-02-27",31,70,9,33,2805\n"2026-02-28",11,20,5,12,600\n"2026-03-02",${last},4,1,3,60\n`,
+  sources: '"date","source","referrer","utm_source","utm_medium","utm_campaign","utm_content","utm_term","pageviews","visitors","visits","visit_duration","bounces"\n"2026-02-26","","","","","","","",50,20,22,1980,6\n"2026-02-26","Google","google.com","google","cpc","launch_week","","",25,12,13,1200,4\n"2026-02-26","Google","google.com","google","cpc","Launch-Week","","",15,8,9,780,2\n',
+  events: '"date","name","link_url","path","visitors","events"\n"2026-02-26","engagement","","",40,88\n"2026-02-26","Signup","","",3,3\n"2026-02-26","Outbound Link: Click","https://forms.example/?email=guest@inbox.example","",1,2\n',
+  props: '"date","property","value","visitors","events"\n"2026-02-26","billingCycle","yearly",2,2\n"2026-02-26","Team Size","1-5",1,1\n"2026-02-26","note","call guest@inbox.example",1,1\n',
+}
+const revenue = { results: [{ dimensions: ['2026-02-26', 'Upgrade', 'launch_week'], metrics: [2, { value: 98.5, currency: 'EUR', short: '€98.5', long: '€98.50' }] }, { dimensions: ['2026-02-26', 'Upgrade', '(not set)'], metrics: [1, { value: 29, currency: 'EUR', short: '€29', long: '€29.00' }] }], meta: { imports_included: false },
+  query: { site_id: 'example.com', metrics: ['events', 'total_revenue'], date_range: ['2026-02-26T00:00:00+01:00', '2026-02-28T23:59:59+01:00'], filters: [], dimensions: ['time:day', 'event:goal', 'visit:utm_campaign'], order_by: [], include: {}, pagination: { offset: 0, limit: 10000 } } }
+
+test('IMPORT-003 an owner\'s agent brings the files of Plausible\'s export and its revenue as they are, and a later export neither doubles nor hides a changed day', async t => {
+  const ring = await businessRing(), app = await installation({ vars: ring.vars })
+  t.after(() => app.close())
+  await app.clock(Date.parse('2026-03-02T09:00Z'))
+  const site_id = await app.addSite({ paths: [], goals: {}, timeZone: 'Europe/Copenhagen', currency: 'EUR', retainForever: true })
+  const { call } = await (await companyAgent(app, ring)).connect({ scope: 'vane:read vane:history' })
+  const cutover = '2026-03-02', preview = document => call('vane.history.preview', { site_id, document, cutover })
+  const apply = async document => { const { fingerprint } = await preview(document); return call('vane.history.apply', { site_id, document, cutover, fingerprint, idempotency_key: key() }) }
+
+  const seen = await preview(plausible.visitors())
+  assert.deepEqual([seen.rows, seen.reports[0].totals], [3, { sum_of_daily_visitors: 82, pageviews: 180, bounces: 26, visits: 89, total_visit_duration: 7365 }])
+  assert.deepEqual([seen.left_out.unfinished_day.day, seen.left_out.unfinished_day.rows], ['2026-03-02', 1], 'the day of the export is still being counted')
+  const events = await preview(plausible.events)
+  assert.deepEqual([events.rows, events.left_out.engagement_rows, events.left_out.withheld_labels], [2, 1, 1])
+  assert.deepEqual([events.reports[0].totals.events, JSON.stringify(events).includes('guest@')], [5, false], 'a personal link leaves, its clicks stay')
+  for (const document of [plausible.visitors(), plausible.sources, plausible.events, plausible.props, JSON.stringify(revenue)]) assert.equal((await apply(document)).complete, true)
+  const dump = JSON.stringify(await app.dump())
+  assert.deepEqual(['billingCycle', 'Team Size', 'Launch-Week', 'guest@inbox.example'].map(text => dump.includes(text)), [true, true, true, false])
+
+  // A later export repeats every ended day and closes the last one. A held day with other figures is named, never kept twice.
+  await app.clock(Date.parse('2026-03-03T09:00Z'))
+  const later = await preview(plausible.visitors(9))
+  assert.deepEqual([later.rows, later.rows_new], [4, 1])
+  assert.equal((await preview(plausible.visitors(9).replace('"2026-02-27",31', '"2026-02-27",30'))).error, 'import_changed_rows_require_undo')
+  assert.equal((await preview('name,visitors,bounce_rate,visit_duration\nGoogle,12,40,95\n')).error, 'plausible_csv_undated')
+  const paid = await call('vane.history.read', { site_id, report: 'Plausible.goal__utm_campaign', from: '2026-02-26', to: '2026-02-27' })
+  assert.deepEqual(paid.rows[1].label, { goal: 'Upgrade', utm_campaign: '(not set)' }, 'no campaign is nothing personal')
+  assert.deepEqual([paid.rows[0].label, paid.rows[0].currency, paid.rows[0].totals], [{ goal: 'Upgrade', utm_campaign: 'launch_week' }, 'EUR', { events: 2, total_revenue: 98.5 }])
+})

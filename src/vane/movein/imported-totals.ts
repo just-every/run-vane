@@ -6,8 +6,9 @@ import { oneCopy } from './overlap'
 export const PROVENANCE = ['date', 'sourceProperty', 'sourceTimeZone', 'sourceCoverage', 'currency']
 export const PROVIDERS: Record<string, string> = { ga4: 'Google Analytics', matomo: 'Matomo', plausible: 'Plausible', fathom: 'Fathom', umami: 'Umami', simple: 'Simple Analytics', posthog: 'PostHog' }
 
-/** Daily people add up to more than the people in the period, so their sum carries its own name. Rates, averages, depths and maximums do not add up at all. */
-export const periodMeasure = (metric: string) => /rate|average|avg|percent|duration|position|scroll|time_on|^max|^min|per[A-Z_]/i.test(metric) ? null
+/** Daily people add up to more than the people in the period, so their sum carries its own name. Rates, averages, depths and maximums do not add up at all.
+ * A measure its source calls a total does: Plausible's seconds and scroll depths of all visits together. */
+export const periodMeasure = (metric: string) => /^total_/.test(metric) ? metric : /rate|average|avg|percent|duration|position|scroll|time_on|^max|^min|per[A-Z_]/i.test(metric) ? null
   : /users|visitors|purchasers|unique/i.test(metric) ? `sum_of_daily_${metric}` : metric
 
 export interface MeasureRow { day: string; metrics: Record<string, number> }
