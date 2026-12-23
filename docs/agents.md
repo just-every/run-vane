@@ -31,9 +31,19 @@ who has not set one up.
 Without a Business Vane carries out a **Look and work** call without asking.
 To answer first, open **Agents** at `/agents`. Under **Agent policy** set
 **Running services** to **Ask first** and choose **Save policy**. That covers goals,
-funnels, chart notes and tracking repairs. The agent then gets `approval_required`
-with a link. Open the link, approve or refuse, and let the agent call again with the
-same arguments and `idempotency_key`. **Pause** on the same page holds every agent.
+funnels, chart notes and tracking repairs. Saving a roll-up, capturing tracking
+evidence and verifying a repair are everyday work and still run at once. After the
+first save the page shows your choices as text. Change them under **Edit policy
+document**: Running services is the class `live`, and its rule says `"do":"approval"`
+for Ask first, `"do":"autonomous"` for Allow and `"do":"blocked"` for Block. An
+`approval` rule also names `approver` and `wait`; the others leave both out.
+
+The agent gets `approval_required` with a link. The request also waits on `/agents`,
+where you see what every agent did. Approve or refuse it, and let the agent call
+again with the same arguments and `idempotency_key`. Each saved goal, funnel or note
+moves the version of its site: approve one, then let the agent send the next. A second
+request that waited beside it closes as a conflict and changes nothing. **Pause** on
+the same page holds every agent.
 
 If a Business runs this Vane, its policy applies to your own keys too. Open Vane
 from the Business once before you make a key or approve. A sign-in with the owner
