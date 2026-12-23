@@ -10,6 +10,7 @@ import { createInsightsService } from './reports'
 import { moverText } from './explain'
 import { operatorMail } from '../mail.server.mjs'
 import { escape } from './views/html'
+import { outageRange } from './views/tracking-outages'
 import { mailStop, STOPS } from './mail-events'
 import { brandFor, emailBrand, reportOrigin } from './agency/branding'
 import { reportGenerated } from './webhooks'
@@ -110,7 +111,9 @@ function render(value:Site,s:Subscription,r:any,from:string,to:string,link:strin
   `Visitors: ${r.visitors}${change(r.visitors,r.previousVisitors)}`,`Visits: ${r.visits}${change(r.visits,r.previousVisits)}`,`Pageviews: ${r.pageviews}${change(r.pageviews,r.previousPageviews)}`,`Bounce rate: ${r.bounceRate??'none'}${r.bounceRate===null?'':'%'} (${missing??`${r.previousBounceRate??'none'}${r.previousBounceRate===null?'':'%'}`} the period before)`,
   r.goals===null?`Goal conversions: not measured. ${r.notMeasured.conversions}`:`Goal conversions: ${r.goals}${r.previousGoals===null&&!missing?' (not measured the period before)':change(r.goals,r.previousGoals)}`,...(r.revenue?.total?[`Revenue: ${r.revenue.total} ${r.revenue.currency}`]:[]),
   // Money in a currency no rate converts is in no total. Without this line a week of sales would look like a week without any.
-  ...(r.revenue?.unconverted??[]).map((u:any)=>`Revenue in ${u.currency}, in no total: ${u.amount.toLocaleString('en-US')} from ${u.orders} ${u.orders===1?'event':'events'}. This site reports in ${r.revenue.currency}. The owner can change its currency or add a rate in Settings.`),'',...lastYear,
+  ...(r.revenue?.unconverted??[]).map((u:any)=>`Revenue in ${u.currency}, in no total: ${u.amount.toLocaleString('en-US')} from ${u.orders} ${u.orders===1?'event':'events'}. This site reports in ${r.revenue.currency}. The owner can change its currency or add a rate in Settings.`),
+  // The figures above are what was counted. What an outage hid is unknown, so a drop next to one is not a drop in visitors.
+  ...[[r.trackingOutages,'this period'],[missing?[]:r.previousTrackingOutages,'the period before']].flatMap(([list,when])=>(list??[]).length?[`Tracking outage on record in ${when}: ${list.slice(0,3).map((o:any)=>outageRange(o,r.timeZone)).join('; ')}${list.length>3?` and ${list.length-3} more`:''}. What was missed is unknown and in no figure here.`]:[]),'',...lastYear,
   'Top pages:',...(r.topPages??[]).slice(0,5).filter((p:any)=>p.pageviews).map((p:any)=>`- ${oneLine(p.path)}: ${p.pageviews} pageviews`),'','Top sources:',...(r.sourceVisits??[]).slice(0,5).map((p:any)=>`- ${oneLine(p.label)}: ${p.visits} visits`),'',
   'Goals:',...(Object.keys({...value.config.goals,...value.config.scrollGoals,...value.config.customGoals}).length?(r.goalBreakdown??[]).map((g:any)=>`- ${g.label}: ${g.count}`):['- none set']),'',
   `Coverage: ${r.complete===false?'partial; ':''}${(r.explain?.coverage??[]).filter((c:any)=>c.now||c.then).map((c:any)=>`${c.label} ${c.then} → ${c.now}`).join('; ')||'no coverage count changed'}.`,
