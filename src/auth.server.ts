@@ -163,6 +163,12 @@ async function handleAuthResponse(request: Request, original: Bindings): Promise
    const siteId = await suppliedSiteForOpen(env.DB)
    if (siteId) response.headers.set('location', siteLink(siteId))
   }
+  // Whoever asks for a sign-in link chooses its return address, so that address brings no notice text into the app.
+  const back = response?.headers.get('location')
+  if (response && back?.startsWith('/app')) {
+   const to = new URL(back, env.AUTH_ORIGIN)
+   if (to.searchParams.has('notice')) { to.searchParams.delete('notice'); response.headers.set('location', to.pathname + to.search + to.hash) }
+  }
   return fontDocumentResponse(response)
  }
  if (url.pathname === '/setup' || url.pathname === '/app' || url.pathname.startsWith('/app/')) {
