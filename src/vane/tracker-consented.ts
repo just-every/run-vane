@@ -84,6 +84,6 @@ clearPage=()=>{
  linkedPage=false;linkedUntil=0;consentGeneration++;
  if(page)clearTimeout(page.timer);
  page=null;lastPid=null;perfId=null;last=null;assigned={};
- waiting.length=0;commerce.length=0;restoreJoin();
+ waiting.length=0;early.length=0;restoreJoin();
 };
 for(const event of ['OneTrustGroupsUpdated','CookiebotOnDecline','CookiebotOnAccept','cookieyes_consent_update','Termly.consentSaveDone','osano-cm-consent-changed','iubenda_consent_updated'])addEventListener(event,refreshConsent);if(c.consentedVisitors&&Array.isArray(window.dataLayer)){const push=window.dataLayer.push;window.dataLayer.push=function(...items){const result=push.apply(this,items);refreshConsent();return result}};`
