@@ -16,9 +16,12 @@ const PAGE_COLUMNS = ['path', 'hostname'] as const
 function pointRows(which: 'first' | 'last', columns: readonly (typeof ENTRY_COLUMNS[number])[] = ENTRY_COLUMNS) {
  return `SELECT v.visit,v.day,v.pages,v.identity AS visit_identity,v.bounce,v.duration,v.visit_converted,v.visit_revenue,c.context,c.dimensions,${contextIdentity()} AS identity,
  ${columns.map(name => `${dimension(name)} AS ${name}`).join(',')},
- 1 AS n,${which === 'first' ? 'v.first_on_page' : 'COALESCE(d.engaged_at-(e.at_offset+unixepoch(c.day)*1000),0)'} AS on_page,d.scroll
+ 1 AS n,${which === 'first' ? 'CASE WHEN v.bounce THEN NULL ELSE v.first_on_page END' : 'd.engaged_at-(e.at_offset+unixepoch(c.day)*1000)'} AS on_page,d.scroll
  FROM v JOIN vane_raw_events e ON e.raw_id=v.${which}_raw JOIN vane_raw_contexts c ON c.context=e.context JOIN vane_raw_sites s ON s.site=c.site LEFT JOIN vane_raw_details d ON d.raw_id=e.raw_id`
 }
+// The stored facts keep an unknown time as 0. A bounce (one page load, no ping) has no known duration, and a visit's
+// last page without a ping no known time on page. Both are recognised from the facts, so u takes those page loads out
+// of the zeros and leaves the measured ones, such as two page loads in one millisecond.
 // The label and visitor identity belong to a raw context, so they are derived once per
 // context rather than once per frequency row. Only the weighted median needs ordered
 // values, and it orders the distinct time-on-page values with their counts.
@@ -31,17 +34,19 @@ function allPagesTable(env: Env, args: (string | null)[], groups: PageGroup[], h
  cl AS (SELECT context,identity,${label} AS label FROM cx ${hostname ? 'WHERE hostname IS NOT NULL' : ''}),
  x AS (SELECT cl.label,v.visit,v.day,cl.identity,v.bounce,v.duration,v.visit_converted,v.visit_revenue,p.n,p.on_page,NULLIF(p.scroll,-1) AS scroll
   FROM vane_visit_page_frequencies p JOIN v ON v.visit=p.visit JOIN cl ON cl.context=p.context),
- t AS (SELECT label,on_page,SUM(n) AS n FROM x GROUP BY label,on_page),
+ u AS (SELECT cl.label,COUNT(*) AS n FROM v JOIN vane_raw_events e ON e.raw_id=v.last_raw JOIN cl ON cl.context=e.context
+  LEFT JOIN vane_raw_details d ON d.raw_id=e.raw_id WHERE d.engaged_at IS NULL GROUP BY cl.label),
+ t AS (SELECT x.label,x.on_page,SUM(x.n)-CASE WHEN x.on_page=0 THEN COALESCE((SELECT u.n FROM u WHERE u.label=x.label),0) ELSE 0 END AS n FROM x GROUP BY x.label,x.on_page),
  tr AS (SELECT *,SUM(n) OVER (PARTITION BY label ORDER BY on_page ROWS UNBOUNDED PRECEDING) AS r,SUM(n) OVER (PARTITION BY label) AS c FROM t),
  vd AS (SELECT DISTINCT cl.label,v.day,cl.identity,v.visit,v.bounce,v.visit_converted,v.visit_revenue,v.duration
   FROM (SELECT visit,context FROM vane_visit_page_frequencies GROUP BY visit,context) p JOIN v ON v.visit=p.visit JOIN cl ON cl.context=p.context),
- vdr AS (SELECT *,ROW_NUMBER() OVER (PARTITION BY label ORDER BY duration) AS r,COUNT(*) OVER (PARTITION BY label) AS c FROM vd)
- SELECT a.*,m.time_median,b.visits,b.bounces,b.conversions,b.revenue,b.duration_average,b.duration_median FROM
- (SELECT label,COUNT(DISTINCT identity) AS visitors,SUM(n) AS pageviews,SUM(on_page*n)*1.0/SUM(n) AS time_average,
+ vdr AS (SELECT *,ROW_NUMBER() OVER (PARTITION BY label ORDER BY duration NULLS LAST) AS r,COUNT(duration) OVER (PARTITION BY label) AS c FROM vd)
+ SELECT a.*,m.time_average,m.time_median,b.visits,b.bounces,b.conversions,b.revenue,b.duration_average,b.duration_median FROM
+ (SELECT label,COUNT(DISTINCT identity) AS visitors,SUM(n) AS pageviews,
  COALESCE(SUM(CASE WHEN scroll IS NOT NULL THEN n END),0) AS scroll_samples,
  SUM(scroll*n)*1.0/SUM(CASE WHEN scroll IS NOT NULL THEN n END) AS scroll,
  SUM(CASE WHEN scroll>=75 THEN 100.0*n WHEN scroll IS NOT NULL THEN 0 END)/SUM(CASE WHEN scroll IS NOT NULL THEN n END) AS deep FROM x GROUP BY label) a
- JOIN (SELECT label,${weightedMedian('on_page', 'r', 'n', 'c')} AS time_median FROM tr GROUP BY label) m USING(label)
+ JOIN (SELECT label,SUM(on_page*n)*1.0/SUM(n) AS time_average,CASE WHEN SUM(n)>0 THEN ${weightedMedian('on_page', 'r', 'n', 'c')} END AS time_median FROM tr GROUP BY label) m USING(label)
  JOIN (SELECT label,COUNT(*) AS visits,SUM(bounce) AS bounces,SUM(visit_converted) AS conversions,
  COALESCE(SUM(CASE WHEN ?4 IS NULL OR visit_converted=1 THEN visit_revenue END),0) AS revenue,AVG(duration) AS duration_average,
  AVG(CASE WHEN r IN ((c+1)/2,(c+2)/2) THEN duration END) AS duration_median FROM vdr GROUP BY label) b USING(label) ORDER BY a.pageviews DESC,a.label`).bind(...args, ...groupValues(groups))
@@ -51,12 +56,12 @@ function pageTable(env: Env, args: (string | null)[], groups: PageGroup[], mode:
  const path = pathLabel(groups), label = hostname ? 'hostname' : hosts ? `COALESCE(hostname,'')||${path}` : path
  return env.DB.prepare(`${visitScope(revenue)},
  x AS (SELECT ${label} AS label,* FROM (${pointRows(mode as 'first' | 'last', PAGE_COLUMNS)}) ${hostname ? 'WHERE hostname IS NOT NULL' : ''}),
- xr AS (SELECT *,SUM(n) OVER (PARTITION BY label ORDER BY on_page,visit,context,scroll ROWS UNBOUNDED PRECEDING) AS r,SUM(n) OVER (PARTITION BY label) AS c FROM x),
+ xr AS (SELECT *,SUM(timed) OVER (PARTITION BY label ORDER BY on_page,visit,context,scroll ROWS UNBOUNDED PRECEDING) AS r,SUM(timed) OVER (PARTITION BY label) AS c FROM (SELECT *,CASE WHEN on_page IS NULL THEN 0 ELSE n END AS timed FROM x)),
  vd AS (SELECT DISTINCT label,day,identity,visit,bounce,visit_converted,visit_revenue,duration FROM x),
- vdr AS (SELECT *,ROW_NUMBER() OVER (PARTITION BY label ORDER BY duration) AS r,COUNT(*) OVER (PARTITION BY label) AS c FROM vd)
+ vdr AS (SELECT *,ROW_NUMBER() OVER (PARTITION BY label ORDER BY duration NULLS LAST) AS r,COUNT(duration) OVER (PARTITION BY label) AS c FROM vd)
  SELECT a.*,b.visits,b.bounces,b.conversions,b.revenue,b.duration_average,b.duration_median FROM
- (SELECT label,COUNT(DISTINCT identity) AS visitors,SUM(n) AS pageviews,SUM(on_page*n)*1.0/SUM(n) AS time_average,
- ${weightedMedian('on_page', 'r', 'n', 'c')} AS time_median,
+ (SELECT label,COUNT(DISTINCT identity) AS visitors,SUM(n) AS pageviews,SUM(on_page*timed)*1.0/SUM(timed) AS time_average,
+ ${weightedMedian('on_page', 'r', 'timed', 'c')} AS time_median,
  SUM(scroll*n)*1.0/SUM(CASE WHEN scroll IS NOT NULL THEN n END) AS scroll,
  SUM(CASE WHEN scroll>=75 THEN 100.0*n WHEN scroll IS NOT NULL THEN 0 END)/SUM(CASE WHEN scroll IS NOT NULL THEN n END) AS deep FROM xr GROUP BY label) a
  JOIN (SELECT label,COUNT(*) AS visits,SUM(bounce) AS bounces,SUM(visit_converted) AS conversions,
@@ -79,11 +84,12 @@ export async function readVisitMetrics(env: Env, scope: string, from: string, to
  const args = [scope, from, to, goal]
  const [all, top, entry, exit, hostnames] = await env.DB.batch<any>([
   env.DB.prepare(`WITH f AS (SELECT d.* FROM vane_visit_duration_frequencies d JOIN vane_raw_sites s ON s.site=d.site WHERE s.site_id IN (SELECT value FROM json_each(?1)) AND d.day>=?2 AND d.day<?3),
-   r AS (SELECT duration,SUM(n) AS n FROM f GROUP BY duration),
+   b AS (SELECT COALESCE(SUM(bounces),0) AS n FROM vane_visit_days d JOIN vane_raw_sites s ON s.site=d.site WHERE s.site_id IN (SELECT value FROM json_each(?1)) AND d.day>=?2 AND d.day<?3),
+   r AS (SELECT * FROM (SELECT duration,SUM(n)-CASE WHEN duration=0 THEN (SELECT n FROM b) ELSE 0 END AS n FROM f GROUP BY duration) WHERE n>0),
    x AS (SELECT *,SUM(n) OVER (ORDER BY duration ROWS UNBOUNDED PRECEDING) AS r,SUM(n) OVER () AS c FROM r)
    SELECT (SELECT COALESCE(SUM(visits),0) FROM vane_visit_days d JOIN vane_raw_sites s ON s.site=d.site WHERE s.site_id IN (SELECT value FROM json_each(?1)) AND d.day>=?2 AND d.day<?3) AS visits,
    (SELECT COALESCE(SUM(pageviews),0) FROM vane_visit_days d JOIN vane_raw_sites s ON s.site=d.site WHERE s.site_id IN (SELECT value FROM json_each(?1)) AND d.day>=?2 AND d.day<?3) AS pageviews,
-   (SELECT COALESCE(SUM(bounces),0) FROM vane_visit_days d JOIN vane_raw_sites s ON s.site=d.site WHERE s.site_id IN (SELECT value FROM json_each(?1)) AND d.day>=?2 AND d.day<?3) AS bounces,
+   (SELECT n FROM b) AS bounces,
    SUM(duration*n)*1.0/SUM(n) AS average,${weightedMedian('duration', 'r', 'n', 'c')} AS median FROM x`).bind(scope, from, to),
   pageTable(env, args, groups, 'all', hosts, revenue), pageTable(env, args, groups, 'first', hosts, revenue), pageTable(env, args, groups, 'last', hosts, revenue), pageTable(env, args, [], 'all', false, revenue, true),
  ])
@@ -98,7 +104,7 @@ export async function readEntryMetrics(env: Env, scope: string, from: string, to
  const base = `${reportFrom(revenue)}, entry AS (${pointRows('first')})`
  const results = await env.DB.batch<any>(names.map(name => env.DB.prepare(`${base},
   x AS (SELECT ${name === 'sourceVisits' ? sourceName : ENTRY_DIMENSIONS[name]} AS label,* FROM entry),
-  xr AS (SELECT *,ROW_NUMBER() OVER (PARTITION BY label ORDER BY duration) AS r,COUNT(*) OVER (PARTITION BY label) AS c FROM x WHERE label IS NOT NULL)
+  xr AS (SELECT *,ROW_NUMBER() OVER (PARTITION BY label ORDER BY duration NULLS LAST) AS r,COUNT(duration) OVER (PARTITION BY label) AS c FROM x WHERE label IS NOT NULL)
   SELECT label,COUNT(DISTINCT visit_identity) AS visitors,COUNT(*) AS visits,SUM(pages) AS pageviews,SUM(bounce) AS bounces,SUM(visit_converted) AS conversions,
   COALESCE(SUM(CASE WHEN ?4 IS NULL OR visit_converted=1 THEN visit_revenue END),0) AS revenue,AVG(duration) AS average,
   AVG(CASE WHEN r IN ((c+1)/2,(c+2)/2) THEN duration END) AS median FROM xr GROUP BY label ORDER BY visits DESC,label`).bind(scope, from, to, goal)).concat(

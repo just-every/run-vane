@@ -30,7 +30,7 @@ import { visitTimeout } from './definitions'
 import { annotationsFor } from './annotations'
 import { movers, variation, type Explanation } from './explain'
 import { convertedSql, revenueTotals } from './revenue'
-import { notMeasured, withUnknowns, type NotMeasured } from './measured'
+import { notMeasured, untimedVisits, withUnknowns, type NotMeasured } from './measured'
 import { experimentReport } from './experiment-stats'
 import { minorDigits } from './ecommerce'
 import { locationMetrics, metroPlaces, type LocationLevel } from './locations'
@@ -202,6 +202,7 @@ export function createInsightsService(env:Env,value:Site,now=clock(),range?:{fro
   const rates=scoped.filter(s=>(JSON.parse(s.config_json).currency??'USD')===currency).flatMap(s=>(JSON.parse(s.config_json).rates??[]).filter((r:any)=>r.from<to).map((r:any)=>({site:s.name,...r})));
   // What nothing counted is unknown in every total, table, export and chart below, and is never a zero.
   const [missing,missingBefore]=await notMeasured(env,scoped.map(s=>({id:s.id,config:JSON.parse(s.config_json)})),[{from,to},{from:previousFrom,to:previousTo}],[money,previousMoney]) as [NotMeasured,NotMeasured];
+  Object.assign(missing,untimedVisits(engagement));Object.assign(missingBefore,untimedVisits(previousEngagement));
   const revenue={currency,total:missing.revenue?null:money.revenue,previous:missingBefore.revenue?null:previousMoney.revenue,orders:missing.revenue?null:money.orders,previousOrders:missingBefore.revenue?null:previousMoney.orders,averageOrderValue:money.orders?cents(money.revenue/money.orders):null,perVisitor:visitors&&!missing.revenue?cents(money.revenue/visitors):null,sent:money.sent,unconverted:money.unconverted,rates};
   const goalRows=goalBreakdown.map(g=>({...g,previous:missingBefore.conversions?null:g.previous}));
   const known=<T extends object>(row:T)=>{const {compared}=row as {compared?:object};return {...withUnknowns(row,missing),...(compared?{compared:withUnknowns(compared,missingBefore)}:{})}};

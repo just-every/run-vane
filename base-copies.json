@@ -445,17 +445,6 @@
       }
     },
     {
-      "path": "scripts/delivery/base/native-export.mjs",
-      "originPath": "modules/delivery-producer/native-export.mjs",
-      "revision": "4280971d7c0295b8a88c3e1179048efcbbe14f30",
-      "files": {
-        "scripts/delivery/base/native-export.mjs": "5c0f90e688f5242dbc2f62416259cbb3074647298df8daa431a7022aa10d1a41"
-      },
-      "modes": {
-        "scripts/delivery/base/native-export.mjs": "100644"
-      }
-    },
-    {
       "path": "scripts/delivery/base/package.mjs",
       "originPath": "modules/delivery-producer/package.mjs",
       "revision": "4280971d7c0295b8a88c3e1179048efcbbe14f30",

@@ -234,8 +234,16 @@ test('COLLECT-003 a headless browser, crawlers, Cloudflare low bot scores and ve
  const afterRefused=await a.dump();for(const [table,rows] of Object.entries(beforeRefused))if(table!=='vane_exclusions')assert.deepEqual(afterRefused[table],rows,`refused page loads write no ${table} records`)
  assert.ok(afterRefused.vane_events.some(e=>e.country==='United States'&&e.region==='Texas'&&e.city==='Austin'))
  const archived=JSON.stringify([afterRefused,await a.archive()]);for(const raw of ['78799-never-store','30.1234567','-97.7654321','America/never-store','\"TX\"',chrome])assert.equal(archived.includes(raw),false,raw)
- const event=(headers,cf)=>a.request('/api/vane/event',{method:'POST',headers:{origin:'https://fern.example','content-type':'application/json','user-agent':chrome,...headers},body:JSON.stringify({id:crypto.randomUUID(),siteId:id,kind:'outbound',prop:'https://elsewhere.example/',consent:'not-required'}),...(cf?{cf}:{})})
+ const event=(headers,cf)=>a.request('/api/vane/event',{method:'POST',headers:{origin:'https://fern.example','content-type':'application/json','user-agent':chrome,'cf-connecting-ip':'203.0.113.20',...headers},body:JSON.stringify({id:crypto.randomUUID(),siteId:id,kind:'outbound',prop:'https://elsewhere.example/',consent:'not-required'}),...(cf?{cf}:{})})
  for(const [headers,cf] of [[{'user-agent':googlebot}],[{},{botManagement:{score:4}}],[{},{asn:14061}]])assert.equal((await event(headers,cf)).status,403,'automatic events from excluded traffic are refused');assert.equal((await event({})).status,202)
+ // On a copy running on this computer the Workers emulator supplies cf, never Cloudflare's edge: neither its bot score and network nor its place describe the visitor.
+ const emulated={country:'US',region:'Texas',regionCode:'TX',city:'Austin',asn:16509,botManagement:{score:1,verifiedBot:false}},oak=await a.addSite({origin:'https://oak.example'})
+ const visit=(app,siteId,agent)=>app.request('/api/vane/collect',{method:'POST',headers:{origin:'https://oak.example','content-type':'application/json','user-agent':agent},body:JSON.stringify(app.event(siteId)),cf:emulated})
+ assert.equal((await visit(a,oak,chrome)).status,202);assert.equal((await visit(a,oak,googlebot)).status,403)
+ assert.deepEqual((await a.dump()).vane_events.filter(e=>e.site_id===oak&&e.kind==='pageview').map(e=>[e.country,e.region,e.city]),[[null,null,null]])
+ // A deployed copy keeps Cloudflare's answer, whatever the address says.
+ const deployed=await installation({origin:'https://vane.example',vars:{AUTH_LOCAL:'false'}});t.after(()=>deployed.close())
+ assert.equal((await visit(deployed,await deployed.addSite({origin:'https://oak.example'}),chrome)).status,403)
  const summary=await (await a.request('/api/vane/summary?siteId='+id,owner)).json();assert.equal(summary.pageviews,3)
  assert.deepEqual(summary.exclusions,[{reason:'bot',count:5},{reason:'data-centre',count:2},{reason:'excluded-country',count:1},{reason:'excluded-ip',count:2},{reason:'own-browser',count:1},{reason:'referrer-spam',count:1}])
  const report=await (await a.request(`/app/sites/${id}?section=report`,owner)).text()

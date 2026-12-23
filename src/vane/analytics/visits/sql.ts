@@ -25,7 +25,7 @@ export const visitScope = (revenue = 'NULL') => `WITH goal_counts AS (
  CROSS JOIN vane_raw_groups pg ON pg.group_id=po.group_id
  WHERE ce.site_id IN (SELECT value FROM json_each(?1)) AND ce.day>=?2 AND ce.day<?3 AND pg.visit_id IS NOT NULL GROUP BY pg.visit_id`}
 ), v AS (
- SELECT f.*,s.site_id,f.last_signal-f.started AS duration,(f.pages=1 AND f.engaged=0) AS bounce,
+ SELECT f.*,s.site_id,CASE WHEN f.pages=1 AND f.engaged=0 THEN NULL ELSE f.last_signal-f.started END AS duration,(f.pages=1 AND f.engaged=0) AS bounce,
  COALESCE(g.converted,0) AS visit_converted,m.revenue AS visit_revenue
  FROM vane_visit_facts f JOIN vane_raw_sites s ON s.site=f.site LEFT JOIN goal_counts g ON g.visit=f.visit LEFT JOIN money m ON m.visit=f.visit
  WHERE ${rangePredicate}

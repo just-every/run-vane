@@ -13,6 +13,7 @@ import { withFirstRun, type FirstRunContent } from '@runeditrun/rer/modules/firs
 import { applyFirstRun } from './vane/first-run'
 import firstRun from './first-run.json'
 import { collector } from './vane/collect'
+import { localVisitor } from './vane/local-visitor'
 import { wordpressPluginResponse } from './vane/wordpress'
 import { perfResponse } from './vane/performance'
 import { methodologyResponse } from './vane/methodology'
@@ -70,6 +71,7 @@ function noTransform(response: Response): Response {
 // The site an installing agent gave rer setup (src/first-run.json) is counted from the first start.
 export default withDemo(withFirstRun<Bindings, ExportedHandler<Bindings>>({
   async fetch(request, env, execution) {
+    request = localVisitor(request, runtimeBindings(env))
     const agency = await agencyHostResponse(request, runtimeBindings(env))
     if (agency) return agency
     const proxied = await resolveProxy(request, runtimeBindings(env))
