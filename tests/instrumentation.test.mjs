@@ -39,7 +39,7 @@ test('Instrumentation investigation compares a renamed signup control and missin
  assert.ok(broken.problems.some(p=>p.kind==='misnamed-event'&&p.name==='SignUp'))
  assert.ok(broken.problems.every(p=>p.kind==='deploy-diff'?p.evidence===`https://github.com/just-every/run-vane/compare/${github.initial}...${github.changed}`:p.evidence.startsWith('/app/sites/'+id)),'every citation is bound to this site or the exact connected source comparison')
  assert.equal(broken.draft.state,'draft-only');assert.ok(broken.draft.changes.some(c=>c.after.includes('/vane.js')));assert.ok(broken.draft.changes.some(c=>c.after==='Signup: #signup, #join-now'))
- assert.ok(broken.unknown.some(u=>u.includes('CONV-008')))
+ assert.ok(broken.unknown.some(u=>/payment, shop or customer system accepted is not read/.test(u)));assert.doesNotMatch(broken.unknown.join(' '),/\b[A-Z]+-\d{3}\b/)
  const prepared=await result(await a.post('/api/vane/instrumentation/prepare',{siteId:id,runId:broken.id,confirm:'on'},a.owner),201)
  const proposals=await result(await a.request('/api/vane/proposals',{headers:{cookie:a.owner}})),proposal=proposals.find(p=>p.id===prepared.proposalId),payload=JSON.parse(proposal.payload_json)
  assert.deepEqual(payload.config.eventDefinitions,[{name:'Signup',kind:'click',target:'#signup, #join-now'}]);assert.deepEqual(payload.config.customGoals,{signup:{event:'Signup',revenue:false,currency:'USD'}})
