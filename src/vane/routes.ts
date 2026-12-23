@@ -281,7 +281,7 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
     // CONV-009: a selector preview renders on the settings page; nothing is stored.
     if(p.operation==='event.preview')return view(p.siteId,{section:'settings',eventPreview:await previewSelector(env,actor,p)});
     // TEAM-001: invitations, grants, removal and ownership transfer go through Base's account doors with this request.
-    if(p.operation==='team.invite'){await invite(env,actor,request,p);return redirect('/app?'+new URLSearchParams({section:'team',notice:'Invitation sent.'}))}
+    if(p.operation==='team.invite'){await invite(env,actor,request,p);return redirect('/app?'+new URLSearchParams({section:'team',notice:env.MAIL_PROVIDER==='development'?'Invited. This local installation sends no email: they sign in on this computer through rer dev --as THEIR_EMAIL.':'Invitation sent.'}))}
     if(p.operation==='team.management'){await setManagement(env,actor,session,p);return redirect('/app?'+new URLSearchParams({section:'team',notice:p.mode==='revoke'?'Delegation ended.':'Delegation saved. Company policy still applies.'}))}
     if(p.operation==='team.grant'){await regrant(env,actor,p);return redirect('/app?'+new URLSearchParams({section:'team',notice:'Access changed. It applies at once.'}))}
     if(p.operation==='team.remove'){await remove(env,actor,request,String(p.operatorId??''));return redirect('/app?'+new URLSearchParams({section:'team',notice:'Removed. Their sessions have ended.'}))}
