@@ -80,7 +80,7 @@ export async function installation({initialRoot='.',setup=true,vars:extra={},ori
   await restart()
  }
  const worker=localWorker({host:'127.0.0.1',port:0,cf:false,workers:[{name:'ingress',modules:true,bindings:edge,script:`export default {fetch(request,env){const url=new URL(request.headers.get('x-original-url')),headers=new Headers(request.headers);if(env.isolated&&(request.method!=='GET'||url.pathname!=='/api/vane/sites'))return new Response(null,{status:503});
- headers.delete('x-original-url');headers.set('host',url.host);return env.APP.fetch(new Request(url,{method:request.method,headers,redirect:'manual',cf:request.cf,...(!['GET','HEAD'].includes(request.method)?{body:request.body}:{})}))}}`,serviceBindings:{APP:'app'}},application]}),mf=worker.mf
+ headers.delete('x-original-url');headers.set('host',url.host);if(headers.has('x-original-navigation')){headers.delete('x-original-navigation');headers.set('sec-fetch-mode','navigate');headers.set('sec-fetch-dest','document')}return env.APP.fetch(new Request(url,{method:request.method,headers,redirect:'manual',cf:request.cf,...(!['GET','HEAD'].includes(request.method)?{body:request.body}:{})}))}}`,serviceBindings:{APP:'app'}},application]}),mf=worker.mf
  let db
  try {
  await worker.ready()
