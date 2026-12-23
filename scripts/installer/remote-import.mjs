@@ -7,6 +7,7 @@ import { fileRecords, importArchive } from '@runeditrun/rer/modules/portability/
 import { migrationReplay } from '@runeditrun/rer/modules/portability/migration-history';
 import { appliedMigrations, platformMigrationDeclaration } from '@runeditrun/rer/portability-migrations';
 import { portabilityPlan, ensurePortabilitySchema } from '@runeditrun/rer/internal/modules/container/portability-schema.mjs';
+import { restoredStatements } from './restored.mjs';
 import { installationPolicy } from './portability-policy.mjs';
 
 function refuse(message) { throw new RerError('safety_refusal', message, 4); }
@@ -47,6 +48,8 @@ export async function remoteImport({ root, path, journal, platform, legacyRecove
   const service = await createPortability({ db: proxy.env.DB, policy: installationPolicy, migrations });
   const receipt = await importArchive(service, path, ['local runtime caches and logs'], undefined,
    progress => { if (progress.phase) store.report(`Hosted restore: ${progress.phase}`); });
+  const { statements } = await restoredStatements(path);
+  await proxy.env.DB.batch(statements.map(sql => proxy.env.DB.prepare(sql)));
   return { ...receipt, target: 'remote', input: relative(root, path) };
  } catch (error) {
   // Native provider errors may contain private input; report symbolic categories.
