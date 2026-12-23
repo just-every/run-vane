@@ -53,7 +53,10 @@ test('REPORT-002 Slack OAuth, Teams workflow and Nook NOOK-079: weekly filtered 
  assert.equal((await op('webhook.create',{url:'https://hooks.example/ingest',['event_report.generated']:'on'})).status,200)
  for(const c of [slack,teams,nook]){const r=await op('chat.schedule',{connectionId:c.id,segment,frequency:'weekly',weekday:1,hour:8});assert.equal(r.status,303,await r.clone().text())}
  await a.clock(Date.parse('2026-11-02T12:59:00Z'));await a.scheduled();assert.equal(sent.length,0,'weekly Monday report waits for 8am New York after the DST change')
+ // One damaged row in another scheduled job must not hold these reports back.
+ await a.inspectDb.prepare("INSERT INTO vane_exports(site_id,endpoint,bucket,region,prefix,access_key_id,sealed_secret,last_day,created_by,created_at) VALUES(?,'https://files.example','b','auto','','k','s','damaged','owner',0)").bind(id).run()
  await a.clock(Date.parse('2026-11-02T13:00:00Z'));await a.scheduled();assert.equal(sent.length,3)
+ await a.inspectDb.prepare('DELETE FROM vane_exports').run()
  const text=s=>s.provider==='slack'?s.body.text:s.provider==='nook'?s.body.body:s.body.attachments[0].content.body[0].text
  const link=s=>s.provider==='slack'?s.body.text.split('Open Vane: ')[1]:s.provider==='nook'?s.body.body.split('Open Vane: ')[1]:s.body.attachments[0].content.actions[0].url
  for(const s of sent){assert.match(text(s),/Visitors: 2 .*visits: 2 .*pageviews: 2 .*goal conversions: 1/s);const url=new URL(link(s));assert.equal(url.origin,a.origin);assert.equal(url.pathname,'/app/sites/'+id);assert.equal(url.searchParams.get('segment'),segment);assert.equal(url.searchParams.get('from'),'2026-10-26');assert.equal(url.searchParams.get('to'),'2026-11-02');assert.equal((await a.request(url.pathname+url.search,owner)).status,200);assert.equal((await a.request(url.pathname+url.search)).status,303)}
