@@ -64,3 +64,19 @@ test('IMPORT-009 goals keep counting when their Plausible properties are named a
  await eventually(async()=>{const r=await summary();assert.deepEqual(r.customEvents.map(e=>e.name).sort(),['Demo Request','Purchase','Signup']);assert.equal(r.revenue.total,10.29)
   assert.deepEqual(r.eventProps.map(p=>p.key+'='+p.value).sort(),['billingcycle=yearly','plan=team','team_size=1-5','trial=true'])})
 })
+
+// The two moments of Plausible's published script that matter here: it replays window.plausible.q, then takes window.plausible.
+// https://github.com/plausible/analytics/blob/master/tracker/src/plausible.js
+const incumbentScript="const track=(name,options)=>{(window.heard=window.heard||[]).push(name);if(options&&options.callback)options.callback()};for(const args of (window.plausible&&window.plausible.q)||[])track(...args);window.plausible=track;window.plausible.l=true;"
+test('IMPORT-009 while both scripts are on the page every goal reaches both products once, whichever loads first',async t=>{
+ for(const first of ['Plausible','Vane']){
+  const a=await installation();t.after(()=>a.close());await a.clock(Date.parse('2026-10-01T12:00:00Z'))
+  const id=await a.addSite({origin:'https://cutover.example',paths:[],goals:{},incumbentCompatibility:true})
+  const {page,summary}=await cutover(t,a,id,first==='Plausible'?`<script>${incumbentScript}</script>`:'')
+  await page.evaluate(()=>{window.done=0;return plausible('Signup',{callback:()=>{window.done++}})})
+  if(first==='Vane')await page.evaluate(source=>{const s=document.createElement('script');s.textContent=`{${source}}`;document.head.append(s)},incumbentScript)
+  await page.evaluate(()=>plausible('Upgrade'))
+  await eventually(async()=>assert.deepEqual((await summary()).customEvents.map(e=>[e.name,e.events]).sort(),[['Signup',1],['Upgrade',1]],first))
+  await eventually(async()=>assert.deepEqual(await page.evaluate(()=>[window.heard,window.done]),[['Signup','Upgrade'],1],first))
+ }
+})
