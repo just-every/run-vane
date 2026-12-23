@@ -43,7 +43,8 @@ The other files of the dashboard export hold one total for the whole period. Van
 
 1. Call `vane.history.preview` with the text of one CSV as `document`, exactly as Plausible wrote it, and the first day Vane counts as `cutover`. Use the same `cutover` for every file. Send a Stats API answer whole, with its `query`. Nothing is saved.
 2. Compare `reports[].totals` with Plausible for the same days. Visitors are added up by day, so the total is higher than Plausible's own figure for a longer period. Read `left_out`:
-   - `unfinished_day`: the day of the export was still being counted, so its rows stay out. A later export brings them.
+   - `unfinished_day`: today is still being counted, so its rows stay out. A later export brings them.
+   - `last_day`: the last day in the file. If you import an export on a later day than it was made, Vane cannot tell that this day was half counted. Delete its rows first. A later export brings them.
    - `withheld_labels`: labels that looked personal, such as an email address in a link or a long number in a path. Their counts stay.
    - `engagement_rows`: Plausible's internal record of time on page. Its reports never show it as an event.
 3. Call `vane.history.apply` with the same arguments and the `fingerprint`. Repeat it with `job_id` and `fingerprint` until it answers `complete: true`.

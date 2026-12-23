@@ -27,7 +27,7 @@ const AUTOMATIC: Record<string, string> = { 'Outbound Link: Click': 'outbound', 
 /** The old product against Vane on days both collected, with each cause Vane can measure. The rest is named as unexplained, never assigned. */
 export async function sideBySide(env: Env, value: Site, from: string, to: string) {
   const zone = value.config.timeZone ?? 'UTC'
-  const [first] = await rows<{ provider: string }>(env, `SELECT DISTINCT provider FROM vane_import_reports WHERE site_id=? AND report IN (${Object.values(SOURCES).map(s => `'${s.totals}'`).join(',')}) AND day>=? AND day<? ORDER BY provider`, value.id, from, to)
+  const [first, second] = await rows<{ provider: string }>(env, `SELECT DISTINCT provider FROM vane_import_reports WHERE site_id=? AND report IN (${Object.values(SOURCES).map(s => `'${s.totals}'`).join(',')}) AND day>=? AND day<? ORDER BY provider`, value.id, from, to)
   const source = SOURCES[first?.provider ?? 'ga4']!, { key } = source
   const held = oneCopy((await rows<{ day: string; report: string; dimensions_json: string; metrics_json: string }>(env,
     "SELECT day,report,dimensions_json,metrics_json FROM vane_import_reports WHERE site_id=? AND provider=? AND report IN (?,?) AND day>=? AND day<? ORDER BY day", value.id, first?.provider ?? 'ga4', source.totals, source.events, from, to))
@@ -42,8 +42,10 @@ export async function sideBySide(env: Env, value: Site, from: string, to: string
   const unknown = totals.map(r => r.day).filter(missed)
   const both = totals.map(r => r.day).filter(day => collected.has(day) && !missed(day))
   const missing: Record<string, number> = { [`days_only_in_${key}`]: totals.length - both.length - unknown.length, days_only_in_vane: [...collected].filter(day => !totals.some(r => r.day === day)).length, ...(unknown.length ? { days_in_tracking_outage: unknown.length } : {}) }
+  // One old product at a time. The other is named, never dropped without a word.
+  const other = second && SOURCES[second.provider] ? { not_compared: `These days also hold daily totals from ${second.provider === 'plausible' ? 'Plausible' : 'Google Analytics'}. They are in no figure here. Read them with report ${SOURCES[second.provider]!.totals}.` } : {}
   const outage = { cause: 'tracking_outage', days: unknown, detail: 'The owner recorded a tracking outage on these days. What Vane missed is unknown, so they are in no total and no goal here. Read them in the old product.' }
-  if (!both.length) return { status: 'no_common_days' as const, ...(first ? {} : { detail: 'No Google Analytics or Plausible daily totals are held for these days. Import them for the days both products ran, without cutover.' }), days_in_window: daysBetween(from, to), ...missing, ...(unknown.length ? { causes: [outage] } : {}) }
+  if (!both.length) return { status: 'no_common_days' as const, ...(first ? {} : { detail: 'No Google Analytics or Plausible daily totals are held for these days. Import them for the days both products ran, without cutover.' }), days_in_window: daysBetween(from, to), ...missing, ...other, ...(unknown.length ? { causes: [outage] } : {}) }
   const report = await createInsightsService(env, value, clock(), { from, to, interval: 'day', imported: 'off' }).list() as any
   const vane = new Map<string, any>(report.series.map((b: any) => [b.key, b]))
   const days = totals.filter(r => both.includes(r.day) || unknown.includes(r.day)).map(({ day, metrics }) => {
@@ -101,7 +103,7 @@ export async function sideBySide(env: Env, value: Site, from: string, to: string
   const loads = new Map(automatic.length ? (await rows<{ kind: string; n: number }>(env, 'SELECT kind,COUNT(*) AS n FROM vane_auto_events WHERE site_id=? AND day IN (SELECT value FROM json_each(?)) GROUP BY kind', value.id, JSON.stringify(eventDays))).map(r => [r.kind, Number(r.n)]) : [])
   const collects = (kind: string) => value.config.autoEvents?.includes(kind) || value.config.incumbentCompatibility === true && kind !== '404'
   const automatic_events = automatic.map(([event, theirs]) => ({ event, vane: loads.get(AUTOMATIC[event]!) ?? (collects(AUTOMATIC[event]!) ? 0 : null), [key]: theirs })).sort((a, b) => a.event < b.event ? -1 : 1)
-  return { status: missing[`days_only_in_${key}`] || missing.days_only_in_vane || unknown.length ? 'partial' as const : 'complete' as const, common_days: both.length, days_in_window: daysBetween(from, to), ...missing,
+  return { status: missing[`days_only_in_${key}`] || missing.days_only_in_vane || unknown.length ? 'partial' as const : 'complete' as const, common_days: both.length, days_in_window: daysBetween(from, to), ...missing, ...other,
     measures, days: days.map(({ metrics, ...day }) => day), goals, ...(eventDays.length && (eventDays.length < both.length || without) ? { goals_compared: { from_day: eventDays[0], to_day: eventDays.at(-1), ...(without ? { [`days_without_${key}_event_rows`]: without, detail: 'No event on those days, or days the file left out. Vane counts them in goals.' } : {}) } } : {}), ...(key === 'google' ? { google_key_events_without_a_goal: eventRows.some(r => r.metrics.keyEvents !== undefined) ? [...keyEvents].filter(event => !goalOf.has(event.toLowerCase())) : null } : { ...(automatic.length ? { automatic_events } : {}), events_without_a_goal: [...events.keys()].filter(event => !goalOf.has(event.toLowerCase()) && !AUTOMATIC[event]) }), causes,
     unexplained: 'Whatever the measured causes leave over is unexplained. Blocked scripts, tag order and consent timing leave no count in either tool.' }
 }

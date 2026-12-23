@@ -33,7 +33,7 @@ const TABLES: Record<string, Table> = {
 const DASHBOARD = ['visitors', 'pageviews', 'visits', 'views_per_visit', 'bounce_rate', 'visit_duration']
 // An empty first label is a visit without one. The others are left out when they are empty.
 const UNLABELLED: Record<string, string> = { source: 'Direct / None', country_code: '(unknown)', device: '(not set)', browser: '(not set)', os: '(not set)', value: '(empty)' }
-export interface PlausibleNotes { withheld_labels: number; days_without_data: number; engagement_rows: number; unfinished_day?: { day: string; rows: number; detail: string }; left_out: string[] }
+export interface PlausibleNotes { withheld_labels: number; days_without_data: number; engagement_rows: number; unfinished_day?: { day: string; rows: number; detail: string }; last_day?: { day: string; detail: string }; left_out: string[] }
 
 const refuse = (code: string, message: string): never => { throw new MoveinError(code, 400, message) }
 const same = (a: string[], b: string[]) => a.length === b.length && a.every(x => b.includes(x))
@@ -60,6 +60,9 @@ function finish(all: AggregateRecord[], notes: PlausibleNotes, policy: SitePolic
   const today = localDay(clock(), policy.timeZone ?? 'UTC'), records = all.filter(r => r.day < today), open = all.length - records.length
   if (open) notes.unfinished_day = { day: today, rows: open, detail: 'This day is not over at the site, so Plausible is still counting it. These rows are not imported. Send a later export for them.' }
   if (!records.length) refuse('PLAUSIBLE_NO_ENDED_DAYS', open ? `Every row is on ${today}, which is not over yet. Export again tomorrow.` : 'This file holds no rows with a day.')
+  // The file does not say when it was made, so one imported a day or more later can still end half counted.
+  const last = records.reduce((day, r) => r.day > day ? r.day : day, '')
+  if (!open) notes.last_day = { day: last, detail: 'If the export was made on this day, Plausible was still counting it, and the file does not say so. Then leave the rows of this day out and send them from a later export: a changed row for a held day needs an undo of its whole import.' }
   if (records.length > 20000) refuse('IMPORT_FILE_TOO_LARGE', `This file has ${records.length} rows. Nothing was saved. Send it in parts of about 1,000 rows, by month or quarter, and repeat the heading line in each.`)
   return { records, notes }
 }
