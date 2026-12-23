@@ -325,7 +325,7 @@ test('API-002 a whole-site ZIP in Plausible\'s layout, the Looker Studio connect
  // Only the owner schedules an export, to a public https endpoint.
  const admin=await a.invite('admin@example.test','admin'),input={operation:'export.save',siteId:id,endpoint:'https://acct.r2.fixture.example',bucket:'vane-export',region:'auto',prefix:'analytics',accessKeyId:'FIXTUREKEY0001',secretAccessKey:'fixture-secret-'+crypto.randomUUID(),from:'2026-03-09'}
  assert.equal((await a.form(input,admin)).status,403)
- for(const endpoint of ['http://acct.r2.fixture.example','https://127.0.0.1','https://10.0.0.5','https://192.168.1.4','https://169.254.169.254','https://localhost','https://[::1]','https://metadata.internal','https://printer.local','https://bucket'])assert.equal((await a.form({...input,endpoint},a.owner)).status,400,endpoint)
+ for(const endpoint of ['http://acct.r2.fixture.example','https://127.0.0.1','https://10.0.0.5','https://192.168.1.4','https://169.254.169.254','https://localhost','https://localhost.','https://[::1]','https://[64:ff9b::7f00:1]','https://[2002:7f00:1::]','https://metadata.internal','https://metadata.internal.','https://printer.local','https://bucket'])assert.equal((await a.form({...input,endpoint},a.owner)).status,400,endpoint)
  const objects={};let refuse=false
  a.fixtureSites['https://acct.r2.fixture.example']=async request=>{
   const u=new URL(request.url),body=await request.text(),auth=request.headers.get('authorization').match(/^AWS4-HMAC-SHA256 Credential=([^/]+)\/(\d{8})\/auto\/s3\/aws4_request, SignedHeaders=([^,]+), Signature=([0-9a-f]{64})$/)
