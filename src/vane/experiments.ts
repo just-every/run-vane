@@ -4,6 +4,7 @@ import { consentAccepted } from './consent'
 import { clock } from './clock'
 import { excludedTraffic } from './traffic'
 import { goalApplies } from './goals'
+import { rawEventPredicate } from './raw'
 // EXPERIMENT-001: split tests of 2 to 4 variants on a page, defined in the site settings (APPROVE-001) as
 // pricing = /pricing > signup : control, cheaper (a page path or pattern with the goals' wildcards, an existing goal,
 // then the variants, the first being the control); at most 10. In the cookie-free mode a visitor's variant is
@@ -41,7 +42,7 @@ export async function exposureResponse(request:Request,env:Env):Promise<Response
   insist(consentAccepted(value.config,request,payload.consent),'consent','Consent is required for collection.',403);
   const excluded=excludedTraffic(request,value.config,null);insist(!excluded,'excluded',`This traffic is excluded from collection (${excluded}).`,403);
   const experiment=(value.config.experiments??[]).find(x=>x.name===payload.experiment);insist(experiment,'experiment','This site runs no such experiment.',404);
-  const pageId=value.id+':'+payload.page,load=await env.DB.prepare("SELECT day,visitor,consented_visitor,consented_created_at,consented_expires_at,path,hostname FROM vane_events WHERE id=? AND kind='pageview' AND site_id=?").bind(pageId,value.id).first<any>();
+  const pageId=value.id+':'+payload.page,raw=rawEventPredicate(pageId),load=await env.DB.prepare(`SELECT day,visitor,consented_visitor,consented_created_at,consented_expires_at,path,hostname FROM vane_events WHERE ${raw.sql} AND kind='pageview'`).bind(...raw.values).first<any>();
   insist(load&&load.visitor&&goalApplies(experiment!.page,load.hostname,load.path),'page_load','No page load of this experiment’s page has this ID.',404);
   consentedPage(value.config,request,load,clock(),payload.consent);
   const variant=await variantOf(load.consented_visitor??load.visitor,experiment!);

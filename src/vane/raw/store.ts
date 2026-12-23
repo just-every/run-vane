@@ -10,6 +10,11 @@ export async function rawEvent<T=Record<string,any>>(env:Env,id:string,columns='
  const predicate=rawEventPredicate(id,'',siteId)
  return env.DB.prepare(`SELECT ${columns} FROM vane_events WHERE ${predicate.sql}`).bind(...predicate.values).first<T>()
 }
+/** One visitor's events on one day, found through the context index. A filter on the view's own visitor column reads every event of the site. */
+export function rawVisitorPredicate(siteId:string,day:string,visitor:string,alias='') {
+ return {sql:`${alias?alias+'.':''}_raw_id IN (SELECT o.raw_id FROM vane_raw_contexts c JOIN vane_raw_groups g ON g.context=c.context JOIN vane_raw_occurrences o ON o.group_id=g.group_id
+  WHERE c.site=(SELECT site FROM vane_raw_sites WHERE site_id=?) AND c.day=? AND c.visitor=(SELECT identity FROM vane_raw_identities WHERE value=?))`,values:[siteId,day,encodeRawHash(visitor)] as [string,string,ArrayBuffer|string]}
+}
 interface RawCondition {sql:string;values:unknown[]}
 function rawContext(record:RawRecord) {
  const visitor=encodeRawHash(record.visitor as string|null),consented=encodeRawHash(record.consented_visitor as string|null)

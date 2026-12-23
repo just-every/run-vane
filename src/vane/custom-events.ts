@@ -6,6 +6,7 @@ import { excludedTraffic } from './traffic'
 import { propertiesMatch, cleanProps, droppedStatement, eventName, propStatements } from './properties'
 import { checkoutOrderKey, cleanLines, lineStatements, minorDigits } from './ecommerce'
 import { cleanRevenue, MICROS } from './revenue'
+import { rawEventPredicate } from './raw'
 // CONV-002: a custom event, sent with vane('Signup', {props}) or by a vane-event-name=Signup class, names the page load it
 // happened on (its ID as the script sent it), so it belongs to that page load's visitor, day and visit; no IP address
 // or user agent is read for it. It is accepted from the site's registered origin with consent as configured, once
@@ -27,7 +28,7 @@ export async function customEventResponse(request:Request,env:Env):Promise<Respo
   const name=eventName(payload.name),props=cleanProps(payload.props),{lines,currency}=cleanLines(name,payload.items,payload.currency),revenue=cleanRevenue(payload.revenue)??(name==='Purchase'&&lines.length?{micros:lines.reduce((n,l)=>n+l.quantity*l.priceMinor,0)*MICROS/10**minorDigits(currency!),currency:currency!}:null),id=value.id+':'+payload.id,pageId=value.id+':'+payload.page;
   insist(payload.orderId===undefined||name==='Purchase','order_id','Only Purchase events carry an order ID.');
   const orderKey=payload.orderId===undefined?null:await checkoutOrderKey(value.id,payload.orderId);
-  const page=await env.DB.prepare("SELECT * FROM vane_events WHERE id=? AND kind='pageview' AND site_id=?").bind(pageId,value.id).first<{day:string;visitor:string;path:string;source:string;campaign:string;hostname:string;consent:string;sample_rate:number;consented_visitor:string|null;consented_created_at:number|null;consented_expires_at:number|null}>();
+  const raw=rawEventPredicate(pageId),page=await env.DB.prepare(`SELECT * FROM vane_events WHERE ${raw.sql} AND kind='pageview'`).bind(...raw.values).first<{day:string;visitor:string;path:string;source:string;campaign:string;hostname:string;consent:string;sample_rate:number;consented_visitor:string|null;consented_created_at:number|null;consented_expires_at:number|null}>();
   insist(page,'page_load','No page load of this site has this ID.',404);consentedPage(value.config,request,page,clock(),payload.consent);
   const existing=env.DB.prepare('SELECT 1 FROM vane_custom_events WHERE id=?').bind(id);
   const duplicate=()=>Response.json({accepted:true,duplicate:true},{headers:cors});
