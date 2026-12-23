@@ -1,7 +1,7 @@
 import type { Env, Site } from './core'
 import { refreshVisitFacts } from './analytics/visits'
 import { touch } from './analytics/visits/consented'
-import { dimension } from './analytics/visits/sql'
+import { dimension, goalVisitsSql } from './analytics/visits/sql'
 import { entryWhere, type Acquisition } from './acquisition'
 import { sourceNameSql } from './sources'
 import type { Filter } from './segments'
@@ -58,6 +58,14 @@ const loaded = `SELECT lg.visit_id FROM vane_raw_contexts lc JOIN vane_raw_sites
   WHERE ls.site_id=?1 AND lc.day>=?2 AND lc.day<?3 AND lc.kind='pageview' AND ${dimension('path', 'lc')}=? AND lg.visit_id IS NOT NULL`
 
 const rate = (n: number, d: number) => d ? Math.round(n / d * 10000) / 10000 : null
+
+/** The visits with each goal over whole site days, for all goals in one read. */
+export async function goalVisits(env: Env, siteId: string, from: string, to: string) {
+  const scope = JSON.stringify([siteId])
+  await refreshVisitFacts(env, scope, from, to)
+  const { results } = await env.DB.prepare(goalVisitsSql).bind(scope, from, to).all<{ goal: string; visits: number }>()
+  return new Map(results.map(row => [row.goal, Number(row.visits)]))
+}
 
 export async function goalCounts(env: Env, value: Site, name: string, window: {start:number, end:number, days:{from:string, to:string}},
   filters: Filter[], field: GoalDimension | undefined, unit: GoalUnit) {

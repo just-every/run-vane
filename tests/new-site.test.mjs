@@ -179,6 +179,20 @@ test('An agent sees what nobody measures as unknown, and learns that its goal ad
   for (const read of [pages, goal]) assert.match(read.coverage.never_counted, /Do Not Track.*blocks the script.*own records/)
 })
 
+test('Diagnose and the statistics count the same visits with a goal when people come back during the day', async t => {
+  const ring = await businessRing(), a = await installation({ vars: ring.vars })
+  t.after(() => a.close())
+  await a.clock(Date.parse('2026-03-10T09:00Z'))
+  const site_id = await a.addSite({ paths: [], goals: { inquiry: '/thanks' }, timeZone: 'UTC' }), call = await companyAgent(a, ring)
+  for (const at of ['10:00', '14:00', '14:01', '18:00']) for (const person of [1, 2]) {
+    await a.clock(Date.parse(`2026-03-10T${at}Z`))
+    assert.equal((await a.post('/api/vane/collect', a.event(site_id, { path: '/thanks' }), '', { origin: 'https://fern.example', 'cf-connecting-ip': '203.0.113.' + person })).status, 202)
+  }
+  await a.clock(Date.parse('2026-03-12T09:00Z'))
+  const day = { site_id, from: '2026-03-10', to: '2026-03-11' }, [goal] = (await call('vane.tracking.diagnose', day)).goals, read = await call('vane.stats.query', { ...day, goal: 'inquiry' })
+  assert.deepEqual([goal.count, goal.visits, read.value], [8, 6, 6], 'two people, three visits each')
+})
+
 test('A page that passes the visitor consent on is counted with the setting unchanged', async t => {
   const ring = await businessRing(), a = await installation({ vars: ring.vars })
   t.after(() => a.close())

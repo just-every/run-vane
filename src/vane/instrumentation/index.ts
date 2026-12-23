@@ -8,6 +8,7 @@ import { clock } from '../clock'
 import { localDay } from '../visitors'
 import { localMidnight } from '../periods'
 import { unmeasured } from '../tracking-outages'
+import { goalVisits } from '../goal-counts'
 import { localDate } from '../annotations'
 import { prepare } from '../commands'
 import { scan, scans, type UnreadAddress } from '../cutover/scan'
@@ -100,7 +101,8 @@ export async function investigateInstrumentation(env:Env,actor:Actor,p:any,door?
  if(silent.length)problems.push({kind:'consent-missing',detail:`This site is set to Consent required${value.config.consentRegions?.length?` in ${value.config.consentRegions.join(', ')}`:''}, but the HTML of ${silent.slice(0,5).join(', ')}${silent.length>5?` and ${silent.length-5} more page(s)`:''} never sets window.vaneConsent. Without it the tag sends no page load${value.config.consentRegions?.length?' there':''}. A consent banner added by another script does not show here. Whether visitors must be asked is the company's legal choice.`,evidence:link})
  const declared=[...new Set([...(value.config.eventDefinitions??[]).map(d=>d.name),...Object.values(value.config.customGoals??{}).map(g=>g.event)])]
  const report=await createInsightsService(env,value,clock(),{from,to,compare:'previous',imported:'off'}).list(),reportLink=`/app/sites/${encodeURIComponent(value.id)}?${new URLSearchParams({from,to,compare:'previous',imported:'off'})}`
- const goals=Object.keys({...value.config.goals,...value.config.scrollGoals,...value.config.customGoals}).map(name=>{const row=report.goalBreakdown.find(r=>r.label===name);return {name,count:Number(row?.count??0),previous:Number(row?.previous??0),visits:Number(row?.converters??0)}})
+ const withGoal=await goalVisits(env,value.id,from,to)
+ const goals=Object.keys({...value.config.goals,...value.config.scrollGoals,...value.config.customGoals}).map(name=>{const row=report.goalBreakdown.find(r=>r.label===name);return {name,count:Number(row?.count??0),previous:Number(row?.previous??0),visits:withGoal.get(name)??0}})
  const funnels=report.funnels.map(f=>({name:f.name,steps:f.steps.map(s=>({label:s.label,visits:s.visits,previous:s.previous}))}))
  const zone=value.config.timeZone??'UTC',end=localMidnight(to,zone),outage=(await unmeasured(env,value.id,localMidnight(from,zone),end))(localMidnight(from,zone),end)
  // What an outage hid is unknown, so silence during one says even less.

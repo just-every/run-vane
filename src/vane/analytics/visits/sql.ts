@@ -10,14 +10,17 @@ export const contextIdentity = (context = 'c', site = 's') => `CASE WHEN ${conte
 // itself; callers must use timedFrom on their actual event set for that case.
 // Goals and money are read at their real network-edge cardinality, so late
 // custom/scroll goals and newly approved exchange rates are immediately exact.
-export const visitScope = (revenue = 'NULL') => `WITH goal_counts AS (
- SELECT pg.visit_id AS visit,1 AS converted FROM vane_raw_contexts gc JOIN vane_raw_sites s ON s.site=gc.site
+const goalPages = `FROM vane_raw_contexts gc JOIN vane_raw_sites s ON s.site=gc.site
  CROSS JOIN vane_raw_groups gg ON gg.context=gc.context
  CROSS JOIN vane_raw_occurrences go ON go.group_id=gg.group_id
  CROSS JOIN vane_raw_occurrences po ON po.site=go.site AND po.token=CASE WHEN typeof(go.token)='blob' THEN substr(go.token,1,16) ELSE substr(go.token,1,length(s.site_id)+37) END
  CROSS JOIN vane_raw_groups pg ON pg.group_id=po.group_id
- WHERE s.site_id IN (SELECT value FROM json_each(?1)) AND gc.day>=?2 AND gc.day<?3 AND gc.kind!='pageview'
- AND (?4 IS NULL OR gc.kind=?4) AND pg.visit_id IS NOT NULL GROUP BY pg.visit_id
+ WHERE s.site_id IN (SELECT value FROM json_each(?1)) AND gc.day>=?2 AND gc.day<?3 AND gc.kind!='pageview' AND pg.visit_id IS NOT NULL`
+/** Visits with each goal over whole site days. Refresh the visit facts of those days first. */
+export const goalVisitsSql = `SELECT gc.kind AS goal,COUNT(DISTINCT pg.visit_id) AS visits ${goalPages} GROUP BY gc.kind`
+export const visitScope = (revenue = 'NULL') => `WITH goal_counts AS (
+ SELECT pg.visit_id AS visit,1 AS converted ${goalPages}
+ AND (?4 IS NULL OR gc.kind=?4) GROUP BY pg.visit_id
 ), money AS (
  ${revenue === 'NULL' ? 'SELECT NULL AS visit,NULL AS revenue WHERE 0' : `SELECT pg.visit_id AS visit,SUM(${revenue}) AS revenue FROM vane_custom_events ce
  CROSS JOIN vane_raw_sites s ON s.site_id=ce.site_id
