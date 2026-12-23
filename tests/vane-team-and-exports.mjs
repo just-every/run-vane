@@ -83,6 +83,12 @@ test('TEAM-001 an analyst invited to one site and a viewer invited to two act on
  assert.equal((await a.form({operation:'team.grant',operatorId:nearId,scope:'chosen',['site_'+A]:'on'},a.owner)).status,303)
  assert.deepEqual([await stats(A),await stats(B)],[200,403])
  assert.equal((await a.post('/auth/operator/role',{operatorId:nearId,role:'member'},a.owner)).status,200);assert.equal(await stats(A),403)
+ // The owner makes an admin a viewer of one site on the team page, and that is what they are from then on.
+ const lead=await join('lead@example.test','admin'),leadId=(await a.dump()).oa_operators.find(p=>p.email==='lead@example.test').id
+ assert.match(await (await a.request('/app?section=team',owner)).text(),/<tr data-person="lead@example\.test">(?:(?!<\/tr>)[\s\S])*<option value="viewer"/)
+ assert.equal((await a.form({operation:'team.grant',operatorId:leadId,role:'viewer',scope:'chosen',['site_'+A]:'on'},a.owner)).status,303)
+ assert.equal((await a.dump()).oa_operators.find(p=>p.id===leadId).role,'member');assert.notEqual((await a.request('/app?section=team',{headers:{cookie:lead}})).status,200)
+ assert.equal((await a.post('/auth/magic-link',{email:'lead@example.test'})).status,202);assert.deepEqual(await sitesOf(await a.accept('lead@example.test')),[A])
  // Ownership moves only with the current owner's typed confirmation: the admin cannot take it, and a wrong confirmation changes nothing.
  assert.equal((await a.form({operation:'team.transfer',operatorId:id('admin@example.test'),confirm:'admin@example.test'},admin)).status,403)
  assert.equal((await a.form({operation:'team.transfer',operatorId:id('admin@example.test'),confirm:'someone@example.test'},a.owner)).status,400)

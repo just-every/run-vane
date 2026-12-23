@@ -64,14 +64,16 @@ async function person(env:Env,actor:Actor,operatorId:string) {
  insist(actor.access==='owner'||found.role==='member'&&(!actor.sites||within(held.sites,actor.sites)),'forbidden','You can manage only members within your sites.',403);
  return found;
 }
-// A member's Vane role and sites change at once; an admin's sites change at once (the Base role stays as it is).
-export async function regrant(env:Env,actor:Actor,input:any) {
- const found=await person(env,actor,String(input.operatorId??'')),role=found.role==='admin'?'admin':String(input.role??'');
+// A person's role and sites change at once. No role in the request leaves an admin an admin.
+export async function regrant(env:Env,actor:Actor,request:Request,input:any) {
+ const found=await person(env,actor,String(input.operatorId??'')),role=String(input.role??(found.role==='admin'?'admin':''));
  insist(actor.access==='owner'||!(await rows(env,'SELECT 1 FROM vane_scim_users WHERE operator_id=?',found.id)).length,'forbidden','Only the owner grants site access to a SCIM-provisioned person.',403);
  insist(await clientScope(env,found.id)===null,'client_access','Manage client membership in Agency clients; client users remain Viewers of their client’s sites.');
  insist(found.role==='admin'||role!=='admin','role','Make a member an admin through an invitation by the owner.');grantable(actor,role);
  const ids=await chosenSites(env,actor,input);
  await env.DB.batch([grantSql(env,actor,found.id,role,ids),auditStatement(env,actor.id,'team.grant',found.id,`${role} for ${scopeText(ids)}`)]);
+ // Base holds who is an admin. The narrower grant is written first, so nothing is wider in between.
+ if(ROLES[role]!.base!==found.role)await operatorAuth(env).setRole(request,found.id,ROLES[role]!.base);
 }
 // Removal is Base's deactivation: every session and sign-in link of the person ends at once.
 export async function remove(env:Env,actor:Actor,request:Request,operatorId:string) {
