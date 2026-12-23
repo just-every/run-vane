@@ -12,6 +12,7 @@ import { migrationReplay } from '@runeditrun/rer/modules/portability/migration-h
 import { appliedMigrations, platformMigrationDeclaration } from '@runeditrun/rer/portability-migrations'
 import { installationPolicy } from '../scripts/installer/portability-policy.mjs'
 import { refuseEarlierJournal, restoredStatements, unfinishedRestore } from '../scripts/installer/restored.mjs'
+import { freshDeploymentPolicy } from '../scripts/installer/remote-import.mjs'
 import { businessRing, companyAgent } from './agent-door/business.mjs'
 import { installation } from './harness.mjs'
 import { localWorker } from './local-worker.mjs'
@@ -64,7 +65,7 @@ async function contents(path) {
   return { manifest, rows }
 }
 // What `rer import` does with an archive in an empty database, and then scripts/installer/restored.mjs.
-async function restore(t, path, journal) {
+async function restore(t, path, journal, claimed) {
   const worker = localWorker({ modules: true, script: 'export default {fetch(){return new Response(null)}}', d1Databases: { DB: 'restored' } })
   t.after(() => worker.mf.dispose())
   await worker.ready()
@@ -73,7 +74,12 @@ async function restore(t, path, journal) {
   await ledger(db)
   worker.done()
   const declaration = platformMigrationDeclaration()
-  const service = await createPortability({ db, policy: installationPolicy, migrations: async () => migrationReplay(await appliedMigrations(process.cwd(), db, 'DB', declaration, split), installationPolicy, declaration) })
+  // `rer deploy` has claimed the owner of a fresh deployment before anything can be imported into it.
+  if (claimed) {
+    await db.batch(["INSERT INTO oa_operators(id,email,display_name,role,status,created_at) VALUES('claimed','new-owner@example.test','Owner','owner','active',1)", "INSERT INTO oa_bootstrap(singleton,claim_id,claimed_at) VALUES(1,'claimed',1)"].map(sql => db.prepare(sql)))
+    assert.equal((await freshDeploymentPolicy(db)).replaceableTables.length, 4)
+  }
+  const service = await createPortability({ db, policy: await freshDeploymentPolicy(db), migrations: async () => migrationReplay(await appliedMigrations(process.cwd(), db, 'DB', declaration, split), installationPolicy, declaration) })
   const unfinished = () => unfinishedRestore(path, journal, async sql => (await db.prepare(sql).all()).results)
   assert.equal(await unfinished(), undefined, 'an empty installation has nothing to finish')
   await importArchive(service, path, [], journal)
@@ -157,7 +163,7 @@ test('a hosted installation is backed up without its GitHub release key, and an 
   assert.equal((await contents(later)).manifest.sourceIdentity, first.manifest.sourceIdentity, 'both archives name the same installation')
   assert.ok(api.calls.every(call => /\/(query|export|copy\.sql)$/.test(call)))
 
-  const restored = await restore(t, older, later)
+  const restored = await restore(t, older, later, true)
   assert.deepEqual((await restored.all('SELECT email FROM vane_report_subscriptions')).map(row => row.email), ['stays@client.example'])
   assert.ok((await restored.all('SELECT revoked_at FROM vane_api_keys'))[0].revoked_at)
   const grants = Object.fromEntries((await restored.all('SELECT operator_id,role,site_ids FROM vane_grants')).map(row => [row.operator_id, [row.role, row.site_ids]]))
