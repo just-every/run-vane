@@ -13,6 +13,7 @@ Ask the owner once for all of this:
 - What people read in Google Analytics, who outside the company opens it, what it emails by itself, and which tests are running today.
 - The property ID, reporting time zone and currency from **Admin → Property details**. A CSV names none of them.
 - The files below, and the Tag Manager container from **Admin → Export Container**.
+- The currency the shop charges in. A new site reports money in US dollars, and amounts in a currency without an exchange rate stay out of every total. The owner sets **Currency** under **Settings → More settings** before the import. It may differ from the property's currency: imported money keeps Google's.
 - How long Vane may keep the history. A new site keeps 90 days. Retention erases imported days too, so choose a longer period in **Settings** before the import. Every preview says how many rows the current choice would erase. Rows that retention has erased cannot be imported again.
 
 ## Export from Google Analytics
@@ -75,6 +76,7 @@ In the container export, each `gaawe` tag is a GA4 event and its trigger says wh
 1. A person who may publish the container adds one Vane event tag beside each Google event tag, with the same trigger and event name. See [Install with Google Tag Manager](google-tag-manager.md#run-beside-google-analytics). Purchases need the two revenue fields.
 2. Save each goal with `vane.goals.save` under the same name. Use `revenue: true` and the currency where money is involved.
 3. Vane counts a goal from the moment it is saved. Earlier key events stay in the imported history.
+4. To answer what a campaign sold, call `vane.stats.query` with `dimension: "utm_campaign"` and read `revenue`. `purchase_value` reads payments your shop confirms and events named `Purchase` exactly, so an event kept as `purchase` is not in it.
 
 A price test keeps running where it started. Leave its tags and its reading in the old product until it ends, and note its dates with `vane.annotations.save`. Moving a test halfway would split its counts.
 

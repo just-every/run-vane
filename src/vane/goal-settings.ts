@@ -10,7 +10,7 @@ export async function goalSettings(env: Env, value: Site) {
     const current = ruleRevisions(history, goal, rule)?.at(-1)
     return { goal, rule, revision: current?.revision ?? null, since: current ? new Date(current.since).toISOString() : null }
   })
-  return { site_id: value.id, origin: value.origin, site_version: value.version, time_zone: config.timeZone ?? 'UTC', goals }
+  return { site_id: value.id, origin: value.origin, site_version: value.version, time_zone: config.timeZone ?? 'UTC', currency: config.currency ?? 'USD', goals }
 }
 
 // Change one named rule, even across kinds. Never accept a settings document

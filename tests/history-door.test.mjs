@@ -78,7 +78,9 @@ test('IMPORT-002 an owner\'s agent brings Google Analytics files, reads last yea
   assert.deepEqual(week.imported_history.compared.map(r => [r.source, r.days_held, r.days_in_window, r.totals.sessions]), [['Google Analytics', 3, 7, 100]])
 
   // The first Monday mail: last year's week from Google, and no rise from a week nobody counted.
-  assert.equal((await app.collect(app.event(site_id))).status, 202)
+  const visit = app.event(site_id), dollars = { amount: 49.5, currency: 'CAD' }
+  assert.equal((await app.collect(visit)).status, 202)
+  assert.equal((await app.post('/api/vane/custom', { id: key(), siteId: site_id, page: visit.id, name: 'order', revenue: dollars, consent: 'not-required' }, '', { origin: 'https://fern.example' })).status, 202)
   assert.equal((await app.form({ operation: 'report.subscribe', siteId: site_id, frequency: 'weekly', weekday: '1', hour: '8' }, app.owner)).status, 303)
   await app.clock(Date.parse('2026-03-09T08:05Z'))
   await app.scheduled()
@@ -86,6 +88,10 @@ test('IMPORT-002 an owner\'s agent brings Google Analytics files, reads last yea
   assert.match(mail, /Same week last year, 2025-03-03 to 2025-03-09, from Google Analytics: 100 sessions, 3 key events, 80 daily users added up \(3 of 7 days held\)/)
   assert.match(mail, /Visits: 1 \(nothing was collected the period before\)/)
   assert.match(mail, /What moved: nothing to compare yet/)
+  // Sales in a currency the site does not report in are named in the mail and to the agent.
+  assert.match(mail, /Revenue in CAD, in no total: 49\.5 from 1 event\. This site reports in EUR/)
+  const sold = await call('vane.stats.query', { site_id, from: '2026-03-02', to: '2026-03-09', dimension: 'utm_campaign' })
+  assert.match(sold.not_measured.revenue, /CAD 49\.5 from 1 event\. The owner can change the site's currency/)
 
   assert.equal((await preview(daily())).rows_new, 0)
   assert.equal((await apply(daily(), await preview(daily()))).rows_done, 0)

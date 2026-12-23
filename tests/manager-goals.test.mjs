@@ -119,6 +119,8 @@ test('A paired manager sets and corrects one campaign goal. The collector and St
   const euro = { ...purchase, currency: 'EUR' }
   const changed = await send({ ...correction, site_version: fixed.site_version, rule: euro, idempotency_key: key() })
   assert.deepEqual(changed.rule, euro)
+  // The agent hears that these amounts reach no total, which only the owner can change.
+  assert.deepEqual([fixed.currency, changed.currency.goal, changed.currency.site], [undefined, 'EUR', 'USD'])
   const dollars = await query('2026-03-05','2026-03-06')
   assert.deepEqual([dollars.value, dollars.definition.rule.currency, dollars.definition.revision, dollars.definition.current_revision],
     [1, 'USD', 2, 3])
