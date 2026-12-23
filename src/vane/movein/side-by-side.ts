@@ -20,6 +20,9 @@ const SOURCES: Record<string, Source> = {
     definition: 'A Vane visit ends at local midnight and after its inactivity limit. Each script loads and is blocked on its own.' },
 }
 
+/** Plausible's names for what Vane counts as automatic events. */
+const AUTOMATIC: Record<string, string> = { 'Outbound Link: Click': 'outbound', 'File Download': 'download', 'Form: Submission': 'form', '404': '404' }
+
 /** The old product against Vane on days both collected, with each cause Vane can measure. The rest is named as unexplained, never assigned. */
 export async function sideBySide(env: Env, value: Site, from: string, to: string) {
   const zone = value.config.timeZone ?? 'UTC'
@@ -82,7 +85,12 @@ export async function sideBySide(env: Env, value: Site, from: string, to: string
     const goal = goalOf.get(event.toLowerCase())!
     return { goal, event, vane: counted.get(goal) ?? 0, [key]: google, ...(since.get(goal) && since.get(goal)! > opened ? { goal_counts_since: since.get(goal) } : {}) }
   })
+  // Plausible names these like goals. Vane keeps them apart, and one its settings do not collect is unknown, not zero.
+  const automatic = [...events].filter(([event]) => key === 'plausible' && AUTOMATIC[event] && !goalOf.has(event.toLowerCase()))
+  const loads = new Map(automatic.length ? (await rows<{ kind: string; n: number }>(env, 'SELECT kind,COUNT(*) AS n FROM vane_auto_events WHERE site_id=? AND day IN (SELECT value FROM json_each(?)) GROUP BY kind', value.id, JSON.stringify(eventDays))).map(r => [r.kind, Number(r.n)]) : [])
+  const collects = (kind: string) => value.config.autoEvents?.includes(kind) || value.config.incumbentCompatibility === true && kind !== '404'
+  const automatic_events = automatic.map(([event, theirs]) => ({ event, vane: loads.get(AUTOMATIC[event]!) ?? (collects(AUTOMATIC[event]!) ? 0 : null), [key]: theirs })).sort((a, b) => a.event < b.event ? -1 : 1)
   return { status: missing[`days_only_in_${key}`] || missing.days_only_in_vane ? 'partial' as const : 'complete' as const, common_days: both.length, days_in_window: daysBetween(from, to), ...missing,
-    measures, days: days.map(({ metrics, ...day }) => day), goals, ...(eventDays.length && (eventDays.length < both.length || without) ? { goals_compared: { from_day: eventDays[0], to_day: eventDays.at(-1), ...(without ? { [`days_without_${key}_event_rows`]: without, detail: 'No event on those days, or days the file left out. Vane counts them in goals.' } : {}) } } : {}), ...(key === 'google' ? { google_key_events_without_a_goal: eventRows.some(r => r.metrics.keyEvents !== undefined) ? [...keyEvents].filter(event => !goalOf.has(event.toLowerCase())) : null } : { events_without_a_goal: [...events.keys()].filter(event => !goalOf.has(event.toLowerCase())) }), causes,
+    measures, days: days.map(({ metrics, ...day }) => day), goals, ...(eventDays.length && (eventDays.length < both.length || without) ? { goals_compared: { from_day: eventDays[0], to_day: eventDays.at(-1), ...(without ? { [`days_without_${key}_event_rows`]: without, detail: 'No event on those days, or days the file left out. Vane counts them in goals.' } : {}) } } : {}), ...(key === 'google' ? { google_key_events_without_a_goal: eventRows.some(r => r.metrics.keyEvents !== undefined) ? [...keyEvents].filter(event => !goalOf.has(event.toLowerCase())) : null } : { ...(automatic.length ? { automatic_events } : {}), events_without_a_goal: [...events.keys()].filter(event => !goalOf.has(event.toLowerCase()) && !AUTOMATIC[event]) }), causes,
     unexplained: 'Whatever the measured causes leave over is unexplained. Blocked scripts, tag order and consent timing leave no count in either tool.' }
 }
