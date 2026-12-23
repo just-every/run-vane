@@ -1068,6 +1068,11 @@ export and screen, and `not_measured` says why. `conversions` is there while no
 goal is set, `revenue` while no event has sent an amount in the window or the one
 it is compared with. On a site with a goal, 0 conversions means that nobody
 converted. `compare.not_measured` says the same of the compared window.
+`visit_duration` is the average over the visits whose end is known. A visit of
+one page load that sent no engagement signal has no known end, so it is left
+out and still counts in `visits` and `bounce_rate`. When every visit was like
+that, the figure is null and `not_measured.visit_duration` says so. A page's time
+follows the same rule.
 A breakdown answers only what its rows count. `unavailable` names each metric
 you asked for that this dimension does not have, such as `visits` by `browser`,
 and it is null in every row.

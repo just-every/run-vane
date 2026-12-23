@@ -19,7 +19,7 @@ export function renderDocs(root = process.cwd()): Article[] {
     const marked = new Marked({ gfm: true, renderer: {
       heading({ tokens, depth }) {
         const text = this.parser.parseInline(tokens, this.parser.textRenderer)
-        const base = text.toLowerCase().replace(/<[^>]*>/g, '').replace(/[^\p{L}\p{N}\s-]/gu, '').trim().replace(/\s+/g, '-')
+        const base = text.toLowerCase().replace(/<[^>]*>|[^\p{L}\p{N}\s-]/gu, '').trim().replace(/\s+/g, '-')
         const count = used.get(base) ?? 0
         used.set(base, count + 1)
         const id = count ? `${base}-${count}` : base

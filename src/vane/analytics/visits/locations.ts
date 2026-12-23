@@ -31,7 +31,7 @@ export async function readLocationMetrics(env: Env, scope: string, from: string,
   return env.DB.prepare(`${base},
    x AS (SELECT ${cols.map(col => `${expression(col)} AS ${col}`).join(',')},identity,bounce,duration,visit_converted,visit_revenue
     FROM entry ${level === 'metros' ? "WHERE country='United States'" : ''}),
-   xr AS (SELECT *,ROW_NUMBER() OVER (PARTITION BY ${cols.join(',')} ORDER BY duration) AS r,COUNT(*) OVER (PARTITION BY ${cols.join(',')}) AS c FROM x)
+   xr AS (SELECT *,ROW_NUMBER() OVER (PARTITION BY ${cols.join(',')} ORDER BY duration NULLS LAST) AS r,COUNT(duration) OVER (PARTITION BY ${cols.join(',')}) AS c FROM x)
    SELECT ${cols.join(',')},COUNT(DISTINCT identity) AS visitors,COUNT(*) AS visits,SUM(bounce) AS bounces,SUM(visit_converted) AS conversions,
    COALESCE(SUM(CASE WHEN ?4 IS NULL OR visit_converted=1 THEN visit_revenue END),0) AS revenue,AVG(duration) AS average,
    AVG(CASE WHEN r IN ((c+1)/2,(c+2)/2) THEN duration END) AS median FROM xr

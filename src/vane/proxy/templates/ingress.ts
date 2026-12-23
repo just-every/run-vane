@@ -23,7 +23,7 @@ export const server = createServer(async (incoming, outgoing) => {
 }
 
 export function nginxFile(input: ProxySetupInput, next=false): ProxySetupFile {
- const escaped = input.publicPrefix.replace(/\//g,'\\/')
+ const escaped = input.publicPrefix.replace(/[\\/.*+?^${}()|[\]]/g,'\\$&')
  return file('vane-location.nginx.conf',`# Include inside the site's existing TLS server block. Internet must reach this ingress first.
 # The upstream listens ONLY on 127.0.0.1. Do not expose its port through Docker/firewall rules.
 location ~ ^${escaped}/ {

@@ -9,10 +9,10 @@ import { zip } from './zip'
 // one row per site-local date and dimension value). Each file is measured with the visit SQL the dashboard uses
 // (METRIC-002/003): visitors are daily-unique hashes, a visit is attributed to its first page load (DASH-004), so
 // summing a file's rows over any dates gives the dashboard's figures for them. visit_duration is the visits' total in
-// whole seconds and pageviews are the page loads of those visits, as in Plausible's files. Locations keep their stored names; the metros file carries each US metro code and the name the site's owner-approved
+// whole seconds, empty where no visit's end is known (every one bounced), and pageviews are the page loads of those visits, as in Plausible's files. Locations keep their stored names; the metros file carries each US metro code and the name the site's owner-approved
 // table gives it at export time (empty when unnamed), and direct visits have an empty source, as in Plausible.
 const ALL=['0000-01-01','9999-12-31'] as const
-const seconds=(ms:unknown)=>Math.round(Number(ms??0)/1000)
+const seconds=(ms:unknown)=>ms===null||ms===undefined?null:Math.round(Number(ms)/1000)
 type Row=Record<string,unknown>
 export async function siteZip(env:Env,value:Site,now:number,includeImports=true):Promise<{name:string,bytes:Uint8Array<ArrayBuffer>}> {
  const args=[JSON.stringify([value.id]),ALL[0],ALL[1],null],timed=timedFrom('vane_events'),source=sourceNameSql(value.config.sourceRules,'q.source')
