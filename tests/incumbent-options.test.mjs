@@ -10,6 +10,19 @@ import { installation } from './harness.mjs'
 // https://plausible.io/docs/file-downloads-tracking
 const eventually=async check=>{let error;for(let i=0;i<80;i++){try{return await check()}catch(e){error=e;await new Promise(r=>setTimeout(r,50))}}throw error}
 
+const cutover=async(t,a,id,scripts)=>{
+ const browser=await chromium.launch({headless:true,args:['--use-mock-keychain','--password-store=basic']});t.after(()=>browser.close())
+ const context=await browser.newContext({userAgent:'Mozilla/5.0 (Macintosh; Intel Mac OS X) AppleWebKit/537.36 (KHTML, like Gecko) Safari/537.36'}),page=await context.newPage()
+ await context.route('**/*',async route=>{
+  const request=route.request(),url=new URL(request.url())
+  if(url.origin==='https://cutover.example')return route.fulfill({contentType:'text/html',body:`<!doctype html><title>Switch</title>${scripts}<script defer data-site="${id}" src="${a.origin}/vane.js"></script><h1>Switch</h1>`})
+  if(url.origin!==a.origin)return route.abort()
+  const r=await a.request(url.pathname+url.search,{method:request.method(),headers:request.headers(),body:['GET','HEAD'].includes(request.method())?undefined:request.postDataBuffer()??undefined});return route.fulfill({status:r.status,headers:Object.fromEntries(r.headers),body:Buffer.from(await r.arrayBuffer())})
+ })
+ await page.goto('https://cutover.example/');await page.waitForFunction(()=>window.plausible?.vane===true)
+ return {page,summary:async()=>(await a.request('/api/vane/summary?siteId='+id+'&from=2026-10-01&to=2026-10-02',{headers:{cookie:a.owner}})).json()}
+}
+
 test('IMPORT-008 init properties and extension replacement precede collection; queued and live Fathom cents, routing options and privacy use native doors',async t=>{
  const a=await installation();t.after(()=>a.close());await a.clock(Date.parse('2026-10-01T12:00:00Z'))
  const id=await a.addSite({origin:'https://cutover.example',paths:[],goals:{},incumbentCompatibility:true}),owner={headers:{cookie:a.owner}}
@@ -36,4 +49,18 @@ test('IMPORT-008 init properties and extension replacement precede collection; q
  const before=(await summary()).pageviews;await page.evaluate(()=>fathom.trackPageview());await eventually(async()=>assert.equal((await summary()).pageviews,before+1))
  await page.evaluate(()=>history.pushState({},'','#/two'));assert.equal((await summary()).pageviews,before+1)
  await page.evaluate(()=>fathom.trackPageview());await eventually(async()=>assert.ok((await summary()).topPages.some(p=>p.path==='/manual/two')))
+})
+
+test('IMPORT-009 goals keep counting when their Plausible properties are named and typed as Plausible allows, and tagged revenue arrives',async t=>{
+ const a=await installation();t.after(()=>a.close());await a.clock(Date.parse('2026-10-01T12:00:00Z'))
+ const id=await a.addSite({origin:'https://cutover.example',paths:[],goals:{},currency:'EUR',incumbentCompatibility:true}),{page,summary}=await cutover(t,a,id,'')
+ await page.evaluate(async()=>{
+  await plausible('Signup',{props:{plan:'team',billingCycle:'yearly',trial:true,referral:null}})
+  await plausible('Demo Request',{props:{'Team Size':'1-5',brief:'x'.repeat(400)}})
+  await plausible('Invalid',{props:{Note:'person@example.com '+'x'.repeat(400)}})
+  document.body.insertAdjacentHTML('beforeend','<button class="plausible-event-name=Purchase plausible-revenue-amount=10.29 plausible-revenue-currency=EUR">Buy</button>')
+ })
+ await page.getByRole('button',{name:'Buy',exact:true}).click()
+ await eventually(async()=>{const r=await summary();assert.deepEqual(r.customEvents.map(e=>e.name).sort(),['Demo Request','Purchase','Signup']);assert.equal(r.revenue.total,10.29)
+  assert.deepEqual(r.eventProps.map(p=>p.key+'='+p.value).sort(),['billingcycle=yearly','plan=team','team_size=1-5','trial=true'])})
 })
