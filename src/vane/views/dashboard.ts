@@ -61,7 +61,7 @@ export function metricCards(report: any, summed: string): string {
 // Pageviews and pages per visit, the chart's companions; each still picks its metric where it has one.
 export function moreMetrics(report: any): string {
   const pageviews = Number(report.pageviews) || 0
-  return `<div class="vane-metrics-more"><section class="vane-panel"><h2>Pageviews</h2><p class="vane-metric">${count(pageviews)}</p><p>${comparison(pageviews, Number(report.previousPageviews) || 0, report.compare, sameTime(report))}</p><p class="vane-help">Accepted page loads.${definition('pageviews')}</p></section>${tile('Pages per visit', decimal(report.pagesPerVisit), `Views per visitor: ${decimal(report.viewsPerVisitor)}.`, 'pages-per-visit')}</div>`
+  return `<div class="vane-metrics-more"><section class="vane-panel"><h2>Pageviews</h2><p class="vane-metric">${count(pageviews)}</p><p>${comparison(pageviews, Number(report.previousPageviews) || 0, report.compare, sameTime({ ...report, care: report.pageviewCare }))}</p><p class="vane-help">Accepted page loads.${definition('pageviews')}</p></section>${tile('Pages per visit', decimal(report.pagesPerVisit), `Views per visitor: ${decimal(report.viewsPerVisitor)}.`, 'pages-per-visit')}</div>`
 }
 
 // A short table of the top five rows with thin bars; the full table is further down the page.

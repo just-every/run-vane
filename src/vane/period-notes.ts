@@ -11,9 +11,10 @@ import { localDay } from './visitors'
 // the day counting began, and a day made by one visitor. The report mail, the dashboard and the public pages say it in the
 // same words. `measured` is false when a part of either period is known to be missing, and `whole` is false as soon as it
 // may be, so that no change between them is printed as if it were like for like.
-// A report may name a quiet time by mistake about once in 25. So a report of one day can name a smaller site's lost hours, and a
-// long one, with more days to be wrong about, needs more visitors. An alert, which wakes somebody, stays with its own rule.
-const WRONG_REPORT = 25
+// How sure a report is before it names a quiet time (the `chance` of silent-hours.ts). A daily and a weekly report use the same
+// number, so the week does not drop what the day has named. A longer report has more days to be wrong about, so it asks for
+// more visitors. An alert, which wakes somebody, stays with its own rule.
+const REPORT_CHANCE = 50, REPORT_DAYS = 14
 export interface PeriodNotes { known: string[]; looks: string[]; busy: string[]; whole: boolean; measured: boolean }
 export interface Periods { from: string; to: string; previousFrom: string; previousTo: string; timeZone: string; trackingOutages?: TrackingOutage[]; previousTrackingOutages?: TrackingOutage[] }
 
@@ -31,7 +32,7 @@ function firstDayLines(p: Periods, { day, earlier }: Awaited<ReturnType<typeof f
   if (!day) return []
   if (day >= p.from && day < p.to) return [`The first day Vane counted is ${day}, which can be only part of a day.${day === p.from || earlier ? '' : ' The days of this period before it are missing.'}`]
   if (day >= p.previousFrom && day < p.previousTo) return [earlier ? `The first day Vane counted is ${day}, in the period before. It can be only part of a day.`
-    : `Counting began on ${day}, in the period before. That period is not a whole one, so part of any rise from it is only the start.`]
+    : `Counting began on ${day}, in the period before. That period is not a whole one, so a change from it says little.`]
   return []
 }
 
@@ -44,6 +45,9 @@ export async function publicNotes(env: Env, siteId: string, p: Periods): Promise
 /** Beside each change, where it is read, and not only in a note further on. Empty when the periods can be compared. */
 export const careText = (notes: PeriodNotes) => notes.whole ? '' : notes.measured ? 'some visits may be missing' : 'not like for like'
 
+/** The same beside a change of the pageviews. One visitor moves those a lot, and the count of visitors by one. */
+export const pageviewCare = (notes: PeriodNotes) => [careText(notes), notes.busy.length ? 'one visitor made a large part' : ''].filter(Boolean).join(', and ')
+
 /** A segment's own usual hours are not known, so its report says only what is on record. */
 export const segmentNotes = (known: string[]): PeriodNotes => ({ known, looks: [], busy: [], measured: !known.length, whole: !known.length })
 
@@ -54,7 +58,7 @@ export async function periodNotes(env: Env, value: Site, p: Periods, now: number
   const [first, hostnames, hours, busy] = await Promise.all([
     firstCounted(env, value.id),
     silentHostnames(env, value.id, since, wholeTo),
-    silentHours(env, value, since, p.to, now, undefined, WRONG_REPORT * (Date.parse(p.to) - Date.parse(since)) / 86400000),
+    silentHours(env, value, since, p.to, now, undefined, REPORT_CHANCE * Math.max(1, (Date.parse(p.to) - Date.parse(since)) / 86400000 / REPORT_DAYS)),
     oneVisitorDays(env, value.id, since, p.to),
   ])
   const pages = await silentPages(env, value.id, since, wholeTo, hostnames), shown = (text: string) => unlinked(text)

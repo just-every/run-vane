@@ -144,7 +144,7 @@ function silentNow(env:Env,now:number):Lookup {
  }
  return value=>{let one=found.get(value.id);if(!one)found.set(value.id,one=look(value));return one}
 }
-const silentText=(names:[string,Silent][],zone:string)=>`No page load arrived from ${names.map(([name,s])=>`${name} since ${new Intl.DateTimeFormat('en-US',{timeZone:zone,month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'}).format(s.since)}, when about ${s.usual} visitors usually arrive`).join('; ')}. The rest of the site was counted. Its tag may be missing: open a page there and look. If it was, record a tracking outage for that time in Settings.`
+const silentText=(names:[string,Silent][],zone:string,empty=false)=>`No page load arrived from ${names.map(([name,s])=>`${name} since ${new Intl.DateTimeFormat('en-US',{timeZone:zone,month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'}).format(s.since)}, when about ${s.usual} visitors usually arrive`).join('; ')}. The rest of the site was counted in that time${empty?', though not in the last hour':''}. Its tag may be missing: open a page there and look. If it was, record a tracking outage for that time in Settings.`
 async function watchHostnames(env:Env,alert:Alert,value:Site,now:number,look:Lookup) {
  const hour=Math.floor(now/HOUR);if(alert.judged_hour===hour)return
  const {silent,last}=await look(value),zone=value.config.timeZone??'UTC',known:Record<string,Silent>=JSON.parse(alert.silent_json??'{}')
@@ -191,7 +191,7 @@ export async function runAlerts(env:Env,now=clock()) {
   const gone=!reason&&watchesHostnames(alert)?(await look(value)).silent:[],known:Record<string,Silent>=JSON.parse(alert.silent_json??'{}')
   for(const s of gone)known[s.name]={since:s.start,usual:s.usual,seen:now,told:now}
   const about:About=gone.length?{names:gone.map(s=>`no page loads from ${s.name}`),hosts:gone.map(s=>s.name)}:{},alone=reason||alert.direction==='below'||alert.metric==='current'?'':oneVisitorAlertText(await oneVisitorBetween(env,value.id,from,now+1,events))
-  const outcome=reason??await notify(env,alert,value,`Now ${alertAmount(alert.metric,count,value.config.currency??'USD')}.${alone} ${gone.length?`${silentText(gone.map(s=>[s.name,known[s.name]!]),zone)} `:''}${await alertExplanation(env,value,from,now,events)}`,now,count,alert.metric==='revenue'?alertAmount(alert.metric,alert.threshold,value.config.currency??'USD'):String(alert.threshold),about)
+  const outcome=reason??await notify(env,alert,value,`Now ${alertAmount(alert.metric,count,value.config.currency??'USD')}.${alone} ${gone.length?`${silentText(gone.map(s=>[s.name,known[s.name]!]),zone,count===0)} `:''}${await alertExplanation(env,value,from,now,events)}`,now,count,alert.metric==='revenue'?alertAmount(alert.metric,alert.threshold,value.config.currency??'USD'):String(alert.threshold),about)
   await env.DB.batch([statement(env,'UPDATE vane_alerts SET crossed=?,last_sent_at=?,silent_json=? WHERE id=?',reason&&alert.direction==='below'?HELD_LOW:1,reason?alert.last_sent_at:now,gone.length?JSON.stringify(known):alert.silent_json,alert.id),log(env,alert,count,alert.threshold,now,!reason,outcome,alert.metric==='revenue'?value.config.currency??'USD':null)])
   if(!reason)await openItem(env,value,alert.id,itemTitle(alert,value,about),alert.created_by,now)
   }finally{await kept?.release()}

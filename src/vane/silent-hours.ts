@@ -36,6 +36,9 @@ export function silences(profiles: Profiles, day: string, comparable: string[], 
   const first = [...profiles.keys()].sort()[0]
   if (first === undefined) return []
   const days = comparable.filter(d => d > first && d < day && weekend(d) === weekend(day))
+  // Empty days right before this one belong to the same silence, and must not make it the usual one. A day that is always
+  // empty, such as a Wednesday the shop is shut, still tells that empty is usual.
+  while (days.length && !profiles.get(days[days.length - 1]!)?.loads.some(Boolean)) days.pop()
   if (days.length < (weekend(day) ? MIN_WEEKEND_DAYS : MIN_WORKING_DAYS)) return []
   const daily = days.reduce((sum, d) => sum + between(profiles.get(d)?.arrivals, 0, DAY_SLOTS), 0) / days.length
   const enough = Math.max(MIN_USUAL, Math.log(chance * Math.max(1, daily) * Math.max(1, names)))

@@ -51,7 +51,7 @@ test('A hostname lost for four hours of a normal day is named once in the hourly
   assert.equal(plain(hourly.subject), 'Fern Studio: No page loads from shop.fern.example')
   assert.deepEqual(again, [], 'the same silence is told once')
   assert.ok(heard[0] > 11 && heard[0] < 15, `told while it lasted, at ${heard[0]}`)
-  assert.match(plain(hourly.text), /No page load arrived from shop\.fern\.example since Mar 17, 10:45 AM GMT\+1, when about \d+ visitors usually arrive\. The rest of the site was counted\. Its tag may be missing/)
+  assert.match(plain(hourly.text), /No page load arrived from shop\.fern\.example since Mar 17, 10:45 AM GMT\+1, when about \d+ visitors usually arrive\. The rest of the site was counted in that time\. Its tag may be missing/)
   assert.deepEqual((await a.dump()).vane_follow_items.map(i => i.title), ['No page loads from shop.fern.example'])
 
   // The daily check runs at 9:00, inside quiet hours that end at 10:30. It is told after them, and once.
@@ -100,9 +100,60 @@ test('A hostname lost for four hours of a normal day is named once in the hourly
   await a.scheduled()
   const busy = plain(mails(/daily report, 2026-03-18/)[0].text)
   assert.match(busy, /One visitor made a large part of the page loads: 60 of 96 on 2026-03-18\. .*Vane cannot tell which\./)
+  assert.match(busy, /Pageviews: 96 \(.*, and one visitor made a large part, see below\)/)
+  assert.doesNotMatch(busy, /Visitors: .*one visitor/, 'one visitor hardly moves the count of visitors')
   assert.doesNotMatch(busy, /203\.0\.113/)
   assert.match(busy, /Tracking outage on record in the period before: .*What was missed is unknown/)
   assert.doesNotMatch(a.sentMail.map(m => m.text).join('\n'), /Robin/)
+})
+
+test('A small firm: 50 of 66 page views are not a quiet day in the daily and weekly report, a loss of two days stays one, and a quiet day or Sunday is not a loss', async t => {
+  const a = await installation()
+  t.after(() => a.close())
+  const app = 'https://app.fern.example'
+  await a.clock(at('2026-03-02', 8))
+  const site = await a.addSite({ paths: [], goals: {}, origins: [app], timeZone: zone }), { load } = recorder(a, site)
+  for (const [frequency, hour] of [['daily', '8'], ['weekly', '8']]) assert.equal((await a.form({ operation: 'report.subscribe', siteId: site, frequency, weekday: '1', hour }, a.owner)).status, 303)
+  // A working day has 66 page views: 18 visitors on the website and 15 in the app, each with two. A Sunday has three visitors
+  // on the website, and one in the app who reads six pages.
+  const day = async (date, { website = 18, inApp = 15, pages = 2, lost = () => false } = {}) => {
+    let counted = 0
+    const visits = [[www, website], [app, inApp]].flatMap(([origin, n]) => Array.from({ length: n }, (_, i) => ({ origin, i, hour: 9 + (i + 0.5) * 9 / n }))).sort((x, y) => x.hour - y.hour)
+    for (const { origin, i, hour } of visits) {
+      if (origin === app && lost(hour)) continue
+      await a.clock(at(date, hour))
+      for (let n = 0; n < pages; n++, counted++) await load(origin, n ? '/more' : '/', `198.51.${origin === app ? 1 : 2}.${i + 1}`)
+    }
+    return counted
+  }
+  const morning = async date => { await a.clock(at(date, 8.1)); await a.scheduled() }
+  const report = (kind, date) => plain(a.sentMail.find(m => m.subject.includes(`${kind} report, ${date}`)).text)
+  for (const date of ['2026-03-02', '2026-03-03', '2026-03-04', '2026-03-05', '2026-03-06', '2026-03-07', '2026-03-08', '2026-03-09', '2026-03-10', '2026-03-11', '2026-03-12', '2026-03-13', '2026-03-14']) {
+    await morning(date)
+    await day(date, [0, 6].includes(new Date(date).getUTCDay()) ? { website: 3, inApp: 1, pages: 6 } : {})
+  }
+  await morning('2026-03-15')
+  await day('2026-03-15', { website: 3, inApp: 0, pages: 6 })
+  await morning('2026-03-16')
+  assert.doesNotMatch(report('daily', '2026-03-15'), /No page load arrived/, 'the one visitor of a Sunday may stay away')
+  assert.equal(await day('2026-03-16'), 66)
+  // A day at two thirds, everywhere and all day, is only quiet.
+  await morning('2026-03-17')
+  assert.equal(await day('2026-03-17', { website: 12, inApp: 10 }), 44)
+  await morning('2026-03-18')
+  assert.doesNotMatch(report('daily', '2026-03-17'), /No page load arrived|may be missing/)
+  // The app loses its tag from 11:00 until 16:00: 50 are counted of 66.
+  assert.equal(await day('2026-03-18', { lost: hour => hour > 11 && hour < 15.9 }), 50)
+  await morning('2026-03-19')
+  const named = /No page load arrived from app\.fern\.example on 2026-03-18 from 1[01]:\d\d to 1[56]:\d\d, when about \d+ visitors usually arrive/
+  assert.match(report('daily', '2026-03-18'), /Pageviews: 50 \(.*some visits may be missing, see below\)/)
+  assert.match(report('daily', '2026-03-18'), named)
+  // The whole site is gone on Thursday and Friday. The second empty day is no more usual than the first.
+  await morning('2026-03-20')
+  await morning('2026-03-21')
+  for (const date of ['2026-03-19', '2026-03-20']) assert.match(report('daily', date), new RegExp(`No page load arrived from the whole site on ${date} from 00:00 to 24:00`))
+  await morning('2026-03-23')
+  assert.match(report('weekly', '2026-03-16'), named, 'the week does not drop what the day has named')
 })
 
 test('A new site, a quiet one and a first weekend raise no warning, and a first day is said to be a part of one', async t => {

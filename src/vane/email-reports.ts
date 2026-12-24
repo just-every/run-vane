@@ -14,7 +14,7 @@ import { mailStop, STOPS } from './mail-events'
 import { brandFor, emailBrand, reportOrigin } from './agency/branding'
 import { reportGenerated } from './webhooks'
 import { missingBefore, lastYearLines } from './last-year'
-import { careText, periodNotes, publicNotes, segmentNotes, type PeriodNotes, type Periods } from './period-notes'
+import { careText, pageviewCare, periodNotes, publicNotes, segmentNotes, type PeriodNotes, type Periods } from './period-notes'
 import { teamActor } from './team'
 import { resendLink, type GrowthOpportunity } from './agent/brief-view'
 // REPORT-001: daily, weekly and monthly email reports. Anyone who may open a site subscribes their own address; the
@@ -107,12 +107,12 @@ export async function unsubscribeResponse(request:Request,env:Env):Promise<Respo
 }
 function render(value:Site,s:Subscription,r:any,from:string,to:string,link:string,resends:string[],lastYear:string[],missing:string|null,notes:PeriodNotes) {
  // Beside the figure, where it is read, and not only in a note further down.
- const care=notes.whole?'':`; ${careText(notes)}, see below`
- const change=(now:number,then:number)=>missing?` (${missing} the period before)`:then?` (${now>=then?'+':''}${((now-then)/then*100).toFixed(1)}% from ${then.toLocaleString('en-US')}${care})`:` (${then.toLocaleString('en-US')} the period before${care})`
+ const beside=(text:string)=>text&&`; ${text}, see below`
+ const change=(now:number,then:number,care=beside(careText(notes)))=>missing?` (${missing} the period before)`:then?` (${now>=then?'+':''}${((now-then)/then*100).toFixed(1)}% from ${then.toLocaleString('en-US')}${care})`:` (${then.toLocaleString('en-US')} the period before${care})`
  // A goal nobody reached now or the period before has no row in the report. Left out here, it would look deleted.
  const names=Object.keys({...value.config.goals,...value.config.scrollGoals,...value.config.customGoals}),unreached=r.goals===null?[]:names.filter(name=>!(r.goalBreakdown??[]).some((g:any)=>g.label===name))
  const lines=[`${value.name}: ${FREQUENCIES[s.frequency].toLowerCase()} report, ${from} to ${shift(to,-1)} (${r.timeZone})${r.segment?`, segment ${r.segment.name}`:''}`,'',
-  `Visitors: ${r.visitors}${change(r.visitors,r.previousVisitors)}`,`Visits: ${r.visits}${change(r.visits,r.previousVisits)}`,`Pageviews: ${r.pageviews}${change(r.pageviews,r.previousPageviews)}`,`Bounce rate: ${r.bounceRate??'none'}${r.bounceRate===null?'':'%'} (${missing??`${r.previousBounceRate??'none'}${r.previousBounceRate===null?'':'%'}`} the period before)`,
+  `Visitors: ${r.visitors}${change(r.visitors,r.previousVisitors)}`,`Visits: ${r.visits}${change(r.visits,r.previousVisits)}`,`Pageviews: ${r.pageviews}${change(r.pageviews,r.previousPageviews,beside(pageviewCare(notes)))}`,`Bounce rate: ${r.bounceRate??'none'}${r.bounceRate===null?'':'%'} (${missing??`${r.previousBounceRate??'none'}${r.previousBounceRate===null?'':'%'}`} the period before)`,
   r.goals===null?`Goal conversions: not measured. ${r.notMeasured.conversions}`:`Goal conversions: ${r.goals}${r.previousGoals===null&&!missing?' (not measured the period before)':change(r.goals,r.previousGoals)}`,...(r.revenue?.total?[`Revenue: ${r.revenue.total} ${r.revenue.currency}`]:[]),
   ...(r.revenue?.total&&r.revenue.unnamedOrders?[`Some of this revenue came without an order ID (${r.revenue.unnamedOrders} ${r.revenue.unnamedOrders===1?'event':'events'}). Loading such a page again can count its money again. The site's Settings show how to send one.`]:[]),
   // Money in a currency no rate converts is in no total. Without this line a week of sales would look like a week without any.

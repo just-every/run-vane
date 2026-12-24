@@ -3,7 +3,8 @@ import { rows, type Env } from './core'
 export interface SilentHostname { hostname: string; days: string[] }
 export interface SilentPage { page: string; days: string[] }
 
-const EARLIER_DAYS = 14, PAGE_DAYS = 6, USUAL_LOADS = 5
+const EARLIER_DAYS = 14, PAGE_DAYS = 6, USUAL_LOADS = 5, USUAL_VISITORS = 5
+const weekend = (day: string) => [0, 6].includes(new Date(day).getUTCDay())
 const since = (from: string) => new Date(Date.parse(from) - EARLIER_DAYS * 86400000).toISOString().slice(0, 10)
 
 /** The days from `from` on which a name that usually sends page loads sent none, though the site itself was counted. What
@@ -12,7 +13,7 @@ function silentDays(own: Map<string, number>, counted: string[], from: string, s
   let seen = 0, empty = 0
   const days: string[] = [], usual = { working: { seen: 0, sent: 0 }, weekend: { seen: 0, sent: 0 } }
   for (const day of counted) {
-    const n = own.get(day) ?? 0, kind = usual[[0, 6].includes(new Date(day).getUTCDay()) ? 'weekend' : 'working']
+    const n = own.get(day) ?? 0, kind = usual[weekend(day) ? 'weekend' : 'working']
     if (n) { seen++; kind.seen++; kind.sent += n } else if (kind.seen && seen >= seenDays && kind.sent / kind.seen >= USUAL_LOADS && seen / (seen + empty) >= 0.75) { if (day >= from) days.push(day) } else if (seen && (kind.seen || kind === usual.working)) empty++
   }
   return days
@@ -26,10 +27,20 @@ function byName(loads: { name: string; day: string; n: number }[]) {
 /** Hostnames that usually send page loads and sent none on a day the site itself was counted. A tag missing from one of
  * several hostnames hides behind the others: their day looks whole, and a goal that is reached there reads 0. */
 export async function silentHostnames(env: Env, siteId: string, from: string, to: string): Promise<SilentHostname[]> {
-  const loads = await rows<{ name: string; day: string; n: number }>(env, "SELECT hostname AS name,day,COUNT(*) AS n FROM vane_events WHERE site_id=? AND kind='pageview' AND import_job IS NULL AND hostname IS NOT NULL AND day>=? AND day<? GROUP BY hostname,day ORDER BY day", siteId, since(from), to)
-  const counted = [...new Set(loads.map(r => r.day))], names = byName(loads)
+  const loads = await rows<{ name: string; day: string; n: number; visitors: number }>(env, "SELECT hostname AS name,day,COUNT(*) AS n,COUNT(DISTINCT visitor) AS visitors FROM vane_events WHERE site_id=? AND kind='pageview' AND import_job IS NULL AND hostname IS NOT NULL AND day>=? AND day<? GROUP BY hostname,day ORDER BY day", siteId, since(from), to)
+  const counted = [...new Set(loads.map(r => r.day))], names = byName(loads), visitors = byName(loads.map(r => ({ ...r, n: r.visitors })))
   if (names.size < 2) return []
-  return [...names].map(([hostname, own]) => ({ hostname, days: silentDays(own, counted, from, 3) })).filter(s => s.days.length)
+  // A few visitors who read several pages each make enough page loads for a usual day, and still stay away on some Sunday.
+  // So a weekend day needs more visitors, unless the hostname was silent on the day before it too.
+  const enough = (hostname: string, day: string) => {
+    const same = [...visitors.get(hostname)!].filter(([d]) => d < day && weekend(d)).map(([, n]) => n)
+    return same.reduce((sum, n) => sum + n, 0) >= USUAL_VISITORS * same.length
+  }
+  return [...names].map(([hostname, own]) => {
+    const told = new Set<string>()
+    for (const day of silentDays(own, counted, '', 3)) if (!weekend(day) || told.has(counted[counted.indexOf(day) - 1]!) || enough(hostname, day)) told.add(day)
+    return { hostname, days: [...told].filter(day => day >= from) }
+  }).filter(s => s.days.length)
 }
 
 /** Pages that usually send page loads and sent none for two counted days in a row, the second of them in the period.

@@ -78,9 +78,19 @@ Once a week, export from Plausible again and send only the new days of `visitors
 
 Page views should match within a few percent. A gap on one hostname usually means that its tag went missing. The cause `hostname_without_page_loads` names the hostname and its empty days. Use `vane.tracking.diagnose` and look at the page.
 
-If a tag was missing for a time, ask the owner to record it under **Settings → Tracking outages**. What Vane missed then is unknown, so the comparison names those days under `tracking_outage` and leaves them out of its totals. Read them in Plausible.
+If a tag was missing for a time, ask the owner to record it under **Settings → Tracking outages**. What Vane missed then is unknown, so the comparison names those days under `tracking_outage` and leaves them out of its totals. Read them in Plausible. If somebody learns later when it really began, the owner corrects the entry there and can write a note for the team, such as who found it. Reports and shared links show the times and never the note.
 
-Ask the owner to set a warning for tags that stop arriving, under **Settings → Traffic alerts**: **Pageviews in the last 60 minutes**, **Below**, a fixed threshold of 1, a cool-down of 1 hour, and quiet hours over every hour that is sometimes empty. It works from the first day. It writes once when the hour turns empty, not again while it stays empty. If the visits stop during the quiet hours, it writes an hour after they end. A small site gets false alarms: with about 30 visits a day, a rehearsal had three in a week, each with a reminder two hours later. Such a site does better with the daily report, which shows an empty day the next morning. The warning watches the whole site, so one hostname that goes silent beside a busy one raises nothing. The report mail also names a single page after two silent days. It names a hostname that sent nothing for a whole day, if it usually sends five page loads a day or more. A daily mail tells it the next morning. The day the tag was lost still has its first hours, so it only looks quiet: compare the hostnames every week. The **Tracking health** alerts need at least four earlier days of the same weekday, so they stay silent for the first four weeks.
+Ask the owner to set a warning for tags that stop arriving, under **Settings → Traffic alerts**: **Pageviews in the last 60 minutes**, **Below**, a fixed threshold of 1, a cool-down of 1 hour, and quiet hours over every hour that is sometimes empty. It works from the first day. It writes once when the hour turns empty, not again while it stays empty. If the visits stop during the quiet hours, it writes an hour after they end. A small site gets false alarms: with about 30 visits a day, a rehearsal had three in a week, each with a reminder two hours later. Such a site does better with the daily report, which shows an empty day the next morning. The same warning also names a hostname that went silent beside a busy one, such as the app beside the website.
+
+A tag that was lost for a morning leaves a day that only looks quiet: 50 page views where 66 were made. The report mail, the dashboard and `vane.tracking.diagnose` name such hours: "No page load arrived from app.example.com on 2026-03-18 from 09:30 to 15:15, when about 7 visitors usually arrive." They mark every change from or to such a day. Vane cannot tell a lost tag from a very quiet morning, so open the page and look. If the tag was missing, record the time under **Tracking outages**. This is what the notes can and cannot see:
+
+- They compare with the same hours on earlier days of the same kind. That takes five earlier working days or four earlier weekend days, so nothing is named in the first week. The first day Vane counted can be only part of a day, and reports say so.
+- In trials with invented visitors, an address with about 40 visitors a day had a loss of five hours named nearly every time, and one of three hours in most cases. With 15 visitors a day, the report of that day found a loss of five and a half hours about three times in four. Shorter losses and quieter addresses go unnamed, so compare the hostnames with Plausible every week. A single quiet page is named after two silent days, if it usually sends five page loads a day or more.
+- When one visitor made a large part of a day's page loads, the report says so: a test, a monitoring tool or an office behind one address. It does not say who, and Vane cannot tell which. Do not call that day a good one before you know.
+
+**Matching totals can hide a gap.** A loss on one hostname can be made up by a good day on another, and a visitor who lands on a page without the tag is counted on the next one, without the source. So compare hostnames, sources and pages by day, not only the totals.
+
+The **Tracking health** alerts are checked once a day. A finding that falls in quiet hours is sent once, when they end. The alerts for goals and errors need at least four earlier days of the same weekday, so they stay silent for the first four weeks.
 
 For a question about last year, use `vane.history.read` with the report, such as `Plausible.goal__utm_campaign` or `Plausible.pages`. `to` is the day after the last one you want. For the same week last year, move both dates back 364 days. Vane's visits beside Plausible's show the direction, never the size of a change. While Plausible still runs, compare Plausible with Plausible: read both weeks with `vane.history.read`. A report of goals has no row for a day without one, so `days_held` below the days asked for can simply mean days without a booking or signup.
 
@@ -94,7 +104,7 @@ Plausible writes `/da/vilkår` where Vane keeps the address as the browser sends
 
 - **Owner:** add the site, grant the agent `vane:history`, choose consent and retention, and approve what company policy holds. The agent asks for the permission itself, by requesting access with that scope. The owner then approves that request.
 - **Whoever can change the website:** add the tag to every hostname.
-- **Each reader:** subscribe their own address to the weekly report under the site's **Settings**. The owner can add outside addresses, such as an investor's.
+- **Each reader:** subscribe their own address to the weekly report under the site's **Settings**. The owner can add outside addresses, such as an investor's. Every report mail names the site's revenue, whoever gets it. A shared link shows money only when you choose the revenue report for it.
 - **Owner:** replace each shared link with one from **Settings**, with a password if the old one had it, send it, and then remove the old email reports and links in Plausible, so nobody gets two. A Vane link opens on the last 7 days and lets the reader choose 28 days, 3 months or 12 months, with the figures you brought over. It shows totals and tables, no line chart. Look at it once as the reader will, before you take the old one away.
 
 ## When you can cancel Plausible
@@ -104,7 +114,9 @@ Keep it for at least four full weeks beside Vane, on every hostname, and until a
 - Every goal appears in Vane with a count you can explain, revenue included.
 - The history you want is imported, including the last weeks and what only the API gives.
 - Readers have their new report and link.
-- Nothing calls Plausible's API any more.
+- Nothing calls Plausible's API any more. Ask about each thing outside the website too: a server that sends events, a WordPress or shop plugin, a Looker Studio or Search Console connection, a status page that embeds the dashboard.
+- The money agrees with the shop's or the billing system's own books. Vane takes off only the refunds your checkout sends it, and an event sent from a page stays as it was.
+- The last four weeks agree by hostname, goal and day, and every day that does not has a reason written down.
 - You have saved a last export ZIP. Keep it private: custom properties can hold what visitors typed.
 - You have screenshots of the funnels for the periods you care about. No export and no API answer has their figures.
 
@@ -114,7 +126,7 @@ On the last day, go in this order: export, import the last days, compare, then c
 
 If somebody wants to go back while Plausible still runs, nothing is missing there. For a new Plausible site, import the files of the saved ZIP and those of Vane's site ZIP (**Report → Whole site as a ZIP of CSVs**) under **Import from CSV**, at most five imports. Only the owner can download Vane's ZIP.
 
-Both ZIPs hold the weeks in which both products ran. Choose one day, delete the rows from that day on in Plausible's files and the rows before it in Vane's, or those weeks count twice.
+Both ZIPs hold the weeks in which both products ran. Choose one day, delete the rows from that day on in Plausible's files and the rows before it in Vane's, or those weeks count twice. Use one saved ZIP only, the last one: each export begins at the first day again, so two of them hold the same days.
 
 Plausible takes the ten files named after its own tables: visitors, sources, pages, entry pages, exit pages, custom events, locations, devices, browsers and operating systems. It has no import for properties, revenue or notes, so those files, such as `revenue_*.csv`, are for any other tool.
 
