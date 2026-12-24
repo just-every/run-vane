@@ -230,6 +230,28 @@ test('A goal on a hostname whose tag went missing is not a real zero, and diagno
   assert.match(money.next, /2 event\(s\) named purchase arrived/)
 })
 
+test('A page whose tag went missing is named to the agent and in the report mail, a page empty for one day is not', async t => {
+  const ring = await businessRing(), a = await installation({ vars: ring.vars })
+  t.after(() => a.close())
+  await a.clock(Date.parse('2026-03-01T09:00Z'))
+  const site_id = await a.addSite({ paths: [], goals: {}, timeZone: 'UTC' }), call = await companyAgent(a, ring)
+  // Two pages with five loads a day each. /winter sends nothing on 9 and 10 March, /summer nothing on 8 March.
+  for (let day = 1; day <= 11; day++) {
+    await a.clock(Date.parse(`2026-03-${String(day).padStart(2, '0')}T12:00Z`))
+    if (day === 9) assert.equal((await a.form({ operation: 'report.subscribe', siteId: site_id, frequency: 'daily', weekday: '1', hour: '8' }, a.owner)).status, 303)
+    const paths = ['/', ...(day === 9 || day === 10 ? [] : ['/winter']), ...(day === 8 ? [] : ['/summer'])]
+    for (const path of paths) for (let n = 0; n < 5; n++) assert.equal((await a.collect(a.event(site_id, { path }), 'https://fern.example')).status, 202)
+    await a.clock(Date.parse(`2026-03-${String(day + 1).padStart(2, '0')}T08:30Z`))
+    await a.scheduled()
+  }
+  const silent = async (from, to) => (await call('vane.tracking.diagnose', { site_id, from, to })).problems.filter(p => p.kind === 'silent-page')
+  const [problem, ...more] = await silent('2026-03-05', '2026-03-12')
+  assert.deepEqual([problem.name, more, await silent('2026-03-05', '2026-03-10')], ['fern.example/winter', [], []])
+  assert.match(problem.detail, /on 2026-03-09, 2026-03-10, though.*without the campaign that brought them/)
+  const told = a.sentMail.filter(m => /daily report/.test(m.subject)).map(m => [/daily report, (\S+)/.exec(m.subject)[1], /No page load arrived from (.*?), though/.exec(m.text)?.[1].replaceAll('\u200b', '') ?? null])
+  assert.deepEqual(told, [['2026-03-09', null], ['2026-03-10', 'fern.example/winter on 2026-03-09, 2026-03-10'], ['2026-03-11', null]])
+})
+
 test('A page that passes the visitor consent on is counted with the setting unchanged', async t => {
   const ring = await businessRing(), a = await installation({ vars: ring.vars })
   t.after(() => a.close())

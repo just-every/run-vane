@@ -17,7 +17,7 @@ import { reportGenerated } from './webhooks'
 import { beganIn, missingBefore, lastYearLines } from './last-year'
 import { comparisonRange } from './periods'
 import { teamActor } from './team'
-import { silentHostnames, silentHostnamesText, type SilentHostname } from './silent-hostnames'
+import { silentHostnames, silentHostnamesText, silentPages, silentPagesText, type SilentHostname, type SilentPage } from './silent-hostnames'
 import { resendLink, type GrowthOpportunity } from './agent/brief-view'
 // REPORT-001: daily, weekly and monthly email reports. Anyone who may open a site subscribes their own address; the
 // owner also adds external recipients. A report is due at the chosen hour in the site's time zone (daylight saving
@@ -107,7 +107,7 @@ export async function unsubscribeResponse(request:Request,env:Env):Promise<Respo
  await env.DB.batch([statement(env,'DELETE FROM vane_report_subscriptions WHERE id=?',found.id),auditStatement(env,'unsubscribe-link','report.unsubscribe',found.site_id,`${found.frequency} report, by its one-click link`)])
  return page(200,`Unsubscribed: ${found.email} no longer gets this ${found.frequency} report.`)
 }
-function render(value:Site,s:Subscription,r:any,from:string,to:string,link:string,resends:string[],lastYear:string[],missing:string|null,began:string|null,silent:SilentHostname[]) {
+function render(value:Site,s:Subscription,r:any,from:string,to:string,link:string,resends:string[],lastYear:string[],missing:string|null,began:string|null,silent:SilentHostname[],silentPage:SilentPage[]) {
  const change=(now:number,then:number)=>missing?` (${missing} the period before)`:then?` (${now>=then?'+':''}${((now-then)/then*100).toFixed(1)}% from ${then.toLocaleString('en-US')})`:` (${then.toLocaleString('en-US')} the period before)`
  const lines=[`${value.name}: ${FREQUENCIES[s.frequency].toLowerCase()} report, ${from} to ${shift(to,-1)} (${r.timeZone})${r.segment?`, segment ${r.segment.name}`:''}`,'',
   `Visitors: ${r.visitors}${change(r.visitors,r.previousVisitors)}`,`Visits: ${r.visits}${change(r.visits,r.previousVisits)}`,`Pageviews: ${r.pageviews}${change(r.pageviews,r.previousPageviews)}`,`Bounce rate: ${r.bounceRate??'none'}${r.bounceRate===null?'':'%'} (${missing??`${r.previousBounceRate??'none'}${r.previousBounceRate===null?'':'%'}`} the period before)`,
@@ -118,7 +118,8 @@ function render(value:Site,s:Subscription,r:any,from:string,to:string,link:strin
   // The figures above are what was counted. What an outage hid is unknown, so a drop next to one is not a drop in visitors.
   ...[[r.trackingOutages,'this period'],[missing?[]:r.previousTrackingOutages,'the period before']].flatMap(([list,when])=>(list??[]).length?[`Tracking outage on record in ${when}: ${list.slice(0,3).map((o:any)=>outageRange(o,r.timeZone)).join('; ')}${list.length>3?` and ${list.length-3} more`:''}. What was missed is unknown and in no figure here.`]:[]),
   ...(began&&!missing?[`Counting began on ${began}, in the period before. That period is not a whole one, so part of any rise from it is only the start.`]:[]),
-  ...(silent.length?[`No page load arrived from ${silentHostnamesText(silent)}, though the rest of the site was counted. If the tag was missing there, those visits and goals are in no figure here.`]:[]),'',...lastYear,
+  ...(silent.length?[`No page load arrived from ${silentHostnamesText(silent)}, though the rest of the site was counted. If the tag was missing there, those visits and goals are in no figure here.`]:[]),
+  ...(silentPage.length?[`No page load arrived from ${unlinked(silentPagesText(silentPage))}, though the page usually sends some. If it is still online, look whether its tag is missing.`]:[]),'',...lastYear,
   'Top pages:',...(r.topPages??[]).slice(0,5).filter((p:any)=>p.pageviews).map((p:any)=>`- ${unlinked(p.path)}: ${p.pageviews} pageviews`),'','Top sources:',...(r.sourceVisits??[]).slice(0,5).map((p:any)=>`- ${unlinked(p.label)}: ${p.visits} visits`),'',
   'Goals:',...(Object.keys({...value.config.goals,...value.config.scrollGoals,...value.config.customGoals}).length?(r.goalBreakdown??[]).map((g:any)=>`- ${g.label}: ${g.count}`):['- none set']),'',
   `Coverage: ${r.complete===false?'partial; ':''}${(r.explain?.coverage??[]).filter((c:any)=>c.now||c.then).map((c:any)=>`${c.label} ${c.then} → ${c.now}`).join('; ')||'no coverage count changed'}.`,
@@ -161,7 +162,8 @@ async function deliver(env:Env,send:{id:string,subscription_id:string,site_id:st
  const resends=await weeklyResendLinks(env,s,send.period_from,send.period_to)
  // A saved segment has no counterpart in imported totals, so a segmented report makes no last-year claim.
  const before=comparisonRange('previous',send.period_from,send.period_to,false,{from:null,to:null}),[silent,began,lastYear,missing]=await Promise.all([s.segment_id?[]:silentHostnames(env,value.id,send.period_from,send.period_to),beganIn(env,value.id,before.from,before.to),s.segment_id?[]:lastYearLines(env,value,s.frequency,send.period_from,send.period_to,now),missingBefore(env,value.id,send.period_from)])
- const message=render(value,s,r,send.period_from,send.period_to,link,resends,lastYear,missing,began,silent),mail=operatorMail(env)
+ const silentPage=s.segment_id?[]:await silentPages(env,value.id,send.period_from,send.period_to,silent)
+ const message=render(value,s,r,send.period_from,send.period_to,link,resends,lastYear,missing,began,silent,silentPage),mail=operatorMail(env)
  message.html=emailBrand(brand,origin,message.html)
  const writes=[statement(env,'UPDATE vane_report_subscriptions SET token_hash=? WHERE id=?',await digest(token),s.id)]
  if(send.attempts===0)writes.push(reportGenerated(env,send.site_id,send.id,{

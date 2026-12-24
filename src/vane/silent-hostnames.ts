@@ -1,26 +1,52 @@
 import { rows, type Env } from './core'
 
 export interface SilentHostname { hostname: string; days: string[] }
+export interface SilentPage { page: string; days: string[] }
+
+const EARLIER_DAYS = 14, PAGE_DAYS = 6, USUAL_LOADS = 5
+const since = (from: string) => new Date(Date.parse(from) - EARLIER_DAYS * 86400000).toISOString().slice(0, 10)
+
+/** The days from `from` on which a name that usually sends page loads sent none, though the site itself was counted. */
+function silentDays(own: Map<string, number>, counted: string[], from: string, seenDays: number): string[] {
+  let seen = 0, sent = 0, empty = 0
+  const days: string[] = []
+  for (const day of counted) {
+    const n = own.get(day) ?? 0
+    if (n) { seen++; sent += n } else if (seen >= seenDays && sent / seen >= USUAL_LOADS && seen / (seen + empty) >= 0.75) { if (day >= from) days.push(day) } else if (seen) empty++
+  }
+  return days
+}
+function byName(loads: { name: string; day: string; n: number }[]) {
+  const names = new Map<string, Map<string, number>>()
+  for (const { name, day, n } of loads) names.set(name, (names.get(name) ?? new Map()).set(day, Number(n)))
+  return names
+}
 
 /** Hostnames that usually send page loads and sent none on a day the site itself was counted. A tag missing from one of
  * several hostnames hides behind the others: their day looks whole, and a goal that is reached there reads 0. */
 export async function silentHostnames(env: Env, siteId: string, from: string, to: string): Promise<SilentHostname[]> {
-  const since = new Date(Date.parse(from) - 14 * 86400000).toISOString().slice(0, 10)
-  const loads = await rows<{ hostname: string; day: string; n: number }>(env, "SELECT hostname,day,COUNT(*) AS n FROM vane_events WHERE site_id=? AND kind='pageview' AND import_job IS NULL AND hostname IS NOT NULL AND day>=? AND day<? GROUP BY hostname,day ORDER BY day", siteId, since, to)
-  const counted = [...new Set(loads.map(r => r.day))], byHostname = new Map<string, Map<string, number>>()
-  for (const { hostname, day, n } of loads) byHostname.set(hostname, (byHostname.get(hostname) ?? new Map()).set(day, Number(n)))
-  if (byHostname.size < 2) return []
-  const silent: SilentHostname[] = []
-  for (const [hostname, own] of byHostname) {
-    let seen = 0, sent = 0, empty = 0
-    const days: string[] = []
-    for (const day of counted) {
-      const n = own.get(day) ?? 0
-      if (n) { seen++; sent += n } else if (seen >= 3 && sent / seen >= 5 && seen / (seen + empty) >= 0.75) { if (day >= from) days.push(day) } else if (seen) empty++
-    }
-    if (days.length) silent.push({ hostname, days })
-  }
-  return silent
+  const loads = await rows<{ name: string; day: string; n: number }>(env, "SELECT hostname AS name,day,COUNT(*) AS n FROM vane_events WHERE site_id=? AND kind='pageview' AND import_job IS NULL AND hostname IS NOT NULL AND day>=? AND day<? GROUP BY hostname,day ORDER BY day", siteId, since(from), to)
+  const counted = [...new Set(loads.map(r => r.day))], names = byName(loads)
+  if (names.size < 2) return []
+  return [...names].map(([hostname, own]) => ({ hostname, days: silentDays(own, counted, from, 3) })).filter(s => s.days.length)
 }
 
-export const silentHostnamesText = (silent: SilentHostname[]) => silent.map(s => `${s.hostname} on ${s.days.slice(0, 5).join(', ')}${s.days.length > 5 ? ` and ${s.days.length - 5} more days` : ''}`).join('; ')
+/** Pages that usually send page loads and sent none for two counted days in a row, the second of them in the period.
+ * One empty day happens to a small page by chance. The pages of a hostname that was silent itself are left to
+ * silentHostnames. */
+export async function silentPages(env: Env, siteId: string, from: string, to: string, hostnames: SilentHostname[] = []): Promise<SilentPage[]> {
+  const counted = (await rows<{ day: string }>(env, "SELECT DISTINCT day FROM vane_events WHERE site_id=? AND kind='pageview' AND import_job IS NULL AND day>=? AND day<? ORDER BY day", siteId, since(from), to)).map(r => r.day)
+  // Only a page with enough loads to have a usual day is read, so a site with very many pages costs one grouped read.
+  const loads = await rows<{ hostname: string | null; path: string; day: string; n: number }>(env, "SELECT hostname,path,day,n FROM (SELECT hostname,path,day,COUNT(*) AS n,SUM(COUNT(*)) OVER (PARTITION BY hostname,path) AS total FROM vane_events WHERE site_id=? AND kind='pageview' AND import_job IS NULL AND day>=? AND day<? GROUP BY hostname,path,day) WHERE total>=? ORDER BY day", siteId, since(from), to, PAGE_DAYS * USUAL_LOADS)
+  const quiet = new Set(hostnames.map(s => s.hostname))
+  const pages = byName(loads.filter(r => !r.hostname || !quiet.has(r.hostname)).map(r => ({ name: (r.hostname ?? '') + r.path, day: r.day, n: r.n })))
+  return [...pages].flatMap(([page, own]) => {
+    const silent = new Set(silentDays(own, counted, '', PAGE_DAYS)), told = new Set<string>()
+    for (const [i, day] of counted.entries()) if (i && day >= from && silent.has(day) && silent.has(counted[i - 1]!)) { told.add(counted[i - 1]!); told.add(day) }
+    return told.size ? [{ page, days: [...told] }] : []
+  })
+}
+
+const listed = (name: string, days: string[]) => `${name} on ${days.slice(0, 5).join(', ')}${days.length > 5 ? ` and ${days.length - 5} more days` : ''}`
+export const silentHostnamesText = (silent: SilentHostname[]) => silent.map(s => listed(s.hostname, s.days)).join('; ')
+export const silentPagesText = (silent: SilentPage[]) => silent.slice(0, 5).map(s => listed(s.page, s.days)).join('; ') + (silent.length > 5 ? ` and ${silent.length - 5} more pages` : '')
