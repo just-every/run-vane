@@ -77,7 +77,7 @@ vane('Purchase', { orderId: '1001', revenue: { amount: 49, currency: 'USD' } })
 </script>
 ```
 
-Vane counts each `orderId` once on a site, however often the page is loaded, by whom and on which day. The first amount and currency stay; only an amount of zero gives way to a later one. A browser reports these figures, so prefer an ID that nobody can guess, such as a random one, and use the [checkout webhook](checkout-webhook.md) for money you must rely on. The ID has 1 to 128 plain characters, without spaces or `@`, and Vane keeps only a digest of it. A new event is counted again once the order's first one was erased or passed the site's retention limit.
+Vane counts each `orderId` once on a site, however often the page is loaded, by whom and on which day. The first amount and currency stay; only an event with no amount or an amount of zero gives way to a later one with money. The money is then right, but both events stay, so the number of orders and the goals count that order twice: send the amount the first time. A browser reports these figures, so prefer an ID that nobody can guess, such as a random one, and use the [checkout webhook](checkout-webhook.md) for money you must rely on. The ID has 1 to 128 plain characters, without spaces or `@`, and Vane keeps only a digest of it. A new event is counted again once the order's first one was erased or passed the site's retention limit.
 
 **Without an `orderId`, loading the page again counts the money again.** The report says so beside the revenue when it holds such events. Revenue recorded before you added the ID stays as it is.
 

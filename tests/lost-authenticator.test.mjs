@@ -60,7 +60,8 @@ test('an owner who proved their own sign-in and second step resets somebody else
   await a.inspectDb.prepare('UPDATE vane_totp_credentials SET created_at=created_at-1000000').run()
   await a.inspectDb.prepare('UPDATE vane_second_step_sessions SET verified_at=verified_at-700000').run()
   const unproven = await a.post(RESET, { ...body, code: own.codes[2] }, mailed)
-  assert.equal(unproven.status, 403, unproven.headers.get('location')); assert.match(await unproven.text(), /Confirm first that it is you/)
+  const unprovenPage = unproven.text()
+  assert.equal(unproven.status, 403, unproven.headers.get('location')); assert.match(await unprovenPage, /Confirm first that it is you/)
   await confirmByMail(a, mailed, 'owner@example.test', `${RESET}?person=${target.id}`)
   const page = await (await get(a, `${RESET}?person=${target.id}`, mailed)).text()
   assert.match(page, /A code from your own authenticator/)
@@ -69,10 +70,14 @@ test('an owner who proved their own sign-in and second step resets somebody else
   assert.equal((await a.post(RESET, { person: chief.id, code: own.codes[2] }, mailed)).status, 404, 'an owner does not reset their own here')
   assert.deepEqual(await resets(a), [])
 
+  // This test runs on the owner's own computer, where the page names the command that works there.
+  assert.match(await unprovenPage, /rer preview/); assert.doesNotMatch(await unprovenPage, /rer signin/)
+  for (const row of [target, chief]) await a.inspectDb.prepare("INSERT INTO vane_push_subscriptions(id,operator_id,endpoint,p256dh,auth,created_at) VALUES(?,?,?,'key','auth',1)").bind(crypto.randomUUID(), row.id, `https://push.example.test/${row.id}`).run()
   const mails = a.sentMail.length
   const [one, two] = await Promise.all([a.post(RESET, { ...body, code: own.codes[2] }, mailed), a.post(RESET, { ...body, code: own.codes[3] }, mailed)])
   assert.ok([one, two].some(r => r.status === 303) && [one, two].every(r => [200, 303].includes(r.status)), 'twice at once is reset once')
   assert.equal((await a.post(RESET, body, mailed)).status, 200, 'there is nothing left to reset')
+  assert.deepEqual((await a.dump()).vane_push_subscriptions.map(row => row.operator_id), [chief.id], 'alerts no longer reach the lost telephone, and nobody else loses theirs')
   const [audit, ...more] = await resets(a)
   assert.deepEqual([audit.actor, audit.subject, more.length], [chief.id, target.id, 0])
   assert.equal(a.sentMail.length, mails + 1); const told = JSON.stringify(a.sentMail.at(-1))

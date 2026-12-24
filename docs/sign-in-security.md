@@ -95,11 +95,15 @@ emails you. Unless you entered a code in the last ten minutes, the page asks for
 from your own authenticator. An admin cannot do this for anybody. Stay in touch until the
 person has set up the new authenticator: until then their email alone lets them in to do so.
 
-API keys and connected agents of the person are not part of a reset. Where everybody needs an
-authenticator they wait until the new one is set up; elsewhere they go on. If the telephone
-or the codes may be in the wrong hands, revoke those keys too.
+Browser alerts of the person stop with a reset; they turn them on again in their new browser.
+API keys and connected agents of the person are not part of a reset. They go on, except where
+everybody needs an authenticator: there they are refused until the new one is set up. That
+includes a site's events token that this person made. Events that a server or an app sends
+meanwhile are lost unless it sends them again, so set up the new authenticator soon. If the
+telephone or the codes may be in the wrong hands, revoke those keys and agents too.
 
-**You are the only owner, and authenticator and codes are both gone.** The way in is the
+**You are the only owner, and authenticator and codes are both gone.** This is the usual
+case: the Team page invites no second owner, and an admin cannot help. The way in is the
 computer that deployed this installation, or whoever set it up for you. Your email alone,
 a browser that is still signed in, an owner key, an API key, an agent and the directory (SCIM)
 cannot do this.
@@ -136,8 +140,9 @@ them: the lost authenticator does not come back.
 
 **Before you go back to release 0.1.57.** That release does not know a reset. Somebody who
 was reset and has no new authenticator yet gets in there with their email alone, unless
-everybody needs an authenticator. Wait until they have set it up, or require one for
-everybody first: [Go back to the release before](../OPERATIONS.md#go-back-to-the-release-before).
+everybody needs an authenticator. Wait until they have set it up. Requiring one for everybody
+also closes that gap, but refuses the keys, events tokens and agents of everybody who has
+none yet: [Go back to the release before](../OPERATIONS.md#go-back-to-the-release-before).
 
 ## Owner recovery during an identity-provider outage
 

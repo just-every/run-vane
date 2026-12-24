@@ -35,6 +35,8 @@ async function reset(env: Env, person: string, by: string, keep: string, detail:
   statement(env, `UPDATE oa_sessions SET revoked_at=? WHERE operator_id=? AND id!=? AND revoked_at IS NULL AND ${done}`, now, person, keep, person, id),
   remove('vane_second_step_sessions'), remove('vane_totp_pending'), remove('vane_totp_recovery'),
   remove('vane_second_step_attempts', "(scope='operator' AND subject=? OR scope='session' AND subject=?)", keep),
+  // Alerts would go on reaching the browser of a lost telephone, and nobody else can turn them off there.
+  remove('vane_push_subscriptions'),
   remove('vane_totp_credentials'),
  ])
  return made!.results.length === 1
@@ -80,17 +82,18 @@ async function justSignedIn(request: Request, auth: OperatorAuth, session: Sessi
 /** An owner resets the second step of somebody else, after proving their own sign-in and their own second step. */
 export async function resetSecondStep(request: Request, env: Env, auth: OperatorAuth, session: Session): Promise<Response> {
  insist(session.operator.role === 'owner', 'forbidden', 'Only an owner resets the second step of somebody else.', 403)
+ const local = (env as { AUTH_LOCAL?: string }).AUTH_LOCAL === 'true'
  const own = session.operator.id, fields = request.method === 'GET' ? { person: new URL(request.url).searchParams.get('person') } as Record<string, unknown> : await input(request, env)
  const person = (await rows<{ id: string; name: string; email: string; status: string }>(env, "SELECT id,COALESCE(NULLIF(display_name,''),email) AS name,email,status FROM oa_operators WHERE id=?", String(fields.person ?? '')))[0]
- insist(person && person.id !== own, 'person', 'Choose somebody else on the team. Your own second step is reset with a link from rer signin.', 404)
+ insist(person && person.id !== own, 'person', `Choose somebody else on the team. Your own second step is reset with a link from ${local ? 'rer preview' : 'rer signin'}.`, 404)
  const fresh = await justSignedIn(request, auth, session), since = Date.now() - FRESH
  const proof = 'SELECT 1 FROM vane_second_step_sessions WHERE session_id=? AND operator_id=? AND verified_at>=?'
  const factor = !(await rows(env, proof, session.id, own, since)).length
  // The form names the authenticator it was opened for by when that was set up.
  const lost = Number((await rows<{ at: number }>(env, 'SELECT created_at AS at FROM vane_totp_credentials WHERE operator_id=?', person.id))[0]?.at ?? 0)
- const page = (error?: string, status = 200) => resetPage({ person, own: true, fresh, factor, lost, error, status })
- if (!await enrolled(env, own)) return resetPage({ person, own: false, fresh, factor, lost, status: request.method === 'GET' ? 200 : 403 })
- if (!lost) return resetPage({ person, own: true, fresh, factor, lost })
+ const page = (error?: string, status = 200) => resetPage({ person, own: true, local, fresh, factor, lost, error, status })
+ if (!await enrolled(env, own)) return resetPage({ person, own: false, local, fresh, factor, lost, status: request.method === 'GET' ? 200 : 403 })
+ if (!lost) return resetPage({ person, own: true, local, fresh, factor, lost })
  if (request.method === 'GET') return page()
  if (!fresh) return page('Confirm first that it is you. Nothing was changed.', 403)
  if (Number(fields.lost) !== lost) return page('This page was opened before their present authenticator was set up. Nothing was changed. Ask them whether they have lost that one too.', 409)

@@ -155,7 +155,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "fc118e5856089848d313cb352d50836f521513bb1b7192378d2870a835335161",
+      "sha256": "e85aff6e9c89b8cae5d2c098f5635d0db4f020568ef8252948f08f7783318640",
       "executable": false
     },
     "agent-surface.json": {
@@ -211,7 +211,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "98fba696a5d7c33da48b609bc5ae647ed187d602109e3dd4f1971218cfb477d5",
+      "sha256": "c19e22b0c86f02488f11c40afa1e396ecea1e0df62fba427f5883d027da9b9e1",
       "executable": false
     },
     "CUSTOMIZING.md": {
@@ -295,7 +295,7 @@
       "executable": false
     },
     "docs/getting-started.md": {
-      "sha256": "389d4fcd66e5096bfd761fb5a4e88d8cc7d6118b3ca21d935b95dff11581f69a",
+      "sha256": "893047b94d79330ed91da274a8e1daf96057dfb224b15559d38d968c33841b8e",
       "executable": false
     },
     "docs/goal-capacity.md": {
@@ -335,7 +335,7 @@
       "executable": false
     },
     "docs/sign-in-security.md": {
-      "sha256": "52c957d1322eb92f015651619b27de4a79c3abdff90a7fcec873dd63d13fd5f5",
+      "sha256": "6dde87ac797a72d39ecc4f3b04327b85b2394445d540902d0b1fa6ff46ce49a7",
       "executable": false
     },
     "docs/signup-funnels.md": {
@@ -903,7 +903,7 @@
       "executable": false
     },
     "OPERATIONS.md": {
-      "sha256": "4456ec41b9e9f2579ae1d5d34b98a171747be92433e458dc55faf06735f6ae0f",
+      "sha256": "b8886585c08e64e0bc6b9aa16c66ac1deb7ae4c32f369afb8aedea2a0312a42f",
       "executable": false
     },
     "package.json": {
@@ -5443,11 +5443,11 @@
       "executable": false
     },
     "src/vane/security/lost-page.ts": {
-      "sha256": "671284ef3cf18fda18527d00971a11fc771f2dff1f20d0af70c89eb3e2de2fa9",
+      "sha256": "a2cb5bfcaae058fe4eb89b44af89b5d2a0f9e5ca4ca7d12893ef73d49d5c6770",
       "executable": false
     },
     "src/vane/security/lost-step.ts": {
-      "sha256": "9db4f819342e8426b1c432dcab5fab55ff2d9935e918d8ab4b89f2c191661c63",
+      "sha256": "fc0a14c59e69833029e3151a47d1e53e13960420f0febda8384e1d7c1edb8840",
       "executable": false
     },
     "src/vane/security/page.ts": {
@@ -6243,7 +6243,7 @@
       "executable": false
     },
     "tests/lost-authenticator.test.mjs": {
-      "sha256": "efde6507f8df0c1e587bd1381f0c70f9f331dc33d2d5e8caa63031c317371910",
+      "sha256": "3a02ff8baac111fe9fb1e796aa81a65b01bd296f54269df065933f7c9233ae4c",
       "executable": false
     },
     "tests/management-reversal.journey.mjs": {

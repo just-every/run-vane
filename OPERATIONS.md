@@ -242,8 +242,10 @@ Restore into a new folder and keep the old one until the owner has checked the n
    A Vane that was restored by release 0.1.57 or earlier and has run since then is not
    asked and goes on sending.
 6. Finish by hand:
-   - **Team:** every member but the owner waits. Press **Invite again** for those who
-     should still have access. Their own report subscriptions wait for that, and so do
+   - **Team:** every member but the owner waits. On the copy that is the live one, press
+     **Invite again** for those who should still have access. An invitation is emailed at
+     once, also while Vane still asks whether this copy is live, so invite nobody from a
+     rehearsal. Their own report subscriptions wait for that, and so do
      the API keys they made: a program that uses such a key is refused until then.
      Somebody who was removed, or whose access your directory ended, is not listed. When
      the page says that an email could not be sent, mend the mail settings and invite
@@ -313,6 +315,10 @@ The records stay as they are; only the program changes. Do not restore the backu
 this: that loses everything since. Do not use `git revert`: the next update would then
 leave the reverted changes out.
 
+From 0.1.58, first do what
+[Before you go back from 0.1.58 to 0.1.57](#before-you-go-back-from-0158-to-0157) says,
+while 0.1.58 still runs. Other people may have to act, so allow time for it.
+
 1. Read the `Undo` part of the newer release's `agentUpdateInstructions`. If the
    newer release brought migrations, they stay in place, in the database and as files:
    without the files the older release runs, but **refuses every backup** with
@@ -341,13 +347,16 @@ is the live one. Answer both while 0.1.58 still runs.
 - **A reset authenticator.** Under **Audit history**, look for **Reset a second step**.
   Each of those people signs in and sets up the new authenticator first. Until then 0.1.57
   lets them in with their email alone, unless **Sign-in security** requires an authenticator
-  of everybody. This lists who has not done it yet; on Cloudflare run the same query in the
-  D1 console:
+  of everybody. That requirement also refuses the API keys, events tokens and agents of
+  everybody who has none yet, and events sent meanwhile are lost unless they are sent again.
+  This lists who has not done it yet; on Cloudflare run the same query in the D1 console. A
+  person who was removed since is not listed and need not act: do not let them in again on
+  0.1.57.
 
   ```sh
   node_modules/.bin/wrangler d1 execute foundation --local --persist-to .wrangler/state \
     --command "SELECT o.email FROM vane_second_step_resets r JOIN oa_operators o ON o.id=r.operator_id \
-      WHERE o.id NOT IN (SELECT operator_id FROM vane_totp_credentials)"
+      WHERE o.status='active' AND o.id NOT IN (SELECT operator_id FROM vane_totp_credentials)"
   ```
 - **A restored copy that still asks *Is this the live Vane?*** 0.1.57 does not ask: from its
   first scheduled run it sends to clients, chat rooms, webhooks and the export bucket. Is it
