@@ -15,10 +15,11 @@ If you have a Content Security Policy, allow your Vane installation's origin in 
 
 ## Map a purchase event
 
-1. In GTM, create Version 2 **Data Layer Variables** for the fields you want to map. For the sample below, use `ecommerce.currency` and `ecommerce.value`.
+1. In GTM, create Version 2 **Data Layer Variables** for the fields you want to map. For the sample below, use `ecommerce.currency`, `ecommerce.value` and `ecommerce.transaction_id`.
 2. Create a second Vane tag with the same origin and site ID. Choose **Send a custom event**, enter `Purchase` as the event name and add the rows below.
 3. Fill **Revenue amount** with the variable for `ecommerce.value` and **Revenue currency** with the one for `ecommerce.currency`. A goal with revenue counts only events that carry an amount in the goal's currency, so a purchase sent without these two fields never reaches it. Leave both empty for events that bring no money.
-4. Attach a **Custom Event** trigger for `purchase`. Use **Preview** to test the container, then publish your container when it works.
+4. Fill **Order ID** with the variable for `ecommerce.transaction_id`. Vane then counts each order once, however often its page is loaded.
+5. Attach a **Custom Event** trigger for `purchase`. Use **Preview** to test the container, then publish your container when it works.
 
 | Vane property | Value or Data Layer Variable |
 | --- | --- |
@@ -29,7 +30,7 @@ If you have a Content Security Policy, allow your Vane installation's origin in 
 window.dataLayer = window.dataLayer || [];
 window.dataLayer.push({
   event: 'purchase',
-  ecommerce: { currency: 'USD', value: 42 }
+  ecommerce: { transaction_id: 'T-1001', currency: 'USD', value: 42 }
 });
 ```
 
@@ -37,9 +38,9 @@ Choose up to 30 properties with names of 1–40 lowercase letters, digits, hyphe
 
 Send the amount as a plain number with a point for decimals, such as `42` or `"1234.50"`, and an [ISO 4217](https://www.iso.org/iso-4217-currency-codes.html) code such as `EUR`. For `"1,234.50"`, `"42,00"`, `"€42"` or a code such as `RMB`, Vane counts the event without its revenue.
 
-A template imported before these revenue fields existed keeps working and sends no revenue. To get them, download the template again and import it over the old one in the Template Editor. The import also resets **Permissions → Injects scripts** to `https://analytics.example.com/vane.js*`, and with that address no Vane tag runs. Put your own Vane origin back before you save, then check in **Preview** that the tags fire before you publish.
+A template imported before the revenue fields or **Order ID** existed keeps working and sends events without them. To get them, download the template again and import it over the old one in the Template Editor. The import also resets **Permissions → Injects scripts** to `https://analytics.example.com/vane.js*`, and with that address no Vane tag runs. Put your own Vane origin back before you save, then check in **Preview** that the tags fire before you publish.
 
-Vane counts every event your page pushes. Google Analytics leaves out a second purchase with the same transaction ID from the same person, so push `purchase` once per order and not again when the thank-you page is reloaded.
+With an order ID, a purchase counts once on the site, also when its page is loaded again by another person or on another day. An order ID has 1 to 128 letters, digits or `- _ # / . : +`, without spaces. Vane keeps only a digest of it. If the ID is missing or has other characters, the purchase counts at every load of its page. Google Analytics leaves out only a second purchase with the same transaction ID from the same person.
 
 ## Run beside Google Analytics
 

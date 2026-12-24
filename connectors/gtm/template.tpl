@@ -132,6 +132,19 @@ ___TEMPLATE_PARAMETERS___
         "type": "EQUALS"
       }
     ]
+  },
+  {
+    "type": "TEXT",
+    "name": "orderId",
+    "displayName": "Order ID",
+    "help": "The Data Layer Variable holding the order's number, such as ecommerce.transaction_id. Vane then counts the order once, however often its page is loaded. Without it, loading the page again counts the revenue again.",
+    "enablingConditions": [
+      {
+        "paramName": "tagMode",
+        "paramValue": "event",
+        "type": "EQUALS"
+      }
+    ]
   }
 ]
 
@@ -219,6 +232,11 @@ if (isEvent && (amountType === 'number' || (amountType === 'string' && data.reve
   const amount = makeNumber(data.revenueAmount), currency = data.revenueCurrency.trim().toUpperCase();
   if (amount - amount === 0 && amount >= 0 && currency.length === 3 && within(currency, letters.toUpperCase())) {
     options = {revenue: {amount: amount, currency: currency}};
+    // An order ID Vane cannot read is left out, so its revenue still counts.
+    const idType = getType(data.orderId);
+    const orderId = idType === 'number' || idType === 'string' ? ('' + data.orderId).trim() : '';
+    if (orderId.length && orderId.length <= 128 &&
+        within(orderId, propertyChars + letters.toUpperCase() + '#/.:+')) options.orderId = orderId;
   }
 }
 

@@ -51,6 +51,11 @@ test('INSTALL-005 template maps only selected scalar values, shares one script a
     assert.equal(await container.fire({ ...event, revenueAmount, revenueCurrency }), true)
     assert.deepEqual(calls.pop(), [url, 'Purchase', { currency: 'USD', order_value: 0 }, ...sent])
   }
+  // The order's number travels with its amount. One Vane would refuse, or an empty one, never costs the purchase.
+  for (const [orderId, kept] of [['T-1001', 'T-1001'], [' #1001/2 ', '#1001/2'], [1001, '1001'], [undefined], [''], ['jo@example.com'], ['a b'], ['x'.repeat(129)]]) {
+    assert.equal(await container.fire({ ...event, revenueAmount: 9, revenueCurrency: 'USD', orderId }), true)
+    assert.deepEqual(calls.pop()[3], { revenue: { amount: 9, currency: 'USD' }, ...(kept ? { orderId: kept } : {}) })
+  }
   container.setConsent(false)
   assert.deepEqual(calls.at(-1), [url])
   assert.equal(globals.vaneGtmConfig.analytics, false)

@@ -15,7 +15,7 @@ const sections:Record<string,(report:any)=>string>={
  goals:r=>breakdown('Goals',r.goalBreakdown)+conversionTable(r.goalBreakdown),
  devices:r=>[['Devices',r.devices],['Browsers',r.browsers],['Operating systems',r.systems],['Screen sizes',r.screens]].map(([title,rows])=>dimensionTable(title,bare(rows))).join(''),
  locations:r=>publicLocationTables(r,bare),
- revenue:r=>revenuePanel(r)||panel('Revenue','<p class="vane-empty">No revenue recorded in this period or the compared one.</p>'),
+ revenue:r=>revenuePanel(r,'',false)||panel('Revenue','<p class="vane-empty">No revenue recorded in this period or the compared one.</p>'),
 }
 // IMPORT-007: a reader of a public page or shared link switches imported history on or off for every report on it.
 const importSwitch=(report:any)=>{

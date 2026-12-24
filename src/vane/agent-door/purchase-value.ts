@@ -131,7 +131,7 @@ export async function queryPurchaseValue(env: Env, args: Record<string, unknown>
       EXISTS (SELECT 1 FROM vane_checkout_orders WHERE site_id=?1 AND day>=?2 AND day<?3 AND gross_minor IS NULL) AS pending,
       EXISTS (SELECT 1 FROM vane_signals WHERE site_id=?1 AND day>=?2 AND day<?3 AND count>0) AS signals,
       MIN(ce.day) AS earliest, date(MAX(ce.day),'+1 day') AS until
-    FROM vane_checkout_orders o JOIN vane_custom_events ce ON ce.site_id=o.site_id AND ce.order_key=${creditKey}
+    FROM vane_checkout_orders o JOIN vane_custom_events ce ON ce.site_id=o.site_id AND ce.order_key=${creditKey} AND ce.name='Purchase'
     WHERE o.site_id=?1 AND o.day>=?2 AND o.day<?3 AND o.gross_minor IS NOT NULL`, id, from, to)
   await refreshVisitFacts(env, scope, coverage.earliest && coverage.earliest < from ? coverage.earliest : from,
     coverage.until && coverage.until > to ? coverage.until : to)

@@ -4,11 +4,13 @@ Open your site's **Settings** and select **Enable checkout webhook**. Save the s
 
 ## Send the browser purchase
 
-Give each order a random, opaque ID, such as a UUID. Use that same ID in the purchase event on the receipt page and on the server. Use only letters, digits, underscores or hyphens, up to 128 characters. Keep customer names, contact information, payment details and the signing key out of the browser event.
+Give each order a random, opaque ID, such as a UUID. Use that same ID in the purchase event on the receipt page and on the server. It has up to 128 plain characters, without spaces or `@`. Your shop's own order number works too. Vane keeps only a digest, but short numbers are easy to guess, so prefer a random ID. Keep customer names, contact information, payment details and the signing key out of the browser event.
 
 ```js
 vane('Purchase', { orderId, revenue: { amount: 75, currency: 'USD' } })
 ```
+
+Vane records one purchase per order ID on a site. Loading the receipt again, on any day or device, adds no second purchase and no revenue. See [Count revenue](getting-started.md#count-revenue).
 
 ## Sign checkout deliveries
 

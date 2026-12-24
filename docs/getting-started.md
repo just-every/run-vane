@@ -66,6 +66,23 @@ The **Static site setup** links in Settings show how to install the tag and coun
 
 Visit a page, then `/thanks?utm_campaign=launch`. A load of `/thanks` counts as the `signup` goal. You do not need a second event script.
 
+## Count revenue
+
+On the page a buyer sees after paying, call Vane with the order's number and amount:
+
+```html
+<script>
+window.vane = window.vane || function () { (vane.q = vane.q || []).push(arguments) }
+vane('Purchase', { orderId: '1001', revenue: { amount: 49, currency: 'USD' } })
+</script>
+```
+
+Vane counts each `orderId` once on a site, however often the page is loaded, by whom and on which day. The first amount and currency stay. The ID has 1 to 128 plain characters, without spaces or `@`, and Vane keeps only a digest of it. A new event is counted again once the order's first one was erased or passed the site's retention limit.
+
+**Without an `orderId`, loading the page again counts the money again.** The report says so beside the revenue when it holds such events. Revenue recorded before you added the ID stays as it is.
+
+Any event with `revenue` can carry an `orderId`. Each event name counts once per order, so use one name for an order's money. To take refunds off, use the [checkout webhook](checkout-webhook.md). The WooCommerce plugin already counts each order once. In Google Tag Manager, fill the tag's **Order ID** field.
+
 ## Read the report
 
 **Report** places the last seven days in the site's time zone, including today, beside the preceding seven. Read **Unique visitors**, **Visits**, **Pageviews** and the goal conversions, followed by the source, campaign, page and goal tables. Change **From** and **Until (exclusive)** to inspect a different period.

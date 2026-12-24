@@ -52,10 +52,12 @@ export async function productReport(env:Env,scope:string,from:string,to:string,e
 
 // The checkout sends the same opaque ID through the browser and the signed door.
 // The site-scoped digest is enough to match them. Neither door stores the raw ID.
+// A shop's own order number, such as #1001 or 1001, is as good a name as a random ID. An email address is none.
 export function checkoutOrderKey(siteId: string, id: unknown) {
- insist(typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id),
-  'order_id', 'Send an opaque order ID of 1 to 128 letters, digits, underscores or hyphens.')
- return digest(JSON.stringify(['vane-checkout-order-v1', siteId, id]))
+ const name = Number.isSafeInteger(id) ? String(id) : id
+ insist(typeof name === 'string' && /^[!-?A-~]{1,128}$/.test(name),
+  'order_id', 'Send an order ID of 1 to 128 plain characters, without spaces or @.')
+ return digest(JSON.stringify(['vane-checkout-order-v1', siteId, name]))
 }
 
 // A renewal's order_key is OWN:FIRST, the digests of its own order ID and of the subscription's first order. It is
@@ -122,7 +124,7 @@ interface CheckoutOutcome {
 export async function checkoutReport(env: Env, site: Site, from: string, to: string, events: string) {
  const active = await statement(env, `SELECT 1 FROM vane_checkout_keys WHERE site_id=?1
   UNION ALL SELECT 1 FROM vane_checkout_orders WHERE site_id=?1
-  UNION ALL SELECT 1 FROM vane_custom_events WHERE site_id=?1 AND order_key IS NOT NULL
+  UNION ALL SELECT 1 FROM vane_custom_events WHERE site_id=?1 AND order_key IS NOT NULL AND name='Purchase'
   LIMIT 1`, site.id).first()
  if (!active) return null
 
