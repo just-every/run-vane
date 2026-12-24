@@ -136,6 +136,11 @@ test('SHARE-002 a site made public with two reports shows only those to a signed
  assert.ok((await (await a.request(`/app/sites/${id}?section=settings`,{headers:{cookie:a.owner}})).text()).includes(`/stats/${id}`))
  await configure({publicReports:['totals','pages'],publicIndexing:true})
  page=await stats();assert.equal(page.headers.get('x-robots-tag'),'index, follow');assert.ok((await page.text()).includes('<meta name="robots" content="index, follow">'))
+ // How many page loads the site had is a total: a signed-out reader sees it only beside the chosen Totals report.
+ const shared=async reports=>(await a.request((await (await a.form({operation:'share.create',siteId:id,label:'Link',...reports},a.owner)).text()).match(/data-share-url>[^<]*(\/share\/vane_s_[0-9a-f]{64})</)[1])).text(),whole=/\b2 accepted|of 2 |First-party proxy|<h2>(Pageviews|Unique visitors|Visits)</
+ assert.match(html,/<dt>First-party proxy<\/dt><dd>0 of 2 accepted/);assert.match(await shared({share_totals:'on'}),whole)
+ await configure({publicReports:['pages']})
+ for(const body of [await (await stats()).text(),await shared({share_pages:'on'})]){assert.match(body,/<th scope="row">\/thanks<\/th>/);assert.doesNotMatch(body,whole)}
  await configure({publicReports:[]})
  assert.equal((await stats()).status,404,'turning it off returns 404');assert.equal((await a.request('/stats/no-such-site')).status,404)
  assert.equal((await a.post('/api/vane/commands',{command:'site.configure',input:{siteId:id,name:'Fern Studio',origin:'https://fern.example',paths:['/'],goals:{},consent:'not-required',publicReports:['search-terms']}},a.owner)).status,400,'only listed reports can be public')
