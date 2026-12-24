@@ -127,7 +127,7 @@ test('ALERT-001 a current-visitors alert above 50 is sent by email within 15 min
  await visitors(2,1);await at(T+300000);assert.equal(alerts().length,1);const [mail]=alerts()
  assert.deepEqual(mail.to,['analyst@example.test']);assert.match(mail.text,/Fern Studio: Current visitors above 50\. Now 51\. What moved against the same window a week before: .*Device desktop: 0 → 51 unique visitors/);assert.match(mail.text,/Coverage that day against a week before: [a-z -]+ 0 → 1\./)
  const settings=async()=>unlinked(await (await a.request(`/app/sites/${id}?section=settings`,owner)).text())
- assert.match(await settings(),/<tr><td>Apr 1, 2026, 12:05\sPM<\/td><td>Current visitors above 50<\/td><td class="vane-number">51<\/td><td>Apr 1, 2026, 12:05\sPM<\/td><td>sent: email accepted by the mail provider for one person; push accepted by 0 browsers<\/td><\/tr>/)
+ assert.match(await settings(),/<tr><td>Apr 1, 2026, 12:05\sPM UTC<\/td><td>Current visitors above 50<\/td><td class="vane-number">51<\/td><td>Apr 1, 2026, 12:05\sPM UTC<\/td><td>sent: email accepted by the mail provider for one person; push accepted by 0 browsers<\/td><\/tr>/)
  const [log]=(await a.dump()).vane_alert_log;assert.ok(log.sent_at-(T+120000)<=15*60000,'sent within 15 minutes of the crossing')
  // Still above at the next checks: no repeat. The visitors leave (none current after 5 minutes), then 51 return within the cool-down.
  await at(T+600000);assert.equal(alerts().length,1,'once while it stays past the threshold')
@@ -203,7 +203,7 @@ test('ALERT-001 against eight weeks of baseline traffic a 4x spike and a 70% dro
  await at('2026-11-26T15:05:00Z');assert.equal(sent().length,3,'the Thanksgiving dip does not alert')
  const log=unlinked(await (await a.request(`/app/sites/${id}?section=settings`,owner)).text())
  for(const outcome of ['held: cool-down of 6 h since the last send','held: scheduled maintenance (Saturdays 02:00–03:00)','held: Thanksgiving Day, a US federal holiday, is not judged against ordinary weeks'])assert.ok(log.includes(outcome),outcome)
- assert.match(log,/<td>Pageviews below the usual range for the weekday and hour<\/td><td class="vane-number">1<\/td><td>Oct 24, 2026, 5:05\sAM<\/td><td>sent: email accepted by the mail provider for one person; push accepted by 0 browsers; usual range [\d.]+ to [\d.]+ for Saturday 2026-10-24 04:00–05:00<\/td>/)
+ assert.match(log,/<td>Pageviews below the usual range for the weekday and hour<\/td><td class="vane-number">1<\/td><td>Oct 24, 2026, 5:05\sAM UTC<\/td><td>sent: email accepted by the mail provider for one person; push accepted by 0 browsers; usual range [\d.]+ to [\d.]+ for Saturday 2026-10-24 04:00–05:00<\/td>/)
  assert.ok(log.includes('Saturdays 02:00–03:00')&&log.includes('2026-10-31 04:00–05:00'),'both windows are listed');assert.equal((await a.dump()).vane_alert_log.length,8)
  assert.ok(log.includes('held: Staff retreat, a closed day in the business calendar, is not judged against ordinary weeks'))
  // REPORT-003's normal-variation judgment uses the same calendar: the closed day is not judged and leaves the next week's baseline.

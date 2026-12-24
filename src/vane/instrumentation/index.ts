@@ -10,6 +10,7 @@ import { localMidnight } from '../periods'
 import { unmeasured } from '../tracking-outages'
 import { goalVisits } from '../goal-counts'
 import { silentHostnames, silentHostnamesText, silentPages, silentPagesText } from '../silent-hostnames'
+import { silentHours, silentHoursText } from '../silent-hours'
 import { localDate } from '../annotations'
 import { prepare } from '../commands'
 import { scan, scans, type UnreadAddress } from '../cutover/scan'
@@ -17,7 +18,7 @@ import { inspectPage, nativeScriptUrls } from './page'
 import { publicAddress, redactPath, storedPath } from '../paths'
 import { analyticsCellsSource } from '../analytics'
 import { trackingSnippet } from '../views/script-copy'
-export interface Problem {kind:'silent-page'|'missing-script'|'consent-missing'|'duplicate-script'|'missing-selector'|'invalid-selector'|'silent-event'|'possible-duplicate'|'misnamed-event'|'missing-funnel-step'|'deploy-diff'|'silent-hostname'|'silent-goal'|'silent-funnel-step'|'unreachable-page';page?:string;name?:string;detail:string;evidence:string;replacement?:string;target?:string}
+export interface Problem {kind:'silent-hours'|'silent-page'|'missing-script'|'consent-missing'|'duplicate-script'|'missing-selector'|'invalid-selector'|'silent-event'|'possible-duplicate'|'misnamed-event'|'missing-funnel-step'|'deploy-diff'|'silent-hostname'|'silent-goal'|'silent-funnel-step'|'unreachable-page';page?:string;name?:string;detail:string;evidence:string;replacement?:string;target?:string}
 export interface InstrumentationReport {
  id:string;siteId:string;at:number;github?:GitHubObservation;scanId:string;siteVersion:number;inspectedPages:number;unread?:UnreadAddress[];countedLately?:boolean;taggedElsewhere?:string[];lapsedSince?:string;tagManager?:true;from:string;to:string;problems:Problem[];unknown:string[]
  goals:{name:string;count:number;previous:number;visits?:number}[];funnels:{name:string;steps:{label:string;visits:number;previous:number}[]}[];pageviews:{count:number;previous:number};comparedFrom:string;comparedTo:string;runningComparison:boolean
@@ -109,9 +110,12 @@ export async function investigateInstrumentation(env:Env,actor:Actor,p:any,door?
  // What an outage hid is unknown, so silence during one says even less.
  const partly=outage?' A recorded tracking outage covers part of this window; what it missed is unknown.':''
  const comparedOutage=(await unmeasured(env,value.id,localMidnight(report.previousFrom,zone),localMidnight(report.previousTo,zone)))(localMidnight(report.previousFrom,zone),localMidnight(report.previousTo,zone))
- const wholeDays=to<today?to:today,quietHostnames=await silentHostnames(env,value.id,from,wholeDays)
- for(const s of await silentPages(env,value.id,from,wholeDays,quietHostnames))problems.push({kind:'silent-page',name:s.page,detail:`No page load arrived from ${silentPagesText([s])}, though the page usually sends some and the rest of the site was counted. Look at the page as visitors get it: is the tag on it, and is it still online and linked? A visitor who went on to another page is counted there, without the campaign that brought them. If the tag was missing, ask the owner to record a tracking outage for that time.${partly}`,evidence:reportLink+'#pages'})
+ const wholeDays=to<today?to:today,quietHostnames=await silentHostnames(env,value.id,from,wholeDays),quietPages=await silentPages(env,value.id,from,wholeDays,quietHostnames)
+ for(const s of quietPages)problems.push({kind:'silent-page',name:s.page,detail:`No page load arrived from ${silentPagesText([s])}, though the page usually sends some and the rest of the site was counted. Look at the page as visitors get it: is the tag on it, and is it still online and linked? A visitor who went on to another page is counted there, without the campaign that brought them. If the tag was missing, ask the owner to record a tracking outage for that time.${partly}`,evidence:reportLink+'#pages'})
  for(const s of quietHostnames)problems.push({kind:'silent-hostname',name:s.hostname,detail:`No page load arrived from ${silentHostnamesText([s])}, though the site's other hostnames were counted. Look at its pages for the tag. If it was missing, what was missed is unknown: ask the owner to record a tracking outage for that time.${partly}`,evidence:reportLink})
+ // A day that was silent from end to end is named above. This is a part of one, which its totals do not show.
+ const wholeDay=(name:string,day:string)=>quietHostnames.some(h=>(name===h.hostname||name.startsWith(h.hostname+'/'))&&h.days.includes(day))||quietPages.some(p=>p.page===name&&p.days.includes(day))
+ for(const s of (await silentHours(env,value,from,to,clock())).filter(s=>!wholeDay(s.name,s.day)))problems.push({kind:'silent-hours',...(s.name?{name:s.name}:{}),detail:`No page load arrived from ${silentHoursText([s],zone)} (${zone})${s.kind==='site'?'':', though the rest of the site was counted'}. It can be a very quiet time or a tag that was missing for a while. Ask what changed on the site then. If the tag was missing, ask the owner to record a tracking outage for that time.${partly}`,evidence:reportLink})
  for(const g of goals)if(g.count===0&&g.previous>0&&report.pageviews>0)problems.push({kind:'silent-goal',name:g.name,detail:`Goal ${g.name}: 0 conversions among ${report.pageviews} accepted native page loads, compared with ${g.previous} among ${report.previousPageviews}. Silence alone does not prove a fault.${partly}`,evidence:reportLink+'#goals'})
  for(const f of funnels)for(const [index,step] of f.steps.entries()){
   const unavailable=current.pages.find(p=>path(p.url)===step.label&&(p.status===404||p.status===410))

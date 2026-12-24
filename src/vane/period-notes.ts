@@ -11,6 +11,9 @@ import { localDay } from './visitors'
 // the day counting began, and a day made by one visitor. The report mail, the dashboard and the public pages say it in the
 // same words. `measured` is false when a part of either period is known to be missing, and `whole` is false as soon as it
 // may be, so that no change between them is printed as if it were like for like.
+// A report may name a quiet time by mistake about once in 25. So a report of one day can name a smaller site's lost hours, and a
+// long one, with more days to be wrong about, needs more visitors. An alert, which wakes somebody, stays with its own rule.
+const WRONG_REPORT = 25
 export interface PeriodNotes { known: string[]; looks: string[]; busy: string[]; whole: boolean; measured: boolean }
 export interface Periods { from: string; to: string; previousFrom: string; previousTo: string; timeZone: string; trackingOutages?: TrackingOutage[]; previousTrackingOutages?: TrackingOutage[] }
 
@@ -51,7 +54,7 @@ export async function periodNotes(env: Env, value: Site, p: Periods, now: number
   const [first, hostnames, hours, busy] = await Promise.all([
     firstCounted(env, value.id),
     silentHostnames(env, value.id, since, wholeTo),
-    silentHours(env, value, since, p.to, now),
+    silentHours(env, value, since, p.to, now, undefined, WRONG_REPORT * (Date.parse(p.to) - Date.parse(since)) / 86400000),
     oneVisitorDays(env, value.id, since, p.to),
   ])
   const pages = await silentPages(env, value.id, since, wholeTo, hostnames), shown = (text: string) => unlinked(text)

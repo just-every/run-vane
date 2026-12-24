@@ -9,6 +9,7 @@ import { visitTimeout } from './definitions'
 import { localDay } from './visitors'
 import { trackingOutagesFor } from './tracking-outages'
 import { silentHostnames, silentHostnamesText } from './silent-hostnames'
+import { silentHours, silentHoursText } from './silent-hours'
 
 // A goal's outcome over a [from,to) window of UTC dates, or of the site's own dates when asked, for an agent that must tell a real zero from a missing, partial or
 // failed read. A page or scroll goal counts distinct visits with a qualifying page load; an event goal counts each
@@ -170,6 +171,8 @@ export async function goalOutcome(env: Env, args: { site_id: string, goal: strin
       // The goal works, and nobody reached it here. Say when the page it is reached on may simply have had no tag.
       const today = localDay(now, siteZone), silent = await silentHostnames(env, value.id, days.from, days.to < today ? days.to : today)
       if (silent.length) reasons.push({ code: 'hostname_silent', detail: `No page load arrived from ${silentHostnamesText(silent)}, though others were counted. If its tag was missing, this 0 is unknown, not a real zero. Check it with vane.tracking.diagnose.` })
+      const hours = (await silentHours(env, value, days.from, days.to, now, ['site', 'hostname'])).filter(s => s.start < to && s.end > from && !silent.some(h => h.hostname === s.name && h.days.includes(s.day)))
+      if (hours.length) reasons.push({ code: 'hours_silent', detail: `No page load arrived from ${silentHoursText(hours, siteZone)} (${siteZone}). If the tag was missing then, this 0 is unknown, not a real zero. Check it with vane.tracking.diagnose.` })
     }
     if (!filters.length && now >= to && !c.denominator) reasons.push({ code: 'no_page_loads', detail: 'No visit at all was recorded in the counted window. Check that the tag is still installed before reading this as no interest.' })
     return { ...head, status: (reasons.length ? 'partial' : 'complete') as Status, value: count, definition: ruled,

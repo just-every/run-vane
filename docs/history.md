@@ -224,7 +224,7 @@ A restored copy sends nothing to clients, other outside addresses, chat, webhook
 
 ## Retention and erasure
 
-Choose 30, 90 or 365 days, 13 or 25 months, or as long as the installation exists in collection settings. **Apply retention** erases events older than the window and nothing on a keep-forever site. Retention runs manually and erases one imported row per run; repeat until imported rows are processed.
+Choose 30, 90 or 365 days, 13 or 25 months, or as long as the installation exists in collection settings. **Apply retention** erases events older than the window and nothing on a keep-forever site. Vane erases nothing by itself: the time in the setting, and in the privacy text Vane writes for you, holds only if the owner applies retention regularly. A run erases one imported row; repeat until imported rows are processed.
 
 The History page shows how full the store is against its capacity, D1's 10,240 MB database limit on Workers Paid (set `VANE_STORE_LIMIT_MB` to 500 on Workers Free). From 80% every app page warns and names the choices: a shorter retention window, or a scheduled export to your own bucket before you shorten it. Vane never drops or rolls up events to make room.
 

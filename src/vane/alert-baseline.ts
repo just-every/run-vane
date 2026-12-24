@@ -78,11 +78,14 @@ const minutes=(text:unknown)=>{const m=/^(\d{2}):(\d{2})$/.exec(String(text??'')
 export async function addWindow(env:Env,actor:Actor,p:any) {
  allow(actor,'analyst');const value=await site(env,String(p.siteId??''));inScope(actor,value.id)
  const kind=String(p.kind??'weekly'),start=minutes(p.from),end=minutes(p.to),weekday=Number(p.weekday),d=String(p.day??'')
- insist(kind==='once'||kind==='weekly','kind','Choose one-off or weekly.');insist(Number.isInteger(start)&&Number.isInteger(end)&&end>start,'window','Enter a start and a later end time, as HH:MM.')
+ insist(kind==='once'||kind==='weekly','kind','Choose one-off or weekly.');insist(Number.isInteger(start)&&start<1440&&Number.isInteger(end)&&end!==start,'window','Enter a start and a different end time, as HH:MM.')
  if(kind==='weekly')insist(Number.isInteger(weekday)&&weekday>=1&&weekday<=7,'weekday','Choose a weekday.');else insist(/^\d{4}-\d{2}-\d{2}$/.test(d)&&shift(d,0)===d,'day','Choose a date.')
- insist(Number((await rows(env,'SELECT COUNT(*) AS n FROM vane_maintenance WHERE site_id=?',value.id))[0].n)<50,'windows','A site has at most 50 maintenance windows.')
- const w={kind,weekday:kind==='weekly'?weekday:null,day:kind==='once'?d:null,start_minute:start,end_minute:end} as Window
- await env.DB.batch([statement(env,'INSERT INTO vane_maintenance(id,site_id,kind,weekday,day,start_minute,end_minute,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)',uid(),value.id,kind,w.weekday,w.day,start,end,actor.id,clock()),auditStatement(env,actor.id,'maintenance.add',value.id,windowText(w))])
+ // An end before the start lies on the next day. A window belongs to one day, so the night is kept as two: until 24:00 and
+ // from 00:00. An end at 00:00 is the end of the same day.
+ const on=(later:number,from:number,to:number)=>({kind,weekday:kind==='weekly'?(weekday-1+later)%7+1:null,day:kind==='once'?shift(d,later):null,start_minute:from,end_minute:to}) as Window
+ const windows=end>start?[on(0,start,end)]:[on(0,start,1440),...(end?[on(1,0,end)]:[])]
+ insist(Number((await rows(env,'SELECT COUNT(*) AS n FROM vane_maintenance WHERE site_id=?',value.id))[0].n)+windows.length<=50,'windows','A site has at most 50 maintenance windows, and one through midnight is kept as two.')
+ await env.DB.batch(windows.flatMap(w=>[statement(env,'INSERT INTO vane_maintenance(id,site_id,kind,weekday,day,start_minute,end_minute,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)',uid(),value.id,kind,w.weekday,w.day,w.start_minute,w.end_minute,actor.id,clock()),auditStatement(env,actor.id,'maintenance.add',value.id,windowText(w))]))
  return value.id
 }
 export async function deleteWindow(env:Env,actor:Actor,id:string) {

@@ -61,6 +61,8 @@ export function usRange(from: string, to: string, year = true): string {
 export const rangeText = (from: string, to: string) => usRange(from, to, false)
 /** An instant in UTC as people read it: "Oct 19, 2026, 3:48 PM". */
 export const whenUtc = (at: number) => new Date(at).toLocaleString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+/** The same on a site's own clock, with the zone named: a reader in another country must not have to guess. */
+export const whenLocal = (at: number, timeZone = 'UTC') => new Date(at).toLocaleString('en-US', { timeZone, month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
 export const zoneName = (timeZone: string) => new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'longGeneric' }).formatToParts(0).find(part => part.type === 'timeZoneName')?.value ?? timeZone
 export const timeOfDay = (at: number, timeZone: string) => new Date(at).toLocaleTimeString('en-US', { timeZone, hour: 'numeric', minute: '2-digit' })
 /** An hour bucket's local hour in US time: "12 AM", "9 AM" or "4 PM". */

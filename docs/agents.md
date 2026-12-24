@@ -1174,9 +1174,12 @@ row and carry the same `removed_tags`, counted by site-local day.
 ### Choose a growth action
 
 1. Call `vane.sites.list` and match the site's origin. If `awaitingFirstEvent` is
-   true, no visit is recorded yet. Use `vane.tracking.diagnose` to check native arrivals and available page evidence, and send its `handover.request` if there is one. Settings → Verify installation can also test the page in question. `script_missing` means the check found no Vane tag
-   there. `blocker_suspected` means the tag was found but no matching pageview
-   arrived during the check. Neither result establishes how many people visited.
+   true, no visit is recorded yet. Use `vane.tracking.diagnose` to check native arrivals and available page evidence, and send its `handover.request` if there is one. Settings → Verify installation can also test the page in question. `script_missing` means the page's HTML has no Vane tag;
+   a tag manager or a consent banner may still add it. `consent_waits` means the
+   page holds the tag back until a visitor agrees, and `consent_missing` that the
+   HTML passes no consent on. The check runs no script and cannot agree, so a
+   person opens the page, agrees and looks under Real-time. `blocker_suspected`
+   means the tag was found but no matching pageview arrived during the check. Neither result establishes how many people visited.
    Leave changes to the tag, CSP and consent settings to the owner.
 2. Use `vane.stats.query` with `site_id`, `compare: "previous"` and explicit
    `from` and `to` dates seven days apart in the site's time zone. Use today
@@ -1286,7 +1289,8 @@ say which was used, and `window` gives the exact instants. The answer has:
   `consent_required`, `imported_untimed`, `rule_history_unknown`, `no_page_loads` or
   `goal_never_recorded` (this rule has never matched, so its 0 is unproven) and
   `hostname_silent` (one hostname sent no page load on days the others did, so
-  a 0 may be a missing tag).
+  a 0 may be a missing tag) and `hours_silent` (the site or a hostname sent none
+  for hours in which visitors usually arrive).
   `coverage.first_recorded_day` dates the first retained match of the counted rule.
   `no_source` has no figure: `goal_not_configured`, `collection_not_started`,
   `rule_after_window`, or a window that ended before collection or has not begun
