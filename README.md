@@ -173,6 +173,7 @@ control. `rer reset --yes` destroys local state and `.dev.vars`; copy both first
 
 [OPERATIONS.md](OPERATIONS.md) has the steps in order: back up and prove the
 copy, restore, update, go back, mend, delete a person, and the hosted backup.
+Telephone and recovery codes lost: [A lost authenticator](docs/sign-in-security.md#a-lost-authenticator).
 
 The owner can **Prepare history erasure**, then approve the permanent deletion.
 **Apply retention** erases events older than the configured window: 30, 90 or 365 days, 13 or 25 months, or never on a keep-forever site.

@@ -76,6 +76,58 @@ can end their access again. A deactivated or owner-removed identity stays deacti
 create arrives later. SCIM never reactivates a person, raises a role, grants a
 site, touches an owner or sends an invitation email.
 
+## A lost authenticator
+
+**You still have a recovery code.** Sign in as always and enter the code in place of
+the six digits. Each code works once.
+
+**You are not an owner.** Ask an owner. They open **Team**, choose **Lost authenticator:
+reset second step** beside your name and confirm. Your sessions end, your old
+authenticator and recovery codes stop working, and an email tells you where the
+installation sends mail. Sign in again: you set up a new authenticator before
+anything else opens.
+
+**You are an owner who helps somebody.** Speak to the person first, so that you know who
+asks. You need an authenticator of your own. You also need a proof of your own sign-in from the
+last ten minutes: a sign-in just now, or the confirmation link that the page
+emails you. Unless you entered a code in the last ten minutes, the page asks for one
+from your own authenticator. An admin cannot do this for anybody.
+
+**You are the only owner, and authenticator and codes are both gone.** The way in is the
+computer that deployed this installation, or whoever set it up for you. Your email alone,
+a browser that is still signed in, an owner key, an API key, an agent and the directory (SCIM)
+cannot do this.
+
+1. In the folder of this installation run `rer signin`, with `--environment <name>` when it
+   is not `production`. It uses the Cloudflare credentials of the deployment and prints a
+   link that works once, for fifteen minutes.
+
+   Does Vane run on your own computer? Then run `rer dev --stop` and `rer preview`
+   there, and open the `RER_OPEN` address that it prints.
+2. Open the link and confirm the sign-in. Where Vane asks for a code, choose **Lost your
+   authenticator?**
+3. Press **Reset my second step**. Set up the new authenticator and save the new recovery
+   codes. Then your sites open as before.
+4. On your own computer, go back to the usual start: `rer preview --stop`, then
+   `rer dev --detach --idle-timeout 31536000`.
+
+This ends your other sessions, and it changes nobody else and no requirement. If single
+sign-on is required and the identity provider is down too, set up the new authenticator
+first and then go on with the next section.
+
+**For the owner's agent.** You can run step 1 when the owner asked for it and you hold the
+credentials of the deployment. Give the link to the owner privately, on their own device,
+and nowhere else: whoever opens it is signed in as the owner. The owner does steps 2 and 3
+in their browser; do not ask for the setup key, a code or a recovery code. An API key and an
+agent key get no answer from these pages. `rer signin` reads the record of the deployment in
+`.rer/deploy/` and takes the credentials as `rer deploy` does; on a new computer put that
+folder back from the [backup](../OPERATIONS.md#hosted-on-cloudflare) first. If only the
+Cloudflare token is gone, the owner makes a new one for the same account at Cloudflare.
+
+Both kinds of reset are in **Audit history** as **Reset a second step**, once each, with who did it
+and for whom. A backup that is restored beside a later export keeps
+them: the lost authenticator does not come back.
+
 ## Owner recovery during an identity-provider outage
 
 Use `rer signin --environment <name>` with the credentials that deployed this

@@ -349,6 +349,10 @@ Look in this order. Do not start Vane or run `rer setup` before step 1 is answer
 6. **Did one scheduled job fail?** The server log that `rer dev --detach` names at its
    start has a line for each run and the error above it. The other jobs go on.
 
+When Vane runs and only the owner cannot get in, nothing is broken: see
+[A lost authenticator](docs/sign-in-security.md#a-lost-authenticator), or
+[an outage of the identity provider](docs/sign-in-security.md#owner-recovery-during-an-identity-provider-outage).
+
 Tell the owner what was not sent and which days were not measured. Do not say a
 report was sent because its state says `sent`; read its reason.
 
@@ -454,6 +458,7 @@ came after the older backup. Without `--journal` the older backup counts alone.
 | A person was removed, lost sites, was made a member, or their access was ended by your company directory; a client user or a client's site was removed | Stays so. Everybody but the owner waits for a new invitation in any case. |
 | An account got another email address | The new address counts. |
 | Single sign-on or an authenticator became required; a recovery code was used; an address domain was taken off the company sign-in | Stays so, with the authenticators that belong to it. |
+| A lost authenticator was reset | Stays gone, with its recovery codes. That person sets up a new one first. |
 | An email address was erased, or a reader unsubscribed; mail to an address stopped after a bounce or complaint | Stays so. |
 | Alerts, share links, webhooks, browser alerts, chat connections and their reports, notes and saved segments were deleted | Stay deleted. A segment that was changed lets through what it does now. |
 | API keys, directory credentials, annotation secrets, GitHub release keys or collection proxies were revoked or replaced | The old one opens nothing. |

@@ -106,7 +106,7 @@ test('an only owner without authenticator or codes gets back in through a deploy
 
   const signin = await (await get(a, '/signin')).text(); assert.match(signin, new RegExp(LOST))
   const help = await get(a, LOST), said = await help.text(); assert.equal(help.status, 200)
-  assert.match(said, /rer signin/); assert.match(said, /Ask an owner/); assert.doesNotMatch(said, /<button[^>]*>Reset/)
+  assert.match(said, /rer preview/, 'this one runs on the owner’s own computer'); assert.match(said, /Ask an owner/); assert.doesNotMatch(said, /<button[^>]*>Reset/)
   const mailed = await login(a, 'owner@example.test'); assert.match(await (await get(a, '/auth/security/challenge', mailed)).text(), new RegExp(LOST))
   assert.doesNotMatch(await (await get(a, LOST, mailed)).text(), /<button[^>]*>Reset/)
 

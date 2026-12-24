@@ -750,6 +750,12 @@
       "name": "0138_business_open.sql",
       "sha256": "2a0bd7a6c09ec97b73acb4e1a37aef762378a61a2db6125fe40f84652660414e",
       "sql": "-- Base default-seed/migrations/core/0050_business_open.sql. Only adds.\n-- Installation-local, short-lived authorizations, never owner sign-in links.\n-- Older erasure plans reject new FK dependents even when empty. Check the\n-- owner in the redemption transaction and forget grants on owner deletion.\nCREATE TABLE IF NOT EXISTS oa_business_opens (\n id TEXT PRIMARY KEY NOT NULL, token_hash TEXT NOT NULL UNIQUE,\n operator_id TEXT NOT NULL, operator_version INTEGER NOT NULL,\n created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, consumed_at INTEGER,\n issuer_origin TEXT NOT NULL, tool_origin TEXT NOT NULL\n);\nCREATE INDEX IF NOT EXISTS oa_business_opens_operator ON oa_business_opens(operator_id);\nCREATE TRIGGER IF NOT EXISTS oa_forget_business_opens AFTER DELETE ON oa_operators\n BEGIN DELETE FROM oa_business_opens WHERE operator_id=OLD.id; END;\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0139_vane_second_step_reset.sql",
+      "sha256": "d69625803cb50830b7fe16ace5b8eaf49959418fd4c633815a3f536a2181cb84",
+      "sql": "-- Somebody whose lost authenticator was reset sets up a new one before anything else opens. The row ends with that.\nCREATE TABLE vane_second_step_resets (\n operator_id TEXT PRIMARY KEY REFERENCES oa_operators(id) ON DELETE CASCADE,\n reset_id TEXT NOT NULL,\n reset_at INTEGER NOT NULL,\n reset_by TEXT NOT NULL\n);\n-- Sessions opened by a link that `rer signin` made with the credentials that deployed this installation. An owner key and\n-- an Open from the Business end in the same kind of session and are not in here.\nCREATE TABLE vane_security_deployment_sessions (\n session_id TEXT PRIMARY KEY,\n opened_at INTEGER NOT NULL\n);\n"
     }
   ],
   "compatibilityDate": "2026-09-08",
