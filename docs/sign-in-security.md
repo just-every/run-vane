@@ -134,6 +134,11 @@ Both kinds of reset are in **Audit history** as **Reset a second step**, once ea
 and for whom. A backup that is restored beside a later export keeps
 them: the lost authenticator does not come back.
 
+**Before you go back to release 0.1.57.** That release does not know a reset. Somebody who
+was reset and has no new authenticator yet gets in there with their email alone, unless
+everybody needs an authenticator. Wait until they have set it up, or require one for
+everybody first: [Go back to the release before](../OPERATIONS.md#go-back-to-the-release-before).
+
 ## Owner recovery during an identity-provider outage
 
 Use `rer signin --environment <name>` with the credentials that deployed this
@@ -159,8 +164,8 @@ preserve analytics without importing sign-in authority. Full installation custod
 continues to use the installation's existing private archive controls.
 
 TEAM-002 follows ct’s 22 October 12:30Z identity and recovery ruling. Fixture
-issuers prove the implemented protocol and access behavior. Provider acceptance
-remains PARTIAL until a real Auth, Okta or Entra IdP tenant exercises SCIM; that
-tenant and its administrator credentials are the named external dependency
-`real-IdP-tenant`, not
-replaced by the fixtures.
+issuers prove the implemented protocol and access behavior. It stays PARTIAL for two
+reasons. An authenticator app with recovery codes is the only second step; passkeys
+are not built. And no real Auth, Okta or Entra tenant has exercised SCIM: that needs
+the administrator console of such a tenant, the named external dependency
+`okta-scim-admin-console`, which the fixtures do not replace.

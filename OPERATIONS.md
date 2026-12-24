@@ -43,8 +43,9 @@ A local installation cannot send email. Its reports are prepared, and marked as
 having reached nobody. An invited member signs in on this computer through
 `rer dev --as THEIR_EMAIL`. Webhooks, Slack, Teams and the scheduled export do work.
 
-Vane works only while it runs. Without `--idle-timeout 31536000` (a year) it stops after
-12 hours without a request. Starting it sends what became due while it was stopped. Leave an installation that you
+Vane works only while it runs: until somebody stops it or the computer restarts, and it does
+not start again by itself. The `--idle-timeout 31536000` (a year) below keeps an older release
+running too, which stops after 12 hours without a request. Starting it sends what became due while it was stopped. Leave an installation that you
 found stopped as it was, unless the owner wants it to run. A site's pages are
 `/app/sites/SITE_ID?section=settings`, `history` or `approvals`; the company's are
 `/app?section=team` and `/app?section=audit`.
@@ -233,8 +234,10 @@ Restore into a new folder and keep the old one until the owner has checked the n
    later. The team's own reports and alerts, and every page, work as usual. When the
    owner has looked at the figures and the old Vane is stopped, they press **This copy is
    the live one** at the top of any page, once. Nobody else can: not an admin, an agent or
-   an API key. The audit history records it. A copy that only served as a rehearsal is
-   left unanswered.
+   an API key. The audit history records it. It cannot be taken back, and Vane cannot see
+   whether the old one still runs: press it while both run and everybody outside gets
+   everything twice. A copy that only served as a rehearsal is left unanswered. Stop that
+   one too when you are done, because it goes on writing to the team.
 
    A Vane that was restored by release 0.1.57 or earlier and has run since then is not
    asked and goes on sending.
@@ -330,6 +333,33 @@ leave the reverted changes out.
 3. Make the same checks as after an update, and a new backup. Tell the owner what `Undo` says will look
    different again, and that no visits were counted while Vane was stopped.
 
+### Before you go back from 0.1.58 to 0.1.57
+
+Release 0.1.57 knows neither a reset second step nor the question whether a restored copy
+is the live one. Answer both while 0.1.58 still runs.
+
+- **A reset authenticator.** Under **Audit history**, look for **Reset a second step**.
+  Each of those people signs in and sets up the new authenticator first. Until then 0.1.57
+  lets them in with their email alone, unless **Sign-in security** requires an authenticator
+  of everybody. This lists who has not done it yet; on Cloudflare run the same query in the
+  D1 console:
+
+  ```sh
+  node_modules/.bin/wrangler d1 execute foundation --local --persist-to .wrangler/state \
+    --command "SELECT o.email FROM vane_second_step_resets r JOIN oa_operators o ON o.id=r.operator_id \
+      WHERE o.id NOT IN (SELECT operator_id FROM vane_totp_credentials)"
+  ```
+- **A restored copy that still asks *Is this the live Vane?*** 0.1.57 does not ask: from its
+  first scheduled run it sends to clients, chat rooms, webhooks and the export bucket. Is it
+  the live one, stop the old Vane and press **This copy is the live one** first. Is it a
+  rehearsal, never start 0.1.57 on it: while the original runs, everybody would get
+  everything twice. If you went back without an answer, 0.1.58 may ask again after the next
+  update and hold everything until the owner presses.
+- **Order IDs.** 0.1.57 refuses an event whose `orderId` is a number, holds other characters
+  than letters, digits, `-` and `_`, such as `#1001`, or belongs to another event than
+  `Purchase`; that money is not recorded. It also counts a receipt again when it is loaded
+  again. Take such IDs out of the website first, also in Google Tag Manager.
+
 ## Mend an installation that stopped working
 
 Look in this order. Do not start Vane or run `rer setup` before step 1 is answered.
@@ -344,8 +374,8 @@ Look in this order. Do not start Vane or run `rer setup` before step 1 is answer
    enter each connection again.
 2. **Back up what is there** before you change anything else: the export, `.dev.vars` and
    the source bundle, without the last line that starts Vane.
-3. **Is it running?** Open `/health`. A local Vane stops after 12 hours without a
-   request and does not start again with the computer. Start it with
+3. **Is it running?** Open `/health`. A local Vane does not start again with the
+   computer. Start it with
    `rer dev --detach --idle-timeout 31536000`. What was overdue goes out at the start,
    however old: each webhook message, and the last due report of each subscription once.
    Periods missed in between are not sent; the figures are in Vane. Record the time it
@@ -376,10 +406,12 @@ Vane stores no name or address of a website's visitors. Look for these:
 1. **Someone who receives reports.** As owner open a site's **Settings → Email
    reports → Erase an email address**. It removes the address from every site's
    subscriptions, sends, mail stops and the audit history.
-2. **A team member.** Remove them on the **Team** page. That ends their access and
-   their own subscriptions. API keys that they made are refused from then on, although
-   **Settings** still lists them; revoke those too, so that the list is right. The account's
-   name and address stay in the installation's sign-in records; say so to the owner.
+2. **A team member.** Remove them on the **Team** page. That ends their access, their
+   own subscriptions, the API keys they made and the company agents that act for them. The
+   account's name and address stay in the installation's sign-in records, and the owner
+   sees them under **Removed people**; say so to the owner. A key in **Settings** that
+   somebody removed before release 0.1.58 made is refused already, but may still be
+   listed: revoke it there.
 3. **Names in free text.** Search notes, segment names and alerts yourself.
 4. **Outside Vane.** Report emails already received, files in the export bucket and
    messages in Slack or Teams are not Vane's to delete. Name them to the owner.

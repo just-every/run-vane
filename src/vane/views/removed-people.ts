@@ -16,5 +16,5 @@ export function removedPeople(data: ViewData): string {
   const people = data.removed ?? []
   if (!people.length) return ''
   const list = people.map(person => `<li data-removed="${escape(person.email)}"><div>${escape(person.name)}<br><span class="vane-help">${escape(person.email)}</span><p>${story(person)}</p>${form(data, person)}</div></li>`).join('')
-  return `<div id="removed">${panel('Removed people', `<ul class="vane-sites">${list}</ul>`, 'You choose their role and sites anew. Their earlier sites, client, sign-ins, API keys, email reports and browser alerts do not come back.')}</div>`
+  return `<div id="removed">${panel('Removed people', `<ul class="vane-sites">${list}</ul>`, 'You choose their role and sites anew. Their earlier sites, client, sign-ins, API keys, email reports, browser alerts and agents do not come back.')}</div>`
 }

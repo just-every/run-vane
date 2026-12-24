@@ -24,6 +24,8 @@ export const forget=(id:string):Sql[]=>[
  ['DELETE FROM vane_second_step_sessions WHERE operator_id=?',[id]],
  ['DELETE FROM vane_report_subscriptions WHERE operator_id=?',[id]],
  ['UPDATE vane_api_keys SET revoked_at=? WHERE created_by=? AND revoked_at IS NULL',[Date.now(),id]],
+ // An agent acts for one person for good, with a credential that can outlast the removal by a day. A new one is connected after.
+ ['UPDATE agent_door_agents SET revoked=1 WHERE sponsor=? AND revoked=0',[id]],
 ]
 export async function letIn(env:Env,actor:Actor,request:Request,found:Inactive,wanted:{name:string;role:'admin'|'member';grant:Sql;detail:string}):Promise<{mailed:boolean;letIn:LetIn}> {
  const {role,grant,detail}=wanted

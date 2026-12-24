@@ -61,10 +61,14 @@ sent. Repeating `rer dev` reuses the server. Stop with `rer dev --stop`.
 
 For setup cleanup failures, see [Linux container launch](RUN-LOCALLY.md#run-in-a-linux-container).
 
-For your own identity, run `npx -y @runeditrun/rer install just-every/run-vane`, then from the checkout `rer setup --owner-email you@example.com` and `rer dev`. Use `rer dev --login`
-for ordinary email-link sign-in through the private local outbox. Local personas
-`rer dev --as admin` and `rer dev --as member` use real administrator/read-only
-roles. Never use the review identity as your production owner.
+For your own identity, run `npx -y @runeditrun/rer install just-every/run-vane`, then from the checkout `rer setup --owner-email you@example.com` and `rer dev`.
+
+Signing in on this computer needs no email. `rer dev` prints a `RER_OPEN` address that
+opens Vane signed in as the owner. `rer dev --as THEIR_EMAIL` does the same for somebody
+you invited, and `rer dev --as admin` or `rer dev --as member` for a local persona with
+the real administrator or read-only role. `rer preview` serves the production build and
+prints a link for the owner that works once, for fifteen minutes. Never use the review
+identity as your production owner.
 
 ## Adapt Vane to a business
 
@@ -224,8 +228,10 @@ removed, whose invitation was cancelled or whose directory ended their access.
 **Let in again** asks for a role and sites; nothing is chosen in advance. Somebody
 who had joined can sign in again at once and is told by email; anybody else
 accepts a new invitation. Their earlier sites, client, sessions, API keys, email
-reports and browser alerts do not come back; an authenticator they had set up is
-still asked for. Inviting the same address with ticked sites does the same. An
+reports, browser alerts and agents do not come back: a new agent is connected for
+them. An authenticator they had set up is still asked for. An alert on a site they may
+open now reaches them again if it still names them. Inviting the same address with
+ticked sites does the same. An
 admin can invite again only a person whose invitation an admin cancelled, or whom
 a restored backup keeps waiting. When an email did not go out, the page says so.
 

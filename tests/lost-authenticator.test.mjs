@@ -170,6 +170,8 @@ test('a lost authenticator during a provider outage: reset, set up anew, then en
   assert.equal((await a.dump()).vane_security_policy[0].require_sso, 1, 'not before the new authenticator')
   const fresh = await enroll(a, cookie)
   assert.equal((await get(a, '/api/vane/sites', cookie)).status, 403, 'single sign-on still holds')
+  // Release 0.1.57 sets up an authenticator and leaves the row of the reset. After the next update that row stops nobody.
+  await a.inspectDb.prepare("INSERT INTO vane_second_step_resets(operator_id,reset_id,reset_at,reset_by) SELECT id,'spent',1,id FROM oa_operators WHERE email='owner@example.test'").run()
   const lifted = await a.post('/auth/security/break-glass', { confirm: 'disable-sso', code: fresh.codes[0] }, cookie); assert.equal(lifted.status, 303, await lifted.text())
   assert.equal((await get(a, '/api/vane/sites', cookie)).status, 200)
   assert.deepEqual((await a.dump()).vane_security_policy.map(row => [row.require_sso, row.require_second]), [[0, 0]])

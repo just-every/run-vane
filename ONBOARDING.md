@@ -46,8 +46,8 @@ rotate secrets. It performs the real build and local migrations, prepares the
 first owner through operator-auth.
 The temporary local Worker stops before setup exits. Local tooling proves
 installation ownership using the session secret, without sending mail.
-Local development sign-in mail goes to the private outbox without external
-delivery. The hosted demo suppresses mail.
+Local sign-in needs no mail and sends none: `rer dev` prints a private
+`RER_OPEN` link for the owner. The hosted demo suppresses mail.
 
 The shared adapter lifecycle captures declared child commands, redacts
 credential values from output and private logs, stops owned descendants on

@@ -11,7 +11,8 @@ export async function ownerBreakGlass(request:Request,env:Env,session:Session):P
  insist(await fromDeployment(env,session),'recovery_proof','Use a fresh rer signin owner link from the deployment to recover from an identity-provider outage.',403)
  const enrolled=Boolean((await rows(env,'SELECT 1 FROM vane_totp_credentials WHERE operator_id=?',session.operator.id)).length)
  // Needed by everybody, or by this owner whose lost one was reset (lost-step.ts).
- const reset='EXISTS(SELECT 1 FROM vane_second_step_resets WHERE operator_id=?)'
+ // A row beside an authenticator is spent: release 0.1.57 sets one up without removing it.
+ const reset='EXISTS(SELECT 1 FROM vane_second_step_resets r WHERE r.operator_id=? AND NOT EXISTS(SELECT 1 FROM vane_totp_credentials c WHERE c.operator_id=r.operator_id))'
  const secondRequired=(await rows(env,`SELECT 1 WHERE EXISTS(SELECT 1 FROM vane_security_policy WHERE singleton=1 AND require_second=1) OR ${reset}`,session.operator.id)).length>0
  // An owner without one sets it up in this same session, then comes back here.
  if(request.method==='GET'&&secondRequired&&!enrolled)return new Response(null,{status:303,headers:{location:'/auth/security/enroll','cache-control':'no-store'}})

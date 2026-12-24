@@ -30,9 +30,9 @@ with exit 3 and a message naming the field.
   reprints the ready lines.
 - **Server limit.** Up to 10 dev or preview servers run on one computer. Set
   `RER_SERVER_LIMIT=N` to change it.
-- **Idle timeout.** A server stops after 12 hours (43200 seconds) without
-  activity. Set `--idle-timeout SECONDS` or `RER_SERVER_IDLE_SECONDS=N` to change
-  it.
+- **How long it runs.** Vane has scheduled work, so it runs until somebody stops it
+  or this computer restarts, and does not start again by itself. `--idle-timeout
+  SECONDS` or `RER_SERVER_IDLE_SECONDS=N` stops it after that time without use.
 - **Stopping.** `rer dev --stop` stops the server, and any launch still preparing.
 - **The run site.** A seed that declares a run site also prints `RER_SITE URL`
   after the ready lines: its static marketing homepage, `/run` and docs, built
@@ -120,18 +120,21 @@ this computer set differently (each distinct pin keeps its own copy), and about
 a checkout on another volume than your home folder, where pnpm cannot clone
 packages from its store.
 
-After `RER_READY`, a seed with dev identity normally prints `RER_SIGNED_IN EMAIL`
-and `RER_OPEN URL`: open that URL on this computer and the app opens signed in
-as the owner, at `/setup` until first-run is finished. With `rer dev --login`,
-open the printed `RER_OPEN` URL at `/__dev/key`: it exchanges the fragment's dev
-key for a cookie, then opens `/__dev/outbox`. Treat `RER_OPEN` as a credential;
-do not share it. A fresh browser needs that exchange before the outbox can open.
-For seeds without dev identity, open the printed `RER_SIGN_IN` URL directly.
-In the outbox, follow the newest ordinary sign-in link and finish first-run setup
-at `/setup`. Until first-run completion is stored durably, app routes send the
-signed-in owner to `/setup`; signed-out visitors sign in and return there.
-Once complete, `/setup` opens the app or settings. The local outbox sends no
-external email.
+Local sign-in needs no email, and a local Vane sends none. After `RER_READY`,
+`rer dev` prints `RER_SIGNED_IN EMAIL` and `RER_OPEN URL`: open that URL on this
+computer and the app opens signed in as the owner, at `/setup` until first-run is
+finished. Treat `RER_OPEN` as a credential; do not share it.
+
+- Somebody you invited signs in on this computer through
+  `rer dev --as THEIR_EMAIL`, which prints a `RER_OPEN` URL for them.
+- `rer preview` serves the production build and prints a `RER_OPEN` URL that signs
+  the owner in once and expires after fifteen minutes. This is also the way in for an
+  only owner who [lost the authenticator](docs/sign-in-security.md#a-lost-authenticator).
+
+Until first-run completion is stored durably, app routes send the signed-in owner
+to `/setup`; signed-out visitors sign in and return there. Once complete, `/setup`
+opens the app or settings. Older guides name `rer dev --login`, `rer outbox` and a
+local outbox: the pinned `rer` no longer has them.
 
 The saved local port is used; a first setup saves the first free port from 8787. Explicit ports are decimal
 integers from 1 through 65535 and must be free; a busy requested port fails
@@ -186,17 +189,13 @@ real dev session, and the key is removed from the address bar and kept only as a
 host-only cookie. Treat that line as a credential and open it only on this
 computer. A dev-only badge switches between the owner, signed out and the
 seed's generated local development personas. `rer dev --as PERSONA` starts as
-another persona or `signed-out`; `rer dev --login` turns dev identity off and uses
-the outbox: it prints `RER_SIGN_IN URL` and a `RER_OPEN` URL that opens that
-outbox. Choose the newest ordinary sign-in message and follow its link. No
-external email is sent. A successful sign-in consumes the link once. Seeds
-without dev identity print only `RER_SIGN_IN URL` for the local outbox.
+another persona or `signed-out`, and `rer dev --as EMAIL` as somebody who was
+invited or is on the team. No email is sent.
 
 Dev and preview are managed servers. In a terminal the first invocation stays
 active while serving; without one, `rer dev` returns once the app is ready and
 leaves it running (see the launch section above). Use `rer dev --stop` or
-`rer preview --stop` to stop them; `--idle-timeout SECONDS`
-sets inactivity cleanup. Compatible repeated starts reuse the registered
+`rer preview --stop` to stop them. Compatible repeated starts reuse the registered
 server, print readiness and exit. Preview serves fixed production output; dev
 serves live source edits.
 Both retain the same owner and `.wrangler/state`.
@@ -207,9 +206,9 @@ a deploy template such as `deploy/wrangler.template.toml`). Each run prints one
 `RER_SCHEDULED TIME "CRON" ok MSms` line. If two of those files declare different
 schedules the server refuses to start and names both files; make them the same.
 
-A server stops after 12 hours (43200 seconds) without activity, so one left
-running overnight is still there in the morning. Start it with
-`--idle-timeout SECONDS` (or set `RER_SERVER_IDLE_SECONDS`) to change that.
+Because of that schedule both run until somebody stops them or this computer
+restarts. Start with `--idle-timeout SECONDS` (or set `RER_SERVER_IDLE_SECONDS`)
+to stop after that time without use.
 
 Up to 10 dev or preview servers run on one computer, so several seeds can run
 side by side. At the limit a start is refused and the message lists the running
@@ -255,14 +254,14 @@ Other supported operations are `rer verify`, `rer deploy` and `rer describe`.
 Use `rer dev --stop` or `rer preview --stop` (or Ctrl-C) before `rer build`,
 `rer verify`, `rer reset` and data transfer. Reset removes only the
 declared local inventory: local database/storage state, owner and sessions,
-outbox, CLI and installer bookkeeping, and generated private settings. It
+CLI and installer bookkeeping, and generated private settings. It
 keeps source, dependencies, exports and deployment receipts. It refuses active
 operations and ambiguous or linked state.
 
 Local export creates a private archive with an integrity receipt and explicit
 exclusions. Import validates the archive and restores into an empty destination.
 After import, run setup to establish the owner and local configuration. Auth,
-outbox, private settings and transient runtime state are excluded. Vane also supports the owner-operated local-to-Cloudflare move below.
+private settings and transient runtime state are excluded. Vane also supports the owner-operated local-to-Cloudflare move below.
 `rer export --target remote --output exports/hosted.rer` backs up a hosted
 installation into the same kind of archive. [OPERATIONS.md](OPERATIONS.md) has the
 whole order: back up, prove the copy, restore, update, go back and mend.
@@ -294,8 +293,8 @@ Local durable state is `.wrangler/state`; CLI bookkeeping is `.rer/local`,
 installer state is `.seed/installer`, and the default private settings file is
 `.dev.vars` with mode 0600. Setup writes this checkout's dev key to
 `.rer/local/dev-key.env` (mode 0600); a repeat setup keeps it and reset removes
-it, which also ends every browser's earlier dev cookie. Dev sign-in, personas
-and the development outbox answer only a request holding that key's cookie, so
+it, which also ends every browser's earlier dev cookie. Dev sign-in and
+personas answer only a request holding that key's cookie, so
 a tunnel or local proxy to the app cannot reach them; anything else returns 404.
 Any local user or process that can read the checkout can read the key and sign
 in as the owner. `rer deploy` refuses the key, and `rer build` refuses output
@@ -304,7 +303,7 @@ that contains the dev layer.
 The first-party command profile is optional for independently authored
 projects. They may keep their own runtime, tools, installer, commands and
 provider choices. RER executes only their declared operations and does not
-impose Base pins, aliases, outbox or state layout.
+impose Base pins, aliases or state layout.
 
 ## The front door (opt-in)
 

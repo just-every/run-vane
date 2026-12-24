@@ -57,6 +57,24 @@ test('Only matching signed settings and policy admit the installed Business, inc
   assert.deepEqual(app.egress, [])
 })
 
+test('Somebody removed and let in again gets no earlier agent back; the owner’s agent and a newly connected one work', async t => {
+  const { app, ring, site_id } = await populated(t), email = 'member@example.test', cookie = await app.invite(email, 'member')
+  const { id } = (await app.dump()).oa_operators.find(row => row.email === email), viewer = { operatorId: id, role: 'viewer', scope: 'chosen', ['site_' + site_id]: 'on' }
+  assert.equal((await app.form({ operation: 'team.grant', ...viewer }, app.owner)).status, 303)
+  const company = await companyAgent(app, ring, { team: [email] }), owners = await company.connect({ scope: read }), earlier = company.as(email), client = await earlier.connect({ scope: read })
+  const opens = async who => (await who.call(sites, {})).sites?.map(site => site.id) ?? 'refused'
+  for (const who of [owners, client]) assert.deepEqual(await opens(who), [site_id])
+
+  assert.equal((await app.form({ operation: 'team.remove', operatorId: id }, app.owner)).status, 303)
+  assert.equal(await opens(client), 'refused')
+  assert.equal((await app.form({ operation: 'team.readmit', ...viewer }, app.owner)).status, 303)
+  assert.equal((await app.request('/api/vane/sites', { headers: { cookie } })).status, 401, 'the old session stays ended')
+  // Neither the credential from before nor a new one for the same agent.
+  for (const who of [client, await earlier.connect({ scope: read })]) assert.equal(await opens(who), 'refused')
+  assert.deepEqual(await opens(owners), [site_id])
+  assert.deepEqual(await opens(await company.as(email).connect({ scope: read })), [site_id], 'another agent of theirs, with the site chosen now')
+})
+
 test('A public crawl loses authority in flight, including either side of an approved reread', async t => {
   const { app, ring, site_id, from, to } = await populated(t)
   const company = await companyAgent(app, ring)
