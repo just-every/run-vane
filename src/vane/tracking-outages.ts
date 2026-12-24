@@ -1,4 +1,5 @@
 import { auditStatement } from './audit'
+import { instant } from './email-reports'
 import { atomic, inScope, insist, role, rows, site, statement, uid, type Actor, type Env } from './core'
 
 export interface TrackingOutage { start_at: number; end_at: number }
@@ -16,19 +17,20 @@ export async function unmeasured(env: Env, siteId: string, from: number, to: num
   return (start: number, end: number) => outages.some(outage => outage.start_at < end && outage.end_at > start)
 }
 
-function utcMinute(value: unknown): number {
+function minuteIn(value: unknown, zone: string): number {
   const text = String(value ?? '')
   const at = Date.parse(text + 'Z')
   insist(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(text) && Number.isFinite(at) && new Date(at).toISOString().slice(0, 16) === text,
-    'tracking_outage', 'Choose a valid start and end date and time in UTC.')
-  return at
+    'tracking_outage', `Choose a valid start and end date and time in ${zone}.`)
+  return zone === 'UTC' ? at : instant(text.slice(0, 10), Number(text.slice(11, 13)) + Number(text.slice(14)) / 60, zone)
 }
 
-export async function recordTrackingOutage(env: Env, actor: Actor, siteId: string, start: unknown, end: unknown) {
+/** The form asks for the site's own clock. A caller that does not say so sends UTC. */
+export async function recordTrackingOutage(env: Env, actor: Actor, siteId: string, start: unknown, end: unknown, siteClock = false) {
   role(actor)
   inScope(actor, siteId)
-  await site(env, siteId)
-  const startAt = utcMinute(start), endAt = utcMinute(end)
+  const zone = siteClock ? (await site(env, siteId)).config.timeZone ?? 'UTC' : (await site(env, siteId), 'UTC')
+  const startAt = minuteIn(start, zone), endAt = minuteIn(end, zone)
   insist(startAt < endAt, 'tracking_outage', 'The tracking outage must end after it starts.')
   const id = uid()
   await atomic(env, actor, [

@@ -304,7 +304,7 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
     if(p.operation==='health.time'){const id=await setHealthTime(env,actor,p);return redirect(`/app/sites/${encodeURIComponent(id)}?${new URLSearchParams({section:'settings',notice:'Tracking-health check time saved.'})}`)}
     if(p.operation==='tracking-outage.record'||p.operation==='tracking-outage.remove'){
      const siteId=String(p.siteId??''),recording=p.operation==='tracking-outage.record';
-     if(recording)await recordTrackingOutage(env,actor,siteId,p.start,p.end);
+     if(recording)await recordTrackingOutage(env,actor,siteId,p.start,p.end,p.clock==='site');
      else await removeTrackingOutage(env,actor,siteId,String(p.id??''));
      return redirect(`/app/sites/${encodeURIComponent(siteId)}?${new URLSearchParams({section:'settings',notice:recording?'Tracking outage recorded.':'Tracking outage removed.'})}#tracking-outages`);
     }

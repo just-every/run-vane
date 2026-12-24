@@ -629,8 +629,8 @@ test('COVERAGE-001 an owner-recorded outage breaks the hourly goal chart between
   ])
   assert.equal(response.status(),303)
  }
- await outages.getByLabel('Outage starts (UTC)').fill('2026-10-13T19:12')
- await outages.getByLabel('Outage ends (UTC)').fill('2026-10-13T20:05')
+ await outages.getByLabel('Outage starts (America/Chicago)').fill('2026-10-13T14:12')
+ await outages.getByLabel('Outage ends (America/Chicago)').fill('2026-10-13T15:05')
  await submit('Record tracking outage')
  await page.getByRole('status').filter({hasText:'Tracking outage recorded.'}).waitFor()
  await outages.getByRole('table',{name:'Recorded tracking outages'}).waitFor()
