@@ -756,6 +756,12 @@
       "name": "0139_vane_second_step_reset.sql",
       "sha256": "d69625803cb50830b7fe16ace5b8eaf49959418fd4c633815a3f536a2181cb84",
       "sql": "-- Somebody whose lost authenticator was reset sets up a new one before anything else opens. The row ends with that.\nCREATE TABLE vane_second_step_resets (\n operator_id TEXT PRIMARY KEY REFERENCES oa_operators(id) ON DELETE CASCADE,\n reset_id TEXT NOT NULL,\n reset_at INTEGER NOT NULL,\n reset_by TEXT NOT NULL\n);\n-- Sessions opened by a link that `rer signin` made with the credentials that deployed this installation. An owner key and\n-- an Open from the Business end in the same kind of session and are not in here.\nCREATE TABLE vane_security_deployment_sessions (\n session_id TEXT PRIMARY KEY,\n opened_at INTEGER NOT NULL\n);\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0140_vane_gap_notes.sql",
+      "sha256": "584927d68db4171579f3395fdfe7aaaae511a8b2d5be5622cb18e75e2a960cca",
+      "sql": "-- COVERAGE-001: the owner's own words beside a tracking outage. Only the team's Settings show them.\nALTER TABLE vane_tracking_outages ADD COLUMN note TEXT;\n-- ALERT-001: the hostnames this alert has named as silent, each with when it was held or told, until they are counted again.\nALTER TABLE vane_alerts ADD COLUMN silent_json TEXT;\n"
     }
   ],
   "compatibilityDate": "2026-09-08",
