@@ -131,8 +131,11 @@ export async function sideBySide(env: Env, value: Site, from: string, to: string
   const without = eventDays.filter(day => !eventRows.some(r => r.day === day)).length
   const since = new Map((await goalSettings(env, value)).goals.map(g => [g.goal, g.since])), opened = new Date(localMidnight(from, zone)).toISOString()
   // Several goals can count one event. The old product's count is of the whole event, so a goal that counts part of it says which part.
+  // A goal with revenue counts the sales in its own currency. The others arrived too, and the old product counts them all.
+  const sales = events.size ? await rows<{ name: string; currency: string | null; n: number }>(env, 'SELECT name,currency,COUNT(*) AS n FROM vane_custom_events WHERE site_id=? AND day IN (SELECT value FROM json_each(?)) GROUP BY name,currency', value.id, JSON.stringify(eventDays)) : []
+  const notIn = (goal: string) => { const rule = value.config.customGoals?.[goal]; return rule?.revenue ? sales.filter(r => r.name === rule.event && r.currency !== rule.currency).reduce((n, r) => n + Number(r.n), 0) : 0 }
   const goals = [...events].flatMap(([event, google]) => (goalOf.get(event.toLowerCase()) ?? []).map(({ goal, ...part }) =>
-    ({ goal, event, vane: counted.get(goal) ?? 0, ...(Object.keys(part).length ? { vane_counts_only: part, [key]: null, [`${key}_whole_event`]: google } : { [key]: google }), ...(since.get(goal) && since.get(goal)! > opened ? { goal_counts_since: since.get(goal) } : {}) })))
+    ({ goal, event, vane: counted.get(goal) ?? 0, ...(notIn(goal) ? { vane_events_without_an_amount_in_its_currency: notIn(goal) } : {}),...(Object.keys(part).length ? { vane_counts_only: part, [key]: null, [`${key}_whole_event`]: google } : { [key]: google }), ...(since.get(goal) && since.get(goal)! > opened ? { goal_counts_since: since.get(goal) } : {}) })))
   // Plausible names these like goals. Vane keeps them apart, and one its settings do not collect is unknown, not zero.
   const automatic = [...events].filter(([event]) => key === 'plausible' && AUTOMATIC[event] && !goalOf.has(event.toLowerCase()))
   const loads = new Map(automatic.length ? (await rows<{ kind: string; n: number }>(env, 'SELECT kind,COUNT(*) AS n FROM vane_auto_events WHERE site_id=? AND day IN (SELECT value FROM json_each(?)) GROUP BY kind', value.id, JSON.stringify(eventDays))).map(r => [r.kind, Number(r.n)]) : [])

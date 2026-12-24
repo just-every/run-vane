@@ -5,6 +5,7 @@ import { NEVER_COUNTED } from '../goal-outcome'
 import { localMidnight } from '../periods'
 import type { statsV1 } from '../stats-api'
 import { trackingOutagesFor } from '../tracking-outages'
+import { amountSql, convertedSql, MICROS } from '../revenue'
 
 type Stats = Awaited<ReturnType<typeof statsV1>>
 type Coverage = { admitted: string | null, retained: string | null, last: string | null, erased: string | null, loads: number }
@@ -26,6 +27,13 @@ export async function refusedEvents(env: Env, siteId: string, from: string, to: 
   return row?.n ? { count: Number(row.n), detail: 'Goals among them went uncounted. An email address in a property refuses the event. So does a property name with capitals or spaces, or a value over 100 characters, except in a kept Plausible call, where Vane adapts them first. The page\'s request to /api/vane/custom answers with the reason.' } : null
 }
 
+/** Money in a currency the site neither reports in nor has a rate for. It is in no revenue figure and in no goal of another currency. */
+async function revenueLeftOut(env: Env, value: Awaited<ReturnType<typeof site>>, from: string, to: string) {
+  const { config } = value, amounts = await rows<{ currency: string, amount: number, events: number }>(env, `SELECT currency,SUM(${amountSql('revenue_micros')})/${MICROS} AS amount,COUNT(*) AS events FROM vane_custom_events ce
+    WHERE site_id=? AND day>=? AND day<? AND revenue_micros IS NOT NULL AND ${convertedSql([value], config.currency ?? 'USD')} IS NULL GROUP BY currency ORDER BY currency`, value.id, from, to)
+  return amounts.length ? { amounts, detail: `The whole site's money in these dates that no revenue figure here holds. Reports are in ${config.currency ?? 'USD'} and the site has no exchange rate for these currencies. Tell it beside the revenue, each currency by itself. The owner can enter rates under Settings.` } : null
+}
+
 // A zero is an observation only where Vane could have counted something.
 const unknownZeros = <T extends object>(figures: T) =>
   Object.fromEntries(Object.entries(figures).map(([key, value]) => [key, value === 0 ? null : value])) as T
@@ -33,8 +41,8 @@ const unknownZeros = <T extends object>(figures: T) =>
 /** Qualify the ordinary Stats answer for an agent, which sees no chart, install notice or running-day label. The Stats
  * API keeps its own contract (a missing count is zero). Here a window without any collection has unknown figures. */
 export async function qualifiedStats(env: Env, stats: Stats) {
-  const { config } = await site(env, stats.site_id), zone = stats.time_zone, now = clock()
-  const [[coverage], excluded, refused] = await Promise.all([
+  const value = await site(env, stats.site_id), { config } = value, zone = stats.time_zone, now = clock()
+  const [[coverage], excluded, refused, leftOut] = await Promise.all([
     rows<Coverage>(env, `SELECT (SELECT MIN(day) FROM vane_admission WHERE site_id=?1) AS admitted,
       (SELECT MIN(day) FROM vane_analytics_cells WHERE site_id=?1) AS retained,
       (SELECT MAX(day) FROM vane_analytics_cells WHERE site_id=?1 AND kind='pageview' AND n>0) AS last,
@@ -43,6 +51,7 @@ export async function qualifiedStats(env: Env, stats: Stats) {
       stats.site_id, stats.from, stats.to),
     excludedLoads(env, stats.site_id, stats.from, stats.to),
     refusedEvents(env, stats.site_id, stats.from, stats.to),
+    revenueLeftOut(env, value, stats.from, stats.to),
   ])
   const { admitted, retained, last, erased, loads } = coverage!
   // A moved site brings its history without the admission record, so its earliest retained day counts too.
@@ -69,7 +78,7 @@ export async function qualifiedStats(env: Env, stats: Stats) {
     !collected && Object.values(values).every(value => value === null) ? 'no_source' : why.length ? 'partial' : 'recorded'
   return {
     ...stats, status: status(current.collected, results, reasons), reasons, as_of: new Date(now).toISOString(),
-    coverage: { first_collected_day: first, last_collected_day: last, sample_rate: config.sampleRate, consent: config.consent, excluded, ...(refused ? { refused_events: refused } : {}), never_counted: NEVER_COUNTED },
+    coverage: { first_collected_day: first, last_collected_day: last, sample_rate: config.sampleRate, consent: config.consent, excluded, ...(refused ? { refused_events: refused } : {}), ...(leftOut ? { revenue_left_out: leftOut } : {}), never_counted: NEVER_COUNTED },
     // Every page of a visit has a row, so adding the rows up would count its one sign-up once per page.
     ...(stats.dimension === 'page' ? { rows_overlap: 'A visit and its conversion stand in the row of every page it opened, so these rows never add up to results. For the page where converting visits began, use dimension entry_page.' }
       : stats.dimension === 'hostname' ? { rows_overlap: 'A visit, its conversion and its revenue stand in the row of every hostname it opened, so these rows never add up to results.' } : {}),

@@ -76,7 +76,7 @@ In the container export, each `gaawe` tag is a GA4 event and its trigger says wh
 1. A person who may publish the container adds one Vane event tag beside each Google event tag, with the same trigger and event name. See [Install with Google Tag Manager](google-tag-manager.md#run-beside-google-analytics). Purchases need the two revenue fields.
 2. Save each goal with `vane.goals.save` under the same name. Use `revenue: true` and the currency where money is involved.
 3. Vane counts a goal from the moment it is saved. Earlier key events stay in the imported history.
-4. To answer what a campaign sold, call `vane.stats.query` with `dimension: "utm_campaign"` and read `revenue`. `purchase_value` reads payments your shop confirms and events named `Purchase` exactly, so an event kept as `purchase` is not in it. For the money of a whole period use `dimension: "source"` and add up `revenue`: each visit stands in one source row.
+4. To answer what a campaign sold, call `vane.stats.query` with `dimension: "utm_campaign"` and read `revenue`. `purchase_value` reads payments your shop confirms and events named `Purchase` exactly, so an event kept as `purchase` is not in it. For the money of a whole period use `dimension: "source"` and add up `revenue`: each visit stands in one source row. Sales in a currency without an exchange rate are in no row. `coverage.revenue_left_out` lists them, each currency by itself. A goal counts only the sales in its own currency.
 
 A price test keeps running where it started. Leave its tags and its reading in the old product until it ends, and note its dates with `vane.annotations.save`. Moving a test halfway would split its counts.
 

@@ -84,7 +84,7 @@ Ask the owner to set a warning for tags that stop arriving, under **Settings →
 
 For a question about last year, use `vane.history.read` with the report, such as `Plausible.goal__utm_campaign` or `Plausible.pages`. `to` is the day after the last one you want. For the same week last year, move both dates back 364 days. Vane's visits beside Plausible's show the direction, never the size of a change. While Plausible still runs, compare Plausible with Plausible: read both weeks with `vane.history.read`. A report of goals has no row for a day without one, so `days_held` below the days asked for can simply mean days without a booking or signup.
 
-For the money of a whole period in Vane, call `vane.stats.query` with `dimension: "source"` and add up `revenue`: each visit stands in one source row.
+For the money of a whole period in Vane, call `vane.stats.query` with `dimension: "source"` and add up `revenue`: each visit stands in one source row. Sales in a currency without an exchange rate are in no row. `coverage.revenue_left_out` lists them, each currency by itself. A goal counts only the sales in its own currency.
 
 Campaign names stay as they were tagged. `launch_week` and `Launch-Week` are two rows in both products, and so are a goal's old and new names.
 

@@ -209,6 +209,14 @@ test('IMPORT-007 the money of Google Analytics stands beside Vane\'s by currency
   await app.clock(Date.parse('2026-03-12T20:00Z'))
   await bring('date,sessions,purchaseRevenue\n20260310,4,33\n', { ...ga4, currency: 'USD' })
   assert.deepEqual((await beside('2026-03-10', '2026-03-11')).totals.map(r => [r.currency, r.google, r.vane_total, r.google_total, r.difference]), [['EUR', null, 30, null, null], ['USD', 'purchaseRevenue', null, 33, null]])
+
+  // The goal counts sales in euros, Google every sale. The comparison says how many arrived in another currency.
+  await visit('2026-03-13', ['purchase', 20, 'EUR'], ['purchase', 50, 'CHF'])
+  await app.clock(Date.parse('2026-03-16T20:00Z'))
+  await bring('date,sessions\n20260313,1\n')
+  await bring('date,eventName,eventCount,keyEvents\n20260313,purchase,2,2\n')
+  const { goals } = await call('vane.history.read', { site_id, side_by_side: true, from: '2026-03-13', to: '2026-03-14' })
+  assert.deepEqual(goals.map(({ goal, vane, vane_events_without_an_amount_in_its_currency, google }) => [goal, vane, vane_events_without_an_amount_in_its_currency, google]), [['purchase', 1, 1, 2]])
 })
 
 test('IMPORT-002 a long import can overlap another, stop half way and be taken back', async t => {
@@ -343,6 +351,9 @@ test('IMPORT-003 an owner\'s agent brings the files of Plausible\'s export and i
   const money = (await call('vane.history.read', { site_id, side_by_side: true, from: '2026-03-03', to: '2026-03-04' })).revenue
   assert.deepEqual(money.totals, [['EUR', 58.5], ['SEK', 300]].map(([currency, vane_total]) => ({ currency, plausible: null, vane_total, plausible_total: null, difference: null, percent: null })), JSON.stringify(money))
   assert.deepEqual(money.events.map(e => [e.event, e.currency, e.vane, e.plausible]).sort(), [['Upgrade', 'EUR', 58.5, 116], ['Upgrade', 'SEK', 300, null], ['Workshop', 'EUR', null, 200]], 'the same sales by campaign are not added again')
+  // Sales in a currency the site cannot convert are in no revenue figure, and the ordinary answer says so.
+  const week = await call('vane.stats.query', { site_id, from: '2026-03-03', to: '2026-03-04', dimension: 'source' })
+  assert.deepEqual(week.coverage.revenue_left_out.amounts, [{ currency: 'SEK', amount: 300, events: 1 }])
 
   // A company that ran both services holds the same day from both. The refusal names the choice, and the money of each stands apart, each currency by itself.
   const googles = { document: 'date,sessions,totalUsers,totalRevenue\n20260303,12,9,421.75\n', ga4: { ...ga4, currency: 'USD' } }, refused = await call('vane.history.preview', { site_id, ...googles })
