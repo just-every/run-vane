@@ -10,6 +10,7 @@ import { holiday, localHour, T95, WEEKDAY_NAMES } from './alert-baseline'
 import { clockText, HEALTH_METRICS, raiseHealth, type Alert } from './traffic-alerts'
 import { checkoutEnabled } from './checkout-webhook'
 import { checkoutReport } from './ecommerce'
+import { unlinked } from './unlinked'
 // ALERT-002: the daily tracking-health check. Once a day, at the first 5-minute cron run at or after the local time the
 // owner sets (09:00 by default, in the site's time zone), Vane judges the local day before against its baseline days:
 // the same weekday in the 8 weeks before, leaving out US federal holidays, closed days and days before the site's first
@@ -80,7 +81,7 @@ function finding(alert:Alert,r:HealthResult,zone:string):Found|null|undefined {
   const goals=r.silentGoals.filter(g=>!alert.goal||g.name===alert.goal)
   return goals.length?{value:goals.length,text:`${goals.map(g=>`Goal ${g.name} had no conversion ${on}${g.deploy?`, after the ${g.deploy.kind} “${g.deploy.text}” on ${g.deploy.day}`:', with no deploy or release annotated since its last conversion'}; it converted on ${base}, last on ${g.last}`).join('. ')}. The site had ${r.pageviews} page loads that day.`,bound:`conversions on ${base}`}:null
  }
- if(alert.metric==='silent-page')return r.silentPages.length?{value:r.silentPages.length,text:`${r.silentPages.join(', ')} sent no pageview ${on} while the rest of the site sent ${r.pageviews}; ${r.silentPages.length===1?'it':'each'} had pageviews on ${base}.`,bound:`pageviews on ${base}`}:null
+ if(alert.metric==='silent-page')return r.silentPages.length?{value:r.silentPages.length,text:`${r.silentPages.map(unlinked).join(', ')} sent no pageview ${on} while the rest of the site sent ${r.pageviews}; ${r.silentPages.length===1?'it':'each'} had pageviews on ${base}.`,bound:`pageviews on ${base}`}:null
  if(alert.metric==='error-surge')return r.errors.surge?{value:r.errors.count,text:`${r.errors.count} page loads were refused as collection errors ${on}; the usual range for a ${weekdayOf(r.day)} is ${r.errors.low} to ${r.errors.high}.`,bound:`${r.errors.low} to ${r.errors.high}`}:null
  if(alert.metric==='consent-collapse')return r.consent?.collapse?{value:r.consent.rate,text:`The consent rate fell to ${r.consent.rate}% of the ${r.consent.reached} page loads that reached Vane ${on}, under half its usual ${r.consent.usual}% on ${base}.`,bound:`under ${round1(r.consent.usual/2)}%`}:null
  if(alert.metric==='checkout-divergence'&&r.checkout){

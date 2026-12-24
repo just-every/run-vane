@@ -3,11 +3,10 @@ import { allow, digest, inScope, insist, rows, site, statement, uid, VaneError, 
 import { auditStatement } from './audit'
 import { clock } from './clock'
 import { each } from './each'
-import { oneLine } from './paths'
+import { sentMover, unlinked } from './unlinked'
 import { stagedArchives } from './deletion-fence'
 import { localDay } from './visitors'
 import { createInsightsService } from './reports'
-import { moverText } from './explain'
 import { operatorMail } from '../mail.server.mjs'
 import { escape } from './views/html'
 import { outageRange } from './views/tracking-outages'
@@ -115,11 +114,11 @@ function render(value:Site,s:Subscription,r:any,from:string,to:string,link:strin
   ...(r.revenue?.unconverted??[]).map((u:any)=>`Revenue in ${u.currency}, in no total: ${u.amount.toLocaleString('en-US')} from ${u.orders} ${u.orders===1?'event':'events'}. This site reports in ${r.revenue.currency}. The owner can change its currency or add a rate in Settings.`),
   // The figures above are what was counted. What an outage hid is unknown, so a drop next to one is not a drop in visitors.
   ...[[r.trackingOutages,'this period'],[missing?[]:r.previousTrackingOutages,'the period before']].flatMap(([list,when])=>(list??[]).length?[`Tracking outage on record in ${when}: ${list.slice(0,3).map((o:any)=>outageRange(o,r.timeZone)).join('; ')}${list.length>3?` and ${list.length-3} more`:''}. What was missed is unknown and in no figure here.`]:[]),'',...lastYear,
-  'Top pages:',...(r.topPages??[]).slice(0,5).filter((p:any)=>p.pageviews).map((p:any)=>`- ${oneLine(p.path)}: ${p.pageviews} pageviews`),'','Top sources:',...(r.sourceVisits??[]).slice(0,5).map((p:any)=>`- ${oneLine(p.label)}: ${p.visits} visits`),'',
+  'Top pages:',...(r.topPages??[]).slice(0,5).filter((p:any)=>p.pageviews).map((p:any)=>`- ${unlinked(p.path)}: ${p.pageviews} pageviews`),'','Top sources:',...(r.sourceVisits??[]).slice(0,5).map((p:any)=>`- ${unlinked(p.label)}: ${p.visits} visits`),'',
   'Goals:',...(Object.keys({...value.config.goals,...value.config.scrollGoals,...value.config.customGoals}).length?(r.goalBreakdown??[]).map((g:any)=>`- ${g.label}: ${g.count}`):['- none set']),'',
   `Coverage: ${r.complete===false?'partial; ':''}${(r.explain?.coverage??[]).filter((c:any)=>c.now||c.then).map((c:any)=>`${c.label} ${c.then} → ${c.now}`).join('; ')||'no coverage count changed'}.`,
   transportSummary(r.transport),
-  missing?`What moved: nothing to compare yet, because ${missing} the period before.`:`What moved: ${(r.explain?.movers??[]).map(moverText).join('; ')||'no channel, page, campaign or device changed'}.`,'']
+  missing?`What moved: nothing to compare yet, because ${missing} the period before.`:`What moved: ${(r.explain?.movers??[]).map(sentMover).join('; ')||'no channel, page, campaign or device changed'}.`,'']
  const draftLabel='Review newsletter resend draft'
  const text=[...lines,...resends.map(url=>`${draftLabel}: ${url}`),`Unsubscribe with one click: ${link}`].join('\n')
  return {subject:`${value.name}: ${FREQUENCIES[s.frequency].toLowerCase()} report, ${from} to ${shift(to,-1)}`,text,html:`<!doctype html><html><body><pre style="font:14px/1.5 system-ui,sans-serif;white-space:pre-wrap">${escape(lines.join('\n'))}</pre>${resends.map(url=>`<p><a href="${escape(url)}">${draftLabel}</a></p>`).join('')}<p><a href="${escape(link)}">Unsubscribe with one click</a></p></body></html>`}
