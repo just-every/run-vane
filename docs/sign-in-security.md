@@ -92,7 +92,12 @@ anything else opens.
 asks. You need an authenticator of your own. You also need a proof of your own sign-in from the
 last ten minutes: a sign-in just now, or the confirmation link that the page
 emails you. Unless you entered a code in the last ten minutes, the page asks for one
-from your own authenticator. An admin cannot do this for anybody.
+from your own authenticator. An admin cannot do this for anybody. Stay in touch until the
+person has set up the new authenticator: until then their email alone lets them in to do so.
+
+API keys and connected agents of the person are not part of a reset. Where everybody needs an
+authenticator they wait until the new one is set up; elsewhere they go on. If the telephone
+or the codes may be in the wrong hands, revoke those keys too.
 
 **You are the only owner, and authenticator and codes are both gone.** The way in is the
 computer that deployed this installation, or whoever set it up for you. Your email alone,

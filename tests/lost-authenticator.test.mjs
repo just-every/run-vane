@@ -18,6 +18,7 @@ async function deploymentLink(a, email = 'owner@example.test') {
   assert.equal(admitted.status, 303, await admitted.clone().text())
   return a.cookieOf(admitted)
 }
+const shown = page => page.match(/name="lost" value="(\d+)"/)[1]
 /** The mail that confirms a sensitive change, opened in the browser that asked for it. */
 async function confirmByMail(a, cookie, email, returnTo) {
   assert.equal((await a.post('/auth/step-up', { action: 'credentials:mint', returnTo }, cookie)).status, 202)
@@ -63,6 +64,7 @@ test('an owner who proved their own sign-in and second step resets somebody else
   await confirmByMail(a, mailed, 'owner@example.test', `${RESET}?person=${target.id}`)
   const page = await (await get(a, `${RESET}?person=${target.id}`, mailed)).text()
   assert.match(page, /A code from your own authenticator/)
+  assert.equal((await a.post(RESET, { ...body, code: own.codes[2] }, mailed)).status, 409, 'the form names the authenticator that is lost'); body.lost = shown(page)
   assert.equal((await a.post(RESET, { ...body, code: lost.codes[0] }, mailed)).status, 403)
   assert.equal((await a.post(RESET, { person: chief.id, code: own.codes[2] }, mailed)).status, 404, 'an owner does not reset their own here')
   assert.deepEqual(await resets(a), [])
@@ -93,7 +95,8 @@ test('a reset person sets up a new authenticator first although nobody else need
   const a = await installation(); t.after(() => a.close())
   const member = await a.invite('member@example.test', 'member'); await enroll(a, member); await enroll(a, a.owner)
   const { id } = await person(a, 'member@example.test'); await confirmByMail(a, a.owner, 'owner@example.test', `${RESET}?person=${id}`)
-  assert.equal((await a.post(RESET, { person: id }, a.owner)).status, 303)
+  const form = { person: id, lost: shown(await (await get(a, `${RESET}?person=${id}`, a.owner)).text()) }
+  assert.equal((await a.post(RESET, form, a.owner)).status, 303)
   const back = await login(a, 'member@example.test')
   assert.equal((await get(a, '/app', back)).headers.get('location'), '/auth/security/enroll')
   // A setup that was interrupted, or a code that was mistyped, does not end in a dead end.
@@ -101,6 +104,9 @@ test('a reset person sets up a new authenticator first although nobody else need
   await a.post('/auth/security/enroll/start', {}, back); const wrong = await a.request('/auth/security/enroll/confirm', { method: 'POST', headers: { cookie: back, origin: a.origin, 'content-type': 'application/x-www-form-urlencoded' }, body: 'code=000' })
   assert.equal(wrong.status, 403); assert.match(await wrong.text(), /That code did not work[^]*Six-digit code[^]*Create another setup key/)
   await enroll(a, back); assert.equal((await get(a, '/app', back)).status, 200)
+  // The same form sent again names the authenticator that is gone, not the new one.
+  const again = await a.post(RESET, form, a.owner); assert.equal(again.status, 409); assert.match(await again.text(), /Nothing was changed/)
+  assert.equal((await get(a, '/app', back)).status, 200); assert.equal((await resets(a)).length, 1)
 })
 
 test('an only owner without authenticator or codes gets back in through a deployment link, sets up a new one, and only then sees anything', async t => {
@@ -138,6 +144,9 @@ test('an only owner without authenticator or codes gets back in through a deploy
   assert.equal((await get(a, '/api/vane/sites', cookie)).status, 403); assert.equal((await get(a, '/app', cookie)).headers.get('location'), '/auth/security/enroll')
   const fresh = await enroll(a, cookie); assert.notEqual(fresh.secret, old.secret)
   assert.equal((await get(a, '/app', cookie)).status, 200); assert.equal((await a.dump()).vane_security_policy[0].require_second, 1)
+  // The same request again, from the same session, does not take the new one away.
+  assert.equal((await a.post(LOST, confirm, cookie)).headers.get('location'), '/auth/security'); assert.doesNotMatch(await (await get(a, LOST, cookie)).text(), /<button[^>]*>Reset/)
+  assert.equal((await get(a, '/app', cookie)).status, 200); assert.equal((await resets(a)).length, 1)
   const later = await login(a, 'owner@example.test')
   assert.equal((await a.post('/auth/security/verify', { code: old.codes[0] }, later)).status, 403)
   assert.equal((await a.post('/auth/security/verify', { code: next(fresh.secret) }, later)).status, 303)
@@ -153,7 +162,7 @@ test('a lost authenticator during a provider outage: reset, set up anew, then en
   const { a, response } = await samlInstallation(t), factor = await enroll(a, a.owner)
   const sso = a.cookieOf(await (await response('synthetic-vane-owner')).complete())
   assert.equal((await a.post('/auth/security/verify', { code: factor.codes[0] }, sso)).status, 303)
-  assert.equal((await a.post('/auth/security/policy', { requireSso: true, requireSecond: true }, sso)).status, 303)
+  assert.equal((await a.post('/auth/security/policy', { requireSso: true }, sso)).status, 303)
   const cookie = await deploymentLink(a)
   assert.equal((await a.post(LOST, confirm, cookie)).status, 303)
   assert.equal((await get(a, '/api/vane/sites', cookie)).status, 403)
@@ -163,5 +172,5 @@ test('a lost authenticator during a provider outage: reset, set up anew, then en
   assert.equal((await get(a, '/api/vane/sites', cookie)).status, 403, 'single sign-on still holds')
   const lifted = await a.post('/auth/security/break-glass', { confirm: 'disable-sso', code: fresh.codes[0] }, cookie); assert.equal(lifted.status, 303, await lifted.text())
   assert.equal((await get(a, '/api/vane/sites', cookie)).status, 200)
-  assert.deepEqual((await a.dump()).vane_security_policy.map(row => [row.require_sso, row.require_second]), [[0, 1]])
+  assert.deepEqual((await a.dump()).vane_security_policy.map(row => [row.require_sso, row.require_second]), [[0, 0]])
 })

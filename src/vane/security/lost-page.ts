@@ -13,12 +13,12 @@ export async function lostPage(input: { signedIn: boolean; local: boolean; reset
 }
 
 /** An owner resets it for somebody else on the team. */
-export async function resetPage(input: { person: { id: string; name: string; email: string }; own: boolean; fresh: boolean; factor: boolean; none?: boolean; error?: string; status?: number }) {
+export async function resetPage(input: { person: { id: string; name: string; email: string }; own: boolean; fresh: boolean; factor: boolean; lost: number; error?: string; status?: number }) {
  const { person } = input, who = `<strong>${escape(person.name)}</strong> (${escape(person.email)})`, back = '<p class="secondary-link"><a href="/app?section=team">Back to the team</a></p>'
  const frame = (content: string) => framed({ title: 'Reset a second step', status: input.status, error: input.error, signedIn: false, content: content + back })
  if (!input.own) return frame('<p>You can do this once you have an authenticator of your own.</p><p><a class="action" href="/auth/security">Set up your authenticator</a></p>')
- if (input.none) return frame(`<p>${who} has no authenticator, so there is nothing to reset. They sign in as always.</p>`)
+ if (!input.lost) return frame(`<p>${who} has no authenticator, so there is nothing to reset. They sign in as always.</p>`)
  const about = `<p>For ${who}, who lost their authenticator and their recovery codes. Speak to them first, so that you know it is really them who asks.</p><p>Both stop working and their sessions end. They sign in again and set up a new authenticator before anything else opens.</p>`
  if (!input.fresh) return frame(`${about}<h2>First confirm that it is you</h2><p>We email you a link. Open it in this browser and you come back here; you then have ten minutes.</p>${submit('/auth/step-up', 'Email me a confirmation link', hidden('action', 'credentials:mint') + hidden('returnTo', `/auth/security/reset-second-step?person=${encodeURIComponent(person.id)}`))}<p>Without email: sign out of Vane, sign in with a link from <code>rer signin</code> and come back within ten minutes.</p>`)
- return frame(about + submit('/auth/security/reset-second-step', 'Reset their second step', hidden('person', person.id) + (input.factor ? field('A code from your own authenticator, or your own recovery code', 'code', '', 'required autocomplete="one-time-code" maxlength="64"') : '')))
+ return frame(about + submit('/auth/security/reset-second-step', 'Reset their second step', hidden('person', person.id) + hidden('lost', String(input.lost)) + (input.factor ? field('A code from your own authenticator, or your own recovery code', 'code', '', 'required autocomplete="one-time-code" maxlength="64"') : '')))
 }

@@ -22,8 +22,9 @@ const input = async (request: Request, env: Env) => {
  return (request.headers.get('content-type') ?? '').startsWith('application/json') ? JSON.parse(text) as Record<string, unknown> : Object.fromEntries(new URLSearchParams(text))
 }
 
-/** Everything in one transaction behind `guard`, which proves the authority again at the moment of the change. Without an
- * authenticator there is nothing to reset, so a repeated or simultaneous request changes, records and mails nothing. */
+/** Everything in one transaction behind `guard`, which proves the authority again at the moment of the change and names the
+ * lost authenticator `t`. That one is gone after the first time, so the same request again, at once or after a new one was
+ * set up, changes, records and mails nothing. */
 async function reset(env: Env, person: string, by: string, keep: string, detail: string, guard: { sql: string; args: unknown[] }) {
  const id = uid(), now = Date.now(), done = 'EXISTS(SELECT 1 FROM vane_second_step_resets WHERE operator_id=? AND reset_id=?)'
  const remove = (table: string, where = 'operator_id=?', ...more: string[]) => statement(env, `DELETE FROM ${table} WHERE ${where} AND ${done}`, person, ...more, person, id)
@@ -53,17 +54,20 @@ async function tell(env: Env, email: string, by: string): Promise<boolean> {
  } catch { return false }
 }
 
+// A deployment link resets the authenticator that was lost before it was opened, never the one set up since.
+const lostBefore = 't.created_at<(SELECT opened_at FROM vane_security_deployment_sessions WHERE session_id=?)'
+
 /** The help page is open to everybody. Its button is there only for an owner who came through `rer signin` just now. */
 export async function lostAuthenticator(request: Request, env: Env, session: Session | null): Promise<Response> {
  const local = (env as { AUTH_LOCAL?: string }).AUTH_LOCAL === 'true', by = local ? 'rer preview' : 'rer signin', args = session ? proofArgs(session) : [], proven = Boolean(session && (await rows(env, `SELECT 1 WHERE ${deploymentProof}`, ...args)).length)
  // Already reset, or never set up where everybody needs one: go on with the new one.
  if (request.method === 'GET' && session && await pendingSecurity(env, session) === 'enroll') return new Response(null, { status: 303, headers: { location: '/auth/security/enroll', 'cache-control': 'no-store' } })
- if (request.method === 'GET') return lostPage({ signedIn: Boolean(session), local, reset: proven && await enrolled(env, session!.operator.id) })
+ if (request.method === 'GET') return lostPage({ signedIn: Boolean(session), local, reset: proven && (await rows(env, `SELECT 1 FROM vane_totp_credentials t WHERE t.operator_id=? AND ${lostBefore}`, session!.operator.id, session!.id)).length > 0 })
  const fields = await input(request, env)
  if (!session || !proven) return lostPage({ signedIn: Boolean(session), local, error: `This needs a link that ${by} made in the last 15 minutes. Nothing was changed.`, status: 403 })
  insist(fields.confirm === 'reset-second-step', 'confirmation', 'Confirm that your second step is to be reset.')
  const id = session.operator.id
- if (await reset(env, id, id, session.id, `The owner reset their own second step through a link from ${by}`, { sql: deploymentProof, args })) await tell(env, session.operator.email, `Your second step was reset through a link from ${by}`)
+ if (await reset(env, id, id, session.id, `The owner reset their own second step through a link from ${by}`, { sql: `${deploymentProof} AND ${lostBefore}`, args: [...args, session.id] })) await tell(env, session.operator.email, `Your second step was reset through a link from ${by}`)
  return new Response(null, { status: 303, headers: { location: await enrolled(env, id) ? '/auth/security' : '/auth/security/enroll', 'cache-control': 'no-store' } })
 }
 
@@ -82,18 +86,21 @@ export async function resetSecondStep(request: Request, env: Env, auth: Operator
  const fresh = await justSignedIn(request, auth, session), since = Date.now() - FRESH
  const proof = 'SELECT 1 FROM vane_second_step_sessions WHERE session_id=? AND operator_id=? AND verified_at>=?'
  const factor = !(await rows(env, proof, session.id, own, since)).length
- const page = (error?: string, status = 200) => resetPage({ person, own: true, fresh, factor, error, status })
- if (!await enrolled(env, own)) return resetPage({ person, own: false, fresh, factor, status: request.method === 'GET' ? 200 : 403 })
- if (!await enrolled(env, person.id)) return resetPage({ person, own: true, fresh, factor, none: true })
+ // The form names the authenticator it was opened for by when that was set up.
+ const lost = Number((await rows<{ at: number }>(env, 'SELECT created_at AS at FROM vane_totp_credentials WHERE operator_id=?', person.id))[0]?.at ?? 0)
+ const page = (error?: string, status = 200) => resetPage({ person, own: true, fresh, factor, lost, error, status })
+ if (!await enrolled(env, own)) return resetPage({ person, own: false, fresh, factor, lost, status: request.method === 'GET' ? 200 : 403 })
+ if (!lost) return resetPage({ person, own: true, fresh, factor, lost })
  if (request.method === 'GET') return page()
  if (!fresh) return page('Confirm first that it is you. Nothing was changed.', 403)
+ if (Number(fields.lost) !== lost) return page('This page was opened before their present authenticator was set up. Nothing was changed. Ask them whether they have lost that one too.', 409)
  if (factor) try { await verifyTotp(env, own, session.id, String(fields.code ?? '')) } catch (error) {
   if (error instanceof VaneError) return page('That code did not work. Enter a current code from your own authenticator, or one of your own recovery codes.', error.status)
   throw error
  }
  const now = Date.now(), changed = await reset(env, person.id, own, '', 'An owner reset a lost authenticator', {
-  sql: `EXISTS(SELECT 1 WHERE ${liveSession.replace(/\?\d/g, '?')}) AND EXISTS(SELECT 1 FROM oa_operators WHERE id=? AND role='owner') AND EXISTS(${proof})`,
-  args: [own, session.id, now, own, session.id, own, now - FRESH] })
+  sql: `EXISTS(SELECT 1 WHERE ${liveSession.replace(/\?\d/g, '?')}) AND EXISTS(SELECT 1 FROM oa_operators WHERE id=? AND role='owner') AND EXISTS(${proof}) AND t.created_at=?`,
+  args: [own, session.id, now, own, session.id, own, now - FRESH, lost] })
  const told = changed && person.status === 'active' && await tell(env, person.email, `An owner of ${installedTheme.productName} reset your second step`)
  const notice = !changed ? `${person.name} has no authenticator to reset.` : `The second step of ${person.name} is reset and their sessions have ended. They set up a new authenticator when they next sign in. ${told ? 'An email tells them.' : 'No email went out: tell them yourself.'}`
  return new Response(null, { status: 303, headers: { location: '/app?' + new URLSearchParams({ section: 'team', notice }), 'cache-control': 'no-store' } })

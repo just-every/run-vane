@@ -10,7 +10,9 @@ export async function ownerBreakGlass(request:Request,env:Env,session:Session):P
  const now=Date.now(),args=proofArgs(session,now)
  insist(await fromDeployment(env,session),'recovery_proof','Use a fresh rer signin owner link from the deployment to recover from an identity-provider outage.',403)
  const enrolled=Boolean((await rows(env,'SELECT 1 FROM vane_totp_credentials WHERE operator_id=?',session.operator.id)).length)
- const secondRequired=Boolean((await rows(env,'SELECT require_second FROM vane_security_policy WHERE singleton=1'))[0]?.require_second)
+ // Needed by everybody, or by this owner whose lost one was reset (lost-step.ts).
+ const reset='EXISTS(SELECT 1 FROM vane_second_step_resets WHERE operator_id=?)'
+ const secondRequired=(await rows(env,`SELECT 1 WHERE EXISTS(SELECT 1 FROM vane_security_policy WHERE singleton=1 AND require_second=1) OR ${reset}`,session.operator.id)).length>0
  // An owner without one sets it up in this same session, then comes back here.
  if(request.method==='GET'&&secondRequired&&!enrolled)return new Response(null,{status:303,headers:{location:'/auth/security/enroll','cache-control':'no-store'}})
  insist(!secondRequired||enrolled,'recovery_factor','Set up your authenticator first, at /auth/security/enroll.',403)
@@ -27,8 +29,8 @@ export async function ownerBreakGlass(request:Request,env:Env,session:Session):P
  }
  // The audit and policy change share both a transaction and the live owner proof.
  await env.DB.batch([
-  statement(env,`INSERT INTO vane_audit(id,at,actor,action,subject,detail) SELECT ?,?,?,'security.break-glass','installation','Owner disabled SSO during identity-provider outage; authenticator policy preserved' WHERE ${proof} AND EXISTS(SELECT 1 FROM vane_security_policy WHERE singleton=1 AND require_sso=1)`,uid(),now,session.operator.id,...args),
-  statement(env,`UPDATE vane_security_policy SET require_sso=0 WHERE singleton=1 AND require_sso=1 AND ${proof}`,...args),
+  statement(env,`INSERT INTO vane_audit(id,at,actor,action,subject,detail) SELECT ?,?,?,'security.break-glass','installation','Owner disabled SSO during identity-provider outage; authenticator policy preserved' WHERE ${proof} AND NOT ${reset} AND EXISTS(SELECT 1 FROM vane_security_policy WHERE singleton=1 AND require_sso=1)`,uid(),now,session.operator.id,...args,session.operator.id),
+  statement(env,`UPDATE vane_security_policy SET require_sso=0 WHERE singleton=1 AND require_sso=1 AND ${proof} AND NOT ${reset}`,...args,session.operator.id),
  ])
  return new Response(null,{status:303,headers:{location:'/auth/security','cache-control':'no-store'}})
 }
