@@ -14,7 +14,7 @@ Ask the owner once for all of this:
 - The property ID, reporting time zone and currency from **Admin → Property details**. A CSV names none of them.
 - The files below, and the Tag Manager container from **Admin → Export Container**.
 - The currency the shop charges in. A new site reports money in US dollars, and amounts in a currency without an exchange rate stay out of every total. The owner sets **Currency** under **Settings → More settings** before the import. It may differ from the property's currency: imported money keeps Google's.
-- How long Vane may keep the history. A new site keeps 90 days. Retention erases imported days too, so choose a longer period in **Settings** before the import. Every preview says how many rows the current choice would erase. Rows that retention has erased cannot be imported again.
+- How long Vane may keep the history. A new site keeps 90 days. Vane erases nothing by itself, but when the owner chooses **Apply retention**, older imported days go too, so choose a longer period in **Settings** before the import. Every preview says how many rows the current choice would erase. Rows that retention has erased cannot be imported again.
 
 ## Export from Google Analytics
 

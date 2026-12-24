@@ -14,7 +14,7 @@ Connect with `vane:read vane:history vane:goals vane:funnels vane:annotations` a
 | --- | --- |
 | Website | The main address. Put every other hostname that carries the Plausible script, such as an app, under **Extra allowed origins** |
 | Time zone and currency | The ones in Plausible's site settings |
-| Retention | As long as the history should last. A new site keeps 90 days, and retention erases imported days too |
+| Retention | As long as the history should last. A new site keeps 90 days. Vane erases nothing by itself, but when the owner chooses **Apply retention**, older imported days go too |
 | **Keep Plausible and Fathom tracking calls counting** | On |
 | Automatic events | Outbound links, file downloads and 404 pages, if Plausible counted them |
 | Consent | The company's legal choice. **Consent required** counts nothing until the page says that the visitor agreed |
