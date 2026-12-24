@@ -35,7 +35,14 @@ export async function annotationsFor(env:Env,sites:{id:string,name:string,config
  // ALERT-001: an alert held by scheduled maintenance, a US federal holiday or a closed day shows on the chart with its reason.
  const held=(await rows<{site_id:string,metric:string,condition:string,direction:string,threshold:number,seen_at:number,outcome:string,currency:string|null}>(env,"SELECT site_id,metric,condition,direction,threshold,seen_at,outcome,currency FROM vane_alert_log WHERE site_id IN (SELECT value FROM json_each(?)) AND (outcome LIKE 'held: scheduled maintenance%' OR outcome LIKE 'held: %US federal holiday%' OR outcome LIKE 'held: %closed day%') ORDER BY seen_at",ids))
   .map(r=>({day:localDay(r.seen_at,by.get(r.site_id)!.config.timeZone??'UTC'),kind:'alert-held' as AnnotationKind,text:`${alertName(r,r.currency!)} ${r.outcome.split(';')[0]}.`,...label(r.site_id)})).filter(a=>a.day>=from&&a.day<to)
- const fromAudit=audited.filter(r=>r.action==='settings.change'||r.detail.endsWith(', complete')).map(r=>({day:localDay(r.at,by.get(r.subject)!.config.timeZone??'UTC'),kind:(r.action==='settings.change'?'settings':'import') as AnnotationKind,text:r.action==='settings.change'?`Settings approved (${r.detail}).`:r.action==='import.apply'?`History imported (${r.detail.replace(/, complete$/,'')}).`:`Imported history removed (${r.detail.replace(/, complete$/,'')}).`,...label(r.subject)})).filter(a=>a.day>=from&&a.day<to)
+ const dated=audited.filter(r=>r.action==='settings.change'||r.detail.endsWith(', complete')).map(r=>({...r,day:localDay(r.at,by.get(r.subject)!.config.timeZone??'UTC')})).filter(r=>r.day>=from&&r.day<to)
+ // Moving in takes a dozen files or more. A day's imports are one line, and History lists each.
+ const files=new Map<string,number>(),sameDay=(r:{subject:string,action:string,day:string})=>JSON.stringify([r.subject,r.action,r.day])
+ for(const r of dated)files.set(sameDay(r),(files.get(sameDay(r))??0)+1)
+ const fromAudit=dated.filter((r,i)=>r.action==='settings.change'||dated.findIndex(o=>sameDay(o)===sameDay(r))===i).map(r=>{
+  const n=files.get(sameDay(r))!,which=n>1?`${n} files`:r.detail.replace(/, complete$/,'')
+  return {day:r.day,kind:(r.action==='settings.change'?'settings':'import') as AnnotationKind,text:r.action==='settings.change'?`Settings approved (${r.detail}).`:r.action==='import.apply'?`History imported (${which}).`:`Imported history removed (${which}).`,...label(r.subject)}
+ })
  const notes=stored.map(r=>{
   // A restored archive can hold any text here: only a web address becomes a link.
   const url=r.kind==='launch'?launchPostUrl(r.url):/^https?:\/\//i.test(r.url??'')?r.url:null

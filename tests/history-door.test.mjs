@@ -313,6 +313,11 @@ test('IMPORT-003 an owner\'s agent brings the files of Plausible\'s export and i
   const dump = JSON.stringify(await app.dump())
   assert.deepEqual(['billingCycle', 'Team Size', 'Launch-Week', 'guest@inbox.example'].map(text => dump.includes(text)), [true, true, true, false])
 
+  // The chart keeps room for the company's own notes: a day's files are one line.
+  const real = days => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10) // the audit trail runs on the computer's own clock
+  const { annotations } = await (await app.request(`/api/vane/summary?siteId=${site_id}&from=${real(-1)}&to=${real(2)}`, { headers: { cookie: app.owner } })).json()
+  assert.deepEqual(annotations.filter(note => note.kind === 'import').map(note => note.text), ['History imported (5 files).'])
+
   // A later export repeats every ended day and closes the last one. A held day with other figures is named, never kept twice.
   await app.clock(Date.parse('2026-03-03T09:00Z'))
   const later = await preview(plausible.visitors(9))
