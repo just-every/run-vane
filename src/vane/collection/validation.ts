@@ -1,7 +1,7 @@
 import { consentedIdentity } from '../consented'
 import { insist, VaneError, type Site } from '../core'
 import type { TrafficReason } from '../traffic'
-import { cleanProps } from '../properties'
+import { pageProps } from '../properties'
 import { webmail } from '../channels'
 import { keptTag, keptValue, pathAllowed, redactPath, visitSource } from '../paths'
 import { paymentReferrer } from '../revenue'
@@ -11,6 +11,15 @@ import { rawToken } from '../raw/codec'
 
 export class CollectionRefusal extends VaneError {
  constructor(code: string, message: string, status: number, public reason: 'excluded-path' | TrafficReason) { super(code, message, status) }
+}
+
+// The browser, not the site, writes the referrer. One that is neither a web page nor an Android app is left out and the
+// page view counts by its source, else as direct. Only the hostname and path are read, and no path of an overlong one.
+function referringPage(input: unknown) {
+ let page: URL
+ try { page = new URL(typeof input === 'string' ? input : '') } catch { return null }
+ if (!['http:','https:','android-app:'].includes(page.protocol)) return null
+ return String(input).length > 1100 ? new URL('/', page) : page
 }
 
 // Validation has no storage side effects. A batch completes this for every
@@ -28,11 +37,7 @@ export async function validatePageview(request: Request, value: Site, origin: st
  insist(typeof payload.id === 'string' && /^[a-f0-9-]{36}$/.test(payload.id), 'event_id', 'A fresh UUID identifies each page load.')
  const path = context.path(value, payload.path), utmSource = keptTag(utm.source)
  if (!pathAllowed(value.config, path)) throw new CollectionRefusal('path', 'This path is not collected for this site.', 403, 'excluded-path')
- let referrer: URL | null = null
- if (payload.referrer !== undefined) {
-  try { referrer = new URL(String(payload.referrer)) } catch { /* A malformed address is refused below. */ }
-  insist(referrer && ['http:','https:','android-app:'].includes(referrer.protocol) && !referrer.username && !referrer.password && String(payload.referrer).length <= 1100, 'referrer', 'Send the referring page as a web address without credentials.')
- }
+ const referrer = referringPage(payload.referrer)
  const own = context.ownHosts(value)
  const refHost = referrer ? (referrer.protocol === 'android-app:' ? 'android-app://' : '') + referrer.hostname.toLowerCase() : payload.source
  const mail = typeof refHost === 'string' && webmail(refHost), kept = Object.keys(query).sort().flatMap(key => { const v = keptValue(query[key]); return v === null ? [] : [key + '=' + v] })
@@ -47,7 +52,7 @@ export async function validatePageview(request: Request, value: Site, origin: st
  const identity = await consentedIdentity(value, request, payload, now)
  const eventId=value.id+':'+payload.id
  return { value, payload, event, identity, now, today: context.today(value), eventId, rawToken:rawToken(value.id,eventId),
-  props: cleanProps(payload.props), device: context.device(payload.width), geo: context.location(), search: payload.search === undefined ? null : searchTerm(payload.search),
+  props: pageProps(payload.props), device: context.device(payload.width), geo: context.location(), search: payload.search === undefined ? null : searchTerm(payload.search),
   removedTags, payment, channel: context.channel(event.source, event.utmMedium, event.paidClick === 1) }
 }
 export type ValidatedPageview = Awaited<ReturnType<typeof validatePageview>>

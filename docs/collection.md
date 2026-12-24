@@ -12,6 +12,13 @@ Query strings are dropped except the five UTM fields, `ref`, `source` and the pa
 
 Each page load also gets a channel (Direct, Organic Search, Paid Search, Organic Social, Paid Social, Email, Referral, AI Assistants, Affiliates or Display) from its source, `utm_medium` and paid-click flag; the methodology page lists the rules and source lists. A referring page is kept as its hostname and path, without its query; webmail referrers are grouped as `webmail` and their addresses are never kept. Referrer domains and Android app referrers report under named sources from the list on the methodology page (`news.ycombinator.com` as Hacker News, `app.slack.com` and `android-app://com.slack.android` as Slack); an unlisted referrer keeps its own domain, and **Source grouping rules** in a site's settings (approved like any change) name your own, such as `brewblog.example=Brew Blog`. The report's channel, source, referring-page and UTM tables count each visit under its first page load.
 
+A page view is never lost over its referrer or its properties. Vane counts it without the part it cannot keep:
+
+- **Referrer:** a web page or an Android app, such as `android-app://com.google.android.gm/`. An app outside the named sources reports under its package name. Anything else, such as `about:client`, is left out. The page view then counts under its tags or the `source` it was sent with, else as `direct`.
+- **Properties** (`data-prop-plan="pro"` on the script, or `vane('pageview', {props: {plan: 'pro'}})`): up to 30, with names of 1 to 40 lowercase letters, digits, `_` or `-` and values of 1 to 100 characters or a number. Any other property is dropped and the good ones stay. The report counts the dropped ones under **Coverage and collection limits**.
+
+The script leaves an email address in a property in the browser. The collector and the events API refuse a page view that carries one, and a custom event with a property Vane cannot keep, and say why.
+
 ## Batch collection and raw history
 
 `POST /api/vane/collect-batch` accepts `{"events":[PAGEVIEW,...]}` containing
