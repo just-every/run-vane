@@ -7,6 +7,7 @@ import { heldAddresses, NOT_LIVE } from './live-copy'
 import { localDay } from './visitors'
 import { sendPush } from './push'
 import { siteOperators } from './team'
+import { unlinked } from './unlinked'
 import { escape } from './views/html'
 import { operatorMail } from '../mail.server.mjs'
 // FOLLOW-001: by default, every sent alert opens an item for its creator with the next action "Acknowledge and check the change",
@@ -57,7 +58,7 @@ async function notify(env:Env,value:Site,to:string,subject:string,item:Item,requ
  if(requireOutageAccess&&person.access==='viewer')return 'not sent: the person can no longer manage this follow-up'
  if((await heldAddresses(env,[person.email])).size)return NOT_LIVE
  const link=`${env.AUTH_ORIGIN.replace(/\/$/,'')}/app/sites/${encodeURIComponent(value.id)}?section=settings#follow-up`,mail=operatorMail(env)
- const summary=`${value.name}: ${subject}: ${item.title}. Next: ${item.next_action}.`
+ const summary=`${value.name}: ${subject}: ${unlinked(item.title)}. Next: ${item.next_action}.`
  let emailStatus='not sent'
  if(mail)try{
   const r=await mail.send({deliveryId:uid(),from:env.MAIL_FROM!,to:[person.email],subject:`${value.name}: ${subject}`,

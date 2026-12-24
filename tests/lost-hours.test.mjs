@@ -1,0 +1,143 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { installation } from './harness.mjs'
+
+// The true record is written here first: who opened which hostname, when. Only the page loads whose tag still worked are
+// sent to the product, so a lost tag and a quiet hour look the same to it, as they do in life.
+const zone = 'Europe/Amsterdam', www = 'https://fern.example', shop = 'https://shop.fern.example'
+const at = (day, hour) => Date.parse(`${day}T00:00Z`) + (hour - 1) * 3600000 // Amsterdam is UTC+1 until 29 March 2026.
+const plain = text => String(text).replaceAll('\u200b', '').replace(/[\u202f\u00a0]/g, ' ')
+const workdays = (from, to) => { const days = []; for (let d = Date.parse(from); d <= Date.parse(to); d += 86400000) if (![0, 6].includes(new Date(d).getUTCDay())) days.push(new Date(d).toISOString().slice(0, 10)); return days }
+
+function recorder(a, siteId) {
+  let seen = 0
+  const load = async (origin, path = '/', ip = `198.51.${100 + (++seen >> 8)}.${seen & 255}`) => {
+    const response = await a.post('/api/vane/collect', a.event(siteId, { path }), '', { origin, 'cf-connecting-ip': ip })
+    assert.equal(response.status, 202, await response.text())
+  }
+  // `each` visitors open every hostname each half hour from 9:00 to 18:00, unless `lost` says the tag was gone there.
+  const half = async (day, hour, origins, each, lost = () => false) => {
+    await a.clock(at(day, hour) + 60000)
+    await Promise.all(origins.filter(origin => !lost(origin, hour)).flatMap(origin => Array.from({ length: each }, () => load(origin))))
+  }
+  const day = async (date, origins, each, lost) => { for (let hour = 9; hour < 18; hour += 0.5) await half(date, hour, origins, each, lost) }
+  return { load, half, day }
+}
+
+test('A hostname lost for four hours of a normal day is named once in the hourly warning, in the daily one held by quiet hours and in the reports, and the outage can be corrected with a note', async t => {
+  const a = await installation()
+  t.after(() => a.close())
+  await a.clock(at('2026-03-02', 8))
+  const site = await a.addSite({ paths: [], goals: {}, origins: [shop], timeZone: zone, publicReports: ['totals'] }), { load, half, day } = recorder(a, site)
+  const act = async (operation, fields, status = 303) => { const r = await a.form({ operation, siteId: site, ...fields }, a.owner); assert.equal(r.status, status, await r.clone().text()); return r }
+  await act('alert.create', { metric: 'pageviews', direction: 'below', threshold: '2', cooldown: '6', quietFrom: '19:00', quietTo: '08:00' })
+  await act('alert.create', { metric: 'silent-site', cooldown: '6', quietFrom: '18:00', quietTo: '10:30' })
+  await act('report.subscribe', { frequency: 'daily', weekday: '1', hour: '8' })
+  for (const date of workdays('2026-03-02', '2026-03-16')) {
+    await day(date, [www, shop], 2)
+    await a.scheduled()
+  }
+  const mails = pattern => a.sentMail.filter(m => pattern.test(m.subject)), all = /page loads? from|Tracking health|Pageviews in the last/
+  assert.deepEqual(mails(all).map(m => m.subject), [], 'two weeks of ordinary days raise nothing')
+
+  // Tuesday 17 March: the shop's tag is gone from 11:00 to 15:00. The rest of the site keeps the whole-site figure up.
+  const lost = (origin, hour) => origin === shop && hour >= 11 && hour < 15, heard = []
+  for (let hour = 9; hour < 18; hour += 0.5) {
+    await half('2026-03-17', hour, [www, shop], 2, lost)
+    await a.scheduled()
+    if (mails(all).length && !heard.length) heard.push(hour)
+  }
+  const [hourly, ...again] = mails(all)
+  assert.equal(plain(hourly.subject), 'Fern Studio: No page loads from shop.fern.example')
+  assert.deepEqual(again, [], 'the same silence is told once')
+  assert.ok(heard[0] > 11 && heard[0] < 15, `told while it lasted, at ${heard[0]}`)
+  assert.match(plain(hourly.text), /No page load arrived from shop\.fern\.example since Mar 17, 10:45 AM GMT\+1, when about \d+ visitors usually arrive\. The rest of the site was counted\. Its tag may be missing/)
+  assert.deepEqual((await a.dump()).vane_follow_items.map(i => i.title), ['No page loads from shop.fern.example'])
+
+  // The daily check runs at 9:00, inside quiet hours that end at 10:30. It is told after them, and once.
+  for (const hour of [9.1, 10, 10.4]) { await a.clock(at('2026-03-18', hour)); await a.scheduled() }
+  assert.equal(mails(/Tracking health/).length, 0, 'quiet hours hold it')
+  for (const hour of [10.6, 10.7, 13]) { await a.clock(at('2026-03-18', hour)); await a.scheduled() }
+  assert.deepEqual(mails(/Tracking health/).map(m => plain(m.subject)), ['Fern Studio: Tracking health: no page loads for part of a day from shop.fern.example'])
+  assert.match(plain(mails(/Tracking health/)[0].text), /shop\.fern\.example on 2026-03-17 from 10:45 to 15:00, when about 1[0-9] visitors usually arrive \(Europe\/Amsterdam\)\. The rest of the site was counted in that time/)
+
+  // The report of that day marks its change where it stands, and says why below.
+  const daily = plain(mails(/daily report, 2026-03-17/)[0].text)
+  assert.match(daily, /Visits: 56 \(-22\.2% from 72; some visits may be missing, see below\)/)
+  assert.match(daily, /No page load arrived from shop\.fern\.example on 2026-03-17 from 10:45 to 15:00.*either a very quiet time or a lost tag/)
+  const page = async (path, cookie = a.owner) => plain(await (await a.request(path, { headers: { cookie } })).text())
+  const report = `/app/sites/${site}?from=2026-03-17&to=2026-03-18`
+  assert.match(await page(report), /data-period-notes.*shop\.fern\.example on 2026-03-17 from 10:45 to 15:00/s)
+  assert.match(await page(report), /some visits may be missing/)
+  // A public page tells nobody outside the team that something only looks wrong.
+  const open = `/stats/${site}?from=2026-03-17&to=2026-03-18`
+  assert.doesNotMatch(await page(open, ''), /shop\.fern\.example|data-period-notes/)
+
+  // The owner records it, first with a wrong end, then corrects it. The report says it as a fact from then on.
+  await act('tracking-outage.record', { start: '2026-03-17T11:00', end: '2026-03-17T16:00', clock: 'site', note: 'Theme update by Robin' })
+  await act('tracking-outage.record', { start: '2026-03-17T11:00', end: '2026-03-17T16:00', clock: 'site' }, 409)
+  const [outage] = (await a.dump()).vane_tracking_outages
+  await act('tracking-outage.correct', { id: outage.id, start: '2026-03-17T16:00', end: '2026-03-17T11:00', clock: 'site' }, 400)
+  await act('tracking-outage.correct', { id: 'another', start: '2026-03-17T11:00', end: '2026-03-17T15:00', clock: 'site' }, 404)
+  await act('tracking-outage.correct', { id: outage.id, start: '2026-03-17T10:45', end: '2026-03-17T15:00', clock: 'site', note: 'Theme update by Robin, put back at 15:00' })
+  const member = await a.invite('member@example.test', 'member')
+  assert.equal((await a.form({ operation: 'tracking-outage.correct', siteId: site, id: outage.id, start: '2026-03-17T10:45', end: '2026-03-17T12:00', clock: 'site' }, member)).status, 403)
+  const kept = await a.dump()
+  assert.deepEqual(kept.vane_tracking_outages.map(o => [o.start_at, o.end_at, o.note]), [[at('2026-03-17', 10.75), at('2026-03-17', 15), 'Theme update by Robin, put back at 15:00']])
+  assert.match(kept.vane_audit.find(e => e.action === 'tracking-outage.correct').detail, /2026-03-17T10:00Z to 2026-03-17T15:00Z became 2026-03-17T09:45Z to 2026-03-17T14:00Z, note changed$/)
+  assert.doesNotMatch(JSON.stringify(kept.vane_audit), /Robin/, 'the audit history says that a note changed, not what it says')
+  for (const html of [await page(report), await page(open, '')]) {
+    assert.match(html, /Tracking outage on record in this period: Mar 17, 2026, 10:45 AM GMT\+1 – Mar 17, 2026, 3:00 PM GMT\+1/)
+    assert.doesNotMatch(html, /Robin|usually arrive/)
+  }
+  assert.match(await page(report), /not like for like/)
+  assert.match(await page(`/app/sites/${site}?section=settings`), /Theme update by Robin, put back at 15:00/)
+
+  // One machine makes a good day. The mail says so in numbers, names nobody and does not claim to know what it was.
+  await day('2026-03-18', [www, shop], 2, (_, hour) => hour < 13.5)
+  for (let n = 0; n < 60; n++) await load(www, '/prices', '203.0.113.9')
+  await a.clock(at('2026-03-19', 8.1))
+  await a.scheduled()
+  const busy = plain(mails(/daily report, 2026-03-18/)[0].text)
+  assert.match(busy, /One visitor made a large part of the page loads: 60 of 96 on 2026-03-18\. .*Vane cannot tell which\./)
+  assert.doesNotMatch(busy, /203\.0\.113/)
+  assert.match(busy, /Tracking outage on record in the period before: .*What was missed is unknown/)
+  assert.doesNotMatch(a.sentMail.map(m => m.text).join('\n'), /Robin/)
+})
+
+test('A new site, a quiet one and a first weekend raise no warning, and a first day is said to be a part of one', async t => {
+  const a = await installation()
+  t.after(() => a.close())
+  await a.clock(at('2026-03-02', 12))
+  const site = await a.addSite({ paths: [], goals: {}, origins: [shop], timeZone: zone }), { load, half } = recorder(a, site)
+  for (const fields of [{ metric: 'pageviews', direction: 'below', threshold: '0' }, { metric: 'silent-site' }, { metric: 'silent-page' }]) {
+    if (fields.threshold === '0') fields.threshold = '1'
+    assert.equal((await a.form({ operation: 'alert.create', siteId: site, cooldown: '6', quietFrom: '18:00', quietTo: '09:00', ...fields }, a.owner)).status, 303)
+  }
+  assert.equal((await a.form({ operation: 'report.subscribe', siteId: site, frequency: 'weekly', weekday: '1', hour: '9' }, a.owner)).status, 303)
+  // The shop is for offices: six visitors on a working day, none on Saturday and Sunday. The other hostname has a few on
+  // every day. Counting began at noon on Monday 2 March.
+  const loads = async (date, from = 9) => {
+    for (const hour of [9.5, 11, 12.5, 14, 15.5, 17]) if (hour >= from) {
+      await half(date, hour, new Date(date).getUTCDay() % 6 ? [www, shop] : [www], 1)
+      await a.scheduled()
+    }
+  }
+  await loads('2026-03-02', 12)
+  for (let day = 3; day <= 9; day++) await loads(`2026-03-${String(day).padStart(2, '0')}`)
+  await load(www)
+  const alerts = a.sentMail.filter(m => /Tracking health|No page loads/.test(m.subject))
+  assert.deepEqual(alerts.map(m => m.subject), [])
+  const weekly = plain(a.sentMail.find(m => /weekly report/.test(m.subject)).text)
+  assert.match(weekly, /The first day Vane counted is 2026-03-02, which can be only part of a day\./)
+  assert.doesNotMatch(weekly, /No page load arrived|One visitor/)
+  // The week after compares with the one counting began in.
+  for (let day = 10; day <= 15; day++) await loads(`2026-03-${day}`)
+  await a.clock(at('2026-03-16', 9.1))
+  await a.scheduled()
+  const second = plain(a.sentMail.filter(m => /weekly report/.test(m.subject)).at(-1).text)
+  assert.match(second, /Counting began on 2026-03-02, in the period before\. That period is not a whole one/)
+  assert.match(second, /Visits: \d+ \(\+[\d.]+% from \d+; not like for like, see below\)/)
+  assert.doesNotMatch(second, /No page load arrived|One visitor/)
+  assert.deepEqual(a.sentMail.filter(m => /Tracking health|No page loads/.test(m.subject)).map(m => m.subject), [])
+})

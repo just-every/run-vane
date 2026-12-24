@@ -30,7 +30,7 @@ export function rangeBar(data: ViewData, report: any): string {
 
 const against: Record<string, string> = { previous: 'the previous period', year: 'the same period last year', custom: 'the custom period' }
 // While the range holds today, every total and its compared period count to the same time (DASH-008, like with like).
-const sameTime = (report: any) => report.running ? ' to the same time' : ''
+const sameTime = (report: any) => (report.running ? ' to the same time' : '') + (report.care ? `, ${report.care}` : '')
 export function comparison(current: number, previous: number, mode = 'previous', soFar = ''): string {
   if (!previous) return current ? `No activity in ${against[mode]}${soFar}.` : 'No activity in either period.'
   const change = ((current - previous) / previous) * 100

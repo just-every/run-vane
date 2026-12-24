@@ -174,13 +174,15 @@ export function createInsightsService(env:Env,value:Site,now=clock(),range?:{fro
   const reasonsNow=new Map(exclusions.map(r=>[r.reason,Number(r.count)])),reasonsThen=new Map(previousExclusions.map(r=>[r.reason,Number(r.count)]))
   const coverageChanges=[...[...new Set([...reasonsNow.keys(),...reasonsThen.keys()])].sort().map(reason=>({label:reason,now:reasonsNow.get(reason)??0,then:reasonsThen.get(reason)??0})),{label:'privacy-signals',now:Number(signals[0].n),then:Number(previousSignals[0].n)},{label:'imported',now:Number(coverage[0].imported),then:Number(previousCoverage[0].imported)}].filter(c=>c.now!==c.then)
   const closed=daily?Object.fromEntries((await rows<{day:string,label:string}>(env,'SELECT day,label FROM vane_closed_days WHERE site_id IN (SELECT value FROM json_each(?))',scope)).map(r=>[r.day,r.label])):{}
+  const missedTimes=daily?await trackingOutagesFor(env,scope,localMidnight(day(Date.parse(from)-56*86400000),timeZone),localMidnight(to,timeZone)):[]
+  const missedDay=(d:string)=>missedTimes.length>0&&missedTimes.some(o=>o.start_at<localMidnight(day(Date.parse(d)+86400000),timeZone)&&o.end_at>localMidnight(d,timeZone))
   const explain:Explanation={movers:[
    ...movers('Channel','visits',channelRows.map(r=>({label:r.label,now:r.visits,then:r.previous})),current.engagement.visits,before.engagement.visits),
    ...movers('Page','pageviews',pages.map(r=>({label:r.label,now:Number(r.count),then:Number(r.previous)})),pageviews,previousPageviews),
    ...movers('Campaign','pageviews',named.map(r=>({label:r.label,now:Number(r.count),then:Number(r.previous)})),named.reduce((n,r)=>n+Number(r.count),0),named.reduce((n,r)=>n+Number(r.previous),0)),
    ...movers('Device','unique visitors',deviceRows.map(r=>({label:r.label,now:Number(r.visitors),then:r.previous})),deviceRows.reduce((n,r)=>n+Number(r.visitors),0),deviceRows.reduce((n,r)=>n+r.previous,0)),
    ...LEVELS.flatMap(([level,name])=>movers(name,'unique visitors',places[level].map(r=>({label:placeName(r),now:Number(r.visitors),then:r.previous})),places[level].reduce((n,r)=>n+Number(r.visitors),0),placesThen[level].reduce((n,r)=>n+r.visitors,0))),
-  ],annotations,coverage:coverageChanges,variation:daily?variation(daily,from,to,firstDay[0]?.d??null,closed):null};
+  ],annotations,coverage:coverageChanges,variation:daily?variation(daily,from,to,firstDay[0]?.d??null,closed,missedDay):null};
   const {engagement,devices,browsers,browserVersions,systems,systemVersions,screens,siteSearch,entries,automaticEvents}=current,previousEngagement=before.engagement;
   // Device visits are attributed to the first page load in each period.
   const deviceFigures=(period:typeof current)=>{

@@ -15,7 +15,10 @@ import { escape } from './views/html'
 import { localDay } from './visitors'
 import { minorDigits } from './ecommerce'
 import { alertExplanation } from './alert-explain'
-import { count, hourToJudge, judge, localHour, maintenanceFor, windowText, WEEKDAY_NAMES } from './alert-baseline'
+import { count, holiday, hourToJudge, judge, localHour, maintenanceFor, windowText, WEEKDAY_NAMES } from './alert-baseline'
+import { oneVisitorAlertText, oneVisitorBetween } from './one-visitor'
+import { silentHours, type SilentTime } from './silent-hours'
+import { unlinked } from './unlinked'
 // ALERT-001 (first slice): fixed-threshold traffic alerts. An analyst, admin or the owner sets an alert on a site's
 // current visitors (DASH-001: latest page load or engagement under 5 minutes old), or its visitors or pageviews in the
 // last 60 minutes, above or below a whole-number threshold. The cron evaluates every alert every 5 minutes; when a
@@ -31,14 +34,14 @@ import { count, hourToJudge, judge, localHour, maintenanceFor, windowText, WEEKD
 // night, when a small site is empty anyway, would never be told. Every sent alert opens a
 // follow-up item (FOLLOW-001). ALERT-002's tracking-health alerts are judged by the daily check (tracking-health.ts).
 const HOUR=3600000
-// vane_alerts.crossed: 0 inside the threshold, 1 past it, 2 below it while the crossing was held and nobody was told yet.
+// vane_alerts.crossed: 0 inside the threshold, 1 past it, 2 below it, or found by the daily check, while the message was held and nobody was told yet.
 const HELD_LOW=2
 export const HEALTH_METRICS={'silent-site':'Tracking health: the site stops sending page loads','silent-goal':'Tracking health: a goal stops firing','silent-page':'Tracking health: a page stops sending pageviews','error-surge':'Tracking health: collection errors surge','consent-collapse':'Tracking health: the consent rate collapses','checkout-divergence':'Tracking health: browser and checkout orders diverge'} as const
 export const ALERT_METRICS={current:'Current visitors',visitors:'Visitors in the last 60 minutes',visits:'Visits in the last 60 minutes',pageviews:'Pageviews in the last 60 minutes',revenue:'Revenue in the last 60 minutes (site currency)',conversions:'Goal conversions in the last 60 minutes','conversion-rate':'Conversion rate (%) in the last 60 minutes',...HEALTH_METRICS} as const
 export const isHealth=(metric:string):metric is keyof typeof HEALTH_METRICS=>Object.hasOwn(HEALTH_METRICS,metric)
 type Metric=keyof typeof ALERT_METRICS
 type Traffic=Exclude<Metric,keyof typeof HEALTH_METRICS>
-export interface Alert { id:string; site_id:string; metric:Metric; condition:'threshold'|'anomaly'; direction:'above'|'below'; threshold:number; cooldown_hours:number; crossed:number; last_sent_at:number|null; judged_hour:number|null; recipients_json:string; quiet_from:number|null; quiet_to:number|null; segment_id:string|null; goal:string|null; created_by:string; created_at:number }
+export interface Alert { id:string; site_id:string; metric:Metric; condition:'threshold'|'anomaly'; direction:'above'|'below'; threshold:number; cooldown_hours:number; crossed:number; last_sent_at:number|null; judged_hour:number|null; recipients_json:string; quiet_from:number|null; quiet_to:number|null; segment_id:string|null; goal:string|null; silent_json:string|null; created_by:string; created_at:number }
 // Active people who can open a site (TEAM-001): the owner, admins and members granted every site or this one.
 export async function sitePeople(env:Env,siteId:string) {
  return (await siteOperators(env,siteId)).map(({id,email,name})=>({id,email,name}))
@@ -79,8 +82,16 @@ async function measure(env:Env,value:Site,metric:Traffic,now:number,events:strin
  if(metric==='current')return currentVisitors(env,value,now)
  return count(env,value,metric,now-HOUR,now+1,events,goal)
 }
-async function notify(env:Env,alert:Alert,value:Site,text:string,now:number,count:number,bound:string) {
- const title=alertName(alert,value.config.currency??'USD'),link=`${env.AUTH_ORIGIN.replace(/\/$/,'')}/app/sites/${encodeURIComponent(value.id)}?section=${alert.metric==='current'?'realtime':'report'}`
+// What a message is about, beside the alert's own name: a title that says it, or names for the end of that one. `hosts` are
+// the site's own hostnames. Pages are left out of chat, which takes no paths, and of the webhook, whose `alert` stays the
+// alert's own name, so that a receiver can go on matching it.
+interface About { title?:string; names?:string[]; pages?:boolean; hosts?:string[] }
+const listed=(names:string[])=>names.slice(0,2).join(', ')+(names.length>2?` and ${names.length-2} more`:'')
+const titleOf=(alert:Alert,value:Site,about:About={})=>(about.title??alertName(alert,value.config.currency??'USD'))+(about.names?.length?`${about.title?' ':': '}${listed(about.names)}`:'')
+// A follow-up item and its audit entry outlive erased history, so they name no page either.
+const itemTitle=(alert:Alert,value:Site,about:About={})=>titleOf(alert,value,about.pages?{}:about)
+async function notify(env:Env,alert:Alert,value:Site,text:string,now:number,count:number,bound:string,about:About={}) {
+ const title=titleOf(alert,value,{...about,names:about.names?.map(unlinked)}),own=alertName(alert,value.config.currency??'USD'),link=`${env.AUTH_ORIGIN.replace(/\/$/,'')}/app/sites/${encodeURIComponent(value.id)}?section=${alert.metric==='current'?'realtime':'report'}`
  const chosen=JSON.parse(alert.recipients_json) as {people:string[],webhooks:boolean},asked=(await sitePeople(env,value.id)).filter(p=>(chosen.people.length?chosen.people:[alert.created_by]).includes(p.id))
  const waits=await awaitsOwner(env),heldBack=waits?await heldAddresses(env,asked.map(p=>p.email)):new Set<string>(),people=asked.filter(p=>!heldBack.has(p.email))
  const pushed=await sendPush(env,people.map(p=>p.id),{title,site:value.name,link}),mail=operatorMail(env),body=`${value.name}: ${title}. ${text}\n\nOpen Vane: ${link}`
@@ -89,8 +100,8 @@ async function notify(env:Env,alert:Alert,value:Site,text:string,now:number,coun
  for(const person of people){if(!mail)break;try{const r=await mail.send({deliveryId:uid(),from:env.MAIL_FROM!,to:[person.email],subject:`${value.name}: ${title}`,text:body,html:`<!doctype html><html><body><p>${escape(body.split('\n')[0])}</p><p><a href="${escape(link)}">Open Vane</a></p></body></html>`,...(person.id===alert.created_by&&{kind:'transactional'})} as any);if(r.status==='accepted')emailed++;else if(r.status==='uncertain')unclear++}catch{unclear++}}
  // API-003: one signed delivery per webhook that takes traffic alerts, with the alert's figures and no visitor field.
  const hooks=chosen.webhooks?(await rows<{id:string,events_json:string}>(env,'SELECT id,events_json FROM vane_webhooks WHERE site_id=?',value.id)).filter(h=>JSON.parse(h.events_json).includes('traffic.alert')):[]
- if(hooks.length)await env.DB.batch(hooks.map(h=>statement(env,"INSERT INTO vane_webhook_deliveries(id,webhook_id,site_id,event,payload,state,attempts,next_at,created_at) VALUES(?,?,?,'traffic.alert',?,'pending',0,?,?)",uid(),h.id,value.id,JSON.stringify({event:'traffic.alert',site_id:value.id,alert:title,metric:alert.metric,condition:isHealth(alert.metric)?'tracking-health':alert.condition,direction:alert.direction,value:count,bound,...(alert.metric==='revenue'?{currency:value.config.currency??'USD'}:{}),seen_at:new Date(now).toISOString()}),now,now)))
- await sendChatAlert(env,alert,title,count,bound,now)
+ if(hooks.length)await env.DB.batch(hooks.map(h=>statement(env,"INSERT INTO vane_webhook_deliveries(id,webhook_id,site_id,event,payload,state,attempts,next_at,created_at) VALUES(?,?,?,'traffic.alert',?,'pending',0,?,?)",uid(),h.id,value.id,JSON.stringify({event:'traffic.alert',site_id:value.id,alert:own,...(about.hosts?.length?{hostnames:about.hosts}:{}),metric:alert.metric,condition:isHealth(alert.metric)?'tracking-health':alert.condition,direction:alert.direction,value:count,bound,...(alert.metric==='revenue'?{currency:value.config.currency??'USD'}:{}),seen_at:new Date(now).toISOString()}),now,now)))
+ await sendChatAlert(env,alert,about.pages?own:title,count,bound,now)
  const n=(k:number,one:string,many:string)=>k===1?`one ${one}`:`${k} ${many}`,outside=hooks.length||(JSON.parse(alert.recipients_json).chat??[]).length
  if(waits&&(outside||heldBack.size))return `${emailed||pushed?`sent to your team: email accepted by the mail provider for ${n(emailed,'person','people')}, push accepted by ${n(pushed,'browser','browsers')}; to everyone else `:''}${NOT_LIVE}`
  return `${emailed||pushed||outside?'sent':unclear?'not known to have reached anybody':'reached nobody'}: email accepted by the mail provider for ${n(emailed,'person','people')}${unclear?`, no clear answer for ${n(unclear,'person','people')}`:''}; push accepted by ${n(pushed,'browser','browsers')}${chosen.webhooks?`; queued for ${n(hooks.length,'webhook','webhooks')}`:''}`
@@ -111,11 +122,51 @@ async function anomaly(env:Env,alert:Alert,value:Site,now:number,events:string) 
  if(!j||j.unmeasured&&alert.direction==='below'||alert.judged_hour===j.start||!(alert.direction==='above'?j.value>j.high:j.value<j.low))return
  const hours=`${WEEKDAY_NAMES[(new Date(Date.parse(d)).getUTCDay()+6)%7]} ${d} ${String(h).padStart(2,'0')}:00–${String(h+1).padStart(2,'0')}:00`
  const text=`${alertAmount(alert.metric,j.value,value.config.currency??'USD')} ${NAMES[alert.metric].toLowerCase()}${goalOf(alert)} ${alert.direction==='above'?'so far in':'in'} ${hours} (${zone}); the usual range for this weekday and hour is ${alertAmount(alert.metric,j.low,value.config.currency??'USD')} to ${alertAmount(alert.metric,j.high,value.config.currency??'USD')}.`
- const reason=await held(env,alert,value,now,d,h,j.holiday,j.closed),outcome=reason??await notify(env,alert,value,`${text} ${await alertExplanation(env,value,j.start,Math.min(j.start+HOUR,now),events)}`,now,j.value,`${alertAmount(alert.metric,j.low,value.config.currency??'USD')} to ${alertAmount(alert.metric,j.high,value.config.currency??'USD')}`)
+ const reason=await held(env,alert,value,now,d,h,j.holiday,j.closed),alone=reason||alert.direction==='below'?'':oneVisitorAlertText(await oneVisitorBetween(env,value.id,j.start,Math.min(j.start+HOUR,now+1),events)),outcome=reason??await notify(env,alert,value,`${text}${alone} ${await alertExplanation(env,value,j.start,Math.min(j.start+HOUR,now),events)}`,now,j.value,`${alertAmount(alert.metric,j.low,value.config.currency??'USD')} to ${alertAmount(alert.metric,j.high,value.config.currency??'USD')}`)
  await env.DB.batch([statement(env,'UPDATE vane_alerts SET judged_hour=?,last_sent_at=? WHERE id=?',j.start,reason?alert.last_sent_at:now,alert.id),log(env,alert,j.value,alert.metric==='revenue'?(alert.direction==='above'?j.high:j.low):Math.round(alert.direction==='above'?j.high:j.low),now,!reason,`${outcome}; usual range ${alertAmount(alert.metric,j.low,value.config.currency??'USD')} to ${alertAmount(alert.metric,j.high,value.config.currency??'USD')} for ${hours}`,alert.metric==='revenue'?value.config.currency??'USD':null)])
  if(!reason)await openItem(env,value,alert.id,alertName(alert,value.config.currency??'USD'),alert.created_by,now)
 }
+// A fixed "below" alert watches the whole site, and the busy hostnames keep it above its threshold while one of them has
+// lost its tag. So once an hour such an alert also looks for a hostname without a page load since a time when visitors
+// usually arrive there (silent-hours.ts), beside others that were counted. Each silence is told once: vane_alerts.silent_json
+// holds the hostname until it is counted again. Inside quiet hours or maintenance it waits there and is told an hour later.
+interface Silent { since:number; usual:number; seen:number; told:number|null }
+type Lookup=(value:Site)=>Promise<{silent:SilentTime[],last:Map<string,number>}>
+const watchesHostnames=(a:Alert)=>a.condition==='threshold'&&a.direction==='below'&&!a.segment_id&&['visitors','visits','pageviews'].includes(a.metric)
+function silentNow(env:Env,now:number):Lookup {
+ const found=new Map<string,ReturnType<Lookup>>()
+ const look:Lookup=async value=>{
+  const zone=value.config.timeZone??'UTC',today=localDay(now,zone),day=(n:number)=>new Date(Date.parse(today)+n*86400000).toISOString().slice(0,10)
+  const last=new Map((await rows<{hostname:string,at:number}>(env,"SELECT hostname,MAX(at) AS at FROM vane_events WHERE site_id=? AND kind='pageview' AND import_job IS NULL AND hostname IS NOT NULL AND day>=? GROUP BY hostname",value.id,day(-3))).map(r=>[r.hostname,Number(r.at)]))
+  // The four weeks to compare with are read only when a hostname beside others was quiet for an hour.
+  const quiet=last.size>1&&[...last.values()].some(at=>at<=now-HOUR)
+  return {last,silent:quiet?(await silentHours(env,value,today,day(1),now,['site','hostname'])).filter(s=>s.ongoing&&s.kind==='hostname'):[]}
+ }
+ return value=>{let one=found.get(value.id);if(!one)found.set(value.id,one=look(value));return one}
+}
+const silentText=(names:[string,Silent][],zone:string)=>`No page load arrived from ${names.map(([name,s])=>`${name} since ${new Intl.DateTimeFormat('en-US',{timeZone:zone,month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'}).format(s.since)}, when about ${s.usual} visitors usually arrive`).join('; ')}. The rest of the site was counted. Its tag may be missing: open a page there and look. If it was, record a tracking outage for that time in Settings.`
+async function watchHostnames(env:Env,alert:Alert,value:Site,now:number,look:Lookup) {
+ const hour=Math.floor(now/HOUR);if(alert.judged_hour===hour)return
+ const {silent,last}=await look(value),zone=value.config.timeZone??'UTC',known:Record<string,Silent>=JSON.parse(alert.silent_json??'{}')
+ const missed=await unmeasured(env,value.id,Math.min(now,...Object.values(known).map(s=>s.since)),now+1)
+ const state=Object.fromEntries(Object.entries(known).filter(([name,s])=>(last.get(name)??0)<=s.seen&&(s.told||!missed(s.since,now+1))))
+ const added=silent.filter(s=>!state[s.name]);for(const s of added)state[s.name]={since:s.start,usual:s.usual,seen:now,told:null}
+ const waiting=Object.entries(state).filter(([,s])=>!s.told),at=(t:number)=>held(env,{...alert,last_sent_at:null},value,t,localDay(t,zone),localHour(t,zone),holiday(localDay(t,zone)))
+ const reason=waiting.length?await at(now)??await at(now-HOUR):null,names=waiting.map(([name])=>name),writes:D1PreparedStatement[]=[],save=()=>statement(env,'UPDATE vane_alerts SET judged_hour=?1,silent_json=?2 WHERE id=?3 AND judged_hour IS NOT ?1',hour,Object.keys(state).length?JSON.stringify(state):null,alert.id)
+ if(!waiting.length||reason){
+  if(reason&&added.length)writes.push(log(env,alert,0,alert.threshold,now,false,`${reason}; no page load from ${added.map(s=>s.name).join(', ')}`,null))
+  await env.DB.batch([save(),...writes]);return
+ }
+ for(const [,s] of waiting)s.told=now
+ // Two runs may overlap. The one that changes the row sends.
+ if(!(await save().run()).meta.changes)return
+ const about:About={title:'No page loads from',names,hosts:names},usual=waiting.reduce((n,[,s])=>n+s.usual,0)
+ const outcome=await notify(env,alert,value,silentText(waiting,zone),now,0,`about ${usual} visitors`,about)
+ await log(env,alert,0,alert.threshold,now,true,`${outcome}; no page load from ${names.join(', ')}`,null).run()
+ await openItem(env,value,alert.id,itemTitle(alert,value,about),alert.created_by,now)
+}
 export async function runAlerts(env:Env,now=clock()) {
+ const look=silentNow(env,now)
  await each(await rows<Alert>(env,'SELECT * FROM vane_alerts ORDER BY created_at'),async alert=>{
   if(isHealth(alert.metric))return
   const value=await site(env,alert.site_id),zone=value.config.timeZone??'UTC'
@@ -128,7 +179,7 @@ export async function runAlerts(env:Env,now=clock()) {
   const count=await measure(env,value,alert.metric,now,events,alert.goal)
   if(count===null)return
   const crossed=alert.direction==='above'?count>alert.threshold:count<alert.threshold
-  if(!crossed){if(alert.crossed)await statement(env,'UPDATE vane_alerts SET crossed=0 WHERE id=?',alert.id).run();return}
+  if(!crossed){if(alert.crossed)await statement(env,'UPDATE vane_alerts SET crossed=0 WHERE id=?',alert.id).run();if(watchesHostnames(alert))await watchHostnames(env,alert,value,now,look);return}
   const from=now-(alert.metric==='current'?300000:HOUR),waiting=alert.crossed===HELD_LOW
   if(alert.crossed&&!waiting)return
   // Part of the window was not measured: a low count is unknown and is judged again once the window is past the outage.
@@ -136,24 +187,36 @@ export async function runAlerts(env:Env,now=clock()) {
   const holds=(at:number,sent=alert.last_sent_at)=>held(env,{...alert,last_sent_at:sent},value,at,localDay(at,zone),localHour(at,zone)),reason=await holds(now)
   // Held before and still low: told once nothing holds it and the window began after the quiet hours or maintenance.
   if(waiting&&(reason||await holds(from,null)))return
-  const outcome=reason??await notify(env,alert,value,`Now ${alertAmount(alert.metric,count,value.config.currency??'USD')}. ${await alertExplanation(env,value,from,now,events)}`,now,count,alert.metric==='revenue'?alertAmount(alert.metric,alert.threshold,value.config.currency??'USD'):String(alert.threshold))
-  await env.DB.batch([statement(env,'UPDATE vane_alerts SET crossed=?,last_sent_at=? WHERE id=?',reason&&alert.direction==='below'?HELD_LOW:1,reason?alert.last_sent_at:now,alert.id),log(env,alert,count,alert.threshold,now,!reason,outcome,alert.metric==='revenue'?value.config.currency??'USD':null)])
-  if(!reason)await openItem(env,value,alert.id,alertName(alert,value.config.currency??'USD'),alert.created_by,now)
+  // The site fell below its threshold because one hostname went silent: name it, and do not tell it a second time.
+  const gone=!reason&&watchesHostnames(alert)?(await look(value)).silent:[],known:Record<string,Silent>=JSON.parse(alert.silent_json??'{}')
+  for(const s of gone)known[s.name]={since:s.start,usual:s.usual,seen:now,told:now}
+  const about:About=gone.length?{names:gone.map(s=>`no page loads from ${s.name}`),hosts:gone.map(s=>s.name)}:{},alone=reason||alert.direction==='below'||alert.metric==='current'?'':oneVisitorAlertText(await oneVisitorBetween(env,value.id,from,now+1,events))
+  const outcome=reason??await notify(env,alert,value,`Now ${alertAmount(alert.metric,count,value.config.currency??'USD')}.${alone} ${gone.length?`${silentText(gone.map(s=>[s.name,known[s.name]!]),zone)} `:''}${await alertExplanation(env,value,from,now,events)}`,now,count,alert.metric==='revenue'?alertAmount(alert.metric,alert.threshold,value.config.currency??'USD'):String(alert.threshold),about)
+  await env.DB.batch([statement(env,'UPDATE vane_alerts SET crossed=?,last_sent_at=?,silent_json=? WHERE id=?',reason&&alert.direction==='below'?HELD_LOW:1,reason?alert.last_sent_at:now,gone.length?JSON.stringify(known):alert.silent_json,alert.id),log(env,alert,count,alert.threshold,now,!reason,outcome,alert.metric==='revenue'?value.config.currency??'USD':null)])
+  if(!reason)await openItem(env,value,alert.id,itemTitle(alert,value,about),alert.created_by,now)
   }finally{await kept?.release()}
  })
 }
 // ALERT-002: a tracking-health finding of the daily check goes out like a fixed-threshold crossing: once when a check
-// finds it, again only after a check no longer does; inside quiet hours or the cool-down it is held and logged, not sent
-// later (maintenance windows hold hourly drops, not a whole judged day). Its message explains the judged day as every
-// alert does, and a sent one opens a follow-up item. A day the check does not judge changes nothing.
-export async function raiseHealth(env:Env,alert:Alert,value:Site,found:{value:number,text:string,bound:string}|null|undefined,now:number,from:number,to:number,outage?:TrackingOutage) {
+// finds it, again only after a check no longer does. Inside quiet hours or the cool-down it is held and logged, and sent
+// once at the first run after them: the day it is about is over, so waiting an hour more would tell nothing new
+// (maintenance windows hold hourly drops, not a whole judged day). A recorded tracking outage that covers the day in the
+// meantime answers it. Its message explains the judged day as every alert does, and a sent one opens a follow-up item. A
+// day the check does not judge changes nothing.
+export interface Found { value:number; text:string; bound:string; title?:string; names?:string[]; pages?:boolean; hosts?:string[] }
+export const HELD=HELD_LOW
+export async function raiseHealth(env:Env,alert:Alert,value:Site,found:Found|null|undefined,now:number,from:number,to:number,outage?:TrackingOutage) {
  if(found===undefined)return
- if(!found){if(alert.crossed)await statement(env,'UPDATE vane_alerts SET crossed=0 WHERE id=?',alert.id).run();return}
- if(alert.crossed)return
+ const waiting=alert.crossed===HELD_LOW
+ if(!found||waiting&&(await unmeasured(env,value.id,from,to))(from,to)){if(alert.crossed)await statement(env,'UPDATE vane_alerts SET crossed=0 WHERE id=?',alert.id).run();return}
+ if(alert.crossed&&!waiting)return
  const zone=value.config.timeZone??'UTC',reason=await held(env,alert,value,now,localDay(now,zone),localHour(now,zone),undefined,undefined,false)
- const outcome=reason??await notify(env,alert,value,`${found.text} ${await alertExplanation(env,value,from,to)}`,now,found.value,found.bound)
- await env.DB.batch([statement(env,'UPDATE vane_alerts SET crossed=1,last_sent_at=? WHERE id=?',reason?alert.last_sent_at:now,alert.id),log(env,alert,found.value,0,now,!reason,`${outcome}; ${found.bound}`,null)])
- if(!reason)await openItem(env,value,alert.id,alertName(alert),alert.created_by,now,outage)
+ if(waiting&&reason)return
+ // Two runs may overlap. The one that changes the row sends.
+ if(!(await statement(env,'UPDATE vane_alerts SET crossed=?,last_sent_at=? WHERE id=? AND crossed=?',reason?HELD_LOW:1,reason?alert.last_sent_at:now,alert.id,alert.crossed).run()).meta.changes)return
+ const outcome=reason??await notify(env,alert,value,`${found.text} ${await alertExplanation(env,value,from,to)}`,now,found.value,found.bound,found)
+ await log(env,alert,found.value,0,now,!reason,`${outcome}; ${waiting?'held before; ':''}${found.bound}`,null).run()
+ if(!reason)await openItem(env,value,alert.id,itemTitle(alert,value,found),alert.created_by,now,outage)
 }
 export const siteAlerts=(env:Env,siteId:string)=>rows<Alert>(env,'SELECT * FROM vane_alerts WHERE site_id=? ORDER BY created_at',siteId)
 export const alertLog=(env:Env,siteId:string)=>rows<{metric:Metric,condition:string,direction:string,threshold:number,value:number,seen_at:number,sent_at:number|null,outcome:string,currency:string|null}>(env,'SELECT metric,condition,direction,threshold,value,seen_at,sent_at,outcome,currency FROM vane_alert_log WHERE site_id=? ORDER BY seen_at DESC LIMIT 20',siteId)

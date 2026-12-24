@@ -6,13 +6,14 @@ export interface SilentPage { page: string; days: string[] }
 const EARLIER_DAYS = 14, PAGE_DAYS = 6, USUAL_LOADS = 5
 const since = (from: string) => new Date(Date.parse(from) - EARLIER_DAYS * 86400000).toISOString().slice(0, 10)
 
-/** The days from `from` on which a name that usually sends page loads sent none, though the site itself was counted. */
+/** The days from `from` on which a name that usually sends page loads sent none, though the site itself was counted. What
+ * is usual on a weekend is told by earlier weekend days only: a shop for offices is quiet on its first Saturday too. */
 function silentDays(own: Map<string, number>, counted: string[], from: string, seenDays: number): string[] {
-  let seen = 0, sent = 0, empty = 0
-  const days: string[] = []
+  let seen = 0, empty = 0
+  const days: string[] = [], usual = { working: { seen: 0, sent: 0 }, weekend: { seen: 0, sent: 0 } }
   for (const day of counted) {
-    const n = own.get(day) ?? 0
-    if (n) { seen++; sent += n } else if (seen >= seenDays && sent / seen >= USUAL_LOADS && seen / (seen + empty) >= 0.75) { if (day >= from) days.push(day) } else if (seen) empty++
+    const n = own.get(day) ?? 0, kind = usual[[0, 6].includes(new Date(day).getUTCDay()) ? 'weekend' : 'working']
+    if (n) { seen++; kind.seen++; kind.sent += n } else if (kind.seen && seen >= seenDays && kind.sent / kind.seen >= USUAL_LOADS && seen / (seen + empty) >= 0.75) { if (day >= from) days.push(day) } else if (seen && (kind.seen || kind === usual.working)) empty++
   }
   return days
 }

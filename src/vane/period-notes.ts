@@ -1,0 +1,75 @@
+import { rows, type Env, type Site } from './core'
+import { oneVisitorDays, oneVisitorText } from './one-visitor'
+import { silentHostnames, silentHostnamesText, silentPages, silentPagesText } from './silent-hostnames'
+import { silentHours, silentHoursText, type SilentTime } from './silent-hours'
+import type { TrackingOutage } from './tracking-outages'
+import { unlinked } from './unlinked'
+import { outageRange } from './views/tracking-outages'
+import { localDay } from './visitors'
+
+// What a reader has to know before comparing two periods: time that was not measured, time that looks as if it was not,
+// the day counting began, and a day made by one visitor. The report mail, the dashboard and the public pages say it in the
+// same words. `measured` is false when a part of either period is known to be missing, and `whole` is false as soon as it
+// may be, so that no change between them is printed as if it were like for like.
+export interface PeriodNotes { known: string[]; looks: string[]; busy: string[]; whole: boolean; measured: boolean }
+export interface Periods { from: string; to: string; previousFrom: string; previousTo: string; timeZone: string; trackingOutages?: TrackingOutage[]; previousTrackingOutages?: TrackingOutage[] }
+
+/** The first day Vane itself counted, which began with the tag and not at midnight, and whether imported days lie before it. */
+const firstCounted = async (env: Env, siteId: string) =>
+  (await rows<{ day: string | null; earlier: number }>(env, `SELECT d AS day,EXISTS(SELECT 1 FROM vane_import_events WHERE site_id=?1 AND day<d) AS earlier FROM (SELECT MIN(d) AS d FROM (
+    SELECT MIN(day) AS d FROM vane_admission WHERE site_id=?1 UNION ALL SELECT MIN(day) FROM vane_events WHERE site_id=?1))`, siteId))[0]!
+
+function outageLines(p: Periods): string[] {
+  return ([[p.trackingOutages, 'this period'], [p.previousTrackingOutages, 'the period before']] as const).flatMap(([list, when]) => (list ?? []).length
+    ? [`Tracking outage on record in ${when}: ${list!.slice(0, 3).map(o => outageRange(o, p.timeZone)).join('; ')}${list!.length > 3 ? ` and ${list!.length - 3} more` : ''}. What was missed is unknown and in no figure here.`] : [])
+}
+
+function firstDayLines(p: Periods, { day, earlier }: Awaited<ReturnType<typeof firstCounted>>): string[] {
+  if (!day) return []
+  if (day >= p.from && day < p.to) return [`The first day Vane counted is ${day}, which can be only part of a day.${day === p.from || earlier ? '' : ' The days of this period before it are missing.'}`]
+  if (day >= p.previousFrom && day < p.previousTo) return [earlier ? `The first day Vane counted is ${day}, in the period before. It can be only part of a day.`
+    : `Counting began on ${day}, in the period before. That period is not a whole one, so part of any rise from it is only the start.`]
+  return []
+}
+
+/** The notes a public page or shared link may show: what the owner recorded, and when counting began. What only looks
+ * wrong, and which address it is about, is for the team. */
+export async function publicNotes(env: Env, siteId: string, p: Periods): Promise<string[]> {
+  return [...outageLines(p), ...firstDayLines(p, await firstCounted(env, siteId))]
+}
+
+/** Beside each change, where it is read, and not only in a note further on. Empty when the periods can be compared. */
+export const careText = (notes: PeriodNotes) => notes.whole ? '' : notes.measured ? 'some visits may be missing' : 'not like for like'
+
+/** A segment's own usual hours are not known, so its report says only what is on record. */
+export const segmentNotes = (known: string[]): PeriodNotes => ({ known, looks: [], busy: [], measured: !known.length, whole: !known.length })
+
+export async function periodNotes(env: Env, value: Site, p: Periods, now: number): Promise<PeriodNotes> {
+  const today = localDay(now, p.timeZone), wholeTo = p.to < today ? p.to : today
+  // The period before is read together with this one when it lies right before it.
+  const adjoining = p.previousTo === p.from, since = adjoining ? p.previousFrom : p.from
+  const [first, hostnames, hours, busy] = await Promise.all([
+    firstCounted(env, value.id),
+    silentHostnames(env, value.id, since, wholeTo),
+    silentHours(env, value, since, p.to, now),
+    oneVisitorDays(env, value.id, since, p.to),
+  ])
+  const pages = await silentPages(env, value.id, since, wholeTo, hostnames), shown = (text: string) => unlinked(text)
+  const looks: string[] = []
+  for (const [start, end, when] of [[p.from, p.to, ''], [since, p.from, ' In the period before:']] as const) {
+    if (start >= end) continue
+    const within = <T extends { days: string[] }>(list: T[]) => list.map(s => ({ ...s, days: s.days.filter(d => d >= start && d < end) })).filter(s => s.days.length)
+    // A page is named for two empty days in a row, so both stay together, in the period that holds the later one.
+    const last = (s: { days: string[] }) => s.days[s.days.length - 1]!, paths = pages.filter(s => last(s) >= start && last(s) < end)
+    const hosts = within(hostnames), lead = when ? `${when.trim()} no` : 'No'
+    if (hosts.length) looks.push(`${lead} page load arrived from ${silentHostnamesText(hosts)}, though the rest of the site was counted. If the tag was missing there, those visits and goals are in no figure here.`)
+    if (paths.length) looks.push(`${lead} page load arrived from ${shown(silentPagesText(paths))}, though the page usually sends some. If it is still online, look whether its tag is missing.`)
+    // A day that is empty from end to end has its line above.
+    const told = (s: SilentTime) => (s.kind === 'hostname' ? hosts.some(h => h.hostname === s.name && h.days.includes(s.day)) : paths.some(h => h.page === s.name && h.days.includes(s.day))) || hosts.some(h => s.kind === 'page' && s.name.startsWith(h.hostname + '/') && h.days.includes(s.day))
+    const parts = hours.filter(s => s.day >= start && s.day < end && !told(s))
+    if (parts.length) looks.push(`${lead} page load arrived from ${silentHoursText(parts, p.timeZone, shown)}. That is either a very quiet time or a lost tag. If the tag was missing, those visits are in no figure here, and the owner can record the time in Settings as a tracking outage.`)
+  }
+  const known = [...outageLines(p), ...firstDayLines(p, first)]
+  const own = busy.filter(d => d.day >= p.from), before = busy.filter(d => d.day < p.from)
+  return { known, looks, busy: [oneVisitorText(own), before.length ? `In the period before: ${oneVisitorText(before).replace(/^One/, 'one')}` : ''].filter(Boolean), measured: !known.length, whole: !known.length && !looks.length }
+}

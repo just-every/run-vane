@@ -1,0 +1,127 @@
+import { holiday } from './alert-baseline'
+import { rows, type Env, type Site } from './core'
+import { localMidnight } from './periods'
+import { trackingOutagesFor } from './tracking-outages'
+import { localDay } from './visitors'
+
+// A tag that is lost at eleven and back at three leaves a day that only looks quiet: its other hours were counted. What
+// gives it away is the silence itself. A stretch without one page load is compared with the same local hours on earlier
+// days of the same kind (working days with working days, weekends with weekends).
+//
+// It is named only when visitors usually arrive in those hours, in a number that chance does not turn into none:
+// - at least 5 earlier working days, or 4 earlier weekend days, of the last 28, after the first day it was counted;
+// - at least 3 visitors in those hours on every one of them (one exception is allowed from 8 days on);
+// - on average more visitors than ln(300 × a day's visitors × the names compared), and at least 5.
+// The last line is the chance rule: a day has about as many places for a pause to begin as it has visitors, and a pause
+// in which n visitors were expected comes about by itself once in e^n. So a new or a quiet site raises nothing.
+const DAY = 86400000, SLOT = 900000, DAY_SLOTS = DAY / SLOT, MIN_SLOTS = 4
+const EARLIER_DAYS = 28, JUDGED_DAYS = 62, MIN_WORKING_DAYS = 5, MIN_WEEKEND_DAYS = 4, MIN_VISITORS = 3, MIN_USUAL = 5, CHANCE = 300, PAGE_LOADS = 60
+
+/** Per quarter of an hour of a local day: page loads, and visitors whose first page load of the day this was. */
+export interface DayProfile { loads: number[]; arrivals: number[] }
+export type Profiles = Map<string, DayProfile>
+export interface Silence { start: number; end: number; usual: number }
+export interface SilentTime { kind: 'site' | 'hostname' | 'page'; name: string; day: string; start: number; end: number; usual: number; ongoing: boolean }
+
+const shift = (day: string, days: number) => new Date(Date.parse(day) + days * DAY).toISOString().slice(0, 10)
+const weekend = (day: string) => [0, 6].includes(new Date(day).getUTCDay())
+const between = (counts: number[] | undefined, start: number, end: number) => (counts ?? []).slice(start, end).reduce((sum, n) => sum + n, 0)
+
+/** The silent stretches of a day, in quarters of an hour from its midnight. `through` is where a running day ends for now. */
+export function silences(profiles: Profiles, day: string, comparable: string[], names: number, through = DAY_SLOTS): Silence[] {
+  const first = [...profiles.keys()].sort()[0]
+  if (first === undefined) return []
+  const days = comparable.filter(d => d > first && d < day && weekend(d) === weekend(day))
+  if (days.length < (weekend(day) ? MIN_WEEKEND_DAYS : MIN_WORKING_DAYS)) return []
+  const daily = days.reduce((sum, d) => sum + between(profiles.get(d)?.arrivals, 0, DAY_SLOTS), 0) / days.length
+  const enough = Math.max(MIN_USUAL, Math.log(CHANCE * Math.max(1, daily) * Math.max(1, names)))
+  const loads = profiles.get(day)?.loads ?? [], found: Silence[] = []
+  for (let start = 0; start < through;) {
+    if (loads[start]) { start++; continue }
+    let end = start
+    while (end < through && !loads[end]) end++
+    if (end - start >= MIN_SLOTS) {
+      const usual = days.map(d => between(profiles.get(d)?.arrivals, start, end)).sort((a, b) => a - b)
+      const mean = usual.reduce((sum, n) => sum + n, 0) / usual.length
+      if (usual[usual.length >= 8 ? 1 : 0]! >= MIN_VISITORS && mean >= enough) found.push({ start, end, usual: Math.round(mean) })
+    }
+    start = end
+  }
+  return found
+}
+
+type Level = SilentTime['kind']
+const NAME: Record<Level, string> = { site: "''", hostname: 'hostname', page: "COALESCE(hostname,'')||path" }
+
+async function profilesOf(env: Env, siteId: string, level: Level, from: string, to: string, midnight: (day: string) => number) {
+  // One read of the days: each visitor's page loads per quarter of an hour, marked where the visitor's day began.
+  const counted = await rows<{ name: string; day: string; slot: number; loads: number; arrivals: number }>(env, `SELECT name,day,slot,loads,arrivals FROM (
+    SELECT name,day,slot,SUM(n) AS loads,SUM(visitor IS NOT NULL AND slot=began) AS arrivals,SUM(SUM(n)) OVER (PARTITION BY name) AS total FROM (
+      SELECT name,day,slot,visitor,COUNT(*) AS n,MIN(slot) OVER (PARTITION BY name,day,visitor) AS began FROM (
+        SELECT ${NAME[level]} AS name,day,CAST(at/${SLOT} AS INTEGER) AS slot,visitor FROM vane_events
+        WHERE site_id=? AND kind='pageview' AND import_job IS NULL AND at IS NOT NULL AND day>=? AND day<?${level === 'hostname' ? ' AND hostname IS NOT NULL' : ''}
+      ) GROUP BY name,day,slot,visitor
+    ) GROUP BY name,day,slot
+  ) WHERE total>=?`, siteId, from, to, level === 'page' ? PAGE_LOADS : 1)
+  const names = new Map<string, Profiles>()
+  for (const { name, day, slot, loads, arrivals } of counted) {
+    const at = Number(slot) - midnight(day) / SLOT
+    if (at < 0 || at >= DAY_SLOTS) continue
+    let days = names.get(name)
+    if (!days) names.set(name, days = new Map())
+    let profile = days.get(day)
+    if (!profile) days.set(day, profile = { loads: Array(DAY_SLOTS).fill(0), arrivals: Array(DAY_SLOTS).fill(0) })
+    profile.loads[at]! += Number(loads)
+    profile.arrivals[at]! += Number(arrivals)
+  }
+  return names
+}
+
+/** The hours in which a site, one of its hostnames or one of its pages was silent though visitors usually arrive then.
+ * A silence of the whole site is told once, not again for each hostname, and one of a hostname not again for its pages.
+ * Of a long range the last 62 days are read, which holds a month and the month before it. A holiday, a closed day, a day the clock changes and hours inside a recorded
+ * tracking outage are neither judged nor compared with. */
+export async function silentHours(env: Env, value: Site, from: string, to: string, now: number, levels: Level[] = ['site', 'hostname', 'page']): Promise<SilentTime[]> {
+  const zone = value.config.timeZone ?? 'UTC', starts = new Map<string, number>()
+  const midnight = (day: string) => { let at = starts.get(day); if (at === undefined) starts.set(day, at = localMidnight(day, zone)); return at }
+  const tomorrow = shift(localDay(now, zone), 1), end = tomorrow < to ? tomorrow : to, judgedFrom = [from, shift(end, -JUDGED_DAYS)].sort()[1]!, since = shift(judgedFrom, -EARLIER_DAYS)
+  if (judgedFrom >= end) return []
+  const [closed, outages] = await Promise.all([
+    rows<{ day: string }>(env, 'SELECT day FROM vane_closed_days WHERE site_id=? AND day>=? AND day<?', value.id, since, end),
+    trackingOutagesFor(env, JSON.stringify([value.id]), midnight(since), midnight(end)),
+  ])
+  const shut = new Set(closed.map(r => r.day)), days: string[] = []
+  for (let day = since; day < end; day = shift(day, 1)) if (midnight(day) < now && !shut.has(day) && !holiday(day) && midnight(shift(day, 1)) - midnight(day) === DAY) days.push(day)
+  const missed = (start: number, stop: number) => outages.some(o => o.start_at < stop && o.end_at > start)
+  const comparable = days.filter(day => !missed(midnight(day), midnight(day) + DAY)), judged = days.filter(day => day >= judgedFrom)
+  if (!judged.length) return []
+  const found: SilentTime[] = [], read = new Map<Level, Map<string, Profiles>>()
+  const load = async (level: Level) => { let names = read.get(level); if (!names) read.set(level, names = await profilesOf(env, value.id, level, since, end, midnight)); return names }
+  for (const level of levels) {
+    const names = await load(level)
+    // A hostname beside no other is the site itself.
+    if (level === 'hostname' && names.size < 2) continue
+    const around = level === 'site' ? null : (await load('site')).get('')
+    for (const [name, profiles] of names) for (const day of judged) {
+      const start = midnight(day), through = Math.min(DAY_SLOTS, Math.floor((now - start) / SLOT))
+      for (const silence of silences(profiles, day, comparable.filter(d => d >= shift(day, -EARLIER_DAYS)), names.size, through)) {
+        const [at, stop] = [start + silence.start * SLOT, start + silence.end * SLOT]
+        if (missed(at, stop)) continue
+        // The rest of the site has to be counted in those hours, or nothing says that it is this name.
+        if (around && !between(around.get(day)?.loads, silence.start, silence.end)) continue
+        if (found.some(f => f.start < stop && f.end > at && (f.kind === 'site' || f.kind === 'hostname' && level === 'page' && name.startsWith(f.name + '/')))) continue
+        found.push({ kind: level, name, day, start: at, end: stop, usual: silence.usual, ongoing: through < DAY_SLOTS && silence.end === through })
+      }
+    }
+  }
+  return found.sort((a, b) => a.start - b.start || a.name.localeCompare(b.name))
+}
+
+const clockOf = (zone: string) => { const format = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }); return (at: number) => format.format(at) }
+
+/** "shop.example.com on 2026-12-22 from 10:15 to 14:00, when about 12 visitors usually arrive", for the first five. */
+export function silentHoursText(silent: SilentTime[], zone: string, shown: (name: string) => string = name => name): string {
+  const clock = clockOf(zone)
+  const one = (s: SilentTime) => `${s.kind === 'site' ? 'the whole site' : shown(s.name)} on ${s.day} from ${clock(s.start)} ${s.ongoing ? 'until now' : `to ${clock(s.end) === '00:00' ? '24:00' : clock(s.end)}`}, when about ${s.usual} visitors usually arrive`
+  return silent.slice(0, 5).map(one).join('; ') + (silent.length > 5 ? ` and ${silent.length - 5} more times` : '')
+}

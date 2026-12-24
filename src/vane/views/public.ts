@@ -31,6 +31,6 @@ const periodLinks=(report:any)=>{
   return `<a href="?${escape(new URLSearchParams({from,to:report.to,...(report.importedOff?{imported:'off'}:{})}).toString())}">${name}</a>`
  }).join(' · ')}, up to the same day.</p>`
 }
-export function publicStats(site:{name:string},keys:string[],report:any,installationOrigin=''):string {
-  return `<h1>${escape(site.name)}</h1>${panel('Reporting period',`<p>${escape(report.from)} to ${escape(report.to)} (end exclusive, ${escape(report.timeZone)}).</p>${periodLinks(report)}${importSwitch(report)}${importRangeLabels(report)}`)}${keys.map(key=>sections[key]!(report)).join('')}${keys.includes('totals')?`<dl>${proxyCoverage(report.transport)}</dl>`:''}<p class="vane-help">Counts come from Vane’s cookie-free collection: <a href="${escape(installationOrigin)}/methodology">how Vane measures</a>.</p>`
+export function publicStats(site:{name:string},keys:string[],report:any,installationOrigin='',notes:string[]=[]):string {
+  return `<h1>${escape(site.name)}</h1>${panel('Reporting period',`<p>${escape(report.from)} to ${escape(report.to)} (end exclusive, ${escape(report.timeZone)}).</p>${notes.length?`<div data-period-notes><p>Changes here are against ${escape(report.previousFrom)} to ${escape(report.previousTo)} (end exclusive). The two periods are not like for like:</p><ul>${notes.map(note=>`<li>${escape(note)}</li>`).join('')}</ul></div>`:''}${periodLinks(report)}${importSwitch(report)}${importRangeLabels(report)}`)}${keys.map(key=>sections[key]!(report)).join('')}${keys.includes('totals')?`<dl>${proxyCoverage(report.transport)}</dl>`:''}<p class="vane-help">Counts come from Vane’s cookie-free collection: <a href="${escape(installationOrigin)}/methodology">how Vane measures</a>.</p>`
 }

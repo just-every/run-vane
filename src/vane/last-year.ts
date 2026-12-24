@@ -15,7 +15,8 @@ export async function lastYearLines(env:Env,value:Site,frequency:string,from:str
  const native:string[]=[]
  if(cells!.days){
   const r=await createInsightsService(env,value,now,{from:then,to:until,imported:'off'}).list() as any
-  const span=daysBetween(then,until),part=cells!.days<span?` Vane counted visits on ${cells!.days} of these ${span} days.`:''
+  const span=daysBetween(then,until),began=await beganIn(env,value.id,then,until),outages=(r.trackingOutages??[]).length
+  const part=(cells!.days<span?` Vane counted visits on ${cells!.days} of these ${span} days.`:'')+(began?` Counting began on ${began}, which can be only part of a day.`:'')+(outages?` ${outages===1?'A tracking outage is':`${outages} tracking outages are`} on record in it, so it is not a whole one.`:'')
   native.push(`${head}: ${shown(r.visitors)} visitors, ${shown(r.visits)} visits, ${shown(r.pageviews)} pageviews, ${r.goals===null?'goal conversions not measured':`${shown(r.goals)} goal conversions`}.${part}`,'')
  }
  // Days Vane counted itself never come from an import, so both lines can stand together.

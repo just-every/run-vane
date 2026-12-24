@@ -7,7 +7,8 @@ import { instant } from './email-reports'
 import { unmeasured } from './tracking-outages'
 import { BASELINE_WEEKS, MIN_BASELINE_DAYS } from './explain'
 import { holiday, localHour, T95, WEEKDAY_NAMES } from './alert-baseline'
-import { clockText, HEALTH_METRICS, raiseHealth, type Alert } from './traffic-alerts'
+import { clockText, HEALTH_METRICS, HELD, raiseHealth, type Alert, type Found } from './traffic-alerts'
+import { silentHours, silentHoursText, type SilentTime } from './silent-hours'
 import { checkoutEnabled } from './checkout-webhook'
 import { checkoutReport } from './ecommerce'
 import { unlinked } from './unlinked'
@@ -21,6 +22,8 @@ import { unlinked } from './unlinked'
 //   continue; it names the latest deploy or release annotation (DASH-009) dated from its last conversion's day on;
 // - a silent page: a stored path (after the site's rewrite rules, so a template such as /orders/:id is one path) with no
 //   pageview on the day, after pageviews on every baseline day, while the rest of the site still sends;
+// - silent hours: a stretch of the day in which the site, a hostname or a page sent nothing though visitors usually
+//   arrive then (silent-hours.ts). The silent-site and silent-page alerts tell it when the whole day was not silent;
 // - a collection-error surge: at least 10 page loads refused as collection errors (COVERAGE-001) on the day, more than
 //   the top of the baseline days' 95% prediction interval (mean + t·s·√(1 + 1/n), one decimal);
 // - a consent-rate collapse, on a site that requires consent and counts declined consent: with at least 20 page loads
@@ -32,7 +35,7 @@ const shift=(d:string,n:number)=>new Date(Date.parse(d)+n*DAY).toISOString().sli
 const weekdayOf=(d:string)=>WEEKDAY_NAMES[(new Date(Date.parse(d)).getUTCDay()+6)%7]!
 const round1=(n:number)=>Math.round(n*10)/10
 type CheckoutCounts = NonNullable<Awaited<ReturnType<typeof checkoutReport>>>['totals']
-export interface HealthResult { day:string; baseline:string[]; notJudged:string|null; pageviews:number; goals:{name:string,conversions:number}[]; siteSilent:boolean; silentGoals:{name:string,last:string|null,deploy:{day:string,kind:string,text:string}|null}[]; silentPages:string[]; errors:{count:number,low:number,high:number,surge:boolean}; consent:{rate:number,usual:number,reached:number,collapse:boolean}|null; checkout?:CheckoutCounts }
+export interface HealthResult { day:string; baseline:string[]; notJudged:string|null; pageviews:number; goals:{name:string,conversions:number}[]; siteSilent:boolean; silentGoals:{name:string,last:string|null,deploy:{day:string,kind:string,text:string}|null}[]; silentPages:string[]; silentHours?:SilentTime[]; errors:{count:number,low:number,high:number,surge:boolean}; consent:{rate:number,usual:number,reached:number,collapse:boolean}|null; checkout?:CheckoutCounts }
 export async function checkHealth(env:Env,value:Site,now:number):Promise<HealthResult> {
  const zone=value.config.timeZone??'UTC',today=localDay(now,zone),day=shift(today,-1)
  const first=(await rows<{d:string|null}>(env,`SELECT MIN(d) AS d FROM (
@@ -69,19 +72,25 @@ export async function checkHealth(env:Env,value:Site,now:number):Promise<HealthR
   consent={rate:round1(rate*100),usual:round1(usual*100),reached,collapse:judged&&rates.length>=MIN_BASELINE_DAYS&&reached>=MIN_REACHED&&rate<usual/2}
  }
  const checkout=judged&&await checkoutEnabled(env,value.id)?(await checkoutReport(env,value,day,today,'vane_events'))?.totals:undefined
- return {day,baseline,notJudged,pageviews,goals,siteSilent:judged&&pageviews===0&&everyBaseline(pageviewsOn),silentGoals,silentPages,errors,consent,checkout}
+ return {day,baseline,notJudged,pageviews,goals,siteSilent:judged&&pageviews===0&&everyBaseline(pageviewsOn),silentGoals,silentPages,silentHours:await silentHours(env,value,day,today,now),errors,consent,checkout}
 }
-type Found={value:number,text:string,bound:string}
 // What a tracking-health alert reports from a check: undefined when the day was not judged, null when its condition is clear.
 function finding(alert:Alert,r:HealthResult,zone:string):Found|null|undefined {
+ // Silent hours have their own comparison, so they are told on a day that the weekday comparison cannot judge yet.
+ const hours=(r.silentHours??[]).filter(s=>alert.metric==='silent-page'?s.kind==='page':alert.metric==='silent-site'&&s.kind!=='page')
+ if(hours.length&&(r.notJudged||!(alert.metric==='silent-site'?r.siteSilent:r.silentPages.length))){
+  const names=[...new Set(hours.map(s=>s.name))],usual=hours.reduce((n,s)=>n+s.usual,0),whole=hours.some(s=>s.kind==='site')
+  return {value:names.length,text:`No page load arrived from ${silentHoursText(hours,zone,unlinked)} (${zone}).${whole?'':' The rest of the site was counted in that time.'} If the tag was missing, record a tracking outage for that time in Settings.`,bound:`about ${usual} visitors`,
+   ...(whole?{title:'Tracking health: the site sent no page loads for part of a day'}:alert.metric==='silent-site'?{title:'Tracking health: no page loads for part of a day from',names,hosts:names}:{names,pages:true})}
+ }
  if(r.notJudged)return undefined
  const on=`on ${r.day} (${zone})`,base=`each of the ${r.baseline.length} earlier ${weekdayOf(r.day)}s compared (${r.baseline.join(', ')})`
  if(alert.metric==='silent-site')return r.siteSilent?{value:0,text:`No page load arrived ${on}; the site had page loads on ${base}.`,bound:`page loads on ${base}`}:null
  if(alert.metric==='silent-goal'){
   const goals=r.silentGoals.filter(g=>!alert.goal||g.name===alert.goal)
-  return goals.length?{value:goals.length,text:`${goals.map(g=>`Goal ${g.name} had no conversion ${on}${g.deploy?`, after the ${g.deploy.kind} “${g.deploy.text}” on ${g.deploy.day}`:', with no deploy or release annotated since its last conversion'}; it converted on ${base}, last on ${g.last}`).join('. ')}. The site had ${r.pageviews} page loads that day.`,bound:`conversions on ${base}`}:null
+  return goals.length?{value:goals.length,text:`${goals.map(g=>`Goal ${g.name} had no conversion ${on}${g.deploy?`, after the ${g.deploy.kind} “${g.deploy.text}” on ${g.deploy.day}`:', with no deploy or release annotated since its last conversion'}; it converted on ${base}, last on ${g.last}`).join('. ')}. The site had ${r.pageviews} page loads that day.`,bound:`conversions on ${base}`,...(alert.goal?{}:{names:goals.map(g=>g.name)})}:null
  }
- if(alert.metric==='silent-page')return r.silentPages.length?{value:r.silentPages.length,text:`${r.silentPages.map(unlinked).join(', ')} sent no pageview ${on} while the rest of the site sent ${r.pageviews}; ${r.silentPages.length===1?'it':'each'} had pageviews on ${base}.`,bound:`pageviews on ${base}`}:null
+ if(alert.metric==='silent-page')return r.silentPages.length?{value:r.silentPages.length,text:`${r.silentPages.map(unlinked).join(', ')} sent no pageview ${on} while the rest of the site sent ${r.pageviews}; ${r.silentPages.length===1?'it':'each'} had pageviews on ${base}.`,bound:`pageviews on ${base}`,names:r.silentPages,pages:true}:null
  if(alert.metric==='error-surge')return r.errors.surge?{value:r.errors.count,text:`${r.errors.count} page loads were refused as collection errors ${on}; the usual range for a ${weekdayOf(r.day)} is ${r.errors.low} to ${r.errors.high}.`,bound:`${r.errors.low} to ${r.errors.high}`}:null
  if(alert.metric==='consent-collapse')return r.consent?.collapse?{value:r.consent.rate,text:`The consent rate fell to ${r.consent.rate}% of the ${r.consent.reached} page loads that reached Vane ${on}, under half its usual ${r.consent.usual}% on ${base}.`,bound:`under ${round1(r.consent.usual/2)}%`}:null
  if(alert.metric==='checkout-divergence'&&r.checkout){
@@ -93,20 +102,28 @@ function finding(alert:Alert,r:HealthResult,zone:string):Found|null|undefined {
 }
 const localMinute=(at:number,zone:string)=>localHour(at,zone)*60+Number(new Intl.DateTimeFormat('en-US',{timeZone:zone,minute:'2-digit'}).format(at))
 export async function runHealth(env:Env,now=clock()) {
- const metrics=JSON.stringify(Object.keys(HEALTH_METRICS))
+ const metrics=JSON.stringify(Object.keys(HEALTH_METRICS)),HEALTH_ALERTS='SELECT * FROM vane_alerts WHERE site_id=? AND metric IN (SELECT value FROM json_each(?))'
+ const raise=async(value:Site,result:HealthResult,alerts:Alert[])=>{
+  const zone=value.config.timeZone??'UTC',from=instant(result.day,0,zone),to=instant(shift(result.day,1),0,zone)
+  await each(alerts,async alert=>{
+   const outage=alert.metric==='silent-site'&&result.siteSilent?{day:result.day,baseline:result.baseline,version:value.version}:undefined
+   await raiseHealth(env,alert,value,finding(alert,result,zone),now,from,to,outage)
+  })
+ }
  await each(await sites(env),async value=>{
-  const zone=value.config.timeZone??'UTC',today=localDay(now,zone),state=(await rows<{check_minute:number,checked_day:string|null}>(env,'SELECT check_minute,checked_day FROM vane_health WHERE site_id=?',value.id))[0],minute=state?.check_minute??DEFAULT_MINUTE
-  if(state?.checked_day===today||localMinute(now,zone)<minute)return
+  const zone=value.config.timeZone??'UTC',today=localDay(now,zone),state=(await rows<{check_minute:number,checked_day:string|null,result_json:string|null}>(env,'SELECT check_minute,checked_day,result_json FROM vane_health WHERE site_id=?',value.id))[0],minute=state?.check_minute??DEFAULT_MINUTE
+  if(state?.checked_day===today||localMinute(now,zone)<minute){
+   // Nothing to check now. What the last check found and quiet hours or a cool-down held goes out once they are over.
+   const waiting=state?.result_json?await rows<Alert>(env,`${HEALTH_ALERTS} AND crossed=${HELD}`,value.id,metrics):[]
+   if(waiting.length)await raise(value,JSON.parse(state!.result_json!) as HealthResult,waiting)
+   return
+  }
   const result=await checkHealth(env,value,now)
   const saved=await statement(env,`INSERT INTO vane_health(site_id,check_minute,checked_day,checked_at,result_json) VALUES(?,?,?,?,?)
    ON CONFLICT(site_id) DO UPDATE SET checked_day=excluded.checked_day,checked_at=excluded.checked_at,result_json=excluded.result_json
    WHERE vane_health.checked_day IS NULL OR (vane_health.checked_day<>excluded.checked_day AND vane_health.checked_at<excluded.checked_at)`,value.id,minute,today,now,JSON.stringify(result)).run()
   if(!saved.meta.changes)return
-  const from=instant(result.day,0,zone),to=instant(shift(result.day,1),0,zone)
-  await each(await rows<Alert>(env,'SELECT * FROM vane_alerts WHERE site_id=? AND metric IN (SELECT value FROM json_each(?)) ORDER BY created_at',value.id,metrics),async alert=>{
-   const outage=alert.metric==='silent-site'&&result.siteSilent?{day:result.day,baseline:result.baseline,version:value.version}:undefined
-   await raiseHealth(env,alert,value,finding(alert,result,zone),now,from,to,outage)
-  })
+  await raise(value,result,await rows<Alert>(env,`${HEALTH_ALERTS} ORDER BY created_at`,value.id,metrics))
  })
 }
 // Only the owner sets the daily check's local time; the change is audited.

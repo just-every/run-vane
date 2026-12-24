@@ -82,7 +82,7 @@ test('ALERT-002 the daily tracking-health check names a silent site, a goal sile
  assert.equal(health().length,0,'not before the owner’s 07:30')
  await a.clock(Date.parse('2026-11-18T13:30:00Z'));await a.scheduled()
  const mail=subject=>{const found=health().filter(m=>m.subject===subject);assert.equal(found.length,1,subject);return plain(found[0].text)}
- const goal=mail('Fern Studio: Tracking health: a goal stops firing'),page=mail('Fern Studio: Tracking health: a page stops sending pageviews'),errors=mail('Fern Studio: Tracking health: collection errors surge'),silent=mail('Oak Bakery: Tracking health: the site stops sending page loads'),consent=mail('Pine Clinic: Tracking health: the consent rate collapses')
+ const goal=mail('Fern Studio: Tracking health: a goal stops firing: Signup'),page=mail('Fern Studio: Tracking health: a page stops sending pageviews: /pricing'),errors=mail('Fern Studio: Tracking health: collection errors surge'),silent=mail('Oak Bakery: Tracking health: the site stops sending page loads'),consent=mail('Pine Clinic: Tracking health: the consent rate collapses')
  assert.equal(health().length,5,'each condition raises its own named alert')
  assert.match(goal,/Goal Signup had no conversion on 2026-11-17 \(America\/Chicago\), after the deploy “Deploy 7” on 2026-11-17; it converted on each of the 4 earlier Tuesdays compared \(2026-11-10, 2026-11-03, 2026-10-27, 2026-10-20\), last on 2026-11-10\. The site had 12 page loads that day\./)
  assert.doesNotMatch(goal,/Goal g\d/,'the goals that still fire are not named')
@@ -101,7 +101,7 @@ test('ALERT-002 the daily tracking-health check names a silent site, a goal sile
  // Sent alerts are logged and opened as follow-up items; a second run the same day sends nothing more.
  const after=await a.dump()
  assert.equal(after.vane_alert_log.filter(r=>r.sent_at!==null).length,5)
- assert.deepEqual(after.vane_follow_items.map(i=>i.title).sort(),['Tracking health: a goal stops firing','Tracking health: a page stops sending pageviews','Tracking health: collection errors surge','Tracking health: the consent rate collapses','Tracking health: the site stops sending page loads'])
+ assert.deepEqual(after.vane_follow_items.map(i=>i.title).sort(),['Tracking health: a goal stops firing: Signup','Tracking health: a page stops sending pageviews','Tracking health: collection errors surge','Tracking health: the consent rate collapses','Tracking health: the site stops sending page loads'])
  assert.ok(after.vane_health.every(r=>!/198\.51|Mozilla|visitor/i.test(r.result_json)),'the check keeps names and counts, never a visitor field')
  await a.scheduled();assert.equal(health().length,5,'one check a day')
  assert.equal(hooks.length,1,'the next 5-minute run delivers the surge to the webhook once');const hook=JSON.parse(hooks[0].body)

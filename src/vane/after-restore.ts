@@ -58,7 +58,7 @@ export async function settleRestored(env: Env, now: number) {
   }
   const from = Math.floor(madeAt / MINUTE) * MINUTE, to = Math.floor(now / MINUTE) * MINUTE
   if (to > from) for (const { id } of await rows<{ id: string }>(env, 'SELECT id FROM vane_sites')) {
-    writes.push(statement(env, 'INSERT OR IGNORE INTO vane_tracking_outages(id,site_id,start_at,end_at) VALUES(?,?,?,?)', uid(), id, from, to))
+    writes.push(statement(env, 'INSERT OR IGNORE INTO vane_tracking_outages(id,site_id,start_at,end_at,note) VALUES(?,?,?,?,?)', uid(), id, from, to, 'From this backup to its restore. This copy counted nothing then.'))
   }
   for (const { id } of restores) writes.push(statement(env, 'UPDATE vane_restore SET id=? WHERE id=?', WAITING + id.split(':').slice(2).join(':'), id))
   await env.DB.batch(writes)
