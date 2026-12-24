@@ -83,6 +83,16 @@ test('AGENCY-001 two clients isolate every site door; agency and client brands r
  await a.inspectDb.prepare('INSERT INTO vane_agency_members VALUES(?,?)').bind(mistakenId,fern.id).run()
  assert.equal((await op('team.invite',{email:mistaken,role:'analyst',scope:'chosen',['site_'+B]:'on'})).status,303)
  assert.deepEqual(await opens(await a.accept(mistaken)),[B])
+ // An invitation whose email the provider refuses is not called sent, and the owner sends it again from the same page.
+ const notice=async p=>new URL((await op('agency.invite',p)).headers.get('location')??'/',a.origin).searchParams.get('notice'),late={email:'late@client.example',clientId:fern.id}
+ a.fixtureSites['https://api.resend.com']=()=>new Response('{}',{status:422})
+ assert.match(await notice(late)??'',/could not be sent.*invite this person again/)
+ delete a.fixtureSites['https://api.resend.com']
+ assert.equal(await notice(late),'Invitation sent.');assert.deepEqual(await opens(await a.accept(late.email)),[A])
+ // A former client user is let in again as a user of the client chosen now.
+ assert.equal((await op('team.remove',{operatorId:(await a.dump()).oa_operators.find(p=>p.email===late.email).id})).status,303)
+ assert.match(await notice({...late,clientId:oak.id}),/on the team again/)
+ assert.equal((await a.post('/auth/magic-link',{email:late.email})).status,202);assert.deepEqual(await opens(await a.accept(late.email)),[B])
  // Moving a site revokes the old client's live reads and due mail; an empty client never means all sites.
  assert.equal((await op('agency.site.assign',{siteId:A,clientId:oak.id})).status,303)
  assert.deepEqual(await(await a.request('/api/vane/sites',{headers:{cookie:fernUser}})).json(),[])

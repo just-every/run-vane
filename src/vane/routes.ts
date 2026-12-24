@@ -223,7 +223,7 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
    if(path==='/api/vane/push/subscribe')return json(await subscribePush(env,actor,p),201);
    if(path==='/api/vane/push/unsubscribe')return json(await unsubscribePush(env,actor,p));
    if(path==='/app/action') {
-    if(p.operation?.startsWith('agency.')){await agencyAction(env,actor,request,p);return redirect('/app?section=agency&notice=Agency+settings+saved.')}
+    if(p.operation?.startsWith('agency.')){const notice=await agencyAction(env,actor,request,p)??'Agency settings saved.';return redirect('/app?'+new URLSearchParams({section:'agency',notice}))}
 
     // Approval has a deliberately separate human form surface. The command API
     // can prepare and inspect; it cannot apply pending configuration or erasure.

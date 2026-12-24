@@ -1,6 +1,7 @@
 import { atomic, insist, role, rows, site, statement, uid, type Actor, type Env } from '../core'
 import { auditStatement } from '../audit'
 import { invite } from '../team'
+import { inviteNotice } from '../removed'
 import type { Brand } from './branding'
 
 export interface Client {id:string;name:string;created_at:number}
@@ -16,7 +17,8 @@ export async function agencyData(env:Env,actor:Actor) {
 const label=(value:unknown)=>{const text=String(value??'').trim();insist(text.length>0&&text.length<=80&&!/[<>\u0000-\u001f\u007f]/.test(text),'agency_name','Use 1 to 80 plain-text characters.');return text}
 async function client(env:Env,id:string) {const found=(await rows<Client>(env,'SELECT * FROM vane_agency_clients WHERE id=?',id))[0];insist(found,'client','Choose an existing client.',404);return found}
 async function brandId(env:Env,value:unknown) {const id=String(value??'agency');if(id!=='agency')await client(env,id);return id}
-export async function agencyAction(env:Env,actor:Actor,request:Request,p:any) {
+/** Returns what the page says when it is more than that the settings are saved. */
+export async function agencyAction(env:Env,actor:Actor,request:Request,p:any):Promise<string|undefined> {
  role(actor)
  const operation=String(p.operation??'')
  if(operation==='agency.client.create') {
@@ -34,9 +36,11 @@ export async function agencyAction(env:Env,actor:Actor,request:Request,p:any) {
   const ids=(await rows<{site_id:string}>(env,'SELECT a.site_id FROM vane_agency_sites a JOIN vane_sites s ON s.id=a.site_id WHERE a.client_id=?',id)).map(s=>s.site_id)
   insist(ids.length,'client_sites','Assign a site before inviting a client user.')
   // Client users are bounded viewers. Base owns the ordinary invitation and session lifecycle.
-  await invite(env,actor,request,{email:p.email,displayName:p.displayName,role:'viewer',scope:'chosen',...Object.fromEntries(ids.map(s=>['site_'+s,'on']))})
+  const outcome=await invite(env,actor,request,{email:p.email,displayName:p.displayName,role:'viewer',scope:'chosen',...Object.fromEntries(ids.map(s=>['site_'+s,'on']))})
+  if(outcome.letIn==='already')return inviteNotice(env,outcome)
   const person=(await rows<{id:string}>(env,'SELECT id FROM oa_operators WHERE email=?',String(p.email??'').trim().toLowerCase()))[0]!
   await atomic(env,actor,[statement(env,'INSERT INTO vane_agency_members VALUES(?,?) ON CONFLICT(operator_id) DO UPDATE SET client_id=excluded.client_id',person.id,id),auditStatement(env,actor.id,'agency.user.assign',person.id,id)])
+  return inviteNotice(env,outcome)
  } else if(operation==='agency.brand.save') {
   const id=await brandId(env,p.brandId),name=label(p.name),accent=String(p.accent??''),background=String(p.background??'')
   insist(/^#[0-9a-f]{6}$/i.test(accent)&&/^#[0-9a-f]{6}$/i.test(background),'agency_colors','Choose six-digit hexadecimal colors.')
