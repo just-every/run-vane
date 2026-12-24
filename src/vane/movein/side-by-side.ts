@@ -49,7 +49,7 @@ async function revenueBeside(env: Env, siteId: string, { key, totals, money, pai
   const sold = [...reports].map(report => amounts(r => r.report === report).list).sort((a, b) => spread(b) - spread(a))[0] ?? [], days = sold.length ? both.filter(day => day >= sold[0]!.day && day <= sold.at(-1)!.day) : both, sent = own.filter(r => days.includes(r.day))
   const nameOf = (r: Paid) => JSON.stringify([r.event.toLowerCase(), r.currency]), names = new Map([...sent, ...sold].map(r => [nameOf(r), r]))
   const events = [...names].map(([name, { event, currency }]) => ({ event, currency, vane: sum(sent.filter(r => nameOf(r) === name)), [key]: sum(sold.filter(r => nameOf(r) === name)) })).filter(r => r.vane || r[key])
-  return byCurrency.length || events.length ? { revenue: { totals: byCurrency, events, ...(days.length < both.length ? { events_compared: { from_day: days[0], to_day: days.at(-1) } } : {}),
+  return byCurrency.length || events.length ? { revenue: { totals: byCurrency, events, ...(days.length < both.length ? { events_compared: { from_day: days[0], to_day: days.at(-1), detail: 'The other product has no sale before or after these days, or its file leaves those days out. What Vane counted there is in totals and not in events.' } } : {}),
     detail: `${revenue} Vane shows each amount as the site sent it and never converts or adds up currencies here. null means that this side holds no amount in that currency, which is not zero.` } } : {}
 }
 

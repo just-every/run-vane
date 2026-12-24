@@ -33,7 +33,7 @@ Make one file per question. These cover most companies:
 | Daily totals | `date` | `sessions`, `totalUsers`, `activeUsers`, `screenPageViews`, `keyEvents`, `totalRevenue` |
 | Channels | `date`, `sessionPrimaryChannelGroup` | `sessions`, `totalUsers`, `keyEvents` |
 | Campaigns | `date`, `sessionCampaignName`, `sessionSourceMedium` | `sessions`, `keyEvents` |
-| Key events | `date`, `eventName` | `eventCount`, `keyEvents` |
+| Key events | `date`, `eventName` | `eventCount`, `keyEvents`, and `totalRevenue` where an event has money |
 
 End the last day two days ago, and put the last seven days in a file of their own. Google can still revise them, and a later file with other figures for a held day is refused until you undo the import that holds it. With the newest week apart, that undo takes back one small file. Export that week again a week later and compare.
 

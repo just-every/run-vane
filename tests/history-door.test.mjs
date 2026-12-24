@@ -205,7 +205,8 @@ test('IMPORT-007 the money of Google Analytics stands beside Vane\'s by currency
     { currency: 'USD', google: null, vane_total: 10, google_total: null, difference: null, percent: null },
   ], 'a day without Google\'s money is compared on neither side')
   assert.deepEqual(week.events, [{ event: 'purchase', currency: 'EUR', vane: 65.5, google: 85 }, { event: 'gift', currency: 'USD', vane: 10, google: null }].sort((a, b) => a.event < b.event ? -1 : 1))
-  assert.deepEqual(week.events_compared, { from_day: '2026-03-03', to_day: '2026-03-04' })
+  assert.deepEqual([week.events_compared.from_day, week.events_compared.to_day], ['2026-03-03', '2026-03-04'])
+  assert.match(week.events_compared.detail, /no sale before or after these days, or its file leaves those days out/)
   // A shop that counts money and sold nothing that day has a real zero.
   assert.deepEqual((await beside('2026-03-04', '2026-03-05')).totals, [{ currency: 'EUR', google: 'totalRevenue', vane_total: 0, google_total: 5, difference: -5, percent: -100 }])
 
