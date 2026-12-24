@@ -1286,8 +1286,8 @@ say which was used, and `window` gives the exact instants. The answer has:
   zero. `partial` gives the counted value, and its `reasons` name what is
   missing: `window_open`, `collection_started`, `rule_started`,
   `rule_changed`, `rule_removed`, `history_erased`, `tracking_outage`, `sampled`,
-  `consent_required`, `imported_untimed`, `rule_history_unknown`, `no_page_loads` or
-  `goal_never_recorded` (this rule has never matched, so its 0 is unproven) and
+  `consent_required`, `imported_untimed`, `rule_history_unknown`, `no_page_loads`,
+  `goal_never_recorded` (this rule has never matched, so its 0 is unproven),
   `hostname_silent` (one hostname sent no page load on days the others did, so
   a 0 may be a missing tag) and `hours_silent` (the site or a hostname sent none
   for hours in which visitors usually arrive).

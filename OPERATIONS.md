@@ -315,6 +315,8 @@ The records stay as they are; only the program changes. Do not restore the backu
 this: that loses everything since. Do not use `git revert`: the next update would then
 leave the reverted changes out.
 
+From 0.1.59, first read
+[Before you go back from 0.1.59 to 0.1.58](#before-you-go-back-from-0159-to-0158).
 From 0.1.58, first do what
 [Before you go back from 0.1.58 to 0.1.57](#before-you-go-back-from-0158-to-0157) says,
 while 0.1.58 still runs. Other people may have to act, so allow time for it.
@@ -338,6 +340,24 @@ while 0.1.58 still runs. Other people may have to act, so allow time for it.
    ```
 3. Make the same checks as after an update, and a new backup. Tell the owner what `Undo` says will look
    different again, and that no visits were counted while Vane was stopped.
+
+### Before you go back from 0.1.59 to 0.1.58
+
+Nobody has to do anything first, and no figure changes. Tell the owner what 0.1.58 does not do:
+
+- **A lost tag.** 0.1.58 names no hostname or page that was silent for part of a day, not in a
+  warning, a report or an agent's answer, and it does not say that one visitor made a large part
+  of a day. Its warning watches the whole site only. So compare the hostnames by hand each week.
+- **A warning that is waiting.** A daily tracking warning that quiet hours still hold is not sent
+  by 0.1.58. Look under **Tracking health** in the site's settings before you go back.
+- **Tracking outages.** 0.1.58 shows their times and not their notes, and it cannot correct one.
+  The notes stay stored and are there again after the next update. If somebody removes an outage
+  on 0.1.58 to record it anew, its note is gone, so copy it first.
+- **Maintenance through midnight.** Those windows are stored as two and go on working. A new one
+  has to be entered as two on 0.1.58: until 24:00, and from 00:00 on the next day.
+
+Keep `migrations/core/0140_vane_gap_notes.sql` in place, as step 2 above does, and restore every
+backup made on 0.1.59 with 0.1.59.
 
 ### Before you go back from 0.1.58 to 0.1.57
 

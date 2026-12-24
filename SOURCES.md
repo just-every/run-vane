@@ -54,7 +54,10 @@ back to 0.1.55, with a filled store, is `tests/update-55.journey.mjs` with
 `tests/update-56.journey.mjs` with `VANE_56_ROOT` set to a clean built tree of
 its release commit d099e117. From and back to 0.1.57, with a reset second step and a
 restored copy left open and answered, it is `tests/update-57.journey.mjs` with
-`VANE_57_ROOT` set to a clean built tree of its release commit d4ad1e36.
+`VANE_57_ROOT` set to a clean built tree of its release commit d4ad1e36. From and back
+to 0.1.58, with an outage note, a named hostname and a held daily finding, it is
+`tests/update-58.journey.mjs` with `VANE_58_ROOT` set to a clean built tree of its
+release commit 1539649c.
 
 `scripts/delivery/base/native-export.mjs` is no longer Base's bytes, so
 `base-copies.json` no longer lists it. Its path check could take exponential
