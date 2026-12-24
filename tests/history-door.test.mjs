@@ -95,6 +95,7 @@ test('IMPORT-002 an owner\'s agent brings Google Analytics files, reads last yea
   assert.match(mail, /Same week last year, 2025-03-03 to 2025-03-09, from Google Analytics: 100 sessions, 3 key events, 80 daily users added up \(3 of 7 days held\)/)
   assert.match(mail, /Visits: 1 \(nothing was collected the period before\)/)
   assert.match(mail, /What moved: nothing to compare yet/)
+  assert.doesNotMatch(mail, /Counting began/)
   // Sales in a currency the site does not report in are named in the mail and to the agent.
   assert.match(mail, /Revenue in CAD, in no total: 49\.5 from 1 event\. This site reports in EUR/)
   const sold = await call('vane.stats.query', { site_id, from: '2026-03-02', to: '2026-03-09', dimension: 'utm_campaign' })
@@ -102,6 +103,10 @@ test('IMPORT-002 an owner\'s agent brings Google Analytics files, reads last yea
   // The files an owner takes away hold the money too.
   const zip = Buffer.from(await (await app.request('/api/vane/site-zip?siteId=' + site_id, { headers: { cookie: app.owner } })).arrayBuffer()).toString()
   assert.match(zip, /date,name,path,utm_campaign,currency,events,amount\r\n2026-03-02,order,[^,]+,[^,]*,CAD,1,49\.5\r\n/)
+  // The second mail compares with the week counting began in, which is not a whole one, and says so.
+  await app.clock(Date.parse('2026-03-16T08:05Z'))
+  await app.scheduled()
+  assert.match(app.sentMail.at(-1).text, /Counting began on 2026-03-02, in the period before\. That period is not a whole one/)
 
   assert.equal((await preview(daily())).rows_new, 0)
   assert.equal((await apply(daily(), await preview(daily()))).rows_done, 0)

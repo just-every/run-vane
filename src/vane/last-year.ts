@@ -26,6 +26,13 @@ export async function lastYearLines(env:Env,value:Site,frequency:string,from:str
  }))
 }
 
+/** The day counting began, when it lies in the period before: that period is shorter than this one, so a rise from it can be nothing but that. */
+export async function beganIn(env:Env,siteId:string,from:string,to:string):Promise<string|null> {
+ const [first]=await rows<{d:string|null}>(env,`SELECT MIN(d) AS d FROM (SELECT MIN(day) AS d FROM vane_analytics_cells WHERE site_id=?1 AND n>0
+  UNION ALL SELECT MIN(day) FROM vane_admission WHERE site_id=?1 UNION ALL SELECT MIN(day) FROM vane_import_events WHERE site_id=?1)`,siteId)
+ return first?.d&&first.d>=from&&first.d<to?first.d:null
+}
+
 /** Why the period before has no figure, so a missing period is not printed as zero. Null when something was, or could have been, counted. */
 export async function missingBefore(env:Env,siteId:string,before:string):Promise<string|null> {
  const [found]=await rows<{held:number;admitted:number;erased:number}>(env,`SELECT
