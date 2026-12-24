@@ -46,6 +46,8 @@ export async function securityResponse(request:Request,env:Env,auth:OperatorAuth
   const state=await totpState(env,session.operator.id)
   if(request.method==='GET') {
    if(path==='/auth/security/enroll')return securityPage({mode:'enroll'})
+   // A setup page that is opened again or reloaded has no key to show any more: it starts over.
+   if(enrollment)return redirect(state.enrolled?'/auth/security':'/auth/security/enroll')
    if(path==='/auth/security/challenge')return securityPage({mode:'challenge'})
    if(path!=='/auth/security')return json({error:'not_found'},404)
    return securityPage({mode:'settings',owner:session.operator.role==='owner',enrolled:state.enrolled,policy:await securityPolicy(env),providers:session.operator.role==='owner'?(await auth.identitySettings(request)).idpSignIn:undefined,saml:Boolean(env.VANE_SAML_CONFIG),issuers:session.operator.role==='owner'?configuredScimIssuers(env):undefined,scim:session.operator.role==='owner'?await listScimCredentials(env):undefined})
@@ -59,7 +61,7 @@ export async function securityResponse(request:Request,env:Env,auth:OperatorAuth
    return (request.headers.get('content-type')??'').startsWith('application/json')?json(issued):securityPage({mode:'scim-credential',credential:issued.credential})
   }
   if(path==='/auth/security/scim/revoke') {const revoked=await revokeScimCredential(env,session,input);return (request.headers.get('content-type')??'').startsWith('application/json')?json(revoked):redirect('/auth/security')}
-  if(path==='/auth/security/enroll/start')return securityPage({mode:'enroll',...await beginTotp(env,session.operator.id,session.id)})
+  if(path==='/auth/security/enroll/start')return securityPage({mode:'enroll',...await beginTotp(env,session.operator.id,session.id,session.operator.email)})
   if(path==='/auth/security/enroll/confirm') {
    const codes=await confirmTotp(env,session.operator.id,session.id,String(input.code??''))
    await audit(env,session.operator.id,'security.enroll',session.operator.id,'TOTP enabled; recovery codes issued')
@@ -75,6 +77,7 @@ export async function securityResponse(request:Request,env:Env,auth:OperatorAuth
   return json({error:'not_found'},404)
  } catch(error) {
   const known=error instanceof VaneError||error instanceof AuthError,message=error instanceof VaneError?error.message:'The sign-in security operation was refused.'
+  if(session&&error instanceof VaneError&&path==='/auth/security/enroll/confirm'&&!(request.headers.get('content-type')??'').startsWith('application/json'))return securityPage({mode:'enroll',retry:true,error:'That code did not work. Enter the code that your authenticator shows now.',status:error.status})
   if(session&&path==='/auth/security/verify')return securityPage({mode:'challenge',error:message,status:known?error.status:400})
   return json({error:known?error.code:'invalid_operation',message},known?error.status:400)
  }

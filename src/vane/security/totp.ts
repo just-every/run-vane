@@ -116,7 +116,7 @@ export async function totpState(env: Env, operatorId: string): Promise<{ enrolle
  return { enrolled: Boolean(row.enrolled) }
 }
 
-export async function beginTotp(env: Env, operatorId: string, sessionId: string): Promise<{ secret: string; uri: string }> {
+export async function beginTotp(env: Env, operatorId: string, sessionId: string, account: string): Promise<{ secret: string; uri: string }> {
  const secret = base32(crypto.getRandomValues(new Uint8Array(20)))
  const sealed = await seal(env, pendingPurpose, JSON.stringify([operatorId, sessionId]), secret)
  const now = clock()
@@ -127,7 +127,7 @@ export async function beginTotp(env: Env, operatorId: string, sessionId: string)
    secret_sealed=excluded.secret_sealed,expires_at=excluded.expires_at RETURNING operator_id
  `).bind(operatorId, sessionId, now, sealed, now + lifetime).first()
  if (!pending) refuse()
- return { secret, uri: `otpauth://totp/${encodeURIComponent(`Vane:${operatorId}`)}?secret=${secret}&issuer=Vane&algorithm=SHA1&digits=6&period=30` }
+ return { secret, uri: `otpauth://totp/${encodeURIComponent(`Vane:${account}`)}?secret=${secret}&issuer=Vane&algorithm=SHA1&digits=6&period=30` }
 }
 
 /** Establishes a credential once, proves this session, and returns eight recovery codes once. */

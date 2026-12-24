@@ -104,7 +104,7 @@ cannot do this.
 
    Does Vane run on your own computer? Then run `rer dev --stop` and `rer preview`
    there, and open the `RER_OPEN` address that it prints.
-2. Open the link and confirm the sign-in. Where Vane asks for a code, choose **Lost your
+2. Open the link, and confirm if Vane asks you to. Where it wants a code, choose **Lost your
    authenticator?**
 3. Press **Reset my second step**. Set up the new authenticator and save the new recovery
    codes. Then your sites open as before.

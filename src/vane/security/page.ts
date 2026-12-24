@@ -10,12 +10,13 @@ const theme=`<link rel="stylesheet" href="${branding.theme}">`
 const lost='<p class="secondary-link"><a href="/auth/security/lost-authenticator">Lost your authenticator?</a></p>'
 export const submit=(action:string,label:string,body='')=>`<div class="stack"><form method="post" action="${action}">${body}<button type="submit">${label}</button></form></div>`
 const code=field('Authenticator or recovery code','code','','required autocomplete="one-time-code" maxlength="64"')
-export async function securityPage(input:{mode:'settings'|'enroll'|'challenge'|'recovery'|'sso'|'break-glass'|'scim-credential';owner?:boolean;enrolled?:boolean;policy?:SecurityPolicy;secret?:string;uri?:string;codes?:string[];error?:string;status?:number;providers?:boolean;saml?:boolean;factor?:boolean;credential?:string;issuers?:string[];scim?:{issuer:string;active:boolean;createdAt:number|null}[]}) {
+const first=field('Six-digit code from your authenticator','code','','required autocomplete="one-time-code" inputmode="numeric" maxlength="64"')
+export async function securityPage(input:{mode:'settings'|'enroll'|'challenge'|'recovery'|'sso'|'break-glass'|'scim-credential';owner?:boolean;enrolled?:boolean;policy?:SecurityPolicy;secret?:string;uri?:string;retry?:boolean;codes?:string[];error?:string;status?:number;providers?:boolean;saml?:boolean;factor?:boolean;credential?:string;issuers?:string[];scim?:{issuer:string;active:boolean;createdAt:number|null}[]}) {
  let title='Sign-in security',content=''
  if(input.mode==='enroll') {
   title='Set up your authenticator'
   content='<p>Add Vane to your authenticator app. Confirm a code to finish setup.</p>'
-  content+=input.secret?`<p>Enter this setup key in your authenticator:</p><p><code>${escape(input.secret)}</code></p><p><a href="${escape(input.uri)}">Open your authenticator</a></p>${submit('/auth/security/enroll/confirm','Confirm authenticator',code)}`:submit('/auth/security/enroll/start','Create setup key')
+  content+=input.secret?`<p>Enter this setup key in your authenticator:</p><p><code>${escape(input.secret)}</code></p><p><a href="${escape(input.uri)}">Open your authenticator</a></p>${submit('/auth/security/enroll/confirm','Confirm authenticator',first)}`:(input.retry?submit('/auth/security/enroll/confirm','Confirm authenticator',first):'')+submit('/auth/security/enroll/start',input.retry?'Create another setup key':'Create setup key')
  } else if(input.mode==='challenge') {
   title='Confirm your second step';content='<p>Enter a current code from your authenticator, or one of your saved recovery codes.</p>'+submit('/auth/security/verify','Continue',code)+lost
  } else if(input.mode==='recovery') {

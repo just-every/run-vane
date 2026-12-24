@@ -37,7 +37,7 @@ test('members enroll and challenge in a real browser; owner requirements and SAM
  await page.goto(a.origin+'/auth/security');await page.getByRole('button',{name:'Set up authenticator'}).click()
  const secret=await page.locator('code').innerText();assert.match(secret,/^[A-Z2-7]{32}$/)
  for(const width of [1440,390]){await page.setViewportSize({width,height:960});await shot('security-enrollment',width)}
- await page.getByLabel('Authenticator or recovery code').fill(otp(secret));await page.getByRole('button',{name:'Confirm authenticator'}).click();await page.getByRole('heading',{name:'Save your recovery codes'}).waitFor()
+ await page.getByLabel('Six-digit code from your authenticator').fill(otp(secret));await page.getByRole('button',{name:'Confirm authenticator'}).click();await page.getByRole('heading',{name:'Save your recovery codes'}).waitFor()
  const recovery=await page.locator('code').first().innerText()
  for(const width of [1440,390]){await page.setViewportSize({width,height:960});await shot('security-recovery',width)}
  await page.getByRole('link',{name:'I saved my codes'}).click();await page.getByRole('heading',{name:'Your sites',exact:true}).waitFor()
@@ -78,7 +78,7 @@ test('a lost authenticator: the owner resets a member from the team page, and an
  await page.goto(`${a.origin}/auth/owner-signin?token=${token}`);await page.getByRole('button').first().click();await page.getByRole('heading',{name:'Confirm your second step'}).waitFor()
  await page.getByRole('link',{name:'Lost your authenticator?'}).click();await shots('lost-own');await page.getByRole('button',{name:'Reset my second step'}).click()
  await page.getByRole('heading',{name:'Set up your authenticator'}).waitFor();await shots('lost-enroll');await page.getByRole('button',{name:'Create setup key'}).click()
- await page.getByLabel('Authenticator or recovery code').fill(otp(await page.locator('code').innerText()));await page.getByRole('button',{name:'Confirm authenticator'}).click();await page.getByRole('link',{name:'I saved my codes'}).click()
+ await page.getByLabel('Six-digit code from your authenticator').fill(otp(await page.locator('code').innerText()));await page.getByRole('button',{name:'Confirm authenticator'}).click();await page.getByRole('link',{name:'I saved my codes'}).click()
  await page.getByRole('heading',{name:'Your sites',exact:true}).waitFor()
 })
 

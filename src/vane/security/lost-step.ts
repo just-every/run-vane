@@ -4,6 +4,7 @@ import { insist, rows, statement, uid, VaneError, type Env } from '../core'
 import { installedTheme } from '../installed-brand'
 import { deploymentProof, proofArgs } from './deployment'
 import { lostPage, resetPage } from './lost-page'
+import { pendingSecurity } from './policy'
 import { liveSession, verifyTotp } from './totp'
 
 // A lost authenticator, with the recovery codes lost too. An owner resets it for somebody else, or an owner whom nobody
@@ -54,13 +55,15 @@ async function tell(env: Env, email: string, by: string): Promise<boolean> {
 
 /** The help page is open to everybody. Its button is there only for an owner who came through `rer signin` just now. */
 export async function lostAuthenticator(request: Request, env: Env, session: Session | null): Promise<Response> {
- const local = (env as { AUTH_LOCAL?: string }).AUTH_LOCAL === 'true', args = session ? proofArgs(session) : [], proven = Boolean(session && (await rows(env, `SELECT 1 WHERE ${deploymentProof}`, ...args)).length)
+ const local = (env as { AUTH_LOCAL?: string }).AUTH_LOCAL === 'true', by = local ? 'rer preview' : 'rer signin', args = session ? proofArgs(session) : [], proven = Boolean(session && (await rows(env, `SELECT 1 WHERE ${deploymentProof}`, ...args)).length)
+ // Already reset, or never set up where everybody needs one: go on with the new one.
+ if (request.method === 'GET' && session && await pendingSecurity(env, session) === 'enroll') return new Response(null, { status: 303, headers: { location: '/auth/security/enroll', 'cache-control': 'no-store' } })
  if (request.method === 'GET') return lostPage({ signedIn: Boolean(session), local, reset: proven && await enrolled(env, session!.operator.id) })
  const fields = await input(request, env)
- if (!session || !proven) return lostPage({ signedIn: Boolean(session), local, error: `This needs a link that ${local ? 'rer preview' : 'rer signin'} made in the last 15 minutes. Nothing was changed.`, status: 403 })
+ if (!session || !proven) return lostPage({ signedIn: Boolean(session), local, error: `This needs a link that ${by} made in the last 15 minutes. Nothing was changed.`, status: 403 })
  insist(fields.confirm === 'reset-second-step', 'confirmation', 'Confirm that your second step is to be reset.')
  const id = session.operator.id
- if (await reset(env, id, id, session.id, 'The owner reset their own second step through a rer signin link', { sql: deploymentProof, args })) await tell(env, session.operator.email, 'Your second step was reset through a link from rer signin')
+ if (await reset(env, id, id, session.id, `The owner reset their own second step through a link from ${by}`, { sql: deploymentProof, args })) await tell(env, session.operator.email, `Your second step was reset through a link from ${by}`)
  return new Response(null, { status: 303, headers: { location: await enrolled(env, id) ? '/auth/security' : '/auth/security/enroll', 'cache-control': 'no-store' } })
 }
 

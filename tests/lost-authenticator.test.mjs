@@ -96,6 +96,10 @@ test('a reset person sets up a new authenticator first although nobody else need
   assert.equal((await a.post(RESET, { person: id }, a.owner)).status, 303)
   const back = await login(a, 'member@example.test')
   assert.equal((await get(a, '/app', back)).headers.get('location'), '/auth/security/enroll')
+  // A setup that was interrupted, or a code that was mistyped, does not end in a dead end.
+  assert.equal((await get(a, '/auth/security/enroll/start', back)).headers.get('location'), '/auth/security/enroll'); assert.equal((await get(a, LOST, back)).headers.get('location'), '/auth/security/enroll')
+  await a.post('/auth/security/enroll/start', {}, back); const wrong = await a.request('/auth/security/enroll/confirm', { method: 'POST', headers: { cookie: back, origin: a.origin, 'content-type': 'application/x-www-form-urlencoded' }, body: 'code=000' })
+  assert.equal(wrong.status, 403); assert.match(await wrong.text(), /That code did not work[^]*Six-digit code[^]*Create another setup key/)
   await enroll(a, back); assert.equal((await get(a, '/app', back)).status, 200)
 })
 
