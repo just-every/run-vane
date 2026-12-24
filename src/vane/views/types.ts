@@ -26,6 +26,7 @@ export interface ViewData {
   pushSubscriptions?: import('../push').PushSubscription[]
   management?: Awaited<ReturnType<typeof import('../management').managers>>
   people?: { id: string; email: string; name: string; status: string; access: string; sites: string[] | null; secondStep?: boolean }[]
+  removed?: import('../removed').Inactive[]
   origin: string
   sites: any[]
   site?: any

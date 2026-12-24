@@ -17,8 +17,8 @@ const ACTIONS: Record<string, string> = {
   'webhook.create': 'Added a webhook', 'webhook.delete': 'Removed a webhook', 'report.subscribe': 'Subscribed to email reports', 'report.unsubscribe': 'Unsubscribed from email reports', 'unsubscribe-link': 'Unsubscribed by email link', 'address.erase': 'Erased an email address',
   'agent.goal.retire': 'Retired a goal', 'agent.goal.save': 'Saved a goal',
   'security.second-step.reset': 'Reset a second step',
-  'team.delegate':'Delegated site measurement', 'team.revoke': 'Ended site measurement delegation',
-  'team.invite': 'Invited a person', 'team.grant': 'Changed a person’s access', 'team.remove': 'Removed a person', 'team.transfer': 'Transferred ownership',
+  'team.delegate': 'Delegated site measurement', 'team.revoke': 'Ended site measurement delegation',
+  'team.invite': 'Invited a person', 'team.grant': 'Changed a person’s access', 'team.remove': 'Removed a person', 'team.readmit': 'Let a person in again', 'team.transfer': 'Transferred ownership',
 }
 const action = (slug: string) => ACTIONS[slug] ?? slug.replace(/[._-]+/g, ' ').replace(/^./, c => c.toUpperCase())
 const subject = (entry: any) => entry.subjectName ?? (entry.subjectCommand ? commands[entry.subjectCommand] ?? 'A change' : entry.subject === 'installation' ? 'This installation' : /^[0-9a-f-]{20,}$/i.test(String(entry.subject ?? '')) ? '—' : entry.subject)

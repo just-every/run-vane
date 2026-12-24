@@ -2,6 +2,7 @@ import { insist, rows, sites, statement, type Access, type Actor, type Env } fro
 import { auditStatement } from './audit'
 import { operatorAuth } from '../auth.server'
 import { clientScope } from './agency/access'
+import { forget, inactive, letIn, type LetIn } from './removed'
 // TEAM-001: Vane's per-person access on top of Base's accounts. Base holds the person, the email invitation, the
 // account role (owner, admin or member), deactivation and the owner-only role change; Vane keeps, per operator, the
 // Vane role a member holds (analyst or viewer) and the sites an admin or member may open (NULL: every site).
@@ -40,19 +41,22 @@ function grantable(actor:Actor,role:string) {
  insist(Object.hasOwn(ROLES,role),'role','Choose admin, analyst or viewer.');
  insist(actor.access==='owner'||actor.access==='admin'&&role!=='admin','forbidden','Only the owner invites or changes an admin.',403);
 }
-const grantSql=(env:Env,actor:Actor,operatorId:string,role:string,ids:string[]|null)=>statement(env,'INSERT INTO vane_grants(operator_id,role,site_ids,granted_by,granted_at) VALUES(?,?,?,?,?) ON CONFLICT(operator_id) DO UPDATE SET role=excluded.role,site_ids=excluded.site_ids,granted_by=excluded.granted_by,granted_at=excluded.granted_at',operatorId,role,ids?JSON.stringify(ids):null,actor.id,Date.now());
+const grantRow=(actor:Actor,operatorId:string,role:string,ids:string[]|null):[string,unknown[]]=>['INSERT INTO vane_grants(operator_id,role,site_ids,granted_by,granted_at) VALUES(?,?,?,?,?) ON CONFLICT(operator_id) DO UPDATE SET role=excluded.role,site_ids=excluded.site_ids,granted_by=excluded.granted_by,granted_at=excluded.granted_at',[operatorId,role,ids?JSON.stringify(ids):null,actor.id,Date.now()]];
+const grantSql=(env:Env,actor:Actor,operatorId:string,role:string,ids:string[]|null)=>{const [sql,params]=grantRow(actor,operatorId,role,ids);return statement(env,sql,...params)};
 const scopeText=(ids:string[]|null)=>ids?`sites ${ids.join(', ')}`:'every site';
+const again=(actor:Actor,id:string,role:string,ids:string[]|null,name='')=>({name,role:ROLES[role]!.base,grant:grantRow(actor,id,role,ids),detail:`${role} for ${scopeText(ids)}`});
 // Base sends the invitation email and records the person; the grant is written only once Base has accepted it.
-export async function invite(env:Env,actor:Actor,request:Request,input:any) {
+export async function invite(env:Env,actor:Actor,request:Request,input:any):Promise<{mailed:boolean;letIn?:LetIn}> {
  const role=String(input.role??''),email=String(input.email??'').trim().toLowerCase();grantable(actor,role);
  const ids=await chosenSites(env,actor,input);
  // Inviting someone again replaces their role and sites, so it needs the same reach as changing them. That holds for
  // somebody a restore keeps waiting with their sites, too.
- const waiting=(await rows<{id:string}>(env,"SELECT o.id FROM oa_operators o LEFT JOIN vane_grants g ON g.operator_id=o.id WHERE o.email=? AND (o.status='invited' OR o.status='inactive' AND g.operator_id IS NOT NULL AND g.site_ids IS NOT '[]')",email))[0];
+ const left=await inactive(env,'email',email),waiting=left?.waiting?left:(await rows<{id:string}>(env,"SELECT id FROM oa_operators WHERE email=? AND status='invited'",email))[0];
  if(waiting)await person(env,actor,waiting.id);
- // Somebody who was removed starts afresh: until 0.1.54 a client user's place with the client outlasted the removal, and
- // it would decide their sites instead of what is chosen here.
- await statement(env,"DELETE FROM vane_agency_members WHERE operator_id IN (SELECT o.id FROM oa_operators o JOIN vane_grants g ON g.operator_id=o.id WHERE o.email=? AND o.status='inactive' AND g.site_ids='[]')",email).run();
+ // Somebody without access is let in again with what is chosen here (src/vane/removed.ts).
+ // The invitation form starts at every site, so that alone is no choice for somebody who had joined and was removed.
+ insist(!left||left.needsInvite||ids||actor.access!=='owner','sites','This person was on the team before. To let them in again, tick their sites here, or choose every site under Removed people on the Team page.');
+ if(left)return letIn(env,actor,request,left,again(actor,left.id,role,ids,String(input.displayName??'').trim()));
  // When the mail provider refuses the message the person is saved all the same. Their role and sites are saved with them,
  // so whoever invited them can do it again, and the page says that no email went out.
  let mailed=true;
@@ -61,6 +65,14 @@ export async function invite(env:Env,actor:Actor,request:Request,input:any) {
  const invited=(await rows<{id:string}>(env,'SELECT id FROM oa_operators WHERE email=?',email))[0];insist(invited,'invite','The invitation was not recorded.',409);
  await env.DB.batch([grantSql(env,actor,invited.id,role,ids),auditStatement(env,actor.id,'team.invite',invited.id,`${role} for ${scopeText(ids)}`)]);
  return {mailed};
+}
+// The owner lets somebody in again from the list of removed people, choosing their role and sites anew.
+export async function readmit(env:Env,actor:Actor,request:Request,input:any):Promise<{mailed:boolean;letIn?:LetIn}> {
+ insist(actor.access==='owner','forbidden','Only the owner lets a removed person in again.',403);
+ const id=String(input.operatorId??''),role=String(input.role??''),found=await inactive(env,'id',id);
+ if(!found){insist((await rows(env,"SELECT 1 FROM oa_operators WHERE id=? AND role!='owner'",id)).length,'person','Choose somebody from the list of removed people.',404);return {mailed:true,letIn:'already'}}
+ grantable(actor,role);
+ return letIn(env,actor,request,found,again(actor,id,role,await chosenSites(env,actor,input)));
 }
 // A person with no site belongs to no site-scoped admin: only the owner or an installation-wide admin sees them.
 const within=(held:string[]|null|undefined,own:string[])=>Boolean(held?.length&&held.every(id=>own.includes(id)));
@@ -92,7 +104,7 @@ export async function remove(env:Env,actor:Actor,request:Request,operatorId:stri
  if(found.status==='invited')await operatorAuth(env).cancelInvitation(request,found.id);else await operatorAuth(env).setOperatorStatus(request,found.id,'inactive');
  // Keep an empty grant: no grant means every site, so a later reactivation would open them all.
  // A client user's place with the client ends too, or it would decide their sites if they are ever invited again.
- await env.DB.batch([grantSql(env,actor,found.id,'viewer',[]),statement(env,'DELETE FROM vane_agency_members WHERE operator_id=?',found.id),statement(env,'DELETE FROM vane_push_subscriptions WHERE operator_id=?',found.id),auditStatement(env,actor.id,'team.remove',found.id,'access ended')]);
+ await env.DB.batch([grantSql(env,actor,found.id,'viewer',[]),...forget(found.id).map(([sql,params])=>statement(env,sql,...params)),auditStatement(env,actor.id,'team.remove',found.id,'access ended')]);
 }
 // Ownership moves only on the current owner's confirmation: the owner types the new owner's email address, and Base's
 // owner-role change asks for a fresh sign-in proof. The new owner holds every site; the former owner becomes an admin.

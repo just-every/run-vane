@@ -219,6 +219,16 @@ handler enforces native sessions and roles. Members read reports; owners import,
 export, restore and approve deletion. Base's `/auth/invite` supports real member
 and administrator invitations through ordinary email links.
 
+On the **Team** page the owner also sees **Removed people**: everybody who was
+removed, whose invitation was cancelled or whose directory ended their access.
+**Let in again** asks for a role and sites; nothing is chosen in advance. Somebody
+who had joined can sign in again at once and is told by email; anybody else
+accepts a new invitation. Their earlier sites, client, sessions, API keys, email
+reports and browser alerts do not come back; an authenticator they had set up is
+still asked for. Inviting the same address with ticked sites does the same. An
+admin can invite again only a person whose invitation an admin cancelled, or whom
+a restored backup keeps waiting. When an email did not go out, the page says so.
+
 ## Deploy
 
 Stop dev and commit changes, then validate with no provider calls:

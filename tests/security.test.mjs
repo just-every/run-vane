@@ -155,6 +155,11 @@ test('SCIM deactivation ends native and federated sessions, API keys and push to
   assert.equal((await(await send('Users/'+secondPerson.id)).json()).active,true)
   const ended=await send('Users/'+secondPerson.id,'PATCH',{schemas:[patch],Operations:[{op:'Replace',path:'active',value:'False'}]});assert.equal(ended.status,200,'a directory that sends the text False ends access too');assert.equal((await ended.json()).active,false)
   assert.equal((await session(a,restored)).status,401);assert.equal((await a.dump()).oa_operators.find(p=>p.id===secondPerson.id).status,'inactive')
+  // The owner lets them in again on the team page, with the site chosen there.
+  assert.match(await(await a.request('/app?section=team',{headers:{cookie:a.owner}})).text(),/data-removed="removed@example\.test">(?:(?!<\/li>)[\s\S])*Your directory ended their access/)
+  assert.equal((await a.form({operation:'team.readmit',operatorId:secondPerson.id,role:'viewer',scope:'chosen',['site_'+site]:'on'},a.owner)).status,303)
+  assert.equal((await(await send('Users/'+secondPerson.id)).json()).active,true);assert.equal((await session(a,restored)).status,401)
+  assert.deepEqual((await(await a.request('/api/vane/sites',{headers:{cookie:await login(a,removed.userName)}})).json()).map(s=>s.id),[site])
  }
 })
 

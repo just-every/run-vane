@@ -407,6 +407,76 @@ test('a site-scoped administrator changes the team only through the team page an
  assert.equal((await invite('fern-viewer@example.test','viewer',A,admin)).status,303)
  assert.deepEqual((await (await a.request('/api/vane/sites',{headers:{cookie:await a.accept('fern-viewer@example.test')}})).json()).map(s=>s.id),[A])
 })
+test('the owner sees who has no access any more and lets them in again with a role and sites chosen anew: nothing of their earlier access comes back, it happens once, and anybody else is told that only the owner can',async t=>{
+ const a=await withApp(t),A=await a.addSite(),B=await a.addSite({name:'Oak Store',origin:'https://oak.example'}),db=a.inspectDb
+ const sites=ids=>({scope:'chosen',...Object.fromEntries(ids.map(id=>['site_'+id,'on']))}),invite=(email,role,ids,cookie=a.owner)=>a.form({operation:'team.invite',email,role,...sites(ids)},cookie)
+ const join=async(email,role,ids)=>{assert.equal((await invite(email,role,ids)).status,303);return a.accept(email)}
+ const person=async email=>(await a.dump()).oa_operators.find(p=>p.email===email),notice=response=>{assert.equal(response.status,303);return new URL(response.headers.get('location'),a.origin).searchParams.get('notice')}
+ const remove=async(email,cookie=a.owner)=>assert.equal((await a.form({operation:'team.remove',operatorId:(await person(email)).id},cookie)).status,303)
+ const readmit=async(email,body,cookie=a.owner)=>a.form({operation:'team.readmit',operatorId:(await person(email)).id,...body},cookie)
+ const opens=async cookie=>(await (await a.request('/api/vane/sites',{headers:{cookie}})).json()).map(s=>s.id),team=async cookie=>(await a.request('/app?section=team',{headers:{cookie}})).text()
+ const mails=email=>a.sentMail.filter(m=>m.to.includes(email)),refusal=async response=>[response.status,(await response.text()).match(/class="vane-error"[^>]*>([^<]*)/)?.[1]]
+ const signIn=async email=>{assert.equal((await a.post('/auth/magic-link',{email})).status,202);return a.accept(email)}
+ const whole=await join('whole@example.test','admin',[A,B]),scoped=await join('scoped@example.test','admin',[A]);await db.prepare("UPDATE vane_grants SET site_ids=NULL WHERE operator_id=(SELECT id FROM oa_operators WHERE email='whole@example.test')").run()
+ // A former admin with a key, a browser and a report of their own; a member; a cancelled invitation; a client user.
+ const lead=await join('lead@example.test','admin',[A,B]),leadId=(await person('lead@example.test')).id
+ const made=await a.form({operation:'apikey.create',kind:'stats',label:'Lead',['site_'+A]:'on'},lead),key=(await made.text()).match(/data-api-key>(vane_k_[0-9a-f]{64})</)[1],stats=()=>a.request('/api/v1/stats?site_id='+A,{headers:{authorization:'Bearer '+key}})
+ assert.equal((await stats()).status,200)
+ assert.equal((await a.form({operation:'report.subscribe',siteId:A,frequency:'daily',hour:'8',weekday:'1'},lead)).status,303)
+ await join('member@example.test','viewer',[A]);assert.equal((await invite('cancelled@example.test','viewer',[A])).status,303)
+ assert.equal((await a.form({operation:'agency.client.create',name:'Fern'},a.owner)).status,303);const clientId=(await a.dump()).vane_agency_clients[0].id
+ assert.equal((await a.form({operation:'agency.site.assign',siteId:A,clientId},a.owner)).status,303)
+ assert.equal((await a.form({operation:'agency.invite',email:'client@example.test',clientId},a.owner)).status,303);await a.accept('client@example.test')
+ const gone=['lead','member','cancelled','client'].map(name=>name+'@example.test');for(const email of gone)await remove(email)
+ // What an earlier release left behind, or a removal through Base's own door: it ends when they are let in.
+ await db.batch([db.prepare('UPDATE vane_api_keys SET revoked_at=NULL'),db.prepare('INSERT INTO vane_agency_members VALUES(?,?)').bind(leadId,clientId),db.prepare("INSERT INTO vane_push_subscriptions(id,operator_id,endpoint,p256dh,auth,created_at) VALUES('old',?,'https://push.example/old','p','a',1)").bind(leadId)])
+ // The owner sees them in a list of their own; nobody else does, and no other list has them.
+ const page=await team(a.owner)
+ for(const email of gone){assert.ok(page.includes(`data-removed="${email}"`),email);assert.ok(!page.includes(`data-person="${email}"`),email)}
+ assert.match(page,/data-removed="cancelled@example\.test">(?:(?!<\/li>)[\s\S])*must accept a new invitation/);assert.match(page,/data-removed="member@example\.test">(?:(?!<\/li>)[\s\S])*Removed from the team/)
+ for(const cookie of [whole,scoped])assert.ok(!(await team(cookie)).includes('data-removed'))
+ const settings=await (await a.request(`/app/sites/${A}?section=settings`,{headers:{cookie:a.owner}})).text();for(const email of gone)assert.ok(!settings.includes(email),email)
+ // An admin is told who can, and writes nothing; nothing chosen is never every site.
+ const state=async()=>{const dump=await a.dump();return Object.fromEntries(['oa_operators','vane_grants','vane_audit','vane_agency_members','oa_tokens'].map(table=>[table,dump[table]]))},before=await state(),sent=a.sentMail.length
+ for(const cookie of [whole,scoped])for(const email of gone){const [status,text]=await refusal(await invite(email,'viewer',[A],cookie));assert.equal(status,403,email);assert.match(text,/Only the owner can let them in again/)}
+ assert.equal((await readmit(gone[0],{role:'viewer',...sites([A])},whole)).status,403)
+ assert.deepEqual(await refusal(await readmit(gone[0],{role:'viewer'})),[400,'Choose the sites this person may open, or the whole installation.'])
+ assert.deepEqual(await refusal(await readmit(gone[0],{...sites([A])})),[400,'Choose admin, analyst or viewer.'])
+ assert.deepEqual(await state(),before);assert.equal(a.sentMail.length,sent)
+ // Two clicks at once let the former admin in once, as the analyst of one site they are now; a third changes nothing.
+ const audited=async email=>{const {id}=await person(email);return (await a.dump()).vane_audit.filter(e=>e.subject===id&&['team.readmit','team.invite'].includes(e.action)).length}
+ const once=async(email,body,expected)=>{
+  const mailed=mails(email).length,entries=await audited(email),notices=(await Promise.all([readmit(email,body),readmit(email,body)])).map(notice);notices.push(notice(await readmit(email,body)))
+  assert.equal(notices.filter(text=>/^Nothing changed/.test(text)).length,2,notices.join('\n'));assert.match(notices.find(text=>!/^Nothing changed/.test(text)),expected)
+  assert.deepEqual([mails(email).length-mailed,await audited(email)-entries],[1,1],email)
+ }
+ await once('lead@example.test',{role:'analyst',...sites([B])},/on the team again.*We emailed them/)
+ assert.ok(!/confirm\?token/.test(mails('lead@example.test').at(-1).html),'the notice signs nobody in');assert.deepEqual([(await person('lead@example.test')).role,(await person('lead@example.test')).status],['member','active'])
+ assert.equal((await a.request('/api/vane/sites',{headers:{cookie:lead}})).status,401);assert.equal((await stats()).status,401)
+ const dump=await a.dump();for(const table of ['vane_push_subscriptions','vane_agency_members','vane_report_subscriptions'])assert.deepEqual(dump[table].filter(row=>row.operator_id===leadId),[],table)
+ assert.ok(dump.vane_api_keys.every(row=>row.revoked_at));assert.deepEqual(await opens(await signIn('lead@example.test')),[B])
+ // A cancelled invitation needs a new one, in any role: the earlier link stays dead and one email goes out.
+ const earlier=mails('cancelled@example.test').at(-1).html.match(/confirm\?token=([^"&]+)/)[1]
+ await once('cancelled@example.test',{role:'admin',...sites([B])},/^Invitation sent\.$/)
+ assert.equal((await a.post('/auth/confirm',{token:decodeURIComponent(earlier)})).status,400);assert.deepEqual(await opens(await a.accept('cancelled@example.test')),[B])
+ // The ordinary invitation takes a removed address too, and an email that did not go out is not called sent.
+ a.fixtureSites['https://api.resend.com']=()=>new Response('{}',{status:422})
+ assert.match(notice(await invite('client@example.test','analyst',[B])),/on the team again.*could not be sent.*\/signin/)
+ delete a.fixtureSites['https://api.resend.com']
+ // Every site is where that form starts, so for them it is asked for among the removed people.
+ const [status,text]=await refusal(await a.form({operation:'team.invite',email:'member@example.test',role:'viewer',scope:'all'},a.owner));assert.equal(status,400);assert.match(text,/tick their sites here, or choose every site under Removed people/)
+ assert.equal((await person('member@example.test')).status,'inactive')
+ assert.deepEqual(await opens(await signIn('client@example.test')),[B]);assert.match(notice(await invite('member@example.test','viewer',[A])),/on the team again/)
+ assert.ok(!(await team(a.owner)).includes('data-removed'))
+ // Whoever a restore keeps waiting stays in the team list, and is invited once with what the owner chooses.
+ await db.batch([db.prepare("UPDATE oa_operators SET status='inactive' WHERE email='member@example.test'"),db.prepare("INSERT INTO oa_invitation_cancellations SELECT id,version FROM oa_operators WHERE email='member@example.test'")])
+ const waiting=await team(a.owner);assert.ok(waiting.includes('data-person="member@example.test"')&&!waiting.includes('data-removed'))
+ await db.prepare('DELETE FROM oa_limits').run()
+ assert.equal(notice(await invite('member@example.test','admin',[B])),'Invitation sent.');assert.deepEqual(await opens(await a.accept('member@example.test')),[B])
+ // An admin still invites again whomever they invited and removed themselves.
+ assert.equal((await invite('own@example.test','viewer',[A],scoped)).status,303);await remove('own@example.test',scoped)
+ assert.equal(notice(await invite('own@example.test','viewer',[A],scoped)),'Invitation sent.');assert.deepEqual(await opens(await a.accept('own@example.test')),[A])
+})
 test('a site page answers only for a person who may open that site, whatever siteId its query names',async t=>{
  const a=await withApp(t),A=await a.addSite(),B=await a.addSite({name:'Oak Store',origin:'https://oak.example',paths:[]})
  assert.equal((await a.collect(a.event(B,{path:'/oak-private'}),'https://oak.example')).status,202)

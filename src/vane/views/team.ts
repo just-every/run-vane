@@ -1,8 +1,9 @@
 import { canRetire } from '../management'
 import { escape, field, hidden, operation, panel } from './html'
+import { removedPeople } from './removed-people'
 import type { ViewData } from './types'
 
-const ROLE_HELP = 'Admin manages sites and settings. Analyst also creates goals, funnels, segments and no-code events for approval. Viewer reads.'
+export const ROLE_HELP = 'Admin manages sites and settings. Analyst also creates goals, funnels, segments and no-code events for approval. Viewer reads.'
 
 // TEAM-001: the chosen sites as checkboxes, or the whole installation.
 function scope(data: ViewData, person?: { id: string; sites: string[] | null }): string {
@@ -55,5 +56,5 @@ export function teamPage(data: ViewData): string {
   const invite = `<form action="/app/action" method="post">${operation('team.invite')}${field('Email address', 'email', '', 'type="email" required maxlength="254" autocomplete="off"')}${field('Name', 'displayName', '', 'maxlength="80"')}${roles(owner)}<p class="vane-help">${ROLE_HELP}</p>${scope(data)}<button type="submit">Send invitation</button></form>`
   const candidates = people.filter(person => person.access !== 'owner' && person.status === 'active')
   const transfer = owner && candidates.length ? panel('Transfer ownership', `<form action="/app/action" method="post">${operation('team.transfer')}<label>New owner<select name="operatorId" required>${candidates.map(person => `<option value="${escape(person.id)}">${escape(person.name)} (${escape(person.email)})</option>`).join('')}</select></label>${field('Type the new owner’s email address to confirm', 'confirm', '', 'type="email" required autocomplete="off"')}<button type="submit">Transfer ownership</button></form><form action="/auth/step-up" method="post">${hidden('action', 'owner:transfer')}${hidden('returnTo', '/app?section=team')}<p class="vane-help">The transfer needs a fresh confirmation that it is you: follow the link we email you, then transfer within a few minutes.</p><button type="submit" class="vane-secondary">Email me a confirmation link</button></form>`, 'The new owner controls everything, including billing and erasure. You become an admin and sign in again.') : ''
-  return `<p><a href="/auth/security">Sign-in security and authenticators</a></p>${panel('Team', table)}${panel('Invite a person', invite)}${transfer}`
+  return `<p><a href="/auth/security">Sign-in security and authenticators</a></p>${panel('Team', table)}${removedPeople(data)}${panel('Invite a person', invite)}${transfer}`
 }

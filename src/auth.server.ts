@@ -14,7 +14,7 @@ import { firstRunResponse } from './base/setup'
 import { completeSuppliedFirstRun, suppliedSiteForOpen } from './vane/first-run'
 import { siteLink } from './vane/views/html'
 import { fontDocumentResponse } from './base/font-response'
-import { AuthError, createOperatorAuth, createAuthHandler, OWNER_KEY_PATH, OWNER_KEY_SIGNIN_PATH, createSignInHandler, defaultRolePolicy, devGate, devNotFound, securityHeaders, type AuthConfig, type PolicyInput } from './modules/operator-auth/index.mjs'
+import { AuthError, createOperatorAuth, createAuthHandler, OWNER_KEY_PATH, OWNER_KEY_SIGNIN_PATH, createSignInHandler, defaultRolePolicy, devGate, devNotFound, securityHeaders, type AuthConfig, type AuthHooks, type PolicyInput } from './modules/operator-auth/index.mjs'
 import { operatorMail } from './mail.server.mjs'
 import branding from './branding.json'
 
@@ -87,15 +87,16 @@ function samlProvider(value: string | undefined): string[] {
  try { return value ? [`https://${new URL(JSON.parse(value).entryPoint).host}`] : [] } catch { return [] }
 }
 export const authConfig = (env: Bindings): AuthConfig => ({ dependencies: true, externalIssuers: samlProvider(env.VANE_SAML_CONFIG), origin: env.AUTH_ORIGIN, local: env.AUTH_LOCAL === 'true', OWNER_EMAIL: env.OWNER_EMAIL, SESSION_SECRET: env.SESSION_SECRET, SETUP_TOKEN: env.SETUP_TOKEN, MAIL_FROM: env.MAIL_FROM, providers: env.VANE_OIDC_PROVIDERS ? JSON.parse(env.VANE_OIDC_PROVIDERS) : [], OIDC_TRANSACTION_SECRET: env.OIDC_TRANSACTION_SECRET, sessionSeconds: 30 * 86400, branding: { productName: branding.name, accentColor: branding.primaryColor, signInPath: '/signin', theme: theme.href } })
-export function rawOperatorAuth(env: Bindings, waitUntil?: (work: Promise<unknown>) => void) {
+export function rawOperatorAuth(env: Bindings, waitUntil?: (work: Promise<unknown>) => void, audit?: AuthHooks['audit']) {
  const trust = ownerClaimTrust(env)
  // The owner who opens Vane from the Business answers a first request without mail (Base owner-claim/business-open.mjs).
- return createOperatorAuth({ db: env.DB, config: authConfig(env), ...(waitUntil ? { waitUntil } : {}), ...(trust ? { businessOpenProof: businessOpenProof({ db: env.DB, trust }) } : {}), mailSender: env.MAIL_PROVIDER === 'none' ? undefined : operatorMail(env), rolePolicy, hooks:{async afterConfirm({operator,session}){const pending=await pendingSecurity(env,{...session,operatorId:operator.id,operator});if(pending==='sso')throw new AuthError('sso_required',403);return pending?{returnTo:`/auth/security/${pending}`}:{}}}, clientIp: request => request.headers.get('CF-Connecting-IP') ?? '' })
+ return createOperatorAuth({ db: env.DB, config: authConfig(env), ...(waitUntil ? { waitUntil } : {}), ...(trust ? { businessOpenProof: businessOpenProof({ db: env.DB, trust }) } : {}), mailSender: env.MAIL_PROVIDER === 'none' ? undefined : operatorMail(env), rolePolicy, hooks:{...(audit?{audit}:{}),async afterConfirm({operator,session}){const pending=await pendingSecurity(env,{...session,operatorId:operator.id,operator});if(pending==='sso')throw new AuthError('sso_required',403);return pending?{returnTo:`/auth/security/${pending}`}:{}}}, clientIp: request => request.headers.get('CF-Connecting-IP') ?? '' })
 }
 
 // Direct session consumers share the same fence as HTTP. Enrollment uses rawOperatorAuth only.
-export function operatorAuth(env: Bindings) {
- const auth=rawOperatorAuth(env)
+// `audit` adds a caller's own writes to the transaction of the account change it makes.
+export function operatorAuth(env: Bindings, audit?: AuthHooks['audit']) {
+ const auth=rawOperatorAuth(env,undefined,audit)
  return {...auth, async getSession(request:Request) { const session=await auth.getSession(request);return session&&!await pendingSecurity(env,session)?session:null }}
 }
 

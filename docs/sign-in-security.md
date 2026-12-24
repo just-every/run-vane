@@ -67,8 +67,9 @@ credential’s issuer, and unfiltered directory enumeration is refused. `PATCH
 /Users/<id>` with `replace active: false` (including the pathless object form),
 or `DELETE /Users/<id>`, deactivates a provisioned non-owner and ends their
 sessions, outstanding sign-in links, custodial API keys and push tokens by the
-next request. Their sites go too, so an owner who lets them in again chooses the
-sites anew, and a restored backup does not offer them for a new invitation.
+next request. Their sites go too, so an owner who lets them in again (**Team →
+Removed people**) chooses the role and sites anew, and a restored backup does not
+list them among the team members who wait for a new invitation.
 The text `"False"` that some directories send counts as `false`; any other value is
 refused. Repeated deactivation does not produce another mutation or audit
 event. Someone whom the owner let in again is active for the directory too, which
