@@ -150,8 +150,10 @@ test('ALERT-001 a current-visitors alert above 50 is sent by email within 15 min
  assert.equal((await add(a.owner,{metric:'visits',threshold:'20',segment:segmentId})).status,303);assert.equal((await add(a.owner,{metric:'visits',threshold:'20'})).status,303)
  const blog=async(from,n,path)=>{for(let i=0;i<n;i++)assert.equal((await a.post('/api/vane/collect',a.event(id,{path}),'',{origin:'https://fern.example','cf-connecting-ip':`198.51.${from}.${i}`,'user-agent':DESKTOP_CHROME})).status,202)}
  await a.clock(T+2*3600000);await blog(5,19,'/blog/launch');await blog(7,5,'/pricing');await at(T+2*3600000+60000);assert.equal(a.sentMail.filter(m=>/Visits in the last 60 minutes above 20/.test(m.subject)).length,1,'the whole site crosses 20 visits; the segment does not')
+ // One of the 19 opens a second page, from a search result this time. The message still counts one visitor, by the first page.
+ assert.equal((await a.post('/api/vane/collect',a.event(id,{path:'/blog/launch',referrer:'https://www.google.com/'}),'',{origin:'https://fern.example','cf-connecting-ip':'198.51.5.0','user-agent':DESKTOP_CHROME})).status,202)
  await blog(6,2,'/blog/launch');await at(T+2*3600000+120000);assert.equal(a.sentMail.filter(m=>/Visits in the last 60 minutes above 20/.test(m.subject)).length,2,'21 blog visits cross the segment alert')
- assert.match(a.sentMail.at(-1).text,/Now 21\. What moved/)
+ assert.match(a.sentMail.at(-1).text,/Now 21\. What moved against the same window a week before: Channel Referral: 0 → 21 unique visitors \([^)]*\), of 0 → 21 unique visitors in all; Page/)
  // A warning for a lost tag, as the moving guides set it: no pageview in 60 minutes, quiet at night. The site empties inside the
  // quiet hours every night. A morning visit ends that; a night after which nobody comes is told once, an hour after they end.
  assert.equal((await add(a.owner,{metric:'pageviews',direction:'below',threshold:'1',cooldown:'1',quietFrom:'21:00',quietTo:'09:00'})).status,303)

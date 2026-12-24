@@ -12,7 +12,9 @@ type Row={label:string,n:number}
 async function counted(env:Env,value:Site,from:number,to:number,events:string) {
  const day=new Date(from-86400000).toISOString().slice(0,10),base=`FROM ${events} e WHERE e.site_id=? AND e.kind='pageview' AND e.day>=? AND e.at>=? AND e.at<?`
  const [channels,pages,campaigns,devices]=await Promise.all([
-  rows<Row>(env,`SELECT COALESCE(channel,'Unknown') AS label,COUNT(DISTINCT day||visitor) AS n ${base} AND visitor IS NOT NULL GROUP BY label`,value.id,day,from,to),
+  // A visitor belongs to the channel of their first page load that day. Their next pages are Direct on their own, and
+  // counting those too would make one visitor two.
+  rows<Row>(env,`SELECT label,COUNT(*) AS n FROM (SELECT COALESCE(e.channel,'Unknown') AS label,MAX(e.at) OVER (PARTITION BY e.day,e.visitor) AS last,ROW_NUMBER() OVER (PARTITION BY e.day,e.visitor ORDER BY e.at,e.id) AS r FROM ${events} e WHERE e.site_id=? AND e.kind='pageview' AND e.day>=? AND e.at<? AND e.visitor IS NOT NULL) WHERE r=1 AND last>=? GROUP BY label`,value.id,day,to,from),
   rows<Row>(env,`SELECT path AS label,COUNT(*) AS n ${base} GROUP BY label`,value.id,day,from,to),
   rows<Row>(env,`SELECT campaign AS label,COUNT(*) AS n ${base} AND campaign<>'none' GROUP BY label`,value.id,day,from,to),
   rows<Row>(env,`SELECT COALESCE(device,'Unknown') AS label,COUNT(DISTINCT day||visitor) AS n ${base} AND visitor IS NOT NULL GROUP BY label`,value.id,day,from,to),
