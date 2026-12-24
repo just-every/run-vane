@@ -128,5 +128,7 @@ export function healthLine(h:Health,zone:string):string {
  const goals=h.result.goals,tracking=goals.filter(g=>g.conversions>0).length,silent=goals.filter(g=>!g.conversions).map(g=>g.name)
  const at=new Intl.DateTimeFormat('en-US',{timeZone:zone,weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'}).format(h.checkedAt)
  // Without one page load the goals had no chance. A site added today would otherwise read as broken for the day before.
- return `${!goals.length?'No goals to track':!tracking&&!h.result.pageviews?`No visit counted on ${h.result.day}, so its goals are not judged`:tracking===goals.length?goals.length===1?'1 goal tracking':`All ${goals.length} goals tracking`:`${tracking} of ${goals.length} goals tracking (no conversion on ${h.result.day}: ${silent.join(', ')})`} · checked ${at}`
+ return `${!goals.length?'No goals to track':!tracking&&!h.result.pageviews?`No visit counted on ${h.result.day}, so its goals are not judged`:tracking===goals.length?goals.length===1?'1 goal tracking':`All ${goals.length} goals tracking`
+  // A goal that is not reached every day is no fault. Only one the check found silent is named as not tracking.
+  :!h.result.silentGoals.length?`${tracking} of ${goals.length} goals had a conversion on ${h.result.day}. None for ${silent.join(', ')}, which alone is no fault`:`${tracking} of ${goals.length} goals tracking (no conversion on ${h.result.day}: ${silent.join(', ')})`} · checked ${at}`
 }

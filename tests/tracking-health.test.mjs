@@ -14,7 +14,7 @@ test('ALERT-002 the daily tracking-health check names a silent site, a goal sile
  const fern=await a.addSite({paths:[],goals,customGoals:{Signup:{event:'Signup',revenue:false,currency:'USD'}},timeZone:zone})
  const oak=await a.addSite({name:'Oak Bakery',origin:'https://oak.example',paths:[],goals:{},timeZone:zone})
  const pine=await a.addSite({name:'Pine Clinic',origin:'https://pine.example',paths:[],goals:{},timeZone:zone,consent:'required',declinedCounter:true})
- await a.addSite({name:'Elm Books',origin:'https://elm.example',paths:[],goals:{order:'/thanks'},timeZone:zone})
+ const elm=await a.addSite({name:'Elm Books',origin:'https://elm.example',paths:[],goals:{order:'/thanks'},timeZone:zone})
  const load=async(siteId,origin,path,extra={})=>{const page=a.event(siteId,{path,...extra}),r=await a.collect(page,origin);assert.equal(r.status,202,await r.clone().text());return page}
  const signup=async(page,name)=>assert.equal((await a.post('/api/vane/custom',{id:crypto.randomUUID(),siteId:fern,page:page.id,name,consent:'not-required'},'',{origin:'https://fern.example'})).status,202)
  // Every baseline Tuesday the whole Fern site sends and all 12 goals fire; Oak sends; Pine's visitors all grant consent.
@@ -42,6 +42,9 @@ test('ALERT-002 the daily tracking-health check names a silent site, a goal sile
  for(const [siteId,metric,extra] of [[fern,'silent-goal'],[fern,'silent-page'],[fern,'error-surge',{webhooks:'on'}],[oak,'silent-site'],[pine,'consent-collapse']])assert.equal((await alert(siteId,metric,extra)).status,303,metric)
  assert.equal((await alert(fern,'consent-collapse')).status,400,'a site that does not count declined consent has no consent rate')
  for(const day of ['2026-10-27','2026-11-03','2026-11-10'])await ordinary(day)
+ // A small shop without an order that day reads as a quiet day, not as a goal that stopped.
+ await load(elm,'https://elm.example','/');await a.clock(Date.parse('2026-11-11T15:00:00Z'));await a.scheduled()
+ assert.ok((await overview()).includes('0 of 1 goals had a conversion on 2026-11-10. None for order, which alone is no fault'))
  // Only the owner moves the daily check, and the change is audited.
  const admin=await a.invite('admin@example.test','admin')
  assert.equal((await a.form({operation:'health.time',siteId:fern,time:'07:30'},admin)).status,403)
