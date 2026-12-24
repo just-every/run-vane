@@ -1,22 +1,19 @@
 import type { Session } from '../../modules/operator-auth/index.mjs'
 import { insist, rows, statement, uid, VaneError, type Env } from '../core'
+import { deploymentProof as proof, fromDeployment, proofArgs } from './deployment'
 import { verifyTotp } from './totp'
 import { securityPage } from './page'
 
 // Only a fresh deployment-custody `rer signin` grant opens this recovery door.
-// A normal owner session, email link or SCIM credential is insufficient.
-const proof=`EXISTS(SELECT 1 FROM oa_sessions s JOIN oa_operators o ON o.id=s.operator_id
- JOIN oa_step_up_challenges p ON p.session_id=s.id AND p.operator_id=o.id
- WHERE s.id=? AND o.role='owner' AND o.status='active' AND s.operator_version=o.version
- AND s.revoked_at IS NULL AND s.expires_at>? AND p.operator_version=o.version
- AND p.action='owner:signin-link' AND p.consumed_at IS NOT NULL AND p.created_at>? )`
-
+// A normal owner session, email link, owner key or SCIM credential is insufficient.
 export async function ownerBreakGlass(request:Request,env:Env,session:Session):Promise<Response> {
- const now=Date.now(),args=[session.id,now,now-15*60*1000]
- insist(session.operator.role==='owner'&&(await rows(env,`SELECT 1 WHERE ${proof}`,...args)).length,'recovery_proof','Use a fresh rer signin owner link from the deployment to recover from an identity-provider outage.',403)
+ const now=Date.now(),args=proofArgs(session,now)
+ insist(await fromDeployment(env,session),'recovery_proof','Use a fresh rer signin owner link from the deployment to recover from an identity-provider outage.',403)
  const enrolled=Boolean((await rows(env,'SELECT 1 FROM vane_totp_credentials WHERE operator_id=?',session.operator.id)).length)
  const secondRequired=Boolean((await rows(env,'SELECT require_second FROM vane_security_policy WHERE singleton=1'))[0]?.require_second)
- insist(!secondRequired||enrolled,'recovery_factor','An enrolled owner authenticator is required.',403)
+ // An owner without one sets it up in this same session, then comes back here.
+ if(request.method==='GET'&&secondRequired&&!enrolled)return new Response(null,{status:303,headers:{location:'/auth/security/enroll','cache-control':'no-store'}})
+ insist(!secondRequired||enrolled,'recovery_factor','Set up your authenticator first, at /auth/security/enroll.',403)
  const verified=Boolean((await rows(env,'SELECT 1 FROM vane_second_step_sessions WHERE session_id=? AND operator_id=?',session.id,session.operator.id)).length)
  if(request.method==='GET')return securityPage({mode:'break-glass',factor:enrolled&&!verified})
  insist(request.method==='POST','method','Use POST.',405)

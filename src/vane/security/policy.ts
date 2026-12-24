@@ -12,7 +12,8 @@ export async function pendingSecurity(env:Env,session:Session):Promise<'sso'|'en
  const policy=await securityPolicy(env)
  if(policy.sso&&session.kind!=='oidc')return 'sso'
  const enrolled=Boolean((await rows(env,'SELECT 1 FROM vane_totp_credentials WHERE operator_id=?',session.operator.id)).length)
- if(!enrolled)return policy.secondStep?'enroll':null
+ // Whoever lost an authenticator that was then reset (lost-step.ts) sets up a new one, also where nobody has to have one.
+ if(!enrolled)return policy.secondStep||(await rows(env,'SELECT 1 FROM vane_second_step_resets WHERE operator_id=?',session.operator.id)).length?'enroll':null
  return (await rows(env,'SELECT 1 FROM vane_second_step_sessions WHERE session_id=? AND operator_id=?',session.id,session.operator.id)).length?null:'challenge'
 }
 export async function saveSecurityPolicy(env:Env,session:Session,input:Record<string,unknown>) {

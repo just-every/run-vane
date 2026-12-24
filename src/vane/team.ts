@@ -112,6 +112,8 @@ export async function transferOwnership(env:Env,actor:Actor,request:Request,inpu
 export async function team(env:Env,actor:Actor) {
  insist(actor.access==='owner'||actor.access==='admin','forbidden','This page requires owner or admin.',403);
  const people=await rows<{id:string,email:string,display_name:string,role:string,status:string,grant_role:string|null,site_ids:string|null}>(env,"SELECT o.id,o.email,o.display_name,o.role,CASE o.status WHEN 'inactive' THEN 'restored' ELSE o.status END AS status,g.role AS grant_role,g.site_ids FROM oa_operators o LEFT JOIN vane_grants g ON g.operator_id=o.id WHERE o.status!='inactive' OR g.operator_id IS NOT NULL AND g.site_ids IS NOT '[]' AND EXISTS(SELECT 1 FROM oa_invitation_cancellations c WHERE c.operator_id=o.id) ORDER BY o.created_at,o.id");
- return (await Promise.all(people.map(async p=>{const actor=await teamActor(env,p);return {id:p.id,email:p.email,name:p.display_name,status:p.status,access:actor.access!,sites:actor.sites??null}})))
+ // Only an owner is told who has an authenticator, because only an owner resets one (security/lost-step.ts).
+ const steps=new Set(actor.access==='owner'?(await rows<{operator_id:string}>(env,'SELECT operator_id FROM vane_totp_credentials WHERE operator_id!=?',actor.id)).map(row=>row.operator_id):[]);
+ return (await Promise.all(people.map(async p=>{const actor=await teamActor(env,p);return {id:p.id,email:p.email,name:p.display_name,status:p.status,access:actor.access!,sites:actor.sites??null,secondStep:steps.has(p.id)}})))
   .filter(p=>!actor.sites||p.access!=='owner'&&within(p.sites,actor.sites));
 }

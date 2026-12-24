@@ -20,7 +20,7 @@ function refuse(): never {
 
 // Every credential mutation and proof insertion uses the current native session fence.
 // Numbered parameters are shared by every statement: operator, session, current time.
-const liveSession = `EXISTS(SELECT 1 FROM oa_sessions s JOIN oa_operators o ON o.id=s.operator_id
+export const liveSession = `EXISTS(SELECT 1 FROM oa_sessions s JOIN oa_operators o ON o.id=s.operator_id
  WHERE o.id=?1 AND s.id=?2 AND o.status='active' AND s.operator_version=o.version
  AND s.revoked_at IS NULL AND s.expires_at>?3
  AND (s.kind!='oidc' OR EXISTS(SELECT 1 FROM oa_provider_sessions p JOIN oa_auth_settings a ON a.singleton=1 AND a.idp_sign_in=1 AND a.generation=p.generation WHERE p.session_id=s.id))
@@ -156,6 +156,8 @@ export async function confirmTotp(env: Env, operatorId: string, sessionId: strin
     AND EXISTS(SELECT 1 FROM vane_totp_credentials WHERE operator_id=?1 AND secret_sealed=?4)
   `).bind(operatorId, sessionId, now, sealed, JSON.stringify(hashes)),
   env.DB.prepare(`DELETE FROM vane_totp_pending WHERE operator_id=? AND
+   EXISTS(SELECT 1 FROM vane_totp_credentials WHERE operator_id=? AND secret_sealed=?)`).bind(operatorId, operatorId, sealed),
+  env.DB.prepare(`DELETE FROM vane_second_step_resets WHERE operator_id=? AND
    EXISTS(SELECT 1 FROM vane_totp_credentials WHERE operator_id=? AND secret_sealed=?)`).bind(operatorId, operatorId, sealed),
  ])
  if (results[0]!.results.length !== 1 || results[1]!.results.length !== 1) refuse()

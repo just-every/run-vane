@@ -26,7 +26,7 @@ const ENDED = {
  rer_mail_event_states: 'provider,tenant_id,event_namespace,provider_message_id,recipient', rer_mail_event_receipts: 'provider,tenant_id,event_namespace,event_id',
 };
 // Rows that stay and say something else afterwards.
-const CHANGED = ['vane_follow_policy', 'vane_sites', 'vane_proxy_connections', 'vane_security_management', 'vane_security_policy', 'vane_totp_credentials', 'vane_totp_recovery',
+const CHANGED = ['vane_follow_policy', 'vane_sites', 'vane_proxy_connections', 'vane_security_management', 'vane_security_policy', 'vane_totp_credentials', 'vane_totp_recovery', 'vane_second_step_resets',
  'vane_proposals', 'vane_follow_items', 'vane_agent_dismissals', 'vane_agency_brands',
  'agent_door_agents', 'agent_door_state', 'agent_door_approvals', 'agent_door_access_revocations', 'bs_settings'];
 // What a site may collect, from whom, for how long and what it shows to everyone: the owner's latest word counts, whole.
@@ -65,10 +65,11 @@ function endedRules(older, later, ended) {
   end('vane_sites', `UPDATE vane_sites SET config_json=${text(JSON.stringify(config))} WHERE id=${text(row.id)}`);
  }
  // How people must sign in, with the authenticators and unused recovery codes that go with it. An authenticator is the only
- // way in once a second step is required, so it comes along with the requirement.
+ // way in once a second step is required, so it comes along with the requirement. One that was lost and reset since stays
+ // gone, and that person still sets up a new one first.
  const [policy] = later.vane_security_policy;
  if (policy && canonicalJson(policy) !== canonicalJson(older.vane_security_policy[0] ?? null)) end('vane_security_policy', upsert('vane_security_policy', 'singleton', policy, ['require_sso', 'require_second']));
- const steps = ['vane_totp_credentials', 'vane_totp_recovery'], held = (rows, table) => new Set(rows[table].filter(row => people.has(row.operator_id)).map(canonicalJson));
+ const steps = ['vane_totp_credentials', 'vane_totp_recovery', 'vane_second_step_resets'], held = (rows, table) => new Set(rows[table].filter(row => people.has(row.operator_id)).map(canonicalJson));
  const missing = (a, b) => [...a].filter(row => !b.has(row)).length, differ = table => Math.max(missing(held(older, table), held(later, table)), missing(held(later, table), held(older, table)));
  if (steps.some(differ)) {
   for (const table of steps) if (differ(table)) ended[table] = differ(table);

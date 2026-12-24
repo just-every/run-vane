@@ -156,6 +156,25 @@ test('rules that were tightened and questions that were settled after a backup s
   assert.deepEqual(ended, {})
 })
 
+test('an authenticator that was reset after the backup stays gone in the restore, and a new one is still set up first', async t => {
+  const { api, older, later, sql } = await start(t)
+  await sql("INSERT INTO oa_operators(id,email,display_name,role,status,created_at) VALUES('lost','lost@example.test','Lost','member','active',2),('kept','kept@example.test','Kept','member','active',2)")
+  for (const id of ['lost', 'kept']) {
+    await sql("INSERT INTO vane_totp_credentials(operator_id,secret_sealed,last_step,created_at) VALUES(?,'sealed',1,1)", id)
+    await sql('INSERT INTO vane_totp_recovery(operator_id,code_hash) VALUES(?,?)', id, `code-${id}`)
+  }
+  await backup(api, older)
+  await sql("DELETE FROM vane_totp_recovery WHERE operator_id='lost'")
+  await sql("DELETE FROM vane_totp_credentials WHERE operator_id='lost'")
+  await sql("INSERT INTO vane_second_step_resets(operator_id,reset_id,reset_at,reset_by) VALUES('lost','r',5,'lost')")
+  await backup(api, later)
+  await refuseEarlierJournal(older, later)
+  const { all } = await restore(t, older, later)
+  assert.deepEqual(await all('SELECT operator_id FROM vane_totp_credentials'), [{ operator_id: 'kept' }])
+  assert.deepEqual(await all('SELECT operator_id FROM vane_totp_recovery'), [{ operator_id: 'kept' }])
+  assert.deepEqual(await all('SELECT operator_id FROM vane_second_step_resets'), [{ operator_id: 'lost' }])
+})
+
 test('a backup from before the ownership was handed over is refused beside a later export, before anything is written, and the later export restores alone', async t => {
   const { app, api, older, later, sql } = await start(t)
   await sql("INSERT INTO oa_operators(id,email,display_name,role,status,created_at) VALUES('next','next@example.test','Next','admin','active',2)")

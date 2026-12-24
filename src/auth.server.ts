@@ -1,6 +1,8 @@
 import { createOwnerMailProofHandler } from '@runeditrun/rer/modules/operator-auth'
 import { pendingSecurity, securityPolicy } from './vane/security/policy'
 import { securityResponse } from './vane/security/routes'
+import { markDeploymentSession } from './vane/security/deployment'
+import { LOST_PATH } from './vane/security/lost-step'
 import { samlResponse } from './vane/security/saml'
 import { scimResponse } from './vane/security/scim'
 import { rejectedResponse } from './base/rejected-response'
@@ -147,6 +149,7 @@ async function handleAuthResponse(request: Request, original: Bindings, waitUnti
  if (url.pathname === '/signin') {
   const page = await createSignInHandler(raw, {
    defaultReturnTo: '/setup',
+   links: () => [{ href: LOST_PATH, label: 'Lost your authenticator?' }],
   })(request)
   if (page) {
    if(env.VANE_SAML_CONFIG&&request.method==='GET') {
@@ -163,6 +166,7 @@ async function handleAuthResponse(request: Request, original: Bindings, waitUnti
  }
  if (url.pathname.startsWith('/auth/')) {
   const response = await createAuthHandler(raw)(request)
+  if (url.pathname === '/auth/owner-signin' && request.method === 'POST' && response?.status === 303) await markDeploymentSession(request, response, env, raw)
   if (url.pathname === '/auth/owner-signin' && response?.status === 303 && response.headers.get('location') === '/app') {
    const siteId = await suppliedSiteForOpen(env.DB)
    if (siteId) response.headers.set('location', siteLink(siteId))

@@ -6,6 +6,8 @@ import { pendingSecurity, saveSecurityPolicy, securityPolicy } from './policy'
 import { beginTotp, confirmTotp, totpState, verifyTotp } from './totp'
 import { securityPage } from './page'
 import { ownerBreakGlass } from './break-glass'
+import { fromDeployment } from './deployment'
+import { LOST_PATH, lostAuthenticator, RESET_PATH, resetSecondStep } from './lost-step'
 import { configuredScimIssuers, issueScimCredential, listScimCredentials, revokeScimCredential } from './scim-credentials'
 
 const json=(value:unknown,status=200)=>Response.json(value,{status,headers:{'cache-control':'no-store'}})
@@ -30,13 +32,17 @@ export async function securityResponse(request:Request,env:Env,auth:OperatorAuth
  let session:Session|null=null
  try {
   session=await auth.getSession(request)
+  if(path===LOST_PATH)return await lostAuthenticator(request,env,session)
   if(!session)return json({error:'authentication_required'},401)
   if(path==='/auth/security/break-glass')return await ownerBreakGlass(request,env,session)
-  const pending=await pendingSecurity(env,session)
+  let pending=await pendingSecurity(env,session)
+  // Outage recovery asks for an authenticator, so an owner without one sets it up in the same `rer signin` session.
+  if(pending==='sso'&&path.startsWith('/auth/security/enroll')&&await fromDeployment(env,session)&&!(await totpState(env,session.operator.id)).enrolled)pending='enroll'
   if(pending==='sso')return securityPage({mode:'sso',status:path==='/auth/security/sso'?200:403})
   if(path==='/auth/security/sso')return redirect('/app')
   const enrollment=path.startsWith('/auth/security/enroll'),challenge=path==='/auth/security/challenge'||path==='/auth/security/verify'
   if(pending&&!(pending==='enroll'&&enrollment)&&!(pending==='challenge'&&challenge))return redirect(destination(pending))
+  if(path===RESET_PATH)return await resetSecondStep(request,env,auth,session)
   const state=await totpState(env,session.operator.id)
   if(request.method==='GET') {
    if(path==='/auth/security/enroll')return securityPage({mode:'enroll'})

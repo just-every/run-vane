@@ -57,6 +57,31 @@ test('members enroll and challenge in a real browser; owner requirements and SAM
  for(const width of [1440,390]){await page.setViewportSize({width,height:960});await shot('security-sso-required',width)}
 })
 
+test('a lost authenticator: the owner resets a member from the team page, and an only owner resets their own through a deployment link, at 1440 and 390',async t=>{
+ const {a}=await browserInstallation(t),member=await a.invite('member@example.test','member');await enroll(a,member);await enroll(a,a.owner)
+ const {context}=await browse(t,a),page=await context.newPage(),screens=process.env.VANE_SCREEN_DIR
+ if(screens)await mkdir(screens,{recursive:true})
+ const use=async cookie=>{await context.clearCookies();await context.addCookies(cookie.split('; ').map(pair=>{const [name,...value]=pair.split('=');return {name,value:value.join('='),url:a.origin}}))}
+ async function shots(name) {for(const width of [1440,390]){await page.setViewportSize({width,height:960});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);if(screens)await page.screenshot({path:`${screens}/${name}-${width}.png`,fullPage:true})}}
+ await use(a.owner);await page.goto(a.origin+'/app?section=team');await shots('lost-team')
+ await page.getByRole('link',{name:'Lost authenticator: reset second step'}).click();await page.getByRole('heading',{name:'Reset a second step'}).waitFor()
+ await page.getByRole('button',{name:'Email me a confirmation link'}).waitFor();await shots('lost-confirm-first');await page.getByRole('button',{name:'Email me a confirmation link'}).click()
+ await page.waitForURL(url=>!url.pathname.startsWith('/auth/security'))
+ const link=a.sentMail.findLast(mail=>/owner@example/.test(JSON.stringify(mail.to))).html.match(/href="([^"]*\/auth\/confirm\?token=[^"]+)"/)[1].replaceAll('&amp;','&')
+ await page.goto(link);await page.getByRole('button').first().click();await page.getByRole('heading',{name:'Reset a second step'}).waitFor();await shots('lost-reset')
+ await page.getByRole('button',{name:'Reset their second step'}).click();await page.getByText(/is reset and their sessions have ended.*An email tells them/).waitFor();await shots('lost-reset-done')
+
+ await context.clearCookies();await page.goto(a.origin+'/signin');await shots('lost-signin');await page.getByRole('link',{name:'Lost your authenticator?'}).click()
+ await page.getByRole('heading',{name:'Lost your authenticator?'}).waitFor();await shots('lost-help')
+ const token=randomBytes(32).toString('base64url'),now=Date.now()
+ await a.inspectDb.prepare("INSERT INTO oa_owner_signins(id,token_hash,operator_id,operator_version,created_at,expires_at) SELECT ?,?,id,version,?,? FROM oa_operators WHERE role='owner'").bind(crypto.randomUUID(),createHash('sha256').update('owner-signin\0'+token).digest('hex'),now,now+900000).run()
+ await page.goto(`${a.origin}/auth/owner-signin?token=${token}`);await page.getByRole('button').first().click();await page.getByRole('heading',{name:'Confirm your second step'}).waitFor()
+ await page.getByRole('link',{name:'Lost your authenticator?'}).click();await shots('lost-own');await page.getByRole('button',{name:'Reset my second step'}).click()
+ await page.getByRole('heading',{name:'Set up your authenticator'}).waitFor();await shots('lost-enroll');await page.getByRole('button',{name:'Create setup key'}).click()
+ await page.getByLabel('Authenticator or recovery code').fill(otp(await page.locator('code').innerText()));await page.getByRole('button',{name:'Confirm authenticator'}).click();await page.getByRole('link',{name:'I saved my codes'}).click()
+ await page.getByRole('heading',{name:'Your sites',exact:true}).waitFor()
+})
+
 test('owner outage recovery requires a deployment-issued owner link, preserves the second step and audits one recovery at 1440 and 390',async t=>{
  const {a,response}=await browserInstallation(t),member=await a.invite('member@example.test','member')
  await a.addSite({name:'Fern Studio',paths:[]})
