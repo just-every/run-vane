@@ -122,13 +122,17 @@ Keep it for at least four full weeks beside Vane, and until all of these are tru
 - Any test measured in Google Analytics has ended and its result is written down.
 - The agency reads its figures in Vane.
 - Nobody uses GA4 key events for bidding or audiences in Google Ads. Vane does not send conversions to Google Ads. Move those to Google Ads' own tag first, or keep GA4.
-- All the history you want is imported, including the last weeks.
+- All the history you want is imported, including the last weeks. Detailed reports in Google end after 2 or 14 months, so save money by campaign and views by page before the switch, not after it.
+- Nobody outside pays or bills on figures from Google Analytics. Ask in writing: the agency, advertising partners, buying groups.
+- The privacy text without Google is ready. It goes online at the same moment as the change.
 
-Then pause the Google tags in Tag Manager and leave the property in place. A shop system can also report to Google by itself, refunds for example. Ask whoever keeps it to end that on the same day. Pausing is easy to reverse. Deleting a property is not.
+Then pause the Google tags in Tag Manager and leave the property in place. On a site without Tag Manager, keep a copy of the pages, then take the Google lines out of the site's files. A shop system can also report to Google by itself, refunds for example. Ask whoever keeps it to end that on the same day. Pausing is easy to reverse. Deleting a property is not.
 
 ## If you go back, or go elsewhere
 
 While the Google tags still run, going back loses nothing in Google: pause the Vane tags, and the property has every day. Days after you paused the Google tags are only in Vane. Google Analytics has no import for past reports, so they cannot be put back there. Keep them as files.
+
+You can also switch Google on again and keep Vane. Put the old tags, the old privacy text and what the shop system sent back at the same moment, and write down when Google was off, to the hour. In a report for those days, show Vane's figures in a table of their own and say why. Never add the two together. Ask the company's lawyer about visitors who agreed while the text named only Vane: their stored yes would start Google too.
 
 An agent has no download tool. Ask the owner for these files:
 
