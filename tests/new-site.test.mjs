@@ -234,7 +234,7 @@ test('A page whose tag went missing is named to the agent and in the report mail
   const ring = await businessRing(), a = await installation({ vars: ring.vars })
   t.after(() => a.close())
   await a.clock(Date.parse('2026-03-01T09:00Z'))
-  const site_id = await a.addSite({ paths: [], goals: {}, timeZone: 'UTC' }), call = await companyAgent(a, ring)
+  const site_id = await a.addSite({ paths: [], goals: { booked: '/booked' }, timeZone: 'UTC' }), call = await companyAgent(a, ring)
   // Two pages with five loads a day each. /winter sends nothing on 9 and 10 March, /summer nothing on 8 March.
   for (let day = 1; day <= 11; day++) {
     await a.clock(Date.parse(`2026-03-${String(day).padStart(2, '0')}T12:00Z`))
@@ -250,6 +250,7 @@ test('A page whose tag went missing is named to the agent and in the report mail
   assert.match(problem.detail, /on 2026-03-09, 2026-03-10, though.*without the campaign that brought them/)
   const told = a.sentMail.filter(m => /daily report/.test(m.subject)).map(m => [/daily report, (\S+)/.exec(m.subject)[1], /No page load arrived from (.*?), though/.exec(m.text)?.[1].replaceAll('\u200b', '') ?? null])
   assert.deepEqual(told, [['2026-03-09', null], ['2026-03-10', 'fern.example/winter on 2026-03-09, 2026-03-10'], ['2026-03-11', null]])
+  assert.match(a.sentMail.at(-1).text, /Goals:\n- booked: 0\n/, 'a goal nobody reached stays in the list')
 })
 
 test('A page that passes the visitor consent on is counted with the setting unchanged', async t => {

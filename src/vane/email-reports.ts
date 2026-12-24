@@ -109,6 +109,8 @@ export async function unsubscribeResponse(request:Request,env:Env):Promise<Respo
 }
 function render(value:Site,s:Subscription,r:any,from:string,to:string,link:string,resends:string[],lastYear:string[],missing:string|null,began:string|null,silent:SilentHostname[],silentPage:SilentPage[]) {
  const change=(now:number,then:number)=>missing?` (${missing} the period before)`:then?` (${now>=then?'+':''}${((now-then)/then*100).toFixed(1)}% from ${then.toLocaleString('en-US')})`:` (${then.toLocaleString('en-US')} the period before)`
+ // A goal nobody reached now or the period before has no row in the report. Left out here, it would look deleted.
+ const names=Object.keys({...value.config.goals,...value.config.scrollGoals,...value.config.customGoals}),unreached=r.goals===null?[]:names.filter(name=>!(r.goalBreakdown??[]).some((g:any)=>g.label===name))
  const lines=[`${value.name}: ${FREQUENCIES[s.frequency].toLowerCase()} report, ${from} to ${shift(to,-1)} (${r.timeZone})${r.segment?`, segment ${r.segment.name}`:''}`,'',
   `Visitors: ${r.visitors}${change(r.visitors,r.previousVisitors)}`,`Visits: ${r.visits}${change(r.visits,r.previousVisits)}`,`Pageviews: ${r.pageviews}${change(r.pageviews,r.previousPageviews)}`,`Bounce rate: ${r.bounceRate??'none'}${r.bounceRate===null?'':'%'} (${missing??`${r.previousBounceRate??'none'}${r.previousBounceRate===null?'':'%'}`} the period before)`,
   r.goals===null?`Goal conversions: not measured. ${r.notMeasured.conversions}`:`Goal conversions: ${r.goals}${r.previousGoals===null&&!missing?' (not measured the period before)':change(r.goals,r.previousGoals)}`,...(r.revenue?.total?[`Revenue: ${r.revenue.total} ${r.revenue.currency}`]:[]),
@@ -121,7 +123,7 @@ function render(value:Site,s:Subscription,r:any,from:string,to:string,link:strin
   ...(silent.length?[`No page load arrived from ${silentHostnamesText(silent)}, though the rest of the site was counted. If the tag was missing there, those visits and goals are in no figure here.`]:[]),
   ...(silentPage.length?[`No page load arrived from ${unlinked(silentPagesText(silentPage))}, though the page usually sends some. If it is still online, look whether its tag is missing.`]:[]),'',...lastYear,
   'Top pages:',...(r.topPages??[]).slice(0,5).filter((p:any)=>p.pageviews).map((p:any)=>`- ${unlinked(p.path)}: ${p.pageviews} pageviews`),'','Top sources:',...(r.sourceVisits??[]).slice(0,5).map((p:any)=>`- ${unlinked(p.label)}: ${p.visits} visits`),'',
-  'Goals:',...(Object.keys({...value.config.goals,...value.config.scrollGoals,...value.config.customGoals}).length?(r.goalBreakdown??[]).map((g:any)=>`- ${g.label}: ${g.count}`):['- none set']),'',
+  'Goals:',...(names.length?[...(r.goalBreakdown??[]).map((g:any)=>`- ${g.label}: ${g.count}`),...unreached.map(name=>`- ${name}: 0`)]:['- none set']),'',
   `Coverage: ${r.complete===false?'partial; ':''}${(r.explain?.coverage??[]).filter((c:any)=>c.now||c.then).map((c:any)=>`${c.label} ${c.then} → ${c.now}`).join('; ')||'no coverage count changed'}.`,
   transportSummary(r.transport),
   missing?`What moved: nothing to compare yet, because ${missing} the period before.`:`What moved: ${(r.explain?.movers??[]).map(sentMover).join('; ')||'no channel, page, campaign or device changed'}.`,'']
