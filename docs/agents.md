@@ -1065,7 +1065,9 @@ result's structured content.
    minutes after your last page.
    Ask the owner for two things before the week begins: that everybody in the
    company opens the site once with `#vane-ignore=on` in each browser they use,
-   and that shared links carry `utm_source` and `utm_campaign`.
+   and that shared links carry `utm_source` and `utm_campaign`. Where the site
+   loads Vane only after consent, they agree there first. Without the script
+   that address does nothing.
 5. **Read what brought results.** After at least one whole week, ask for the
    goal with `dates: "site"` and `dimension: "source"`, `"utm_campaign"` or, for
    the page where those visits began, `"entry_page"`. Without `dates` a goal
