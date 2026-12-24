@@ -204,6 +204,7 @@ test('A goal on a hostname whose tag went missing is not a real zero, and diagno
   for (let day = 1; day <= 8; day++) {
     await a.clock(Date.parse(`2026-03-0${day}T12:00Z`))
     for (let n = 0; n < 6; n++) await load('https://fern.example')
+    if (day === 5) assert.equal((await a.form({ operation: 'report.subscribe', siteId: site_id, frequency: 'weekly', weekday: '1', hour: '8' }, a.owner)).status, 303)
     if (day === 6 || day === 7) continue
     for (let n = 0; n < 5; n++) await load(shop)
     const page = await load(shop, { path: '/thanks' })
@@ -219,6 +220,9 @@ test('A goal on a hostname whose tag went missing is not a real zero, and diagno
   const [problem, ...more] = await silent('2026-03-02', '2026-03-09')
   assert.deepEqual([problem.name, more, await silent('2026-03-02', '2026-03-06')], ['shop.fern.example', [], []])
   assert.match(problem.detail, /2026-03-06, 2026-03-07.*ask the owner to record a tracking outage/)
+  // The people who read the report by mail learn it too: their totals look whole.
+  await a.scheduled()
+  assert.match(a.sentMail.at(-1).text, /No page load arrived from shop\.fern\.example on 2026-03-06, 2026-03-07, though the rest of the site was counted\./)
   // Rows of hostnames overlap, and money sent under the old product's own spelling is named, not called missing.
   assert.match((await read('2026-03-04', '2026-03-06', { dimension: 'hostname', metrics: ['visits'] })).rows_overlap, /every hostname it opened/)
   const money = await read('2026-03-04', '2026-03-06', { metrics: ['visits', 'purchase_value'] })
