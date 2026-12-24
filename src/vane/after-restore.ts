@@ -1,5 +1,7 @@
 import { nextDue, reportPeriod, type Subscription } from './email-reports'
+import { WAITING } from './live-copy'
 import { localDay } from './visitors'
+import { closeWaiting } from './webhooks'
 import { rows, site, statement, uid, type Env } from './core'
 
 // A restored backup is a picture of an earlier moment. The installation it came from went on after that moment: it sent
@@ -7,6 +9,7 @@ import { rows, site, statement, uid, type Env } from './core'
 // vane_restore whose id starts with `unsettled:<when the backup was made>:`, and the first scheduled run settles it here,
 // before any other job: whatever was waiting or came due in between is closed as not sent, never sent a second time, and
 // the time nobody measured is recorded as a tracking outage, so that it does not read as days without a visitor.
+// The settled row then waits for the owner to say that this copy is the live one (live-copy.ts).
 export const UNSETTLED = 'unsettled:'
 export const unsettledRestore = (exportedAt: number) => `${UNSETTLED}${exportedAt}:${uid()}`
 
@@ -24,9 +27,7 @@ export async function settleRestored(env: Env, now: number) {
   }
   const writes: D1PreparedStatement[] = [
     statement(env, "UPDATE vane_report_sends SET state='failed',next_at=?,reason=? WHERE state='pending'", now, NOT_SENT),
-    statement(env, `INSERT OR IGNORE INTO vane_webhook_attempts(delivery_id,attempt,site_id,at,status,outcome)
-      SELECT id,attempts+1,site_id,?,NULL,? FROM vane_webhook_deliveries WHERE state='pending'`, now, NOT_SENT),
-    statement(env, "UPDATE vane_webhook_deliveries SET state='failed',next_at=? WHERE state='pending'", now),
+    ...closeWaiting(env, now, NOT_SENT),
     statement(env, 'UPDATE vane_webhooks SET last_minute=MAX(last_minute,?)', Math.floor(now / MINUTE) - 1),
     // An open follow-up item stays open; its overdue reminder went out before.
     statement(env, "UPDATE vane_follow_items SET reminded_at=? WHERE state='open' AND reminded_at IS NULL AND due_at<=?", now, now),
@@ -59,6 +60,6 @@ export async function settleRestored(env: Env, now: number) {
   if (to > from) for (const { id } of await rows<{ id: string }>(env, 'SELECT id FROM vane_sites')) {
     writes.push(statement(env, 'INSERT OR IGNORE INTO vane_tracking_outages(id,site_id,start_at,end_at) VALUES(?,?,?,?)', uid(), id, from, to))
   }
-  for (const { id } of restores) writes.push(statement(env, 'UPDATE vane_restore SET id=? WHERE id=?', id.split(':').slice(2).join(':'), id))
+  for (const { id } of restores) writes.push(statement(env, 'UPDATE vane_restore SET id=? WHERE id=?', WAITING + id.split(':').slice(2).join(':'), id))
   await env.DB.batch(writes)
 }

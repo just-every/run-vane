@@ -7,7 +7,7 @@ import { fileRecords, importArchive } from '@runeditrun/rer/modules/portability/
 import { migrationReplay } from '@runeditrun/rer/modules/portability/migration-history';
 import { appliedMigrations, platformMigrationDeclaration } from '@runeditrun/rer/portability-migrations';
 import { portabilityPlan, ensurePortabilitySchema } from '@runeditrun/rer/internal/modules/container/portability-schema.mjs';
-import { restoredStatements, unfinishedRestore } from './restored.mjs';
+import { ASK_OWNER, restoredStatements, unfinishedRestore } from './restored.mjs';
 import { installationPolicy } from './portability-policy.mjs';
 
 function refuse(message) { throw new RerError('safety_refusal', message, 4); }
@@ -71,6 +71,7 @@ export async function remoteImport({ root, path, journal, platform, legacyRecove
   } catch {
    throw new RerError('transfer_failed', 'The archive is restored, but the restore was not finished: messages that were already sent could be sent again. Do not start this deployment. Run the same import again: it finishes the restore.', 1);
   }
+  store.report(ASK_OWNER);
   return { ...receipt, target: 'remote', input: relative(root, path) };
  } catch (error) {
   if (error instanceof RerError) throw error;

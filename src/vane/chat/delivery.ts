@@ -5,6 +5,7 @@ import { clock } from '../clock'
 import { each } from '../each'
 import { auditStatement } from '../audit'
 import { teamActor } from '../team'
+import { awaitsOwner, NOT_LIVE } from '../live-copy'
 import { localDay } from '../visitors'
 import { nextDue, type Subscription } from '../email-reports'
 import { createInsightsService } from '../reports'
@@ -39,7 +40,8 @@ async function deliver(env:Env,c:Connection,kind:string,period:string,text:strin
  ])
  if(!claimed[0]!.meta.changes)return
  let state='failed',reason='The connection owner is no longer active for this site; not sent'
- if(await creatorActive(env,c.created_by,c.site_id,true)){
+ if(await awaitsOwner(env))reason=NOT_LIVE
+ else if(await creatorActive(env,c.created_by,c.site_id,true)){
   let secret:string|null=null
   try{secret=await unseal(env,PURPOSE,c.id,c.sealed_secret)}catch{reason=`not sent: the connection’s credential ${LOCKED}`}
   if(secret!==null)try{

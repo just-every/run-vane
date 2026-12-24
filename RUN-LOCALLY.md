@@ -382,5 +382,7 @@ kinds require extending this adapter before hosted restore can proceed.
 Provision the destination's private runtime configuration separately, including
 its sign-in and sealing secrets. Private configuration is not transported in the
 archive. Open the destination through its ordinary owner sign-in, check that the
-fixture report matches the local source, then start its writers. The exact public
+fixture report matches the local source, then start its writers. Until the owner
+presses **This copy is the live one** there, it sends nothing outside the team
+([OPERATIONS.md](OPERATIONS.md#restore-a-backup), step 5). The exact public
 command and fresh-deployment report are exercised by `tests/host-cloudflare.journey.mjs`.

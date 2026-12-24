@@ -3,6 +3,7 @@ import { auditStatement } from './audit'
 import { clock } from './clock'
 import { each } from './each'
 import { instant } from './email-reports'
+import { heldAddresses, NOT_LIVE } from './live-copy'
 import { localDay } from './visitors'
 import { sendPush } from './push'
 import { siteOperators } from './team'
@@ -54,6 +55,7 @@ export async function openItem(env:Env,value:Site,alertId:string,title:string,re
 async function notify(env:Env,value:Site,to:string,subject:string,item:Item,requireOutageAccess:boolean) {
  const person=(await siteOperators(env,value.id)).find(p=>p.id===to);if(!person)return 'not sent: the person can no longer open the site'
  if(requireOutageAccess&&person.access==='viewer')return 'not sent: the person can no longer manage this follow-up'
+ if((await heldAddresses(env,[person.email])).size)return NOT_LIVE
  const link=`${env.AUTH_ORIGIN.replace(/\/$/,'')}/app/sites/${encodeURIComponent(value.id)}?section=settings#follow-up`,mail=operatorMail(env)
  const summary=`${value.name}: ${subject}: ${item.title}. Next: ${item.next_action}.`
  let emailStatus='not sent'

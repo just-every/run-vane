@@ -218,6 +218,8 @@ These installation archives also carry access-control records, suspend local dev
 
 When you restore anything but the newest archive, supply a later one with `--journal exports/later.rer`. The restored copy then keeps what ended in between: erased addresses, unsubscribes, mail stops, deleted alerts, notes, share links, webhooks and connections, revoked keys and secrets, stopped and paused agents, answered requests, and access that was taken away. What a site may collect, its consent, retention and public page follow the later one too. An archive from before a site or its history was erased, or before another owner took over, is refused: restore the later one alone. [OPERATIONS.md](../OPERATIONS.md#what-a-later-export-keeps-ended) lists every kind. Without `--journal` all of them come back. Reports and messages that were waiting in the archive are not sent again.
 
+A restored copy sends nothing to clients, other outside addresses, chat, webhooks or export buckets until its owner presses **This copy is the live one** at the top of the page. What comes due before that is listed as not sent and is not made up for. Your team's own reports and alerts go on. So you can look at a copy beside the original without anybody outside hearing from both.
+
 [OPERATIONS.md](../OPERATIONS.md) has the whole order, with the proof that a copy works and the backup of a hosted installation, which you can restore on your own computer. It also gives the steps to restore onto Cloudflare. Those have not been tried on a real account. Keep archives and private settings outside source control.
 
 ## Retention and erasure

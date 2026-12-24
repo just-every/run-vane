@@ -63,6 +63,7 @@ test('a month-old backup restored elsewhere sends nothing a second time, and the
  assert.equal(dump.vane_report_subscriptions.length,3,'every report goes on')
  for(const send of dump.vane_report_sends)assert.match(send.state+' '+send.reason,/^failed not sent: .*may already have been sent/)
  assert.deepEqual(dump.vane_tracking_outages.map(outage=>[outage.site_id,Math.round((outage.end_at-outage.start_at)/day)]),[[id,33]])
+ assert.equal((await app.form({operation:'restore.live'},app.owner)).status,303)
  const next=Math.min(...dump.vane_report_subscriptions.map(report=>report.next_at)),colleagues=()=>app.sentMail.filter(mail=>mail.to.includes('colleague@client.example')&&/ report, /.test(mail.subject)).length
  await app.clock(next);await app.scheduled()
  assert.deepEqual([reports(),colleagues()],[1,0],'the next report goes out once, on its day; nobody who has not come back is written to')

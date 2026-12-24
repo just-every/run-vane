@@ -2,6 +2,7 @@ import { allow, role, inScope, insist, rows, site, statement, uid, type Actor, t
 import { auditStatement } from './audit'
 import { clock } from './clock'
 import { each } from './each'
+import { awaitsOwner, NOT_LIVE } from './live-copy'
 import { LOCKED, seal, unseal } from './sealed'
 import { publicHttps } from './warehouse'
 // API-003: signed webhooks. Events: goal.conversions, one delivery per site, goal and ended UTC minute with its count,
@@ -82,8 +83,15 @@ async function deliver(env:Env,hook:Webhook,delivery:{id:string,event:string,pay
  await env.DB.batch([statement(env,'UPDATE vane_webhook_deliveries SET state=?,attempts=?,next_at=? WHERE id=?',state,attempt,ok||state==='failed'?now:now+BACKOFF[attempt-1]!,delivery.id),attemptStatement(env,delivery.id,attempt,hook.site_id,now,status,ok?'delivered':state==='failed'?`${outcome}; failed after ${attempt} attempts`:`${outcome}; retry in ${BACKOFF[attempt-1]!/60000} min`)])
  return silent
 }
+/** Closes every delivery still waiting as not sent, each with the reason in the log. */
+export const closeWaiting=(env:Env,now:number,reason:string)=>[
+ statement(env,`INSERT OR IGNORE INTO vane_webhook_attempts(delivery_id,attempt,site_id,at,status,outcome)
+  SELECT id,attempts+1,site_id,?,NULL,? FROM vane_webhook_deliveries WHERE state='pending'`,now,reason),
+ statement(env,"UPDATE vane_webhook_deliveries SET state='failed',next_at=? WHERE state='pending'",now),
+]
 export const runWebhooks=(env:Env,now=clock())=>each([()=>queue(env,now),()=>send(env,now)],step=>step())
 async function send(env:Env,now:number) {
+ if(await awaitsOwner(env)){await env.DB.batch(closeWaiting(env,now,NOT_LIVE));return}
  const hooks=new Map((await rows<Webhook>(env,'SELECT * FROM vane_webhooks')).map(h=>[h.id,h])),silent=new Set<string>()
  // An endpoint that kept the job waiting gets no further call in this run: its other deliveries stay due, with no attempt
  // counted, and the longest due goes first next time. Endpoints take turns, so one long queue leaves room for the rest.

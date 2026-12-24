@@ -154,6 +154,9 @@ async function archive(path, tables) {
  return { manifest, contentHash, rows };
 }
 
+/** What the mark below means for the owner (src/vane/live-copy.ts). */
+export const ASK_OWNER = 'Nothing goes to anybody outside the team until the owner signs in and presses "This copy is the live one".';
+
 /** The statements that finish a restore: the mark the first scheduled run settles (src/vane/after-restore.ts) and,
  * with a later archive of the same installation, everything that was stopped, revoked or erased since the backup.
  * People whose access had ended keep no sites, with or without a later archive. */
@@ -289,6 +292,7 @@ export async function finishLocalRestore({ root, path, journal, store, signal, o
   throw new RerError('transfer_failed', `The archive is restored, but the restore was not finished: ${journal ? 'what was stopped, revoked or erased since the backup is back, and ' : ''}messages that were already sent could be sent again. Do not start this installation. Run the same import again: it finishes the restore.`, 1);
  } finally { await rm(file, { force: true }); }
  store.report(`The backup was made on ${made}; what was recorded after that is not in it.`);
+ store.report(ASK_OWNER);
  const kept = Object.entries(ended).map(([table, count]) => `${table} ${count}`).join(', ');
  if (journal) store.report(kept ? `Stopped, revoked or erased since the backup, and kept so: ${kept}.` : 'No subscription, key, connection, access or address had been ended since the backup.');
  if (changed.length) store.report(`Settings were changed since the backup, for ${changed.join(', ')}. What the site may collect, consent, retention and the public stats page follow the later export; goals, funnels and its other settings are again as they were then: look at them before anyone relies on them.`);

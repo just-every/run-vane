@@ -3,6 +3,7 @@ import { allow, digest, inScope, insist, rows, site, statement, uid, VaneError, 
 import { auditStatement } from './audit'
 import { clock } from './clock'
 import { each } from './each'
+import { heldAddresses, NOT_LIVE } from './live-copy'
 import { sentMover, unlinked } from './unlinked'
 import { stagedArchives } from './deletion-fence'
 import { localDay } from './visitors'
@@ -145,6 +146,7 @@ async function subscriptionAllowed(env:Env,s:Subscription) {
 async function deliver(env:Env,send:{id:string,subscription_id:string,site_id:string,email:string,period_from:string,period_to:string,attempts:number},now:number) {
  const s=(await rows<Subscription>(env,'SELECT * FROM vane_report_subscriptions WHERE id=?',send.subscription_id))[0]
  if(!s)return statement(env,"UPDATE vane_report_sends SET state='failed',reason=? WHERE id=?",'unsubscribed before it was sent',send.id).run()
+ if((await heldAddresses(env,[send.email])).size)return statement(env,"UPDATE vane_report_sends SET state='failed',next_at=?,reason=? WHERE id=?",now,NOT_LIVE,send.id).run()
  const stop=await mailStop(env,send.email)
  if(stop)return statement(env,"UPDATE vane_report_sends SET state='failed',next_at=?,reason=? WHERE id=?",now,`not sent: the mail provider reported an earlier report email to this address ${STOPS[stop.status]} on ${new Date(stop.occurred_at).toISOString().slice(0,10)}; reports to it stopped`,send.id).run()
  if(s.segment_id&&!(await rows(env,'SELECT 1 FROM vane_segments WHERE id=? AND site_id=?',s.segment_id,send.site_id)).length)return statement(env,"UPDATE vane_report_sends SET state='failed',reason=? WHERE id=?",'the saved segment of this report was removed; not sent',send.id).run()

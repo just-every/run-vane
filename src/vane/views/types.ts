@@ -84,4 +84,5 @@ export interface ViewData {
   rollups?: { id: string; name: string; sites: any[] }[]
   rollup?: { id: string; name: string; sites: any[] }
   store?: { bytes: number; limit: number; share: number; warn: boolean }
+  awaitsOwner?: boolean
 }

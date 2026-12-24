@@ -1,6 +1,7 @@
 import { rows, statement, type Env } from './core'
 import { refreshVisitFacts } from './analytics/visits'
 import { each } from './each'
+import { awaitsOwner, NOT_LIVE } from './live-copy'
 
 // With MAIL_PROVIDER=rer, report nonempty ended UTC hours to the company's Run Edit Run Business.
 // Like Vane's hourly visit series, count each visit once in the hour of its first page load.
@@ -8,6 +9,7 @@ import { each } from './each'
 const HOUR = 3600000, DAY = 86400000, SETTLE = 300000, CATCH_UP = 24, CAP = 1000000, SEND = 100
 const BACKOFF = [300000, 900000, 3600000, 21600000]
 
+const endedHour = (now: number) => Math.floor((now - SETTLE) / HOUR) - 1
 const date = (at: number) => new Date(at).toISOString().slice(0, 10)
 
 // A site ID that cannot sit in a key (A-Za-z0-9_-, 96 characters, no run of 13 digits) is replaced by its hash.
@@ -20,7 +22,7 @@ async function siteKey(id: string) {
 // Counts every site's ended hours since its last counted hour (at most a day of them per run) and queues the
 // non-zero ones. A site seen for the first time starts at the hour that just ended.
 async function queue(env: Env, now: number) {
-  const ended = Math.floor((now - SETTLE) / HOUR) - 1
+  const ended = endedHour(now)
   const cursors = new Map((await rows<{ site_id: string, last_hour: number }>(env, 'SELECT site_id,last_hour FROM vane_number_hours')).map(c => [c.site_id, Number(c.last_hour)]))
   await each(await rows<{ id: string }>(env, 'SELECT id FROM vane_sites ORDER BY created_at'), async ({ id }) => {
     const first = (cursors.get(id) ?? ended - 1) + 1, last = Math.min(ended, first + CATCH_UP - 1)
@@ -70,5 +72,13 @@ async function send(env: Env, now: number) {
 
 export async function runCompanyNumbers(env: Env, now: number) {
   if (env.MAIL_PROVIDER !== 'rer' || !env.MAIL_RELAY_URL || !env.MAIL_API_KEY) return
+  // The original reports the same hours under the same keys, so a copy counts nothing until the owner calls it the live one.
+  if (await awaitsOwner(env)) {
+    await env.DB.batch([
+      statement(env, "UPDATE vane_number_events SET state='refused',outcome=? WHERE state='pending'", NOT_LIVE),
+      statement(env, 'INSERT INTO vane_number_hours(site_id,last_hour) SELECT id,? FROM vane_sites WHERE true ON CONFLICT(site_id) DO UPDATE SET last_hour=excluded.last_hour', endedHour(now)),
+    ])
+    return
+  }
   await each([() => queue(env, now), () => send(env, now)], step => step())
 }

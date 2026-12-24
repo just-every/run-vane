@@ -69,7 +69,7 @@ found stopped as it was, unless the owner wants it to run. A site's pages are
    `exports/`, and refuses a path with `..`.
 2. Restore the copy into a new, empty folder, from the backup folder alone. Do not start
    Vane there, whatever the import prints as its next step: a running copy sends the
-   same reports and webhooks as the original.
+   team the same reports and alerts as the original.
 
    ```sh
    git clone ../vane-backup-2026-12-23/source.bundle ../vane-proof
@@ -215,7 +215,7 @@ Restore into a new folder and keep the old one until the owner has checked the n
    address and complete **Finish setup** with the owner. The owner's old sign-in address
    belongs to the old folder: hand over the new one privately. The settings carry the old
    address, so the websites go on reporting. Never start the old folder again beside it:
-   both would send the same reports.
+   both would send the same reports and alerts.
 
    Where the owner required single sign-on, the page says that it is held for that: no
    identity provider is connected in a restored copy. Lift it as in
@@ -225,6 +225,19 @@ Restore into a new folder and keep the old one until the owner has checked the n
    Reports and webhook messages that were due before the restore are closed as
    `not sent`, because they may already have gone out. Schedules go on from their next
    date, and the time between backup and restore is marked as not measured.
+
+   Until the owner says that this is the live Vane, it writes to nobody outside the team:
+   no report or alert to a client's user or to any address that is not an active team
+   member's, no chat message, no webhook, no daily export file and no figure to the
+   company's Business. What comes due meanwhile is marked `not sent` and is not sent
+   later. The team's own reports and alerts, and every page, work as usual. When the
+   owner has looked at the figures and the old Vane is stopped, they press **This copy is
+   the live one** at the top of any page, once. Nobody else can: not an admin, an agent or
+   an API key. The audit history records it. A copy that only served as a rehearsal is
+   left unanswered.
+
+   A Vane that was restored by release 0.1.57 or earlier and has run since then is not
+   asked and goes on sending.
 6. Finish by hand:
    - **Team:** every member but the owner waits. Press **Invite again** for those who
      should still have access. Their own report subscriptions wait for that, and so do

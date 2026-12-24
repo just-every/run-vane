@@ -47,6 +47,19 @@ test('with the Run Edit Run relay, each ended hour of visits reaches the Busines
  await app.clock(at('13:30'))
  await app.scheduled()
  assert.equal(reports.length, 3, 'an hour with no visits sends nothing')
+ // A restored copy leaves the Business to the original until its owner calls it the live one; the hours before stay unsent.
+ await app.inspectDb.prepare("INSERT INTO vane_restore(id,digest,restored_by,at) VALUES('waiting:copy','d','rer import',1)").run()
+ const visit = async time => {await app.clock(at(time)); assert.equal((await app.collect(app.event(id))).status, 202)}
+ await visit('14:10')
+ await app.clock(at('15:06'))
+ await app.scheduled()
+ assert.equal((await app.form({operation: 'restore.live'}, app.owner)).status, 303)
+ await app.scheduled()
+ assert.equal(reports.length, 3)
+ await visit('15:10')
+ await app.clock(at('16:06'))
+ await app.scheduled()
+ assert.deepEqual(reports.slice(3).map(r => r.body.idempotency_key), [key('15')])
 })
 
 test('a relay that never answers holds a run up once, for seconds, and the hours reach it when it answers again', {timeout: 40_000}, async t => {

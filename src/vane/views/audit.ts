@@ -7,7 +7,7 @@ const ACTIONS: Record<string, string> = {
   'sign-in': 'Signed in', 'agent.prepare': 'Agent prepared a change', 'proposal.prepare': 'Prepared a change', 'proposal.approve': 'Approved a change', 'proposal.reject': 'Rejected a change',
   'settings.change': 'Changed settings', 'site.create': 'Added a site', 'site.delete': 'Deleted a site', 'site.export': 'Downloaded a site archive', 'site.import': 'Imported a site archive',
   'site.directory.export': 'Downloaded the site directory',
-  'history.erase': 'Erased site history', 'history.export': 'Exported all history', 'history.restore': 'Restored history', 'history.retention': 'Ran retention',
+  'history.erase': 'Erased site history', 'history.export': 'Exported all history', 'history.restore': 'Restored history', 'restore.live': 'Said that this restored copy is the live one', 'history.retention': 'Ran retention',
   'import.apply': 'Imported history', 'import.undo': 'Undid an import', 'annotation.add': 'Added a note', 'annotation.delete': 'Deleted a note',
   'annotation.launch.add': 'Recorded a launch post', 'annotation.launch.delete': 'Deleted a launch post',
   'tracking-outage.record': 'Recorded a tracking outage', 'tracking-outage.remove': 'Removed a tracking outage',

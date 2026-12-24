@@ -2,6 +2,7 @@ import { insist, role, rows, site, sites, statement, type Actor, type Env, type 
 import { auditStatement } from './audit'
 import { clock } from './clock'
 import { each } from './each'
+import { awaitsOwner, NOT_LIVE } from './live-copy'
 import { localDay } from './visitors'
 import { createInsightsService } from './reports'
 import { LOCKED, seal, unseal } from './sealed'
@@ -98,10 +99,18 @@ export async function runExport(env:Env,config:ExportConfig,now=clock()):Promise
 // The cron: every configured export that is not held back after a refusal.
 export async function runExports(env:Env,now=clock()) {
  const known=new Set((await sites(env)).map(s=>s.id))
- await each(await rows<ExportConfig>(env,'SELECT * FROM vane_exports WHERE next_attempt_at IS NULL OR next_attempt_at<=?',now),async config=>{if(known.has(config.site_id))await runExport(env,config,now)})
+ const waits=await awaitsOwner(env)
+ await each(await rows<ExportConfig>(env,'SELECT * FROM vane_exports WHERE next_attempt_at IS NULL OR next_attempt_at<=?',now),async config=>{
+  if(!known.has(config.site_id))return
+  if(!waits){await runExport(env,config,now);return}
+  // The original writes files of the same names: these days stay as it left them.
+  const yesterday=before(localDay(now,(await site(env,config.site_id)).config.timeZone??'UTC'))
+  await statement(env,'UPDATE vane_exports SET last_day=?,next_attempt_at=NULL,last_result=? WHERE site_id=? AND last_day<?',yesterday,`${yesterday} ${NOT_LIVE}`,config.site_id,yesterday).run()
+ })
 }
 // The owner's Run now: the same run for one site, held back or not.
 export async function runExportNow(env:Env,actor:Actor,siteId:string) {
- role(actor);const config=await exportOf(env,(await site(env,siteId)).id);insist(config,'export','Set up the scheduled export first.',404)
+ role(actor);insist(!await awaitsOwner(env),'live_copy','This Vane was restored from a backup. Say first that it is the live one, at the top of the page: the files would replace those of the original.',409)
+ const config=await exportOf(env,(await site(env,siteId)).id);insist(config,'export','Set up the scheduled export first.',404)
  return runExport(env,config)
 }

@@ -10,6 +10,7 @@ import { siteOperators } from './team'
 import { currentVisitors } from './realtime'
 import { sendPush } from './push'
 import { operatorMail } from '../mail.server.mjs'
+import { awaitsOwner, heldAddresses, NOT_LIVE } from './live-copy'
 import { escape } from './views/html'
 import { localDay } from './visitors'
 import { minorDigits } from './ecommerce'
@@ -76,7 +77,8 @@ async function measure(env:Env,value:Site,metric:Traffic,now:number,events:strin
 }
 async function notify(env:Env,alert:Alert,value:Site,text:string,now:number,count:number,bound:string) {
  const title=alertName(alert,value.config.currency??'USD'),link=`${env.AUTH_ORIGIN.replace(/\/$/,'')}/app/sites/${encodeURIComponent(value.id)}?section=${alert.metric==='current'?'realtime':'report'}`
- const chosen=JSON.parse(alert.recipients_json) as {people:string[],webhooks:boolean},people=(await sitePeople(env,value.id)).filter(p=>(chosen.people.length?chosen.people:[alert.created_by]).includes(p.id))
+ const chosen=JSON.parse(alert.recipients_json) as {people:string[],webhooks:boolean},asked=(await sitePeople(env,value.id)).filter(p=>(chosen.people.length?chosen.people:[alert.created_by]).includes(p.id))
+ const waits=await awaitsOwner(env),heldBack=waits?await heldAddresses(env,asked.map(p=>p.email)):new Set<string>(),people=asked.filter(p=>!heldBack.has(p.email))
  const pushed=await sendPush(env,people.map(p=>p.id),{title,site:value.name,link}),mail=operatorMail(env),body=`${value.name}: ${title}. ${text}\n\nOpen Vane: ${link}`
  let emailed=0,unclear=0
  // A person who set the alert for their own address asked for this notice. Anyone they added did not, so theirs carries no kind.
@@ -85,8 +87,9 @@ async function notify(env:Env,alert:Alert,value:Site,text:string,now:number,coun
  const hooks=chosen.webhooks?(await rows<{id:string,events_json:string}>(env,'SELECT id,events_json FROM vane_webhooks WHERE site_id=?',value.id)).filter(h=>JSON.parse(h.events_json).includes('traffic.alert')):[]
  if(hooks.length)await env.DB.batch(hooks.map(h=>statement(env,"INSERT INTO vane_webhook_deliveries(id,webhook_id,site_id,event,payload,state,attempts,next_at,created_at) VALUES(?,?,?,'traffic.alert',?,'pending',0,?,?)",uid(),h.id,value.id,JSON.stringify({event:'traffic.alert',site_id:value.id,alert:title,metric:alert.metric,condition:isHealth(alert.metric)?'tracking-health':alert.condition,direction:alert.direction,value:count,bound,...(alert.metric==='revenue'?{currency:value.config.currency??'USD'}:{}),seen_at:new Date(now).toISOString()}),now,now)))
  await sendChatAlert(env,alert,title,count,bound,now)
- const n=(k:number,one:string,many:string)=>k===1?`one ${one}`:`${k} ${many}`
- return `${emailed||pushed||hooks.length||(JSON.parse(alert.recipients_json).chat??[]).length?'sent':unclear?'not known to have reached anybody':'reached nobody'}: email accepted by the mail provider for ${n(emailed,'person','people')}${unclear?`, no clear answer for ${n(unclear,'person','people')}`:''}; push accepted by ${n(pushed,'browser','browsers')}${chosen.webhooks?`; queued for ${n(hooks.length,'webhook','webhooks')}`:''}`
+ const n=(k:number,one:string,many:string)=>k===1?`one ${one}`:`${k} ${many}`,outside=hooks.length||(JSON.parse(alert.recipients_json).chat??[]).length
+ if(waits&&(outside||heldBack.size))return `${emailed||pushed?`sent to your team: email accepted by the mail provider for ${n(emailed,'person','people')}, push accepted by ${n(pushed,'browser','browsers')}; to everyone else `:''}${NOT_LIVE}`
+ return `${emailed||pushed||outside?'sent':unclear?'not known to have reached anybody':'reached nobody'}: email accepted by the mail provider for ${n(emailed,'person','people')}${unclear?`, no clear answer for ${n(unclear,'person','people')}`:''}; push accepted by ${n(pushed,'browser','browsers')}${chosen.webhooks?`; queued for ${n(hooks.length,'webhook','webhooks')}`:''}`
 }
 const log=(env:Env,alert:Alert,value:number,bound:number,now:number,sent:boolean,outcome:string,currency:string|null)=>statement(env,'INSERT INTO vane_alert_log(id,alert_id,site_id,metric,condition,direction,threshold,value,seen_at,sent_at,outcome,currency) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',uid(),alert.id,alert.site_id,alert.metric,alert.condition,alert.direction,bound,value,now,sent?now:null,outcome,currency)
 async function held(env:Env,alert:Alert,value:Site,now:number,d:string,h:number,holidayName?:string,closedName?:string,maintenance=alert.direction==='below') {
