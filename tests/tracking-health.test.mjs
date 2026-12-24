@@ -14,6 +14,7 @@ test('ALERT-002 the daily tracking-health check names a silent site, a goal sile
  const fern=await a.addSite({paths:[],goals,customGoals:{Signup:{event:'Signup',revenue:false,currency:'USD'}},timeZone:zone})
  const oak=await a.addSite({name:'Oak Bakery',origin:'https://oak.example',paths:[],goals:{},timeZone:zone})
  const pine=await a.addSite({name:'Pine Clinic',origin:'https://pine.example',paths:[],goals:{},timeZone:zone,consent:'required',declinedCounter:true})
+ await a.addSite({name:'Elm Books',origin:'https://elm.example',paths:[],goals:{order:'/thanks'},timeZone:zone})
  const load=async(siteId,origin,path,extra={})=>{const page=a.event(siteId,{path,...extra}),r=await a.collect(page,origin);assert.equal(r.status,202,await r.clone().text());return page}
  const signup=async(page,name)=>assert.equal((await a.post('/api/vane/custom',{id:crypto.randomUUID(),siteId:fern,page:page.id,name,consent:'not-required'},'',{origin:'https://fern.example'})).status,202)
  // Every baseline Tuesday the whole Fern site sends and all 12 goals fire; Oak sends; Pine's visitors all grant consent.
@@ -31,6 +32,7 @@ test('ALERT-002 the daily tracking-health check names a silent site, a goal sile
  await a.clock(Date.parse('2026-10-21T14:00:00Z'));await a.scheduled()
  const overview=async()=>plain(await (await a.request('/app',{headers:{cookie:a.owner}})).text())
  assert.ok((await overview()).includes('All 12 goals tracking · checked Wed, Oct 21, 9:00 AM CDT'))
+ assert.ok((await overview()).includes('No visit counted on 2026-10-20, so its goals are not judged'),'a site just added does not read as broken')
  const settings=async(id,cookie=a.owner)=>plain(await (await a.request(`/app/sites/${id}?section=settings`,{headers:{cookie}})).text())
  assert.ok((await settings(fern)).includes('2026-10-20 was not judged: fewer than 4 earlier Tuesdays to compare.'))
  const alert=(siteId,metric,extra={})=>a.form({operation:'alert.create',siteId,metric,cooldown:6,...extra},a.owner)

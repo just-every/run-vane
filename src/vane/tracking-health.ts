@@ -127,5 +127,6 @@ export function healthLine(h:Health,zone:string):string {
  if(!h.result||h.checkedAt===null)return `Tracking health: first check at ${clockText(h.minute)} (${zone})`
  const goals=h.result.goals,tracking=goals.filter(g=>g.conversions>0).length,silent=goals.filter(g=>!g.conversions).map(g=>g.name)
  const at=new Intl.DateTimeFormat('en-US',{timeZone:zone,weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'}).format(h.checkedAt)
- return `${!goals.length?'No goals to track':tracking===goals.length?goals.length===1?'1 goal tracking':`All ${goals.length} goals tracking`:`${tracking} of ${goals.length} goals tracking (no conversion on ${h.result.day}: ${silent.join(', ')})`} · checked ${at}`
+ // Without one page load the goals had no chance. A site added today would otherwise read as broken for the day before.
+ return `${!goals.length?'No goals to track':!tracking&&!h.result.pageviews?`No visit counted on ${h.result.day}, so its goals are not judged`:tracking===goals.length?goals.length===1?'1 goal tracking':`All ${goals.length} goals tracking`:`${tracking} of ${goals.length} goals tracking (no conversion on ${h.result.day}: ${silent.join(', ')})`} · checked ${at}`
 }
