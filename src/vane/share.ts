@@ -60,6 +60,7 @@ export async function revokeShareLink(env:Env,actor:Actor,id:string):Promise<str
 }
 const notFound=()=>new Response('Not found',{status:404,headers:{'content-type':'text/plain; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}})
 async function document(env:Env,value:Site,link:any,body:string,dark:boolean,status=200,extra:Record<string,string>={}):Promise<Response> {
+ if(dark)body=body.replaceAll('<a href="?','<a href="?theme=dark&amp;');
  const frame=await reportFrame(env,value.id),ancestors=[value.origin,...(value.config.origins??[]),...JSON.parse(link.embed_origins_json)];
  const html=`<!doctype html><html lang="en"${frame.htmlClass}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>${escape(value.name)} stats · ${escape(frame.name)}</title>${fontHead}${frame.head}<link rel="stylesheet" href="/vane.css"></head><body class="vane-app${dark?' vane-dark':''}"><main>${frame.brand}${frame.description ? `<p>${escape(frame.description)}</p>` : ''}${body}</main></body></html>`;
  // same-origin keeps the link's address from every other site. no-referrer would also blank the Origin of the password

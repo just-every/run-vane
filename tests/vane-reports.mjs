@@ -178,6 +178,11 @@ test('SHARE-001 a password-protected link that hides revenue and a dark segment 
  await tab.goto('https://fern.example/');const frame=tab.frames().find(f=>f.url().includes('/share/'))
  assert.ok((await frame.content()).includes(`<h2>Pageviews</h2><p class="vane-metric">${kept.pageviews}</p>`),'the embed shows the segment figures');assert.ok((await frame.content()).includes('data-revenue="">$40.00'),'revenue shows when its report is chosen')
  assert.equal(await frame.evaluate(()=>getComputedStyle(document.body).backgroundColor),'rgb(15, 19, 28)','the dark theme')
+ // The reader chooses a longer period on the page itself; the segment and the theme stay.
+ const summaryOf=async(from,to)=>(await (await a.request(`/api/vane/summary?siteId=${id}&segment=${segment}&from=${from}&to=${to}`,owner)).json()).pageviews
+ await frame.locator('[data-periods] a',{hasText:'3 months'}).click();await frame.waitForURL(/from=2025-12-10&to=2026-03-11/)
+ assert.ok((await frame.content()).includes(`<h2>Pageviews</h2><p class="vane-metric">${await summaryOf('2025-12-10','2026-03-11')}</p>`));assert.equal(await frame.locator('[data-periods] b').innerText(),'3 months')
+ assert.equal(await frame.evaluate(()=>getComputedStyle(document.body).backgroundColor),'rgb(15, 19, 28)','the theme stays')
  await tab.goto('https://oak.example/');assert.equal((await tab.frames().find(f=>f!==tab.mainFrame()).content()).includes('Pageviews'),false,'an unlisted origin cannot embed it')
  // Only the owner and administrators create links; revoking answers 404 at once, and a link expires after its days.
  assert.equal(await create({share_totals:'on'},await a.invite('member@example.test','member')),403)
