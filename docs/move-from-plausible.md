@@ -105,10 +105,17 @@ Keep it for at least four full weeks beside Vane, on every hostname, and until a
 - The history you want is imported, including the last weeks and what only the API gives.
 - Readers have their new report and link.
 - Nothing calls Plausible's API any more.
-- You have saved a last export ZIP.
+- You have saved a last export ZIP. Keep it private: custom properties can hold what visitors typed.
+- You have screenshots of the funnels for the periods you care about. No export and no API answer has their figures.
 
-Then remove Plausible's script and choose **Cancel plan** under **Team → Subscription** in its settings. The dashboard stays open until the paid period ends. After that Plausible [may delete the site](https://github.com/plausible/docs/blob/master/docs/cancel-subscription.md) and says so by email first.
+On the last day, go in this order: export, import the last days, compare, then choose **Cancel plan** under **Team → Subscription** in Plausible's settings. Remove Plausible's script in a release of its own afterwards. Keep the `window.plausible` line and the `plausible(...)` calls: Vane counts goals from them. The dashboard stays open until the paid period ends. After that Plausible [may delete the site](https://github.com/plausible/docs/blob/master/docs/cancel-subscription.md) and says so by email first.
 
-If somebody wants to go back while Plausible still runs, nothing is missing there. For a new Plausible site, import the files of the saved ZIP and those of Vane's site ZIP (**Report → Whole site as a ZIP of CSVs**) under **Import from CSV**, at most five imports. Plausible takes the ten files named after its own tables. It has no import for properties, revenue or notes, so those files, such as `revenue_*.csv`, are for any other tool.
+## If you go back
+
+If somebody wants to go back while Plausible still runs, nothing is missing there. For a new Plausible site, import the files of the saved ZIP and those of Vane's site ZIP (**Report → Whole site as a ZIP of CSVs**) under **Import from CSV**, at most five imports. Only the owner can download Vane's ZIP.
+
+Both ZIPs hold the weeks in which both products ran. Choose one day, delete the rows from that day on in Plausible's files and the rows before it in Vane's, or those weeks count twice.
+
+Plausible takes the ten files named after its own tables: visitors, sources, pages, entry pages, exit pages, custom events, locations, devices, browsers and operating systems. It has no import for properties, revenue or notes, so those files, such as `revenue_*.csv`, are for any other tool.
 
 The history you brought is in Vane's ZIP too, as `plausible_*.csv` files with one row for each day and label. Plausible does not take those, which is why the saved ZIP matters. Days Vane counted itself are left out of them, even where you brought Plausible's figures too. The last day in Vane's ZIP is the day you made it, still half counted, as in Plausible's own.
