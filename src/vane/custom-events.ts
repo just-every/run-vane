@@ -39,9 +39,9 @@ export async function customEventResponse(request:Request,env:Env):Promise<Respo
   const existing=env.DB.prepare('SELECT 1 FROM vane_custom_events WHERE id=?').bind(id);
   const duplicate=(status=200)=>Response.json({accepted:true,duplicate:true},{status,headers:cors});
   if(await existing.first())return duplicate();
-  // The same transaction that records an order's event refuses it when that event already has the order's money (or this
-  // one brings none), whatever page, visitor, day or simultaneous request it came from.
-  const recorded='SELECT 1 FROM vane_custom_events WHERE site_id=? AND order_key=? AND name=? AND (revenue_micros IS NOT NULL OR ?)',order=[value.id,orderKey,name,Number(!revenue)];
+  // The same transaction that records an order's event refuses it when the order already has one that says as much: money,
+  // else an amount of zero, else no amount. Whatever page, visitor, day or simultaneous request either came from.
+  const recorded='SELECT 1 FROM vane_custom_events WHERE site_id=? AND order_key=? AND name=? AND (revenue_micros IS NOT NULL)+(COALESCE(revenue_micros,0)>0)>=?',order=[value.id,orderKey,name,revenue?revenue.micros?2:1:0];
   const once=orderKey?[statement(env,'DELETE FROM vane_guard'),statement(env,`INSERT INTO vane_guard(value) SELECT NOT EXISTS(${recorded})`,...order),statement(env,'DELETE FROM vane_guard')]:[];
   const event=statement(env,'INSERT INTO vane_custom_events(id,site_id,day,page_id,name,at,revenue_micros,currency,order_key) VALUES(?,?,?,?,?,?,?,?,?)',id,value.id,page.day,pageId,name,clock(),revenue?.micros??null,revenue?.currency??null,orderKey);
   const goals=Object.entries(value.config.customGoals??{})

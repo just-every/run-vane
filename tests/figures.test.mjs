@@ -63,6 +63,10 @@ test('CONV-006 a receipt page that names its order adds its money once, however 
  assert.deepEqual(await (await buy({orderId: '#1001', revenue: {amount: 7, currency: 'USD'}}, other, oak, 'https://oak.example')).json(), {accepted: true})
  for (const [body, expected] of [[{orderId: 'late'}, undefined], [{orderId: 'late'}, true], [{orderId: 'late', revenue: {amount: 3, currency: 'USD'}}, undefined], [{orderId: 'late', revenue: {amount: 3, currency: 'USD'}}, true]])
   assert.equal((await (await buy(body)).json()).duplicate, expected)
+ // An amount of zero never keeps the order's money out, and does not follow it either.
+ for (const [amount, expected] of [[0, undefined], [0, true], [250, undefined], [0, true], [250, true]])
+  assert.equal((await (await buy({orderId: 'zero-first', revenue: {amount, currency: 'USD'}}, other, oak, 'https://oak.example')).json()).duplicate, expected)
+ assert.equal((await summary(app, other, DAY, END)).revenue.total, 257)
  for (const body of [{name: 'Signup', orderId: 'x'}, {orderId: 'jo@example.com'}, {orderId: ''}, {orderId: 'a b'}, {orderId: 'x'.repeat(129)}])
   assert.equal((await buy(body)).status, 400)
 

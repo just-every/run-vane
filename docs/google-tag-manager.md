@@ -40,7 +40,7 @@ Send the amount as a plain number with a point for decimals, such as `42` or `"1
 
 A template imported before the revenue fields or **Order ID** existed keeps working and sends events without them. To get them, download the template again and import it over the old one in the Template Editor. The import also resets **Permissions → Injects scripts** to `https://analytics.example.com/vane.js*`, and with that address no Vane tag runs. Put your own Vane origin back before you save, then check in **Preview** that the tags fire before you publish.
 
-With an order ID, a purchase counts once on the site, also when its page is loaded again by another person or on another day. An order ID has 1 to 128 letters, digits or `- _ # / . : +`, without spaces. Vane keeps only a digest of it. If the ID is missing or has other characters, the purchase counts at every load of its page. Google Analytics leaves out only a second purchase with the same transaction ID from the same person.
+With an order ID, a purchase counts once on the site, also when its page is loaded again by another person or on another day. An order ID has 1 to 128 letters, digits or `- _ # / . : +`, without spaces. Vane keeps only a digest of it. Prefer an ID that nobody can guess. If the ID is missing or has other characters, the purchase counts at every load of its page. Google Analytics leaves out only a second purchase with the same transaction ID from the same person.
 
 ## Run beside Google Analytics
 
