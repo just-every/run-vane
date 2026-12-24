@@ -152,6 +152,14 @@ test('ALERT-001 a current-visitors alert above 50 is sent by email within 15 min
  await a.clock(T+2*3600000);await blog(5,19,'/blog/launch');await blog(7,5,'/pricing');await at(T+2*3600000+60000);assert.equal(a.sentMail.filter(m=>/Visits in the last 60 minutes above 20/.test(m.subject)).length,1,'the whole site crosses 20 visits; the segment does not')
  await blog(6,2,'/blog/launch');await at(T+2*3600000+120000);assert.equal(a.sentMail.filter(m=>/Visits in the last 60 minutes above 20/.test(m.subject)).length,2,'21 blog visits cross the segment alert')
  assert.match(a.sentMail.at(-1).text,/Now 21\. What moved/)
+ // A warning for a lost tag, as the moving guides set it: no pageview in 60 minutes, quiet at night. The site empties inside the
+ // quiet hours every night. A morning visit ends that; a night after which nobody comes is told once, an hour after they end.
+ assert.equal((await add(a.owner,{metric:'pageviews',direction:'below',threshold:'1',cooldown:'1',quietFrom:'21:00',quietTo:'09:00'})).status,303)
+ const silent=()=>a.sentMail.filter(m=>/Pageviews in the last 60 minutes below 1/.test(m.subject)).length,on=(day,time)=>Date.parse(`2026-04-0${day}T${time}:00Z`),visit=async(day,time)=>{await a.clock(on(day,time));await blog(8,1,'/')}
+ await visit(1,'20:30');await at(on(1,'20:55'));await at(on(1,'22:00'));await at(on(2,'08:55'));assert.equal(silent(),0,'an empty night is held')
+ await visit(2,'09:10');await at(on(2,'09:15'));await at(on(2,'10:05'));assert.equal(silent(),0,'a morning visit ends it')
+ await visit(2,'20:30');await at(on(2,'22:00'));await at(on(3,'09:55'));assert.equal(silent(),0,'the last hour still began in quiet hours')
+ await at(on(3,'10:00'));assert.equal(silent(),1,'still nothing an hour after they end: told now');await at(on(3,'12:00'));await at(on(3,'22:00'));assert.equal(silent(),1,'and once')
  const alert=(await a.dump()).vane_alerts[0];assert.equal((await a.form({operation:'alert.delete',id:alert.id},viewer)).status,403);assert.equal((await a.form({operation:'alert.delete',id:alert.id},analyst)).status,303)
  assert.ok((await a.dump()).vane_audit.some(e=>e.action==='alert.create')&&(await a.dump()).vane_audit.some(e=>e.action==='alert.delete'),'setting and deleting alerts are audited')
 })

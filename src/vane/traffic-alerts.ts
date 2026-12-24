@@ -26,9 +26,13 @@ import { count, hourToJudge, judge, localHour, maintenanceFor, windowText, WEEKD
 // per hour. A drop in an hour that overlaps a maintenance window, and any anomaly on a US federal holiday, is held.
 // Recipients are people who can open the site (the creator by default), each by email and web push, and, when an
 // admin or the owner turns it on, the site's signed webhooks (API-003 event traffic.alert). A crossing in the alert's
-// quiet hours (local times, wrapping past midnight) is held and logged, not sent later. Every sent alert opens a
+// quiet hours (local times, wrapping past midnight) is held and logged, not sent later. One held crossing is still told: a
+// value that fell below a fixed threshold and is still below it over a whole window after the hold. Otherwise a tag lost at
+// night, when a small site is empty anyway, would never be told. Every sent alert opens a
 // follow-up item (FOLLOW-001). ALERT-002's tracking-health alerts are judged by the daily check (tracking-health.ts).
 const HOUR=3600000
+// vane_alerts.crossed: 0 inside the threshold, 1 past it, 2 below it while the crossing was held and nobody was told yet.
+const HELD_LOW=2
 export const HEALTH_METRICS={'silent-site':'Tracking health: the site stops sending page loads','silent-goal':'Tracking health: a goal stops firing','silent-page':'Tracking health: a page stops sending pageviews','error-surge':'Tracking health: collection errors surge','consent-collapse':'Tracking health: the consent rate collapses','checkout-divergence':'Tracking health: browser and checkout orders diverge'} as const
 export const ALERT_METRICS={current:'Current visitors',visitors:'Visitors in the last 60 minutes',visits:'Visits in the last 60 minutes',pageviews:'Pageviews in the last 60 minutes',revenue:'Revenue in the last 60 minutes (site currency)',conversions:'Goal conversions in the last 60 minutes','conversion-rate':'Conversion rate (%) in the last 60 minutes',...HEALTH_METRICS} as const
 export const isHealth=(metric:string):metric is keyof typeof HEALTH_METRICS=>Object.hasOwn(HEALTH_METRICS,metric)
@@ -125,12 +129,15 @@ export async function runAlerts(env:Env,now=clock()) {
   if(count===null)return
   const crossed=alert.direction==='above'?count>alert.threshold:count<alert.threshold
   if(!crossed){if(alert.crossed)await statement(env,'UPDATE vane_alerts SET crossed=0 WHERE id=?',alert.id).run();return}
-  if(alert.crossed)return
+  const from=now-(alert.metric==='current'?300000:HOUR),waiting=alert.crossed===HELD_LOW
+  if(alert.crossed&&!waiting)return
   // Part of the window was not measured: a low count is unknown and is judged again once the window is past the outage.
-  if(alert.direction==='below'){const from=now-(alert.metric==='current'?300000:HOUR);if((await unmeasured(env,value.id,from,now+1))(from,now+1))return}
-  const reason=await held(env,alert,value,now,localDay(now,zone),localHour(now,zone))
-  const outcome=reason??await notify(env,alert,value,`Now ${alertAmount(alert.metric,count,value.config.currency??'USD')}. ${await alertExplanation(env,value,now-(alert.metric==='current'?300000:HOUR),now,events)}`,now,count,alert.metric==='revenue'?alertAmount(alert.metric,alert.threshold,value.config.currency??'USD'):String(alert.threshold))
-  await env.DB.batch([statement(env,'UPDATE vane_alerts SET crossed=1,last_sent_at=? WHERE id=?',reason?alert.last_sent_at:now,alert.id),log(env,alert,count,alert.threshold,now,!reason,outcome,alert.metric==='revenue'?value.config.currency??'USD':null)])
+  if(alert.direction==='below'&&(await unmeasured(env,value.id,from,now+1))(from,now+1))return
+  const holds=(at:number,sent=alert.last_sent_at)=>held(env,{...alert,last_sent_at:sent},value,at,localDay(at,zone),localHour(at,zone)),reason=await holds(now)
+  // Held before and still low: told once nothing holds it and the window began after the quiet hours or maintenance.
+  if(waiting&&(reason||await holds(from,null)))return
+  const outcome=reason??await notify(env,alert,value,`Now ${alertAmount(alert.metric,count,value.config.currency??'USD')}. ${await alertExplanation(env,value,from,now,events)}`,now,count,alert.metric==='revenue'?alertAmount(alert.metric,alert.threshold,value.config.currency??'USD'):String(alert.threshold))
+  await env.DB.batch([statement(env,'UPDATE vane_alerts SET crossed=?,last_sent_at=? WHERE id=?',reason&&alert.direction==='below'?HELD_LOW:1,reason?alert.last_sent_at:now,alert.id),log(env,alert,count,alert.threshold,now,!reason,outcome,alert.metric==='revenue'?value.config.currency??'USD':null)])
   if(!reason)await openItem(env,value,alert.id,alertName(alert,value.config.currency??'USD'),alert.created_by,now)
   }finally{await kept?.release()}
  })
