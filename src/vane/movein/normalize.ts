@@ -4,7 +4,7 @@ import type { DiscardedCounts, ImportSite, SafeEvent, SitePolicy } from './types
 import { MoveinError } from './types.ts';
 import { aggregateSource } from './aggregates'
 import type { AggregateRecord } from './aggregate-types'
-import { carriedSkips, type HeldDay } from './overlap'
+import { carriedSkips, everyDayHeld, type HeldDay } from './overlap'
 import { goalApplies } from '../goals';
 import { hostOf, keptValue, pathAllowed, storedPath, visitSource } from '../paths';
 import { mappingVersion, namespace } from './policy.ts';
@@ -73,7 +73,7 @@ export function normalize(document: unknown, site: ImportSite, policy: SitePolic
 
 function normalizedSource(events: SafeEvent[], discarded: DiscardedCounts, site: ImportSite, provider:string, skipped:HeldDay[], declared:string[]=[]) {
   const days=[...new Set([...events.map(e=>e.day),...declared])],held=new Set(skipped.map(s=>s.day));events=events.filter(e=>!held.has(e.day));
-  if(!events.length)throw new MoveinError('EVERY_DAY_ALREADY_HELD',409);
+  if(!events.length)throw everyDayHeld(skipped);
   events.sort((a, b) => a.id.localeCompare(b.id));
   // Only this sanitized, deterministic artifact enters Base's custody boundary.
   const content = canonicalJson({ events, discarded, provider, policyHash: sha256(site.config_json), policyVersion: site.version });

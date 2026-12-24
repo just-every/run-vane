@@ -344,6 +344,21 @@ test('IMPORT-003 an owner\'s agent brings the files of Plausible\'s export and i
   assert.deepEqual(money.totals, [['EUR', 58.5], ['SEK', 300]].map(([currency, vane_total]) => ({ currency, plausible: null, vane_total, plausible_total: null, difference: null, percent: null })), JSON.stringify(money))
   assert.deepEqual(money.events.map(e => [e.event, e.currency, e.vane, e.plausible]).sort(), [['Upgrade', 'EUR', 58.5, 116], ['Upgrade', 'SEK', 300, null], ['Workshop', 'EUR', null, 200]], 'the same sales by campaign are not added again')
 
+  // A company that ran both services holds the same day from both. The refusal names the choice, and the money of each stands apart, each currency by itself.
+  const googles = { document: 'date,sessions,totalUsers,totalRevenue\n20260303,12,9,421.75\n', ga4: { ...ga4, currency: 'USD' } }, refused = await call('vane.history.preview', { site_id, ...googles })
+  assert.equal(refused.error, 'every_day_already_held')
+  assert.match(JSON.stringify(refused), /held from Plausible.*prefer_new true/)
+  const chosen = await call('vane.history.preview', { site_id, ...googles, prefer_new: true }), once = { site_id, ...googles, fingerprint: chosen.fingerprint, idempotency_key: key() }
+  assert.equal((await call('vane.history.apply', once)).error, 'every_day_already_held', 'the choice is part of what was reviewed')
+  const kept = await call('vane.history.apply', { ...once, prefer_new: true, idempotency_key: key() })
+  assert.equal(kept.complete, true, JSON.stringify(kept))
+  const three = await call('vane.history.read', { site_id, side_by_side: true, from: '2026-03-03', to: '2026-03-04' })
+  assert.deepEqual(three.revenue.totals.map(r => [r.currency, r.vane_total, r.google_total]), [['EUR', 58.5, null], ['SEK', 300, null], ['USD', null, 421.75]])
+  assert.deepEqual([three.other_product.product, three.other_product.days_compared, three.other_product.revenue], ['Plausible', 1, money])
+  assert.match(three.not_compared, /totals from Plausible.*money is under other_product.*report Plausible\.visitors/)
+  assert.equal((await call('vane.history.undo', { site_id, job_id: kept.job_id, idempotency_key: key() })).complete, true)
+  assert.deepEqual((await call('vane.history.read', { site_id, side_by_side: true, from: '2026-03-03', to: '2026-03-04' })).revenue, money, 'an undo leaves the earlier service as it was')
+
   // The owner records that the tag was down that day. What Vane counted of it is unknown from then on, never a loss against Plausible.
   assert.equal((await app.form({ operation: 'tracking-outage.record', siteId: site_id, start: '2026-03-03T10:00', end: '2026-03-03T12:00' }, app.owner)).status, 303)
   const silent = await call('vane.history.read', { site_id, side_by_side: true, from: '2026-03-03', to: '2026-03-04' })

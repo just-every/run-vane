@@ -12,7 +12,7 @@ import { fathomReportName, readFathomCsv, validateFathomRecord } from './fathom'
 import { isFathomDashboardReport, normalizeFathom } from './fathom-dashboard'
 import { namespace } from './policy'
 import type { AggregateRecord } from './aggregate-types'
-import { carriedSkips, type HeldDay } from './overlap'
+import { carriedSkips, everyDayHeld, type HeldDay } from './overlap'
 
 const GA4_WRAP='This is a Google Analytics 4 CSV, which does not name its property. As a JSON document, send {"format":"vane-ga4-csv/1","property":"properties/123","time_zone":"Europe/Lisbon","currency":"EUR","csv":"…"} with the property ID, reporting time zone and currency from GA4 Admin > Property details.'
 
@@ -52,7 +52,7 @@ export function aggregateSource(document:unknown,site:ImportSite,policy:SitePoli
  // IMPORT-007: days another source holds are left out of this import; `candidates` are the days its caller asks the store about.
  const all=records,declared=carry?carriedSkips(input):[],held=new Set(skipped.map(s=>s.day))
  records=all.filter(r=>!held.has(r.day))
- if(!records.length)throw new MoveinError('EVERY_DAY_ALREADY_HELD',409)
+ if(!records.length)throw everyDayHeld(skipped)
  records.sort((a,b)=>a.id.localeCompare(b.id))
  const content=canonicalJson({records,policyHash:sha256(site.config_json),policyVersion:site.version}),artifactHash=sha256(content),name='normalized-'+records[0]!.provider+'-reports.json'
  const source:SourceBundle={artifacts:[{name,sha256:artifactHash,size:new TextEncoder().encode(content).length}],diagnostics:[],records:records.map((r,i)=>({namespace:namespace(site.id),kind:'aggregate',sourceId:r.id,payload:r as unknown as Json,payloadHash:sha256(canonicalJson(r)),artifactHash,location:{artifact:name,row:i+1}}))}

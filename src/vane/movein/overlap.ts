@@ -4,6 +4,7 @@ import { isWithheld, withheldMark } from './withheld'
 import { canonicalJson } from '../../modules/import-kit/src/provenance/identity.ts'
 import { jsonChunks } from '../../modules/import-kit/src/d1/sets.ts'
 import type { AggregateRecord } from './aggregate-types'
+import { PROVIDERS } from './imported-totals'
 
 export interface HeldDay { day:string; provider:string }
 export const providers=['matomo','plausible','ga4','fathom','umami','simple','posthog']
@@ -27,6 +28,12 @@ export function carriedSkips(input:any):string[] {
   if(!s||typeof s.day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(s.day)||!providers.includes(s.provider))throw new MoveinError('INVALID_AGGREGATE')
   return s.day
  })
+}
+
+/** Name the service that holds the days, so the owner's choice between the two can be made. */
+export function everyDayHeld(skipped:HeldDay[]) {
+ const days=skipped.map(s=>s.day).sort()
+ return new MoveinError('EVERY_DAY_ALREADY_HELD',409,`Every day of this file, ${days[0]} to ${days.at(-1)}, is already held from ${[...new Set(skipped.map(s=>PROVIDERS[s.provider]??s.provider))].join(' and ')}. Reports show one earlier service a day, so nothing counts twice.`)
 }
 
 // D1 refuses one bound value over 2 MB.
