@@ -345,6 +345,7 @@ test('IMPORT-003 an owner\'s agent brings the files of Plausible\'s export and i
   const both = await call('vane.history.read', { site_id, side_by_side: true, from: '2026-03-03', to: '2026-03-04' })
   assert.deepEqual([both.status, both.measures.find(m => m.vane === 'pageviews'), both.events_without_a_goal], ['complete', { vane: 'pageviews', plausible: 'pageviews', vane_total: 1, plausible_total: 14, difference: -13, percent: -92.9 }, ['Signup']], JSON.stringify(both).slice(0, 700))
   assert.deepEqual(both.goals.map(({ goal, vane, plausible, vane_counts_only }) => [goal, vane, plausible, vane_counts_only]).sort(), [['team-upgrade', 0, null, { props: { plan: 'team' } }], ['upgrade', 0, 4, undefined]], 'every goal of the event, and which of them count part of it')
+  assert.deepEqual(both.goals.find(g => g.goal === 'upgrade').vane_lower_on, [{ day: '2026-03-03', vane: 0, plausible: 4 }], 'equal totals can hide a day on which one product missed sales')
   assert.deepEqual(both.automatic_events, [{ event: 'File Download', vane: 1, plausible: 3 }, { event: 'Outbound Link: Click', vane: null, plausible: 5 }], 'links the site does not count are unknown, not zero')
   assert.equal(JSON.stringify(both).includes('Google') || JSON.stringify(both).includes('google'), false)
 

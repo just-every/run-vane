@@ -123,11 +123,14 @@ export async function sideBySide(env: Env, value: Site, from: string, to: string
   const eventRows = held.filter(r => r.report === source.events), lastEvent = eventRows.at(-1)?.day ?? '', eventDays = both.filter(day => day >= (eventRows[0]?.day ?? '') && day <= lastEvent)
   const goalOf = new Map<string, { goal: string; path?: string; props?: Record<string, string> }[]>()
   for (const [goal, { event, path, props }] of Object.entries(value.config.customGoals ?? {})) goalOf.set(String(event).toLowerCase(), [...goalOf.get(String(event).toLowerCase()) ?? [], { goal, ...(path ? { path } : {}), ...(props && Object.keys(props).length ? { props } : {}) }])
-  const counted = new Map((await rows<{ kind: string; n: number }>(env, 'SELECT kind,COUNT(*) AS n FROM vane_events WHERE site_id=? AND day IN (SELECT value FROM json_each(?)) AND kind IN (SELECT value FROM json_each(?)) GROUP BY kind',
-    value.id, JSON.stringify(eventDays), JSON.stringify([...goalOf.values()].flat().map(g => g.goal)))).map(r => [r.kind, Number(r.n)]))
-  const events = new Map<string, number>(), keyEvents = new Set<string>()
+  const countedOn = new Map((await rows<{ kind: string; day: string; n: number }>(env, 'SELECT kind,day,COUNT(*) AS n FROM vane_events WHERE site_id=? AND day IN (SELECT value FROM json_each(?)) AND kind IN (SELECT value FROM json_each(?)) GROUP BY kind,day',
+    value.id, JSON.stringify(eventDays), JSON.stringify([...goalOf.values()].flat().map(g => g.goal)))).map(r => [`${r.day} ${r.kind}`, Number(r.n)]))
+  const counted = (goal: string) => eventDays.reduce((n, day) => n + (countedOn.get(`${day} ${goal}`) ?? 0), 0)
+  const events = new Map<string, number>(), eventsOn = new Map<string, number>(), keyEvents = new Set<string>()
   for (const r of eventRows) if (eventDays.includes(r.day)) {
-    events.set(r.dimensions[source.event]!, (events.get(r.dimensions[source.event]!) ?? 0) + (r.metrics.keyEvents ?? r.metrics.eventCount ?? r.metrics.events ?? 0))
+    const event = r.dimensions[source.event]!, n = r.metrics.keyEvents ?? r.metrics.eventCount ?? r.metrics.events ?? 0, on = `${r.day} ${event}`
+    events.set(event, (events.get(event) ?? 0) + n)
+    eventsOn.set(on, (eventsOn.get(on) ?? 0) + n)
     // Only the key event column says that Google treats an event as one.
     if (r.metrics.keyEvents) keyEvents.add(r.dimensions[source.event]!)
   }
@@ -138,8 +141,10 @@ export async function sideBySide(env: Env, value: Site, from: string, to: string
   // A goal with revenue counts the sales in its own currency. The others arrived too, and the old product counts them all.
   const sales = events.size ? await rows<{ name: string; currency: string | null; n: number }>(env, 'SELECT name,currency,COUNT(*) AS n FROM vane_custom_events WHERE site_id=? AND day IN (SELECT value FROM json_each(?)) GROUP BY name,currency', value.id, JSON.stringify(eventDays)) : []
   const notIn = (goal: string) => { const rule = value.config.customGoals?.[goal]; return rule?.revenue ? sales.filter(r => r.name === rule.event && r.currency !== rule.currency).reduce((n, r) => n + Number(r.n), 0) : 0 }
+  // Equal totals can hide that each product missed another day. A tag that was lost for an hour shows only here.
+  const lowerOn = (goal: string, event: string) => eventDays.map(day => ({ day, vane: countedOn.get(`${day} ${goal}`) ?? 0, [key]: eventsOn.get(`${day} ${event}`) ?? 0 })).filter(d => Number(d.vane) < Number(d[key]))
   const goals = [...events].flatMap(([event, google]) => (goalOf.get(event.toLowerCase()) ?? []).map(({ goal, ...part }) =>
-    ({ goal, event, vane: counted.get(goal) ?? 0, ...(notIn(goal) ? { vane_events_without_an_amount_in_its_currency: notIn(goal) } : {}),...(Object.keys(part).length ? { vane_counts_only: part, [key]: null, [`${key}_whole_event`]: google } : { [key]: google }), ...(since.get(goal) && since.get(goal)! > opened ? { goal_counts_since: since.get(goal) } : {}) })))
+    ({ goal, event, vane: counted(goal), ...(notIn(goal) ? { vane_events_without_an_amount_in_its_currency: notIn(goal) } : {}),...(Object.keys(part).length ? { vane_counts_only: part, [key]: null, [`${key}_whole_event`]: google } : { [key]: google, ...(lowerOn(goal, event).length ? { vane_lower_on: lowerOn(goal, event) } : {}) }), ...(since.get(goal) && since.get(goal)! > opened ? { goal_counts_since: since.get(goal) } : {}) })))
   // Plausible names these like goals. Vane keeps them apart, and one its settings do not collect is unknown, not zero.
   const automatic = [...events].filter(([event]) => key === 'plausible' && AUTOMATIC[event] && !goalOf.has(event.toLowerCase()))
   const loads = new Map(automatic.length ? (await rows<{ kind: string; n: number }>(env, 'SELECT kind,COUNT(*) AS n FROM vane_auto_events WHERE site_id=? AND day IN (SELECT value FROM json_each(?)) GROUP BY kind', value.id, JSON.stringify(eventDays))).map(r => [r.kind, Number(r.n)]) : [])
