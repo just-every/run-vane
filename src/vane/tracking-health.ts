@@ -1,7 +1,7 @@
 import { allow, inScope, insist, rows, site, sites, statement, type Actor, type Env, type Site } from './core'
 import { auditStatement } from './audit'
 import { clock } from './clock'
-import { closedAddresses, usualHostnames } from './closed-addresses'
+import { closedAddresses, movedHostnames, usualHostnames } from './closed-addresses'
 import { each } from './each'
 import { localDay } from './visitors'
 import { instant } from './email-reports'
@@ -100,12 +100,12 @@ export async function checkHealth(env:Env,value:Site,now:number):Promise<HealthR
 }
 // How often each goal, and each page without a page load on the judged day, was counted per day. Of the pages those that are
 // often visited come first, and one that is new or was seen on a few days only is left out. So is what a goal or page had on an
-// address that the site no longer allows.
+// address that the site no longer allows, unless it is a goal of one that moved into another address of the site.
 async function namesByDay(env:Env,value:Site,since:string,day:string) {
- const siteId=value.id,earliest=shift(day,-7*MIN_BASELINE_DAYS),usual=await usualHostnames(env,value,since,earliest),on=(hostname:string,at:string)=>`(${at} IS NULL OR ${hostname} IS NULL OR ${hostname} IN (SELECT value FROM json_each(${at})))`
+ const siteId=value.id,earliest=shift(day,-7*MIN_BASELINE_DAYS),usual=await usualHostnames(env,value,since,earliest),withMoved=usual===null?null:JSON.stringify([...JSON.parse(usual),...await movedHostnames(env,value,since,day)]),on=(hostname:string,at:string)=>`(${at} IS NULL OR ${hostname} IS NULL OR ${hostname} IN (SELECT value FROM json_each(${at})))`
  const [site,converted,paths]=await Promise.all([
   rows<{day:string,n:number}>(env,"SELECT day,COUNT(*) AS n FROM vane_events WHERE site_id=? AND kind='pageview' AND day>=? AND day<=? GROUP BY day",siteId,since,day),
-  rows<{name:string,day:string,n:number}>(env,`SELECT kind AS name,day,COUNT(*) AS n FROM vane_events WHERE site_id=?1 AND kind<>'pageview' AND day>=?2 AND day<=?3 AND ${on('hostname','?4')} GROUP BY kind,day`,siteId,since,day,usual),
+  rows<{name:string,day:string,n:number}>(env,`SELECT kind AS name,day,COUNT(*) AS n FROM vane_events WHERE site_id=?1 AND kind<>'pageview' AND day>=?2 AND day<=?3 AND ${on('hostname','?4')} GROUP BY kind,day`,siteId,since,day,withMoved),
   rows<{name:string,day:string,n:number}>(env,`WITH quiet AS (SELECT path,COUNT(*) AS loads FROM vane_events WHERE site_id=?1 AND kind='pageview' AND day>=?2 AND day<=?3
     AND ${on('hostname','?5')} GROUP BY path HAVING MAX(day)<?3 AND MIN(day)<=?4 AND COUNT(DISTINCT day)>=${MIN_BASELINE_DAYS} ORDER BY loads DESC,path LIMIT ${PAGES_JUDGED})
    SELECT e.path AS name,e.day,COUNT(*) AS n FROM quiet q JOIN vane_events e ON e.site_id=?1 AND e.kind='pageview' AND e.day>=?2 AND e.day<=?3 AND e.path=q.path AND ${on('e.hostname','?5')}

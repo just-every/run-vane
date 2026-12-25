@@ -189,21 +189,26 @@ test('A goal of an address that the owner closed raises no alarm, and a site tha
  const DAY=86400000,start=Date.parse('2026-06-01T10:00:00Z'),shop='https://shop.fern.example',old='https://old.example',next='https://next.example'
  await a.clock(start)
  const config={paths:[],goals:{},timeZone:'UTC',consent:'not-required',sampleRate:100,retentionDays:90},order={Order:{event:'Order',revenue:false,currency:'EUR'}}
- const closing=await a.addSite({...config,customGoals:order,origins:[shop]}),moving=await a.addSite({...config,name:'Moving Studio',origin:old})
+ const closing=await a.addSite({...config,customGoals:order,origins:[shop]}),moving=await a.addSite({...config,name:'Moving Studio',origin:old}),joined='https://joined.example',part='https://shop.joined.example',joining=await a.addSite({...config,name:'Joined Studio',origin:joined,customGoals:order,origins:[part]})
  const load=async(site,origin,path)=>{const page=a.event(site,{path});assert.equal((await a.post('/api/vane/collect',page,'',{origin})).status,202);return page}
  const configure=async input=>{const proposed=await(await a.post('/api/vane/commands',{command:'site.configure',input},a.owner)).json();assert.equal((await a.form({operation:'proposal.approve',siteId:input.siteId,id:proposed.id},a.owner)).status,303)}
- for(const [siteId,metric] of [[closing,'silent-goal'],[moving,'silent-page']])assert.equal((await a.form({operation:'alert.create',siteId,metric,cooldown:6},a.owner)).status,303)
+ for(const [siteId,metric] of [[closing,'silent-goal'],[moving,'silent-page'],[joining,'silent-goal']])assert.equal((await a.form({operation:'alert.create',siteId,metric,cooldown:6},a.owner)).status,303)
  const mails=[]
  for(let n=0;n<40;n++){
   await a.clock(start+n*DAY)
   if(n===35){
    await configure({siteId:closing,name:'Fern Studio',origin:'https://fern.example',config:{...config,customGoals:order}})
    await configure({siteId:moving,name:'Moving Studio',origin:next,config})
+   await configure({siteId:joining,name:'Joined Studio',origin:joined,config:{...config,customGoals:order}})
   }
   for(let i=0;i<6;i++){
    await load(closing,'https://fern.example','/')
    await load(moving,n<35?old:next,'/')
+   // This shop moves into the website that stays, and its orders are no longer sent from there.
+   await load(joining,joined,'/')
+   const cart=await load(joining,n<35?part:joined,'/cart')
    if(n>=35)continue
+   assert.equal((await a.post('/api/vane/custom',{id:crypto.randomUUID(),siteId:joining,page:cart.id,name:'Order',consent:'not-required'},'',{origin:part})).status,202)
    await load(moving,old,'/book')
    const page=await load(closing,shop,'/')
    assert.equal((await a.post('/api/vane/custom',{id:crypto.randomUUID(),siteId:closing,page:page.id,name:'Order',consent:'not-required'},'',{origin:shop})).status,202)
@@ -211,5 +216,5 @@ test('A goal of an address that the owner closed raises no alarm, and a site tha
   a.sentMail.length=0;await a.scheduled()
   for(const mail of a.sentMail.filter(m=>/Tracking health/.test(m.subject)))mails.push([n,mail.subject])
  }
- assert.deepEqual(mails,[[36,'Moving Studio: Tracking health: a page stops sending pageviews: /book']])
+ assert.deepEqual(mails.sort(),[[36,'Joined Studio: Tracking health: a goal stops firing: Order'],[36,'Moving Studio: Tracking health: a page stops sending pageviews: /book']])
 })
