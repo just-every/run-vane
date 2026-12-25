@@ -2,12 +2,12 @@
 
 # Vane
 
-Cookie-free website analytics in your own account. Add a script, count page
-loads, sources, campaigns and goal conversions, then export or restore history.
-The run site presents the product, launch instructions and documentation built
-from this repository's Markdown. Installed instances open on their own Lobby.
+Cookie-free website analytics in your own Cloudflare account: visits, sources,
+campaigns and goals. A free, open source alternative to Plausible, Fathom and
+Matomo. [run-vane.com](https://run-vane.com)
 
-The public site is at https://run-vane.com.
+Add a script, count page loads and goal conversions, then export or restore
+history.
 
 ## Let the agent on your computer work in Vane
 
@@ -286,6 +286,9 @@ one Verify per push. Build/deploy do not run tests. See [acceptance](ACCEPTANCE.
 and [source attribution](SOURCES.md). MIT licensed.
 
 ## Run site and documentation
+
+The run site presents the product, launch instructions and documentation built
+from this repository's Markdown. Installed instances open on their own Lobby.
 
 `rer build --site` writes the static run site to `dist/site`: the Vane
 homepage approved on the design desk (17 Oct 2026), `/run`, `/docs`, the

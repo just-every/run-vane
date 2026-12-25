@@ -290,6 +290,11 @@ report reaches anybody by email.
    ```
 
    Commit the company's own changes first if there are any.
+
+   Before you stop Vane, copy the notes of tracking outages that somebody may still need, and
+   look at the **Alert log** in each site's settings for lines that begin with `held`. Up to
+   0.1.58 a daily tracking warning that quiet hours held is not sent later, not by the newer
+   release either, so tell the owner what it says.
 3. Merge, install and start. Starting applies the new migrations.
 
    ```sh
@@ -357,7 +362,10 @@ Nobody has to do anything first, and no figure changes. Tell the owner what 0.1.
   has to be entered as two on 0.1.58: until 24:00, and from 00:00 on the next day.
 
 Keep `migrations/core/0140_vane_gap_notes.sql` in place, as step 2 above does, and restore every
-backup made on 0.1.59 with 0.1.59.
+backup made on 0.1.59 with 0.1.59. A fresh 0.1.58 refuses such a backup with
+`migration_ledger:unknown:0140_vane_gap_notes.sql` and restores nothing. An archive downloaded
+under **Data history** is refused too when it holds an alert or an outage. A backup made on
+0.1.58 restores on 0.1.59.
 
 ### Before you go back from 0.1.58 to 0.1.57
 
