@@ -3,7 +3,10 @@ import { localDay } from './visitors'
 
 // A site that starts to ask its visitors counts fewer of them from that hour on, and one that stops asking counts more.
 // Neither is a change in visitors, and nothing in the figures shows it, so whoever compares two periods is told.
-const RULES = { required: 'Vane counts only visitors who agreed, so the figures are lower for that reason alone', 'not-required': 'Vane counts visitors without asking, so the figures are higher for that reason alone' } as const
+const RULES = {
+  required: 'Vane counts visitors who must be asked only after they agree. That alone lowers the figures, and Vane cannot tell whether fewer people came as well',
+  'not-required': 'Vane counts visitors without asking. That alone raises the figures, and Vane cannot tell whether more people came as well',
+} as const
 type Consent = keyof typeof RULES
 export interface ConsentChange { day: string; consent: Consent }
 /** What applied to a period: every rule in force on a day of it, and the changes after its first day. */
@@ -22,4 +25,4 @@ export async function consentPeriod(env: Env, value: Site, from: string, to: str
 }
 
 export const consentChangeText = ({ changes }: ConsentPeriod): string[] => changes.length
-  ? [`Since ${changes.at(-1)!.day} ${RULES[changes.at(-1)!.consent]}. Compare orders and sales with your own books, not with the days before.`] : []
+  ? [`Since ${changes.at(-1)!.day} ${RULES[changes.at(-1)!.consent]}. So do not compare the days before it with the days after.`] : []

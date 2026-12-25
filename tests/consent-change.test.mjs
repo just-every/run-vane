@@ -33,7 +33,7 @@ test('A site that starts to ask its visitors tells the owner before, and the rep
   // The week before is no measure for this one, and the mail says so beside the change and in words.
   await a.clock(Date.parse('2026-03-23T08:05Z'))
   await a.scheduled()
-  const why = /Since 2026-03-18 Vane counts only visitors who agreed, so the figures are lower for that reason alone\. Compare orders and sales with your own books, not with the days before\./
+  const why = /Since 2026-03-18 Vane counts visitors who must be asked only after they agree\. That alone lowers the figures, and Vane cannot tell whether fewer people came as well\. So do not compare the days before it with the days after\./
   assert.match(a.sentMail.at(-1).text, /Visitors: .*not like for like/)
   assert.match(a.sentMail.at(-1).text, why)
 

@@ -152,7 +152,7 @@ An agent has no download tool. Ask the owner for these files:
 
 | File | Where | What it holds |
 | --- | --- | --- |
-| **Whole site as a ZIP of CSVs** | At the foot of the site's **Report** | One row per day and value for visits, sources with UTM tags, pages, places, devices and events, in the layout of Plausible's export. `revenue_*.csv` has the amounts as sent, by day, event, page, campaign and currency. `ga4_*.csv` has the imported Google reports. |
+| **Whole site as a ZIP of CSVs** | At the foot of the site's **Report** | The whole time, or from the day you choose there. `read_first.txt` is in it when a figure may be too low. One row per day and value for visits, sources with UTM tags, pages, places, devices and events, in the layout of Plausible's export. `revenue_*.csv` has the amounts as sent, by day, event, page, campaign and currency. `ga4_*.csv` has the imported Google reports. |
 | **Site archive** | The site's **History** | Everything as JSON, for another Vane installation |
 
 The ZIP leaves out imported rows for days Vane also counted. The site archive keeps them. An agent can read them with `vane.history.read`, `by: "day"`. One answer holds at most 1,000 rows, so ask for a shorter period when `rows_left_out` is above zero.

@@ -22,8 +22,8 @@ const LABELS: Record<string, string> = {
 }
 /** What a change takes out of the figures, where its value alone does not say so. */
 const EFFECTS: Record<string, string> = {
-  consent: 'From then on Vane counts a visitor only after your page has passed on their yes. Approve it when the banner is live on every address: a page that passes nothing on counts nobody. The figures fall although as many people come. Count declined consent, in the same settings, shows how many page loads came without a yes.',
-  excludeIps: 'From then on nothing from the excluded addresses is counted: no visit, no goal and no money. That includes orders or bookings your own people type in there for customers. What was counted before stays.',
+  consent: 'From then on Vane counts a visitor only after your page has passed on their yes. Approve it when the banner is live on every address: until a page passes a yes on, nobody who must be asked is counted there. The figures fall even if as many people come. Count declined consent, in the same settings, shows how many page loads came without a yes.',
+  excludeIps: 'From then on nothing from the excluded addresses is counted: no visit, no goal and no money. That includes orders or bookings your own people type in there for customers. Orders that your checkout sends to Vane itself still arrive. What was counted before stays.',
   excludeCountries: 'From then on nothing from the excluded countries is counted: no visit, no goal and no money. What was counted before stays.',
 }
 const label = (key: string) => LABELS[key] ?? key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase()).replace(/ ([A-Z])/g, (_, c: string) => ` ${c.toLowerCase()}`)

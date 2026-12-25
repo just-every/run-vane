@@ -67,7 +67,7 @@ async function notify(env:Env,value:Site,to:string,subject:string,items:Item[],r
  if((await heldAddresses(env,[person.email])).size)return NOT_LIVE
  const link=`${env.AUTH_ORIGIN.replace(/\/$/,'')}/app/sites/${encodeURIComponent(value.id)}?section=settings#follow-up`,mail=operatorMail(env)
  const item=items[0]!,several=items.length>1,lines=several?listed(items,value.config.timeZone??'UTC'):[]
- const summary=several?`${value.name}: ${subject}: ${items.length} alerts wait to be acknowledged. If one comes too often to be of use, change its threshold or delete it.`:`${value.name}: ${subject}: ${unlinked(item.title)}. Next: ${item.next_action}.`
+ const summary=several?`${value.name}: ${subject}: ${items.length} alerts wait to be acknowledged. If one comes too often to be of use, delete it under Traffic alerts in Settings, and add it again with another threshold if you still want it.`:`${value.name}: ${subject}: ${unlinked(item.title)}. Next: ${item.next_action}.`
  let emailStatus='not sent'
  if(mail)try{
   const r=await mail.send({deliveryId:uid(),from:env.MAIL_FROM!,to:[person.email],subject:`${value.name}: ${subject}`,
