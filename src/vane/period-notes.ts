@@ -21,11 +21,12 @@ import { localDay } from './visitors'
 // more visitors. An alert, which wakes somebody, stays with its own rule.
 const REPORT_CHANCE = 50, REPORT_DAYS = 14
 export interface PeriodNotes { known: string[]; looks: string[]; looksBefore: string[]; busy: string[]; whole: boolean; measured: boolean }
-export interface Periods { from: string; to: string; previousFrom: string; previousTo: string; timeZone: string; trackingOutages?: TrackingOutage[]; previousTrackingOutages?: TrackingOutage[] }
+export interface Periods { from: string; to: string; previousFrom: string; previousTo: string; timeZone: string; trackingOutages?: TrackingOutage[]; previousTrackingOutages?: TrackingOutage[]
+  /** The figures leave imported history out. */ importedOff?: boolean }
 
-/** The first day Vane itself counted, which began with the tag and not at midnight, and whether imported days lie before it. */
-const firstCounted = async (env: Env, siteId: string) =>
-  (await rows<{ day: string | null; earlier: number }>(env, `SELECT d AS day,EXISTS(SELECT 1 FROM vane_import_events WHERE site_id=?1 AND day<d) AS earlier FROM (SELECT MIN(d) AS d FROM (
+/** The first day Vane itself counted, which began with the tag and not at midnight, and whether imported days in the figures lie before it. */
+const firstCounted = async (env: Env, siteId: string, importedOff = false) =>
+  (await rows<{ day: string | null; earlier: number }>(env, `SELECT d AS day,${importedOff ? '0' : 'EXISTS(SELECT 1 FROM vane_import_events WHERE site_id=?1 AND day<d)'} AS earlier FROM (SELECT MIN(d) AS d FROM (
     SELECT MIN(day) AS d FROM vane_admission WHERE site_id=?1 UNION ALL SELECT * FROM (SELECT day FROM ${eventsByDay} WHERE site_id=?1 ORDER BY day LIMIT 1)))`, siteId))[0]!
 
 function outageLines(p: Periods): string[] {
@@ -44,7 +45,7 @@ function firstDayLines(p: Periods, { day, earlier }: Awaited<ReturnType<typeof f
 /** The notes a public page or shared link may show: what the owner recorded, and when counting began. What only looks
  * wrong, and which address it is about, is for the team. */
 export async function publicNotes(env: Env, value: Site, p: Periods): Promise<string[]> {
-  const [first, asked] = await Promise.all([firstCounted(env, value.id), consentPeriod(env, value, p.previousFrom, p.to)])
+  const [first, asked] = await Promise.all([firstCounted(env, value.id, p.importedOff), consentPeriod(env, value, p.previousFrom, p.to)])
   return [...outageLines(p), ...firstDayLines(p, first), ...consentChangeText(asked)]
 }
 
@@ -62,7 +63,7 @@ export async function periodNotes(env: Env, value: Site, p: Periods, now: number
   // The period before is read together with this one when it lies right before it.
   const adjoining = p.previousTo === p.from, since = adjoining ? p.previousFrom : p.from
   const [first, outages, hostnames, hours, busy, windows, asked] = await Promise.all([
-    firstCounted(env, value.id),
+    firstCounted(env, value.id, p.importedOff),
     trackingOutagesFor(env, JSON.stringify([value.id]), localMidnight(since, p.timeZone), localMidnight(p.to, p.timeZone)),
     silentHostnames(env, value.id, since, wholeTo),
     silentHours(env, value, since, p.to, now, undefined, REPORT_CHANCE * Math.max(1, (Date.parse(p.to) - Date.parse(since)) / 86400000 / REPORT_DAYS)),
