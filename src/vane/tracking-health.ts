@@ -6,7 +6,7 @@ import { localDay } from './visitors'
 import { instant } from './email-reports'
 import { unmeasured } from './tracking-outages'
 import { BASELINE_WEEKS, MIN_BASELINE_DAYS } from './explain'
-import { holiday, localHour, T95, WEEKDAY_NAMES } from './alert-baseline'
+import { holiday, localHour, siteWindows, T95, WEEKDAY_NAMES } from './alert-baseline'
 import { clockText, HEALTH_METRICS, HELD, raiseHealth, type Alert, type Found } from './traffic-alerts'
 import { silentHours, silentHoursText, type SilentTime } from './silent-hours'
 import { checkoutEnabled } from './checkout-webhook'
@@ -35,7 +35,7 @@ const shift=(d:string,n:number)=>new Date(Date.parse(d)+n*DAY).toISOString().sli
 const weekdayOf=(d:string)=>WEEKDAY_NAMES[(new Date(Date.parse(d)).getUTCDay()+6)%7]!
 const round1=(n:number)=>Math.round(n*10)/10
 type CheckoutCounts = NonNullable<Awaited<ReturnType<typeof checkoutReport>>>['totals']
-export interface HealthResult { day:string; baseline:string[]; notJudged:string|null; pageviews:number; goals:{name:string,conversions:number}[]; siteSilent:boolean; silentGoals:{name:string,last:string|null,deploy:{day:string,kind:string,text:string}|null}[]; silentPages:string[]; silentHours?:SilentTime[]; errors:{count:number,low:number,high:number,surge:boolean}; consent:{rate:number,usual:number,reached:number,collapse:boolean}|null; checkout?:CheckoutCounts }
+export interface HealthResult { day:string; baseline:string[]; notJudged:string|null; unknown?:boolean; pageviews:number; goals:{name:string,conversions:number}[]; siteSilent:boolean; silentGoals:{name:string,last:string|null,deploy:{day:string,kind:string,text:string}|null}[]; silentPages:string[]; silentHours?:SilentTime[]; errors:{count:number,low:number,high:number,surge:boolean}; consent:{rate:number,usual:number,reached:number,collapse:boolean}|null; checkout?:CheckoutCounts }
 export async function checkHealth(env:Env,value:Site,now:number):Promise<HealthResult> {
  const zone=value.config.timeZone??'UTC',today=localDay(now,zone),day=shift(today,-1)
  const first=(await rows<{d:string|null}>(env,`SELECT MIN(d) AS d FROM (
@@ -72,17 +72,39 @@ export async function checkHealth(env:Env,value:Site,now:number):Promise<HealthR
   consent={rate:round1(rate*100),usual:round1(usual*100),reached,collapse:judged&&rates.length>=MIN_BASELINE_DAYS&&reached>=MIN_REACHED&&rate<usual/2}
  }
  const checkout=judged&&await checkoutEnabled(env,value.id)?(await checkoutReport(env,value,day,today,'vane_events'))?.totals:undefined
- return {day,baseline,notJudged,pageviews,goals,siteSilent:judged&&pageviews===0&&everyBaseline(pageviewsOn),silentGoals,silentPages,silentHours:await silentHours(env,value,day,today,now),errors,consent,checkout}
+ return {day,baseline,notJudged,unknown:Boolean(holiday(day)||closed[day]||missed(day)),pageviews,goals,siteSilent:judged&&pageviews===0&&everyBaseline(pageviewsOn),silentGoals,silentPages,silentHours:await silentHours(env,value,day,today,now,undefined,undefined,await siteWindows(env,value.id)),errors,consent,checkout}
+}
+// The names a finding is about ('' is the whole site), so that a second fault is told while the first one lasts. Of pages
+// only the busy ones in silentHours count: after a redesign many small ones go at once, and one message is enough.
+const subjects=(alert:Alert,r:HealthResult)=>alert.metric==='silent-goal'?r.silentGoals.map(g=>g.name)
+ :alert.metric==='silent-page'?(r.silentHours??[]).filter(s=>s.kind==='page').map(s=>s.name)
+ :alert.metric==='silent-site'?[...(r.siteSilent?['']:[]),...(r.silentHours??[]).filter(s=>s.kind!=='page').map(s=>s.name)]:[]
+// The names that were counted on the judged day. A silence that was told ends for these alone: a shop without visitors on
+// Sundays is not back because its Sunday raises nothing.
+async function countedNames(env:Env,siteId:string,alert:Alert,r:HealthResult):Promise<string[]> {
+ if(alert.metric==='silent-goal')return r.goals.filter(g=>g.conversions>0).map(g=>g.name)
+ if(alert.metric!=='silent-site'&&alert.metric!=='silent-page')return []
+ const name=alert.metric==='silent-site'?'hostname':"COALESCE(hostname,'')||path"
+ const found=await rows<{name:string|null}>(env,`SELECT DISTINCT ${name} AS name FROM vane_events WHERE site_id=? AND kind='pageview' AND import_job IS NULL AND day=?`,siteId,r.day)
+ return found.length?['',...found.map(f=>f.name??'')]:[]
 }
 // What a tracking-health alert reports from a check: undefined when the day was not judged, null when its condition is clear.
 function finding(alert:Alert,r:HealthResult,zone:string):Found|null|undefined {
  // Silent hours have their own comparison, so they are told on a day that the weekday comparison cannot judge yet.
- const hours=(r.silentHours??[]).filter(s=>alert.metric==='silent-page'?s.kind==='page':alert.metric==='silent-site'&&s.kind!=='page')
- if(hours.length&&(r.notJudged||!(alert.metric==='silent-site'?r.siteSilent:r.silentPages.length))){
-  const names=[...new Set(hours.map(s=>s.name))],usual=hours.reduce((n,s)=>n+s.usual,0),whole=hours.some(s=>s.kind==='site')
-  return {value:names.length,text:`No page load arrived from ${silentHoursText(hours,zone,unlinked)} (${zone}).${whole?'':' The rest of the site was counted in that time.'} If the tag was missing, record a tracking outage for that time in Settings.`,bound:`about ${usual} visitors`,
-   ...(whole?{title:'Tracking health: the site sent no page loads for part of a day'}:alert.metric==='silent-site'?{title:'Tracking health: no page loads for part of a day from',names,hosts:names}:{names,pages:true})}
- }
+ const partly=silentPart(alert,r,zone)
+ if(partly&&(alert.metric==='silent-site'||!r.silentPages.length))return partly
+ // So is their end: only a day that Vane cannot know about leaves the alert as it was.
+ if(r.notJudged&&r.unknown===false&&(alert.metric==='silent-site'||alert.metric==='silent-page'))return null
+ return judgedFinding(alert,r,zone,partly)
+}
+function silentPart(alert:Alert,r:HealthResult,zone:string):Found|null {
+ const hours=(r.silentHours??[]).filter(s=>alert.metric==='silent-page'?s.kind==='page'&&!r.silentPages.includes(s.name.slice(s.name.indexOf('/'))):alert.metric==='silent-site'&&s.kind!=='page'&&!r.siteSilent)
+ if(!hours.length)return null
+ const names=[...new Set(hours.map(s=>s.name))],usual=hours.reduce((n,s)=>n+s.usual,0),whole=hours.some(s=>s.kind==='site')
+ return {value:names.length,text:`No page load arrived from ${silentHoursText(hours,zone,unlinked)} (${zone}).${whole?'':' The rest of the site was counted in that time.'} If the tag was missing, record a tracking outage for that time in Settings.`,bound:`about ${usual} visitors`,
+  ...(whole?{title:'Tracking health: the site sent no page loads for part of a day'}:alert.metric==='silent-site'?{title:'Tracking health: no page loads for part of a day from',names,hosts:names}:{names,pages:true})}
+}
+function judgedFinding(alert:Alert,r:HealthResult,zone:string,partly:Found|null):Found|null|undefined {
  if(r.notJudged)return undefined
  const on=`on ${r.day} (${zone})`,base=`each of the ${r.baseline.length} earlier ${weekdayOf(r.day)}s compared (${r.baseline.join(', ')})`
  if(alert.metric==='silent-site')return r.siteSilent?{value:0,text:`No page load arrived ${on}; the site had page loads on ${base}.`,bound:`page loads on ${base}`}:null
@@ -90,7 +112,7 @@ function finding(alert:Alert,r:HealthResult,zone:string):Found|null|undefined {
   const goals=r.silentGoals.filter(g=>!alert.goal||g.name===alert.goal)
   return goals.length?{value:goals.length,text:`${goals.map(g=>`Goal ${g.name} had no conversion ${on}${g.deploy?`, after the ${g.deploy.kind} “${g.deploy.text}” on ${g.deploy.day}`:', with no deploy or release annotated since its last conversion'}; it converted on ${base}, last on ${g.last}`).join('. ')}. The site had ${r.pageviews} page loads that day.`,bound:`conversions on ${base}`,...(alert.goal?{}:{names:goals.map(g=>g.name)})}:null
  }
- if(alert.metric==='silent-page')return r.silentPages.length?{value:r.silentPages.length,text:`${r.silentPages.map(unlinked).join(', ')} sent no pageview ${on} while the rest of the site sent ${r.pageviews}; ${r.silentPages.length===1?'it':'each'} had pageviews on ${base}.`,bound:`pageviews on ${base}`,names:r.silentPages,pages:true}:null
+ if(alert.metric==='silent-page')return r.silentPages.length?{value:r.silentPages.length+(partly?.value??0),text:`${r.silentPages.map(unlinked).join(', ')} sent no pageview ${on} while the rest of the site sent ${r.pageviews}; ${r.silentPages.length===1?'it':'each'} had pageviews on ${base}.${partly?` ${partly.text}`:''}`,bound:`pageviews on ${base}`,names:[...r.silentPages,...(partly?.names??[])],pages:true}:null
  if(alert.metric==='error-surge')return r.errors.surge?{value:r.errors.count,text:`${r.errors.count} page loads were refused as collection errors ${on}; the usual range for a ${weekdayOf(r.day)} is ${r.errors.low} to ${r.errors.high}.`,bound:`${r.errors.low} to ${r.errors.high}`}:null
  if(alert.metric==='consent-collapse')return r.consent?.collapse?{value:r.consent.rate,text:`The consent rate fell to ${r.consent.rate}% of the ${r.consent.reached} page loads that reached Vane ${on}, under half its usual ${r.consent.usual}% on ${base}.`,bound:`under ${round1(r.consent.usual/2)}%`}:null
  if(alert.metric==='checkout-divergence'&&r.checkout){
@@ -107,7 +129,7 @@ export async function runHealth(env:Env,now=clock()) {
   const zone=value.config.timeZone??'UTC',from=instant(result.day,0,zone),to=instant(shift(result.day,1),0,zone)
   await each(alerts,async alert=>{
    const outage=alert.metric==='silent-site'&&result.siteSilent?{day:result.day,baseline:result.baseline,version:value.version}:undefined
-   await raiseHealth(env,alert,value,finding(alert,result,zone),now,from,to,outage)
+   await raiseHealth(env,alert,value,finding(alert,result,zone),{about:subjects(alert,result),counted:()=>countedNames(env,value.id,alert,result)},now,from,to,outage)
   })
  }
  await each(await sites(env),async value=>{

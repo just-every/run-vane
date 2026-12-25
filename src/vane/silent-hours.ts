@@ -1,4 +1,4 @@
-import { holiday } from './alert-baseline'
+import { holiday, windowsOn, type Window } from './alert-baseline'
 import { rows, type Env, type Site } from './core'
 import { localMidnight } from './periods'
 import { trackingOutagesFor } from './tracking-outages'
@@ -31,8 +31,8 @@ const weekend = (day: string) => [0, 6].includes(new Date(day).getUTCDay())
 const between = (counts: number[] | undefined, start: number, end: number) => (counts ?? []).slice(start, end).reduce((sum, n) => sum + n, 0)
 
 /** The silent stretches of a day, in quarters of an hour from its midnight. `through` is where a running day ends for now, and
- * `whole` holds the days of the whole site when `profiles` are those of one of its names. */
-export function silences(profiles: Profiles, day: string, comparable: string[], names: number, through = DAY_SLOTS, chance = CHANCE, whole = profiles): Silence[] {
+ * `whole` holds the days of the whole site when `profiles` are those of one of its names. A `planned` quarter ends a silence. */
+export function silences(profiles: Profiles, day: string, comparable: string[], names: number, through = DAY_SLOTS, chance = CHANCE, whole = profiles, planned: boolean[] = []): Silence[] {
   const first = [...profiles.keys()].sort()[0]
   if (first === undefined) return []
   const days = comparable.filter(d => d > first && d < day && weekend(d) === weekend(day))
@@ -44,9 +44,9 @@ export function silences(profiles: Profiles, day: string, comparable: string[], 
   const enough = Math.max(MIN_USUAL, Math.log(chance * Math.max(1, daily) * Math.max(1, names)))
   const loads = profiles.get(day)?.loads ?? [], found: Silence[] = []
   for (let start = 0; start < through;) {
-    if (loads[start]) { start++; continue }
+    if (loads[start] || planned[start]) { start++; continue }
     let end = start
-    while (end < through && !loads[end]) end++
+    while (end < through && !loads[end] && !planned[end]) end++
     if (end - start >= MIN_SLOTS) {
       const usual = days.map(d => between(profiles.get(d)?.arrivals, start, end)).sort((a, b) => a - b)
       const mean = usual.reduce((sum, n) => sum + n, 0) / usual.length
@@ -92,8 +92,9 @@ async function profilesOf(env: Env, siteId: string, level: Level, from: string, 
 /** The hours in which a site, one of its hostnames or one of its pages was silent though visitors usually arrive then.
  * A silence of the whole site is told once, not again for each hostname, and one of a hostname not again for its pages.
  * Of a long range the last 62 days are read, which holds a month and the month before it. A holiday, a closed day, a day the clock changes and hours inside a recorded
- * tracking outage are neither judged nor compared with. */
-export async function silentHours(env: Env, value: Site, from: string, to: string, now: number, levels: Level[] = ['site', 'hostname', 'page'], chance = CHANCE): Promise<SilentTime[]> {
+ * tracking outage are neither judged nor compared with. A warning passes the site's maintenance windows, so that announced
+ * hours wake nobody; a report does not, because its figures are too low all the same. */
+export async function silentHours(env: Env, value: Site, from: string, to: string, now: number, levels: Level[] = ['site', 'hostname', 'page'], chance = CHANCE, maintenance: Window[] = []): Promise<SilentTime[]> {
   const zone = value.config.timeZone ?? 'UTC', starts = new Map<string, number>()
   const midnight = (day: string) => { let at = starts.get(day); if (at === undefined) starts.set(day, at = localMidnight(day, zone)); return at }
   const tomorrow = shift(localDay(now, zone), 1), end = tomorrow < to ? tomorrow : to, judgedFrom = [from, shift(end, -JUDGED_DAYS)].sort()[1]!, since = shift(judgedFrom, -EARLIER_DAYS)
@@ -115,13 +116,15 @@ export async function silentHours(env: Env, value: Site, from: string, to: strin
     if (level === 'hostname' && names.size < 2) continue
     const around = level === 'site' ? null : (await load('site')).get('')
     for (const [name, profiles] of names) for (const day of judged) {
-      const start = midnight(day), through = Math.min(DAY_SLOTS, Math.floor((now - start) / SLOT))
-      for (const silence of silences(profiles, day, comparable.filter(d => d >= shift(day, -EARLIER_DAYS)), names.size, through, chance, around ?? profiles)) {
+      const start = midnight(day), through = Math.min(DAY_SLOTS, Math.floor((now - start) / SLOT)), windows = windowsOn(maintenance, day)
+      const planned = Array.from({ length: DAY_SLOTS }, (_, slot) => windows.some(w => w.start_minute < (slot + 1) * 15 && w.end_minute > slot * 15))
+      for (const silence of silences(profiles, day, comparable.filter(d => d >= shift(day, -EARLIER_DAYS)), names.size, through, chance, around ?? profiles, planned)) {
         const [at, stop] = [start + silence.start * SLOT, start + silence.end * SLOT]
         if (missed(at, stop)) continue
         // The rest of the site has to be counted in those hours, or nothing says that it is this name.
         if (around && !between(around.get(day)?.loads, silence.start, silence.end)) continue
-        if (found.some(f => f.start < stop && f.end > at && (f.kind === 'site' || f.kind === 'hostname' && level === 'page' && name.startsWith(f.name + '/')))) continue
+        // One that lasted much longer is a fault of its own, and is not hidden behind the short one.
+        if (found.some(f => 2 * (Math.min(f.end, stop) - Math.max(f.start, at)) >= stop - at && (f.kind === 'site' || f.kind === 'hostname' && level === 'page' && name.startsWith(f.name + '/')))) continue
         found.push({ kind: level, name, day, start: at, end: stop, usual: silence.usual, ongoing: through < DAY_SLOTS && silence.end === through })
       }
     }

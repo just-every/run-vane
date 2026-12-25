@@ -69,9 +69,11 @@ export function hourToJudge(now:number,timeZone:string,direction:'above'|'below'
  const at=direction==='above'?now:now-HOUR
  return {day:localDay(at,timeZone),hour:localHour(at,timeZone)}
 }
+/** The windows of a local day. */
+export const windowsOn=(windows:Window[],d:string)=>windows.filter(w=>w.kind==='once'?w.day===d:w.weekday===weekdayOf(d))
 export async function maintenanceFor(env:Env,value:Site,d:string,h:number):Promise<Window|null> {
  const windows=await rows<Window>(env,'SELECT * FROM vane_maintenance WHERE site_id=? ORDER BY created_at',value.id),from=h*60,to=from+60
- return windows.find(w=>(w.kind==='once'?w.day===d:w.weekday===weekdayOf(d))&&w.start_minute<to&&w.end_minute>from)??null
+ return windowsOn(windows,d).find(w=>w.start_minute<to&&w.end_minute>from)??null
 }
 export const windowText=(w:Window)=>`${w.kind==='once'?w.day:`${WEEKDAY_NAMES[w.weekday!-1]}s`} ${String(Math.floor(w.start_minute/60)).padStart(2,'0')}:${String(w.start_minute%60).padStart(2,'0')}–${String(Math.floor(w.end_minute/60)).padStart(2,'0')}:${String(w.end_minute%60).padStart(2,'0')}`
 const minutes=(text:unknown)=>{const m=/^(\d{2}):(\d{2})$/.exec(String(text??''));return m&&+m[1]!<=24&&+m[2]!<60&&+m[1]!*60+ +m[2]!<=1440?+m[1]!*60+ +m[2]!:NaN}

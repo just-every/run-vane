@@ -1,5 +1,5 @@
 import { alertDestinations, sendChatAlert } from './chat/delivery'
-import { allow, inScope, insist, rows, site, statement, uid, type Actor, type Env, type Site } from './core'
+import { allow, digest, inScope, insist, rows, site, statement, uid, type Actor, type Env, type Site } from './core'
 import { auditStatement } from './audit'
 import { clock } from './clock'
 import { each } from './each'
@@ -201,19 +201,31 @@ export async function runAlerts(env:Env,now=clock()) {
 // finds it, again only after a check no longer does. Inside quiet hours or the cool-down it is held and logged, and sent
 // once at the first run after them: the day it is about is over, so waiting an hour more would tell nothing new
 // (maintenance windows hold hourly drops, not a whole judged day). A recorded tracking outage that covers the day in the
-// meantime answers it. Its message explains the judged day as every alert does, and a sent one opens a follow-up item. A
+// meantime answers it. While a finding lasts, a name that it did not hold before is told too: a hostname that was taken out
+// of use stays silent for weeks, and must not mute the warning about the rest of the site. vane_alerts.silent_json holds
+// the names as digests, because a page's path may not outlive erased history there. Its message explains the judged day as every alert does, and a sent one opens a follow-up item. A
 // day the check does not judge changes nothing.
 export interface Found { value:number; text:string; bound:string; title?:string; names?:string[]; pages?:boolean; hosts?:string[] }
 export const HELD=HELD_LOW
-export async function raiseHealth(env:Env,alert:Alert,value:Site,found:Found|null|undefined,now:number,from:number,to:number,outage?:TrackingOutage) {
+export async function raiseHealth(env:Env,alert:Alert,value:Site,found:Found|null|undefined,names:{about:string[],counted:()=>Promise<string[]>},now:number,from:number,to:number,outage?:TrackingOutage) {
  if(found===undefined)return
  const waiting=alert.crossed===HELD_LOW
- if(!found||waiting&&(await unmeasured(env,value.id,from,to))(from,to)){if(alert.crossed)await statement(env,'UPDATE vane_alerts SET crossed=0 WHERE id=?',alert.id).run();return}
- if(alert.crossed&&!waiting)return
+ const told=alert.crossed&&alert.silent_json?JSON.parse(alert.silent_json) as string[]:null
+ const about=await Promise.all([...new Set(names.about)].map(digest)),back=told?.length?new Set(await Promise.all((await names.counted()).map(digest))):null
+ // Told before and not counted since: still the same silence.
+ const lasting=(told??[]).filter(name=>!back!.has(name)),state=JSON.stringify([...new Set([...lasting,...about])].sort())
+ if(!found||waiting&&(await unmeasured(env,value.id,from,to))(from,to)){
+  if(alert.crossed)await statement(env,'UPDATE vane_alerts SET crossed=?,silent_json=? WHERE id=?',lasting.length&&!waiting?1:0,state,alert.id).run()
+  return
+ }
+ if(alert.crossed&&!waiting&&!(told&&about.some(name=>!told.includes(name)))){
+  if(state!==alert.silent_json)await statement(env,'UPDATE vane_alerts SET silent_json=? WHERE id=? AND crossed=1',state,alert.id).run()
+  return
+ }
  const zone=value.config.timeZone??'UTC',reason=await held(env,alert,value,now,localDay(now,zone),localHour(now,zone),undefined,undefined,false)
  if(waiting&&reason)return
  // Two runs may overlap. The one that changes the row sends.
- if(!(await statement(env,'UPDATE vane_alerts SET crossed=?,last_sent_at=? WHERE id=? AND crossed=?',reason?HELD_LOW:1,reason?alert.last_sent_at:now,alert.id,alert.crossed).run()).meta.changes)return
+ if(!(await statement(env,'UPDATE vane_alerts SET crossed=?,last_sent_at=?,silent_json=? WHERE id=? AND crossed=? AND silent_json IS ?',reason?HELD_LOW:1,reason?alert.last_sent_at:now,state,alert.id,alert.crossed,alert.silent_json).run()).meta.changes)return
  const outcome=reason??await notify(env,alert,value,`${found.text} ${await alertExplanation(env,value,from,to)}`,now,found.value,found.bound,found)
  await log(env,alert,found.value,0,now,!reason,`${outcome}; ${waiting?'held before; ':''}${found.bound}`,null).run()
  if(!reason)await openItem(env,value,alert.id,itemTitle(alert,value,found),alert.created_by,now,outage)
