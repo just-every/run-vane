@@ -9,6 +9,7 @@ import { BASELINE_WEEKS, MIN_BASELINE_DAYS } from './explain'
 import { holiday, localHour, siteWindows, T95, WEEKDAY_NAMES } from './alert-baseline'
 import { clockText, HEALTH_METRICS, HELD, raiseHealth, type Alert, type Found } from './traffic-alerts'
 import { silentHours, silentHoursText, type SilentTime } from './silent-hours'
+import { missing, quietness, stopped, type Stretch } from './stopped-names'
 import { checkoutEnabled } from './checkout-webhook'
 import { checkoutReport } from './ecommerce'
 import { unlinked } from './unlinked'
@@ -18,10 +19,10 @@ import { unlinked } from './unlinked'
 // event (REPORT-003's baseline days), with at least 4 of them. A US federal holiday or a closed day is not judged, nor is
 // a day with a recorded tracking outage, such as the one a restore leaves; both stay out of baselines. It finds
 // - a silent site: no page load on the day, after page loads on every baseline day;
-// - a silent goal: a goal with no conversion on the day, after conversions on every baseline day, while page loads
-//   continue; it names the latest deploy or release annotation (DASH-009) dated from its last conversion's day on;
+// - a silent goal: a goal with no conversion on the day while page loads continue, when chance does not explain it
+//   (stopped-names.ts); it names the latest deploy or release annotation (DASH-009) dated from its last conversion's day on;
 // - a silent page: a stored path (after the site's rewrite rules, so a template such as /orders/:id is one path) with no
-//   pageview on the day, after pageviews on every baseline day, while the rest of the site still sends;
+//   pageview on the day while the rest of the site still sends, by the same rule;
 // - silent hours: a stretch of the day in which the site, a hostname or a page sent nothing though visitors usually
 //   arrive then (silent-hours.ts). The silent-site and silent-page alerts tell it when the whole day was not silent;
 // - a collection-error surge: at least 10 page loads refused as collection errors (COVERAGE-001) on the day, more than
@@ -30,12 +31,12 @@ import { unlinked } from './unlinked'
 //   reaching Vane on the day, admitted page loads over admitted plus declined ones fall under half their mean rate on
 //   the baseline days (each day with a page load reaching Vane, at least 4).
 // The overview reads how many of the site's goals converted on the judged day, and when the check ran.
-const DAY=86400000,DEFAULT_MINUTE=9*60,MIN_ERRORS=10,MIN_REACHED=20,PAGES_LISTED=10
+const DAY=86400000,DEFAULT_MINUTE=9*60,MIN_ERRORS=10,MIN_REACHED=20,PAGES_LISTED=10,PAGES_JUDGED=500
 const shift=(d:string,n:number)=>new Date(Date.parse(d)+n*DAY).toISOString().slice(0,10)
 const weekdayOf=(d:string)=>WEEKDAY_NAMES[(new Date(Date.parse(d)).getUTCDay()+6)%7]!
 const round1=(n:number)=>Math.round(n*10)/10
 type CheckoutCounts = NonNullable<Awaited<ReturnType<typeof checkoutReport>>>['totals']
-export interface HealthResult { day:string; baseline:string[]; notJudged:string|null; unknown?:boolean; pageviews:number; goals:{name:string,conversions:number}[]; siteSilent:boolean; silentGoals:{name:string,last:string|null,deploy:{day:string,kind:string,text:string}|null}[]; silentPages:string[]; silentHours?:SilentTime[]; errors:{count:number,low:number,high:number,surge:boolean}; consent:{rate:number,usual:number,reached:number,collapse:boolean}|null; checkout?:CheckoutCounts }
+export interface HealthResult { day:string; baseline:string[]; notJudged:string|null; unknown?:boolean; pageviews:number; goals:{name:string,conversions:number}[]; siteSilent:boolean; silentGoals:{name:string,last:string|null,deploy:{day:string,kind:string,text:string}|null,stretch?:Stretch}[]; silentPages:string[]; pageStretches?:Record<string,Stretch>; silentHours?:SilentTime[]; errors:{count:number,low:number,high:number,surge:boolean}; consent:{rate:number,usual:number,reached:number,collapse:boolean}|null; checkout?:CheckoutCounts }
 export async function checkHealth(env:Env,value:Site,now:number):Promise<HealthResult> {
  const zone=value.config.timeZone??'UTC',today=localDay(now,zone),day=shift(today,-1)
  const first=(await rows<{d:string|null}>(env,`SELECT MIN(d) AS d FROM (
@@ -58,13 +59,27 @@ export async function checkHealth(env:Env,value:Site,now:number):Promise<HealthR
  const xs=baseline.map(d=>errorsOn(d)),n=xs.length,mean=n?xs.reduce((a,x)=>a+x,0)/n:0,sd=n>1?Math.sqrt(xs.reduce((a,x)=>a+(x-mean)**2,0)/(n-1)):0,half=judged?T95[n-1]!*sd*Math.sqrt(1+1/n):0
  const errors={count:errorsOn(day),low:Math.max(0,round1(mean-half)),high:round1(mean+half),surge:false};errors.surge=judged&&errors.count>=MIN_ERRORS&&errors.count>errors.high
  let silentGoals:HealthResult['silentGoals']=[],silentPages:string[]=[]
+ const pageStretches:Record<string,Stretch>={}
  if(judged&&pageviews>0){
-  silentGoals=await Promise.all(goals.filter(g=>g.conversions===0&&everyBaseline(d=>conversionsOn(d,g.name))).map(async g=>{
+  const since=shift(day,-7*BASELINE_WEEKS),names=await namesByDay(env,value.id,since,day),quiet=quietness(pageviews,baseline.map(d=>pageviewsOn(d)))
+  const counted=[...names.site.keys()].sort().filter(d=>!holiday(d)&&!closed[d]&&!missed(d))
+  // Undefined: it was counted, or chance explains the day without it.
+  const silence=(n:Map<string,number>):{stretch?:Stretch}|undefined=>{
+   if(missing(baseline.map(d=>n.get(d)??0),quiet))return {}
+   const stretch=stopped(new Set(n.keys()),counted)
+   return stretch?stretch.longest===0&&stretch.days===1&&everyBaseline(d=>n.get(d)??0)?{}:{stretch}:undefined
+  }
+  silentGoals=(await Promise.all(goals.filter(g=>g.conversions===0).map(async g=>{
+   const found=silence(names.goals.get(g.name)??new Map());if(!found)return []
    const last=(await rows<{d:string|null}>(env,"SELECT MAX(day) AS d FROM vane_events WHERE site_id=? AND kind=? AND day<?",value.id,g.name,day))[0]?.d??null
    const deploy=(await rows<{day:string,kind:string,text:string}>(env,"SELECT day,kind,text FROM vane_annotations WHERE site_id=? AND kind IN ('deploy','release') AND day>=? AND day<=? ORDER BY at DESC LIMIT 1",value.id,last??day,day))[0]??null
-   return {name:g.name,last,deploy}
-  }))
-  silentPages=(await rows<{path:string}>(env,"SELECT path,COUNT(*) AS n FROM vane_events WHERE site_id=?1 AND kind='pageview' AND day IN (SELECT value FROM json_each(?2)) GROUP BY path HAVING COUNT(DISTINCT day)=?3 AND path NOT IN (SELECT path FROM vane_events WHERE site_id=?1 AND kind='pageview' AND day=?4) ORDER BY n DESC,path LIMIT ?5",value.id,JSON.stringify(baseline),baseline.length,day,PAGES_LISTED)).map(r=>r.path)
+   return [{name:g.name,last,deploy,...found}]
+  }))).flat()
+  for(const [path,n] of names.pages){
+   if(silentPages.length===PAGES_LISTED)break
+   const found=silence(n);if(!found)continue
+   silentPages.push(path);if(found.stretch)pageStretches[path]=found.stretch
+  }
  }
  let consent:HealthResult['consent']=null
  if(value.config.consent==='required'&&value.config.declinedCounter===true){
@@ -72,8 +87,22 @@ export async function checkHealth(env:Env,value:Site,now:number):Promise<HealthR
   consent={rate:round1(rate*100),usual:round1(usual*100),reached,collapse:judged&&rates.length>=MIN_BASELINE_DAYS&&reached>=MIN_REACHED&&rate<usual/2}
  }
  const checkout=judged&&await checkoutEnabled(env,value.id)?(await checkoutReport(env,value,day,today,'vane_events'))?.totals:undefined
- return {day,baseline,notJudged,unknown:Boolean(holiday(day)||closed[day]||missed(day)),pageviews,goals,siteSilent:judged&&pageviews===0&&everyBaseline(pageviewsOn),silentGoals,silentPages,silentHours:await silentHours(env,value,day,today,now,undefined,undefined,await siteWindows(env,value.id)),errors,consent,checkout}
+ return {day,baseline,notJudged,unknown:Boolean(holiday(day)||closed[day]||missed(day)),pageviews,goals,siteSilent:judged&&pageviews===0&&everyBaseline(pageviewsOn),silentGoals,silentPages,pageStretches,silentHours:await silentHours(env,value,day,today,now,undefined,undefined,await siteWindows(env,value.id)),errors,consent,checkout}
 }
+// How often each goal, and each page without a page load on the judged day, was counted per day. Of the pages those that are
+// often visited come first, and one that is new or was seen on a few days only is left out.
+async function namesByDay(env:Env,siteId:string,since:string,day:string) {
+ const [site,converted,paths]=await Promise.all([
+  rows<{day:string,n:number}>(env,"SELECT day,COUNT(*) AS n FROM vane_events WHERE site_id=? AND kind='pageview' AND day>=? AND day<=? GROUP BY day",siteId,since,day),
+  rows<{name:string,day:string,n:number}>(env,"SELECT kind AS name,day,COUNT(*) AS n FROM vane_events WHERE site_id=? AND kind<>'pageview' AND day>=? AND day<=? GROUP BY kind,day",siteId,since,day),
+  rows<{name:string,day:string,n:number}>(env,`WITH quiet AS (SELECT path,COUNT(*) AS loads FROM vane_events WHERE site_id=?1 AND kind='pageview' AND day>=?2 AND day<=?3
+    GROUP BY path HAVING MAX(day)<?3 AND MIN(day)<=?4 AND COUNT(DISTINCT day)>=${MIN_BASELINE_DAYS} ORDER BY loads DESC,path LIMIT ${PAGES_JUDGED})
+   SELECT e.path AS name,e.day,COUNT(*) AS n FROM quiet q JOIN vane_events e ON e.site_id=?1 AND e.kind='pageview' AND e.day>=?2 AND e.day<=?3 AND e.path=q.path
+   GROUP BY e.path,e.day ORDER BY q.loads DESC,e.path,e.day`,siteId,since,day,shift(day,-7*MIN_BASELINE_DAYS))])
+ const grouped=(list:{name:string,day:string,n:number}[])=>{const names=new Map<string,Map<string,number>>();for(const r of list){if(!names.has(r.name))names.set(r.name,new Map());names.get(r.name)!.set(r.day,Number(r.n))}return names}
+ return {site:new Map(site.map(r=>[r.day,Number(r.n)])),goals:grouped(converted),pages:grouped(paths)}
+}
+const stretchText=(s:Stretch,what:string)=>`no ${what} on ${s.days===1?'that day':`any of the ${s.days} days up to then`}; in the weeks before it ${s.longest?`was never without one for more than ${s.longest===1?'a day':`${s.longest} days`}`:'had one every day'}`
 // The names a finding is about ('' is the whole site), so that a second fault is told while the first one lasts. Of pages
 // only the busy ones in silentHours count: after a redesign many small ones go at once, and one message is enough.
 const subjects=(alert:Alert,r:HealthResult)=>alert.metric==='silent-goal'?r.silentGoals.map(g=>g.name)
@@ -110,9 +139,15 @@ function judgedFinding(alert:Alert,r:HealthResult,zone:string,partly:Found|null)
  if(alert.metric==='silent-site')return r.siteSilent?{value:0,text:`No page load arrived ${on}; the site had page loads on ${base}.`,bound:`page loads on ${base}`}:null
  if(alert.metric==='silent-goal'){
   const goals=r.silentGoals.filter(g=>!alert.goal||g.name===alert.goal)
-  return goals.length?{value:goals.length,text:`${goals.map(g=>`Goal ${g.name} had no conversion ${on}${g.deploy?`, after the ${g.deploy.kind} “${g.deploy.text}” on ${g.deploy.day}`:', with no deploy or release annotated since its last conversion'}; it converted on ${base}, last on ${g.last}`).join('. ')}. The site had ${r.pageviews} page loads that day.`,bound:`conversions on ${base}`,...(alert.goal?{}:{names:goals.map(g=>g.name)})}:null
+  return goals.length?{value:goals.length,text:`${goals.map(g=>`Goal ${g.name} had no conversion ${on}${g.deploy?`, after the ${g.deploy.kind} “${g.deploy.text}” on ${g.deploy.day}`:', with no deploy or release annotated since its last conversion'}; ${g.stretch?`it had ${stretchText(g.stretch,'conversion')}`:`it converted on ${base}`}, last on ${g.last}`).join('. ')}. The site had ${r.pageviews} page loads that day.`,bound:goals.every(g=>g.stretch)?'conversions more often in the weeks before':`conversions on ${base}`,...(alert.goal?{}:{names:goals.map(g=>g.name)})}:null
  }
- if(alert.metric==='silent-page')return r.silentPages.length?{value:r.silentPages.length+(partly?.value??0),text:`${r.silentPages.map(unlinked).join(', ')} sent no pageview ${on} while the rest of the site sent ${r.pageviews}; ${r.silentPages.length===1?'it':'each'} had pageviews on ${base}.${partly?` ${partly.text}`:''}`,bound:`pageviews on ${base}`,names:[...r.silentPages,...(partly?.names??[])],pages:true}:null
+ if(alert.metric==='silent-page'){
+  if(!r.silentPages.length)return null
+  const daily=r.silentPages.filter(p=>!r.pageStretches?.[p]),rest=r.silentPages.filter(p=>r.pageStretches?.[p])
+  const text=[...(daily.length?[`${daily.map(unlinked).join(', ')} sent no pageview ${on} while the rest of the site sent ${r.pageviews}; ${daily.length===1?'it':'each'} had pageviews on ${base}.`]:[]),
+   ...rest.map(p=>`${unlinked(p)} sent no pageview ${on}${daily.length?'':` while the rest of the site sent ${r.pageviews}`}: it had ${stretchText(r.pageStretches![p]!,'pageview')}.`),...(partly?[partly.text]:[])].join(' ')
+  return {value:r.silentPages.length+(partly?.value??0),text,bound:daily.length?`pageviews on ${base}`:'pageviews more often in the weeks before',names:[...r.silentPages,...(partly?.names??[])],pages:true}
+ }
  if(alert.metric==='error-surge')return r.errors.surge?{value:r.errors.count,text:`${r.errors.count} page loads were refused as collection errors ${on}; the usual range for a ${weekdayOf(r.day)} is ${r.errors.low} to ${r.errors.high}.`,bound:`${r.errors.low} to ${r.errors.high}`}:null
  if(alert.metric==='consent-collapse')return r.consent?.collapse?{value:r.consent.rate,text:`The consent rate fell to ${r.consent.rate}% of the ${r.consent.reached} page loads that reached Vane ${on}, under half its usual ${r.consent.usual}% on ${base}.`,bound:`under ${round1(r.consent.usual/2)}%`}:null
  if(alert.metric==='checkout-divergence'&&r.checkout){

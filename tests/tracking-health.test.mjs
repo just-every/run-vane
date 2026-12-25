@@ -156,3 +156,30 @@ test('ALERT-002 the daily tracking-health check names a silent site, a goal sile
  assert.equal((await a.form({operation:'proposal.approve',id:remove.id},a.owner)).status,303)
  assert.equal((await a.dump()).vane_health.some(r=>r.site_id===fern),false,'ALERT-002 site deletion removes its health schedule too')
 })
+
+test('ALERT-002 on a small site a goal or page with a quiet day raises nothing, and one that stopped is named once after more empty days than it ever had',async t=>{
+ const a=await installation();t.after(()=>a.close())
+ const DAY=86400000,start=Date.parse('2026-06-01T10:00:00Z')
+ await a.clock(start)
+ const id=await a.addSite({paths:[],goals:{},customGoals:{Booking:{event:'Booking',revenue:false,currency:'EUR'}},timeZone:'Europe/Amsterdam'})
+ const load=async path=>{const page=a.event(id,{path});assert.equal((await a.collect(page)).status,202);return page}
+ for(const metric of ['silent-goal','silent-page'])assert.equal((await a.form({operation:'alert.create',siteId:id,metric,cooldown:6},a.owner)).status,303)
+ const health=()=>a.sentMail.filter(m=>/Tracking health/.test(m.subject)).map(m=>({subject:m.subject,text:plain(m.text),day:m.day}))
+ const mails=[]
+ // Two bookings and two visits to /prices on most days. Each misses a day now and then, on different weekdays, and from
+ // the fortieth day on both are gone while the home page is visited as ever.
+ for(let n=0;n<54;n++){
+  await a.clock(start+n*DAY)
+  for(let i=0;i<4;i++){
+   const page=await load('/')
+   if(i<2&&n<40&&![4,17,29,37].includes(n))assert.equal((await a.post('/api/vane/custom',{id:crypto.randomUUID(),siteId:id,page:page.id,name:'Booking',consent:'not-required'},'',{origin:'https://fern.example'})).status,202)
+   if(i<2&&n<40&&![9,23,34].includes(n))await load('/prices')
+  }
+  a.sentMail.length=0;await a.scheduled()
+  for(const mail of health())mails.push({...mail,n})
+ }
+ // Days 40, 41 and 42 are empty: the check on the morning of day 43 names both, and nothing says so again.
+ assert.deepEqual(mails.map(m=>[m.n,m.subject]).sort(),[[43,'Fern Studio: Tracking health: a goal stops firing: Booking'],[43,'Fern Studio: Tracking health: a page stops sending pageviews: /prices']])
+ assert.match(mails.find(m=>/goal/.test(m.subject)).text,/Goal Booking had no conversion on 2026-07-13 \(Europe\/Amsterdam\), with no deploy or release annotated since its last conversion; it had no conversion on any of the 3 days up to then; in the weeks before it was never without one for more than a day, last on 2026-07-10\./)
+ assert.match(mails.find(m=>/page/.test(m.subject)).text,/\/prices sent no pageview on 2026-07-13 \(Europe\/Amsterdam\) while the rest of the site sent 4: it had no pageview on any of the 3 days up to then; in the weeks before it was never without one for more than a day\./)
+})
