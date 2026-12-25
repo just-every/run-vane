@@ -6,7 +6,7 @@ import { oneVisitorDays, oneVisitorText } from './one-visitor'
 import { silentHostnames, silentHostnamesText, silentPages, silentPagesText } from './silent-hostnames'
 import { localMidnight } from './periods'
 import { eventsByDay } from './raw/by-day'
-import { inMaintenance, recordText, silentHours, silentHoursText, type SilentTime } from './silent-hours'
+import { byMaintenance, recordText, silentHours, silentHoursText, type SilentTime } from './silent-hours'
 import { recordedDays } from './recorded-days'
 import type { TrackingOutage } from './tracking-outages'
 import { unlinked } from './unlinked'
@@ -73,7 +73,6 @@ export async function periodNotes(env: Env, value: Site, p: Periods, now: number
     consentPeriod(env, value, p.previousFrom, p.to),
   ])
   const pages = p.withoutPages ? [] : await silentPages(env, value.id, since, wholeTo, hostnames)
-  const planned = (s: SilentTime) => inMaintenance(s, windows, p.timeZone)
   const [closed, recorded] = await Promise.all([
     closedAddresses(env, value, [...hostnames.map(s => s.hostname), ...pages.map(s => s.page), ...hours.filter(s => s.kind !== 'site').map(s => s.name)], since),
     // An empty day that the owner has recorded as a tracking outage has its line under what is known.
@@ -93,10 +92,8 @@ export async function periodNotes(env: Env, value: Site, p: Periods, now: number
     if (paths.length) looks.push(`${lead} page load arrived from ${shown(silentPagesText(paths))}, though the page usually sends some. If it is still online, look whether its tag is missing.`)
     // A day that is empty from end to end has its line above.
     const told = (s: SilentTime) => (s.kind === 'hostname' ? hosts.some(h => h.hostname === s.name && h.days.includes(s.day)) : paths.some(h => h.page === s.name && h.days.includes(s.day))) || hosts.some(h => s.kind === 'page' && s.name.startsWith(h.hostname + '/') && h.days.includes(s.day))
-    const untold = hours.filter(s => !(s.kind !== 'site' && closed(s.name, s.end)) && s.day >= start && s.day < end && !told(s)), maintained = untold.filter(planned).map(s => ({ ...s, around: undefined }))
-    // An address that was silent for longer than the maintenance lost those hours to something else.
-    const longer = untold.filter(planned).flatMap(s => (s.around ?? []).filter(a => !closed(a.name, a.end)).map((a): SilentTime => ({ kind: 'hostname', day: s.day, ongoing: s.ongoing && a.end === s.end, ...a })))
-    const parts = [...untold.filter(s => !planned(s)), ...longer]
+    const untold = hours.filter(s => !(s.kind !== 'site' && closed(s.name, s.end)) && s.day >= start && s.day < end && !told(s))
+    const { maintained, unexplained: parts } = byMaintenance(untold, windows, p.timeZone, closed)
     if (maintained.length) looks.push(`${lead} page load arrived from ${silentHoursText(maintained, p.timeZone, shown)}. That is the maintenance time entered in Settings, so the figures are lower by the visits it cost.`)
     if (parts.length) looks.push(`${lead} page load arrived from ${silentHoursText(parts, p.timeZone, shown)}. That is either a very quiet time or a lost tag. If the tag was missing, those visits are in no figure here. ${recordText(parts)}`)
   }

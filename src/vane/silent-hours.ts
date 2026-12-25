@@ -26,7 +26,7 @@ export interface DayProfile { loads: number[]; arrivals: number[] }
 export type Profiles = Map<string, DayProfile>
 /** `busy` is the part of a silence in which its visitors usually arrive, without the empty hours before and after it. */
 export interface Silence { start: number; end: number; usual: number; busy: { start: number; end: number } }
-export interface SilentTime { kind: 'site' | 'hostname' | 'page'; name: string; day: string; start: number; end: number; usual: number; ongoing: boolean; busy?: { start: number; end: number }; around?: { name: string; start: number; end: number; usual: number }[] }
+export interface SilentTime { kind: 'site' | 'hostname' | 'page'; name: string; day: string; start: number; end: number; usual: number; ongoing: boolean; busy?: { start: number; end: number }; around?: { name: string; start: number; end: number; usual: number; busy: { start: number; end: number } }[] }
 
 const shift = (day: string, days: number) => new Date(Date.parse(day) + days * DAY).toISOString().slice(0, 10)
 const weekend = (day: string) => [0, 6].includes(new Date(day).getUTCDay())
@@ -62,8 +62,10 @@ export function silences(profiles: Profiles, day: string, comparable: string[], 
       const usualRest = days.reduce((sum, d) => sum + between(whole.get(d)?.arrivals, 0, through), 0) / days.length - mean
       const quiet = Math.min(1, (rest + FEW) / (usualRest + FEW))
       if (usual[usual.length >= 8 ? 1 : 0]! >= (chance < CHANCE ? REPORT_MIN_VISITORS : MIN_VISITORS) && mean * quiet >= enough) {
-        const arrivals = Array.from({ length: end - start }, (_, i) => days.reduce((sum, d) => sum + (profiles.get(d)?.arrivals[start + i] ?? 0), 0) / days.length), all = arrivals.reduce((sum, n) => sum + n, 0)
-        found.push({ start, end, usual: Math.round(all), busy: { start: start + edge(arrivals, all), end: end - edge(arrivals.reverse(), all) } })
+        const arrivals = Array.from({ length: end - start }, (_, i) => days.reduce((sum, d) => sum + (profiles.get(d)?.arrivals[start + i] ?? 0), 0) / days.length)
+        // A planned quarter has its reason on record, so what is left to explain begins and ends with the others.
+        const unplanned = arrivals.map((n, i) => planned[start + i] ? 0 : n), left = unplanned.reduce((sum, n) => sum + n, 0)
+        found.push({ start, end, usual: Math.round(arrivals.reduce((sum, n) => sum + n, 0)), busy: { start: start + edge(unplanned, left), end: end - edge(unplanned.reverse(), left) } })
       }
     }
     start = end
@@ -130,15 +132,16 @@ export async function silentHours(env: Env, value: Site, from: string, to: strin
       const planned = Array.from({ length: DAY_SLOTS }, (_, slot) => windows.some(w => w.start_minute < (slot + 1) * 15 && w.end_minute > slot * 15) || missed(start + slot * SLOT, start + (slot + 1) * SLOT))
       for (const silence of silences(profiles, day, comparable.filter(d => d >= shift(day, -EARLIER_DAYS)), names.size, through, chance, around ?? profiles, planned)) {
         const [at, stop] = [start + silence.start * SLOT, start + silence.end * SLOT]
+        const busy = { start: start + silence.busy.start * SLOT, end: start + silence.busy.end * SLOT }
         // The rest of the site has to be counted in those hours, or nothing says that it is this name.
         if (around && !between(around.get(day)?.loads, silence.start, silence.end)) continue
         // One that lasted much longer is a fault of its own, and is not hidden behind the short one.
         const told = found.find(f => 2 * (Math.min(f.end, stop) - Math.max(f.start, at)) >= stop - at && (f.kind === 'site' || f.kind === 'hostname' && level === 'page' && name.startsWith(f.name + '/')))
         if (told) {
-          if (level === 'hostname' && at <= told.start && stop >= told.end && stop - at - (told.end - told.start) >= MIN_SLOTS * SLOT) (told.around ??= []).push({ name, start: at, end: stop, usual: silence.usual })
+          if (level === 'hostname' && at <= told.start && stop >= told.end && stop - at - (told.end - told.start) >= MIN_SLOTS * SLOT) (told.around ??= []).push({ name, start: at, end: stop, usual: silence.usual, busy })
           continue
         }
-        found.push({ kind: level, name, day, start: at, end: stop, usual: silence.usual, busy: { start: start + silence.busy.start * SLOT, end: start + silence.busy.end * SLOT }, ongoing: through < DAY_SLOTS && silence.end === through })
+        found.push({ kind: level, name, day, start: at, end: stop, usual: silence.usual, busy, ongoing: through < DAY_SLOTS && silence.end === through })
       }
     }
   }
@@ -147,10 +150,18 @@ export async function silentHours(env: Env, value: Site, from: string, to: strin
 
 /** Whether a silence is the maintenance that the owner entered, and no riddle. Half an hour before and after may be quiet by
  * chance, and the hours in which nobody usually comes, such as the night before a morning's work, say nothing. */
-export const inMaintenance = (s: SilentTime, windows: Window[], zone: string) => windowsOn(windows, s.day).some(w => {
+const inMaintenance = (s: SilentTime, windows: Window[], zone: string) => windowsOn(windows, s.day).some(w => {
   const midnight = localMidnight(s.day, zone), { start, end } = s.busy ?? s
   return start >= midnight + (w.start_minute - 30) * 60000 && end <= midnight + (w.end_minute + 30) * 60000
 })
+
+/** The silences that are maintenance, and those that are not. An address that was silent for longer than the maintenance of
+ * the whole site lost those hours to something else, so it stands among the second, unless the owner closed it. */
+export function byMaintenance(silent: SilentTime[], windows: Window[], zone: string, closed: (name: string, end: number) => boolean) {
+  const planned = silent.filter(s => inMaintenance(s, windows, zone))
+  const longer = planned.flatMap(s => (s.around ?? []).filter(a => !closed(a.name, a.end)).map((a): SilentTime => ({ kind: 'hostname', day: s.day, ongoing: s.ongoing && a.end === s.end, ...a })))
+  return { maintained: planned.map((s): SilentTime => ({ ...s, around: undefined })), unexplained: [...silent.filter(s => !planned.includes(s)), ...longer.filter(s => !inMaintenance(s, windows, zone))] }
+}
 
 const clockOf = (zone: string) => { const format = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }); return (at: number) => format.format(at) }
 

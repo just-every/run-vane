@@ -257,7 +257,7 @@ test('When one address loses its tag hours before the rest, the report gives the
   const ring = await businessRing(), a = await installation({ vars: ring.vars })
   t.after(() => a.close())
   await a.clock(at('2026-03-02', 8))
-  const site = await a.addSite({ paths: [], goals: {}, origins: [shop], timeZone: zone }), { day } = recorder(a, site)
+  const site = await a.addSite({ paths: [], goals: { opened: '/' }, origins: [shop], timeZone: zone }), { day } = recorder(a, site)
   for (const date of workdays('2026-03-02', '2026-03-12')) await day(date, [www, shop], 2, (origin, hour) => date === '2026-03-12' && hour >= (origin === www ? 11 : 14) && hour < 17)
   await a.clock(at('2026-03-13', 9))
   const call = await companyAgent(a, ring), read = await call('vane.stats.query', { site_id: site, from: '2026-03-12', to: '2026-03-13', metrics: ['pageviews'] })
@@ -268,6 +268,14 @@ test('When one address loses its tag hours before the rest, the report gives the
   assert.equal(planned.length, 2)
   assert.match(planned[0], /the whole site on 2026-03-12 from 13:45 to 17:00, .*That is the maintenance time/)
   assert.match(planned[1], /fern\.example on 2026-03-12 from 10:45 to 17:00, .*a lost tag.*write a note on the chart/)
+  // A goal says the same beside its count, so no two periods are judged by it.
+  const goal = await call('vane.stats.query', { site_id: site, goal: 'opened', from: '2026-03-12', to: '2026-03-13', dates: 'site', compare: 'custom', compare_from: '2026-03-11', compare_to: '2026-03-12' })
+  assert.match(goal.reasons.find(r => r.code === 'hours_silent').detail, /arrived from fern\.example on 2026-03-12 from 10:45 to 17:00/)
+  assert.ok(goal.reasons.some(r => r.code === 'maintenance'))
+  assert.equal(goal.comparison.verdict, 'inconclusive')
+  // Work that ran over, with the rest on record as an outage, leaves nothing to ask about.
+  assert.equal((await a.form({ operation: 'tracking-outage.record', siteId: site, start: '2026-03-12T10:30', end: '2026-03-12T14:00', clock: 'site' }, a.owner)).status, 303)
+  assert.deepEqual((await call('vane.stats.query', { site_id: site, from: '2026-03-12', to: '2026-03-13', metrics: ['pageviews'] })).coverage.silent_times.filter(text => /lost tag/.test(text)), [])
 })
 
 test('An address the owner closed raises no alarm, and what it lost while it was in use stays named', async t => {

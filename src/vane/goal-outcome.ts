@@ -13,7 +13,7 @@ import { trackingOutagesFor } from './tracking-outages'
 import { recordedDays } from './recorded-days'
 import { siteWindows } from './alert-baseline'
 import { beyondChance, silentHostnames, silentHostnamesText } from './silent-hostnames'
-import { inMaintenance, silentHours, silentHoursText } from './silent-hours'
+import { byMaintenance, silentHours, silentHoursText } from './silent-hours'
 
 // A goal's outcome over a [from,to) window of UTC dates, or of the site's own dates when asked, for an agent that must tell a real zero from a missing, partial or
 // failed read. A page or scroll goal counts distinct visits with a qualifying page load; an event goal counts each
@@ -188,7 +188,7 @@ export async function goalOutcome(env: Env, args: { site_id: string, goal: strin
       const unsure = `${count ? 'what was done then is not in this count' : 'this 0 is unknown, not a real zero'}. Check it with vane.tracking.diagnose.`
       if (silent.length) reasons.push({ code: 'hostname_silent', detail: `No page load arrived from ${silentHostnamesText(silent)}, though others were counted. If its tag was missing, ${unsure}` })
       const named = quietHours.filter(s => (s.kind === 'site' || !closed(s.name, s.end)) && s.start < end && s.end > start && !silent.some(h => h.hostname === s.name && h.days.includes(s.day)))
-      const windows = await siteWindows(env, value.id), hours = named.filter(s => !inMaintenance(s, windows, siteZone)), maintained = named.filter(s => inMaintenance(s, windows, siteZone))
+      const { maintained, unexplained: hours } = byMaintenance(named, await siteWindows(env, value.id), siteZone, closed)
       if (maintained.length) reasons.push({ code: 'maintenance', detail: `No page load arrived from ${silentHoursText(maintained, siteZone)} (${siteZone}). That is the maintenance time entered in Settings, so the count is lower by what it cost.` })
       if (hours.length) reasons.push({ code: 'hours_silent', detail: `No page load arrived from ${silentHoursText(hours, siteZone)} (${siteZone}). If the tag was missing then, ${unsure}` })
     }
