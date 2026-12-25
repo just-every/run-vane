@@ -23,7 +23,7 @@ export function trackingOutageSettings(data: ViewData): string {
       <form action="/app/action" method="post">${operation('tracking-outage.remove', siteId)}${hidden('id', outage.id)}<button type="submit" class="vane-secondary" aria-label="Remove tracking outage ${escape(range)}">Remove</button></form></td></tr>`
   }).join('')
   return `<section class="vane-panel" id="tracking-outages"><h2>Tracking outages</h2>
-    <p>Record when this site, or a part of it, lost tracking. Times are in ${escape(zone)}. Any hour touched by an outage appears as a coverage gap in goal conversions. Totals keep what was counted. A comparison with Google Analytics or Plausible leaves out every day the outage touches, so for whole days end at 00:00 of the next one.</p>
+    <p>Record when this site, or a part of it, lost tracking. Times are in ${escape(zone)}. Any hour touched by an outage appears as a coverage gap in goal conversions. Totals keep what was counted. A comparison with Google Analytics or Plausible leaves out every day the outage touches, for all addresses of the site, so for whole days end at 00:00 of the next one. If one address of several lost its tag, a note on the chart says so and leaves the days of the others in.</p>
     <p>If you learn later when it really began or ended, correct it here. Reports, shared pages and mails show the times. The note stays on this page and in your backups.</p>
     <form action="/app/action" method="post" class="vane-filter">${operation('tracking-outage.record', siteId)}${hidden('clock', 'site')}
       ${fields()}
