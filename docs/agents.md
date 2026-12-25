@@ -1142,8 +1142,13 @@ a better page into `lower`.
 **Ordinary reads** (without `goal`) also carry `status`, `reasons` and
 `coverage`. `no_source` has null figures because Vane collected nothing in the
 window. `partial` lists limits such as `window_open` for any range including
-today, `collection_started` or `no_page_loads` (the site worked before but
-recorded nothing here). `recorded` describes observed traffic only. Check
+today, `collection_started`, `no_page_loads` (the site worked before but
+recorded nothing here) or `hours_silent`: the site, a hostname or a page sent no
+page load at a time when visitors usually arrive. `coverage.silent_times` names
+it with its days or hours, and `compare.silent_times` does so for the compared
+window. The figures may then be too low. Look at the page before you call it a
+drop. A funnel read has the same reason. The Stats API, exports and the list of
+sites do not say it. `recorded` describes observed traffic only. Check
 `compare.status` too. A previous period before collection is null, so there
 is no growth to report. Treat null as unknown, never as 0, and do no arithmetic
 with it. The Stats API and dashboard still show the traffic counts of such a

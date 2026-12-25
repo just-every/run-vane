@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { installation } from './harness.mjs'
+import { businessRing, companyAgent } from './agent-door/business.mjs'
 
 // The true record is written here first: who opened which hostname, when. Only the page loads whose tag still worked are
 // sent to the product, so a lost tag and a quiet hour look the same to it, as they do in life.
@@ -191,4 +192,43 @@ test('A new site, a quiet one and a first weekend raise no warning, and a first 
   assert.match(second, /Visits: \d+ \(\+[\d.]+% from \d+; not like for like, see below\)/)
   assert.doesNotMatch(second, /No page load arrived|One visitor/)
   assert.deepEqual(a.sentMail.filter(m => /Tracking health|No page loads/.test(m.subject)).map(m => m.subject), [])
+})
+
+test('A shop taken out of use does not mute the warning about the whole site, announced maintenance raises none, and an agent and a chat channel read a low day with its reason', async t => {
+  const ring = await businessRing(), a = await installation({ vars: ring.vars })
+  t.after(() => a.close())
+  await a.clock(at('2026-03-02', 8))
+  const site = await a.addSite({ paths: [], goals: {}, origins: [shop], timeZone: zone }), { day } = recorder(a, site)
+  const act = async (operation, fields) => { const r = await a.form({ operation, siteId: site, ...fields }, a.owner); assert.equal(r.status, 303, await r.clone().text()) }
+  const chat = []
+  a.fixtureSites['https://workflow.example'] = async request => { chat.push(plain((await request.json()).attachments[0].content.body[0].text)); return new Response(null, { status: 202 }) }
+  await act('chat.teams.connect', { label: 'Team', endpoint: 'https://workflow.example/hook' })
+  await act('chat.schedule', { connectionId: (await a.dump()).vane_chat_connections[0].id, frequency: 'daily', weekday: '1', hour: '8' })
+  await act('alert.create', { metric: 'silent-site', cooldown: '6' })
+  await act('maintenance.add', { kind: 'once', day: '2026-03-10', from: '11:00', to: '15:00' })
+  const lost = (date, origin, hour) => date === '2026-03-10' ? hour >= 11 && hour < 15 : origin === shop && date >= '2026-03-12' || date === '2026-03-17' && hour >= 11 && hour < 16
+  const warned = {}
+  for (const date of workdays('2026-03-02', '2026-03-19')) {
+    const before = a.sentMail.length
+    await a.clock(at(date, 9.1))
+    await a.scheduled()
+    const found = a.sentMail.slice(before).filter(m => /Tracking health/.test(m.subject))
+    if (found.length) warned[date] = found.map(m => plain(m.text))
+    await day(date, [www, shop], 2, (origin, hour) => lost(date, origin, hour))
+  }
+  assert.deepEqual(Object.keys(warned), ['2026-03-13', '2026-03-18'], 'the shop once, then the whole site once, and nothing for the maintenance')
+  assert.match(warned['2026-03-13'][0], /No page load arrived from shop\.fern\.example on 2026-03-12 from 00:00 to 24:00/)
+  assert.match(warned['2026-03-18'][0], /the whole site on 2026-03-17 from 10:45 to 16:00/)
+
+  const call = await companyAgent(a, ring), read = (from, to) => call('vane.stats.query', { site_id: site, from, to, metrics: ['pageviews'] })
+  const low = await read('2026-03-17', '2026-03-18')
+  assert.equal(low.status, 'partial')
+  assert.ok(low.reasons.includes('hours_silent'))
+  assert.match(low.coverage.silent_times.join(' '), /the whole site on 2026-03-17 from 10:45 to 16:00/)
+  const whole = await read('2026-03-05', '2026-03-06')
+  assert.deepEqual([whole.status, whole.reasons, whole.coverage.silent_times], ['recorded', [], undefined])
+  assert.ok((await call('vane.stats.query', { site_id: site, from: '2026-03-17', to: '2026-03-18', dimension: 'funnel', steps: ['/', '/more'] })).reasons.includes('hours_silent'))
+  const said = date => chat.find(text => text.includes(`report ${date} to ${date}`))
+  assert.match(said('2026-03-17'), /Some visits may be missing in one of the two periods\. Open Vane before you compare\./)
+  assert.doesNotMatch(said('2026-03-06'), /may be missing|like for like/)
 })

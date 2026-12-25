@@ -118,7 +118,7 @@ function render(value:Site,s:Subscription,r:any,from:string,to:string,link:strin
   // Money in a currency no rate converts is in no total. Without this line a week of sales would look like a week without any.
   ...(r.revenue?.unconverted??[]).map((u:any)=>`Revenue in ${u.currency}, in no total: ${u.amount.toLocaleString('en-US')} from ${u.orders} ${u.orders===1?'event':'events'}. This site reports in ${r.revenue.currency}. The owner can change its currency or add a rate in Settings.`),
   // The figures above are what was counted. What an outage hid is unknown, so a drop next to one is not a drop in visitors.
-  ...notes.known,...notes.looks,...notes.busy,'',...lastYear,
+  ...notes.known,...notes.looks,...notes.looksBefore,...notes.busy,'',...lastYear,
   'Top pages:',...(r.topPages??[]).slice(0,5).filter((p:any)=>p.pageviews).map((p:any)=>`- ${unlinked(p.path)}: ${p.pageviews} pageviews`),'','Top sources:',...(r.sourceVisits??[]).slice(0,5).map((p:any)=>`- ${unlinked(p.label)}: ${p.visits} visits`),'',
   'Goals:',...(names.length?[...(r.goalBreakdown??[]).map((g:any)=>`- ${g.label}: ${g.count}`),...unreached.map(name=>`- ${name}: 0`)]:['- none set']),'',
   `Coverage: ${r.complete===false?'partial; ':''}${(r.explain?.coverage??[]).filter((c:any)=>c.now||c.then).map((c:any)=>`${c.label} ${c.then} → ${c.now}`).join('; ')||'no coverage count changed'}.`,

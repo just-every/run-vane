@@ -9,6 +9,7 @@ import { awaitsOwner, NOT_LIVE } from '../live-copy'
 import { localDay } from '../visitors'
 import { nextDue, type Subscription } from '../email-reports'
 import { createInsightsService } from '../reports'
+import { periodNotes, publicNotes, segmentNotes } from '../period-notes'
 import { LOCKED, unseal } from '../sealed'
 import { publicHttps } from '../warehouse'
 import { connection, connections, PURPOSE, slack, type Connection } from './connections'
@@ -64,8 +65,11 @@ async function report(env:Env,c:Connection,kind:string,period:string,from:string
  if(segment&&!(await rows(env,'SELECT 1 FROM vane_segments WHERE id=? AND site_id=?',segment,c.site_id)).length)return deliver(env,c,kind,period,'Report unavailable: the saved segment was removed.',env.AUTH_ORIGIN+'/app/sites/'+encodeURIComponent(c.site_id))
  const r=await createInsightsService(env,value,clock(),{from,to,compare:'previous',segment}).list() as any
  const link=env.AUTH_ORIGIN+'/app/sites/'+encodeURIComponent(c.site_id)+'?'+new URLSearchParams({from,to,compare:'previous',...(segment?{segment}:{})})
+ // The reasons can name a page, so chat says only that there are some.
+ const notes=segment?segmentNotes(await publicNotes(env,value.id,r)):await periodNotes(env,value,r,clock()),care=notes.measured?notes.whole?'':'Some visits may be missing in one of the two periods.':'The two periods are not like for like: a part of one was not measured.'
+ const said=[care,notes.busy.length?'One visitor made a large part of the page loads.':''].filter(Boolean).map(line=>line+' Open Vane before you compare.\n').join('')
  // Fixed aggregate fields only: no paths, search queries, visitor hashes or custom property values in chat.
- const text=`${value.name}: ${kind==='test'?'test report':'report'} ${from} to ${shift(to,-1)} (${value.config.timeZone??'UTC'})\nVisitors: ${r.visitors} (previous ${r.previousVisitors}); visits: ${r.visits} (previous ${r.previousVisits}); pageviews: ${r.pageviews} (previous ${r.previousPageviews}); goal conversions: ${r.goals??'not measured'} (previous ${r.previousGoals??'not measured'}); bounce rate: ${r.bounceRate===null?'unavailable':r.bounceRate+'%'}.\nCoverage: partial; daily unique visitors, imports and consent limits apply.\n${transportSummary(r.transport)}`
+ const text=`${value.name}: ${kind==='test'?'test report':'report'} ${from} to ${shift(to,-1)} (${value.config.timeZone??'UTC'})\nVisitors: ${r.visitors} (previous ${r.previousVisitors}); visits: ${r.visits} (previous ${r.previousVisits}); pageviews: ${r.pageviews} (previous ${r.previousPageviews}); goal conversions: ${r.goals??'not measured'} (previous ${r.previousGoals??'not measured'}); bounce rate: ${r.bounceRate===null?'unavailable':r.bounceRate+'%'}.\n${said}Coverage: partial; daily unique visitors, imports and consent limits apply.\n${transportSummary(r.transport)}`
  return deliver(env,c,kind,period,text,link)
 }
 export async function testDelivery(env:Env,actor:Actor,id:string) {

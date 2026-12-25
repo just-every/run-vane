@@ -15,7 +15,7 @@ import { localDay } from './visitors'
 // number, so the week does not drop what the day has named. A longer report has more days to be wrong about, so it asks for
 // more visitors. An alert, which wakes somebody, stays with its own rule.
 const REPORT_CHANCE = 50, REPORT_DAYS = 14
-export interface PeriodNotes { known: string[]; looks: string[]; busy: string[]; whole: boolean; measured: boolean }
+export interface PeriodNotes { known: string[]; looks: string[]; looksBefore: string[]; busy: string[]; whole: boolean; measured: boolean }
 export interface Periods { from: string; to: string; previousFrom: string; previousTo: string; timeZone: string; trackingOutages?: TrackingOutage[]; previousTrackingOutages?: TrackingOutage[] }
 
 /** The first day Vane itself counted, which began with the tag and not at midnight, and whether imported days lie before it. */
@@ -49,9 +49,9 @@ export const careText = (notes: PeriodNotes) => notes.whole ? '' : notes.measure
 export const pageviewCare = (notes: PeriodNotes) => [careText(notes), notes.busy.length ? 'one visitor made a large part' : ''].filter(Boolean).join(', and ')
 
 /** A segment's own usual hours are not known, so its report says only what is on record. */
-export const segmentNotes = (known: string[]): PeriodNotes => ({ known, looks: [], busy: [], measured: !known.length, whole: !known.length })
+export const segmentNotes = (known: string[]): PeriodNotes => ({ known, looks: [], looksBefore: [], busy: [], measured: !known.length, whole: !known.length })
 
-export async function periodNotes(env: Env, value: Site, p: Periods, now: number): Promise<PeriodNotes> {
+export async function periodNotes(env: Env, value: Site, p: Periods, now: number, shown: (text: string) => string = unlinked): Promise<PeriodNotes> {
   const today = localDay(now, p.timeZone), wholeTo = p.to < today ? p.to : today
   // The period before is read together with this one when it lies right before it.
   const adjoining = p.previousTo === p.from, since = adjoining ? p.previousFrom : p.from
@@ -61,10 +61,11 @@ export async function periodNotes(env: Env, value: Site, p: Periods, now: number
     silentHours(env, value, since, p.to, now, undefined, REPORT_CHANCE * Math.max(1, (Date.parse(p.to) - Date.parse(since)) / 86400000 / REPORT_DAYS)),
     oneVisitorDays(env, value.id, since, p.to),
   ])
-  const pages = await silentPages(env, value.id, since, wholeTo, hostnames), shown = (text: string) => unlinked(text)
-  const looks: string[] = []
+  const pages = await silentPages(env, value.id, since, wholeTo, hostnames)
+  const looksNow: string[] = [], looksBefore: string[] = []
   for (const [start, end, when] of [[p.from, p.to, ''], [since, p.from, ' In the period before:']] as const) {
     if (start >= end) continue
+    const looks = when ? looksBefore : looksNow
     const within = <T extends { days: string[] }>(list: T[]) => list.map(s => ({ ...s, days: s.days.filter(d => d >= start && d < end) })).filter(s => s.days.length)
     // A page is named for two empty days in a row, so both stay together, in the period that holds the later one.
     const last = (s: { days: string[] }) => s.days[s.days.length - 1]!, paths = pages.filter(s => last(s) >= start && last(s) < end)
@@ -78,5 +79,5 @@ export async function periodNotes(env: Env, value: Site, p: Periods, now: number
   }
   const known = [...outageLines(p), ...firstDayLines(p, first)]
   const own = busy.filter(d => d.day >= p.from), before = busy.filter(d => d.day < p.from)
-  return { known, looks, busy: [oneVisitorText(own), before.length ? `In the period before: ${oneVisitorText(before).replace(/^One/, 'one')}` : ''].filter(Boolean), measured: !known.length, whole: !known.length && !looks.length }
+  return { known, looks: looksNow, looksBefore, busy: [oneVisitorText(own), before.length ? `In the period before: ${oneVisitorText(before).replace(/^One/, 'one')}` : ''].filter(Boolean), measured: !known.length, whole: !known.length && !looksNow.length && !looksBefore.length }
 }
