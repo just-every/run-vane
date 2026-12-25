@@ -264,6 +264,32 @@ test('FOLLOW-001 a drop alert left unacknowledged reminds once and escalates onc
  await at('2026-04-13T12:00:00Z');assert.equal(mails('Follow-up reminder').length,1,'an ended policy reminds no one');assert.equal((await items()).find(i=>i.id===second.id).state,'open')
 })
 
+test('FOLLOW-001 alerts of a weekend that fall due together reach the responsible person in one reminder that names each alert once',async t=>{
+ const a=await withApp(t),id=await a.addSite({paths:[],timeZone:'Europe/Amsterdam'}),at=async iso=>{await a.clock(Date.parse(iso));await a.scheduled()}
+ await a.clock(Date.parse('2026-04-10T09:00:00Z'))
+ for(const metric of ['pageviews','visitors'])assert.equal((await a.form({operation:'alert.create',siteId:id,metric,direction:'below',threshold:'1',cooldown:'1'},a.owner)).status,303)
+ // Friday evening, Saturday and Sunday: no visit for an hour, then one that ends the drop.
+ let n=0
+ for(const evening of ['2026-04-10T18','2026-04-11T18','2026-04-12T18']){
+  await at(evening+':00:00Z')
+  await a.clock(Date.parse(evening+':10:00Z'))
+  assert.equal((await a.post('/api/vane/collect',a.event(id,{path:'/'}),'',{origin:'https://fern.example','cf-connecting-ip':`198.51.77.${n++}`,'user-agent':DESKTOP_CHROME})).status,202)
+  await at(evening+':15:00Z')
+ }
+ const alerts=a.sentMail.filter(m=>/below 1$/.test(m.subject));assert.equal(alerts.length,6)
+ const reminders=()=>a.sentMail.filter(m=>/Follow-up reminder/.test(m.subject))
+ await at('2026-04-13T07:30:00Z');assert.equal(reminders().length,0,'two business hours have not passed')
+ await at('2026-04-13T09:05:00Z');await at('2026-04-13T09:10:00Z')
+ assert.equal(reminders().length,1)
+ const text=reminders()[0].text.replace(/[\u202f\u00a0]/g,' ')
+ assert.match(text,/Fern Studio: Follow-up reminder: 6 alerts wait to be acknowledged\./)
+ assert.match(text,/- Pageviews in the last 60 minutes below 1: 3 times, last Apr 12, 8:00 PM GMT\+2/)
+ assert.match(text,/- Visitors in the last 60 minutes below 1: 3 times, last Apr 12, 8:00 PM GMT\+2/)
+ const {vane_follow_items:all,vane_follow_events:events}=await a.dump(),items=all.filter(i=>i.created_at<Date.parse('2026-04-13T00:00:00Z'))
+ assert.ok(items.length===6&&items.every(i=>i.reminded_at!==null))
+ assert.equal(events.filter(e=>e.action==='remind').length,6,'each item keeps its own history')
+})
+
 test('API-003 scheduled email reports queue one signed aggregate delivery per endpoint, independent of mail retries', async t => {
  const a=await withApp(t), owner={headers:{cookie:a.owner}}
  const siteId=await a.addSite({timeZone:'America/New_York'}), other=await a.addSite({origin:'https://other.example'})

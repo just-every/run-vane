@@ -14,6 +14,7 @@ import { operatorMail } from '../mail.server.mjs'
 // due after the policy's reminder hours counted in business hours (Monday to Friday, start to end hour in the site's
 // time zone; 9:00-17:00, 2 and 4 hours by default). The 5-minute cron reminds the responsible person once when an
 // unacknowledged item passes its due time, then escalates once to the policy's second recipient at the escalation time.
+// Items of a site that fall due together, such as those of a weekend, reach a person in one message.
 // Acknowledging stops both; resolving records who, when and the outcome (real change, tracking fault fixed, expected or
 // ignored); a person confirming a recovered metric resolves it as expected or real change. The owner can end the policy,
 // which stops reminders on every item. A failed delivery or an alert notification never changes an item's state.
@@ -53,16 +54,24 @@ export async function openItem(env:Env,value:Site,alertId:string,title:string,re
   if(!assignee||!(await rows(env,"SELECT 1 FROM vane_follow_items WHERE site_id=? AND alert_id=? AND json_extract(outage_json,'$.day')=?",value.id,alertId,outage!.day)).length)throw error
  }
 }
-async function notify(env:Env,value:Site,to:string,subject:string,item:Item,requireOutageAccess:boolean) {
+const TITLES_LISTED=10
+// The items of one message by their alert: how often it came and when last.
+function listed(items:Item[],zone:string) {
+ const at=new Intl.DateTimeFormat('en-US',{timeZone:zone,month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'}),titles=[...new Set(items.map(i=>i.title))]
+ const lines=titles.slice(0,TITLES_LISTED).map(title=>{const same=items.filter(i=>i.title===title),last=at.format(Math.max(...same.map(i=>i.created_at)));return `${unlinked(title)}: ${same.length===1?last:`${same.length} times, last ${last}`}`})
+ return titles.length>TITLES_LISTED?[...lines,`and ${titles.length-TITLES_LISTED} more`]:lines
+}
+async function notify(env:Env,value:Site,to:string,subject:string,items:Item[],requireOutageAccess:boolean) {
  const person=(await siteOperators(env,value.id)).find(p=>p.id===to);if(!person)return 'not sent: the person can no longer open the site'
  if(requireOutageAccess&&person.access==='viewer')return 'not sent: the person can no longer manage this follow-up'
  if((await heldAddresses(env,[person.email])).size)return NOT_LIVE
  const link=`${env.AUTH_ORIGIN.replace(/\/$/,'')}/app/sites/${encodeURIComponent(value.id)}?section=settings#follow-up`,mail=operatorMail(env)
- const summary=`${value.name}: ${subject}: ${unlinked(item.title)}. Next: ${item.next_action}.`
+ const item=items[0]!,several=items.length>1,lines=several?listed(items,value.config.timeZone??'UTC'):[]
+ const summary=several?`${value.name}: ${subject}: ${items.length} alerts wait to be acknowledged. If one comes too often to be of use, change its threshold or delete it.`:`${value.name}: ${subject}: ${unlinked(item.title)}. Next: ${item.next_action}.`
  let emailStatus='not sent'
  if(mail)try{
   const r=await mail.send({deliveryId:uid(),from:env.MAIL_FROM!,to:[person.email],subject:`${value.name}: ${subject}`,
-   text:`${summary}\n\nOpen Vane: ${link}`,html:`<p>${escape(summary)}</p><p><a href="${escape(link)}">Open Vane</a></p>`,headers:{}})
+   text:`${[summary,...lines.map(line=>`- ${line}`)].join('\n')}\n\nOpen Vane: ${link}`,html:`<p>${escape(summary)}</p>${several?`<ul>${lines.map(line=>`<li>${escape(line)}</li>`).join('')}</ul>`:''}<p><a href="${escape(link)}">Open Vane</a></p>`,headers:{}})
   if(r.status==='accepted')emailStatus='accepted'
   if(r.status==='development')emailStatus='suppressed in local development'
  }catch{}
@@ -79,27 +88,44 @@ const trackingDeliveryAllowed=`EXISTS(SELECT 1 FROM vane_follow_policy p JOIN oa
  WHERE p.site_id=i.site_id AND p.ended=0 AND p.tracking_assignee IS NOT NULL AND o.role='owner' AND o.status='active')
  AND EXISTS(SELECT 1 FROM vane_alerts a WHERE a.id=i.alert_id AND a.site_id=i.site_id AND a.metric='silent-site')
  AND EXISTS(SELECT 1 FROM vane_agent_work w WHERE w.id=i.id AND w.site_id=i.site_id AND w.kind='pursuit')`
-async function deliver(env:Env,value:Site,item:Item,to:string,step:keyof typeof deliverySteps,now:number) {
- const {column,subject}=deliverySteps[step]
+type Step=keyof typeof deliverySteps
+async function claim(env:Env,value:Site,item:Item,to:string,step:Step,now:number) {
+ const {column}=deliverySteps[step]
  const claimed=await statement(env,`UPDATE vane_follow_items AS i SET ${column}=? WHERE id=? AND site_id=? AND state='open' AND responsible=? AND ${column} IS NULL
   AND NOT EXISTS(SELECT 1 FROM vane_follow_policy WHERE site_id=i.site_id AND ended=1)
   AND (?<>'escalate' OR EXISTS(SELECT 1 FROM vane_follow_policy WHERE site_id=i.site_id AND second_id=?))
   AND (outage_json IS NULL OR (${trackingDeliveryAllowed} AND (?='notify' OR notified_at IS NOT NULL)))`,
  now,item.id,value.id,item.responsible,step,to,step).run()
- if(!claimed.meta.changes)return
- const sent=await notify(env,value,to,subject,item,Boolean(item.outage_json)&&step!=='escalate')
- await env.DB.batch(followChange(env,item,'system',step,`${subject} ${sent}`,now,item.state))
+ return claimed.meta.changes>0
+}
+interface Delivery { value:Site; to:string; step:Step; tracking:boolean; items:Item[] }
+async function deliver(env:Env,{value,to,step,tracking,items}:Delivery,now:number) {
+ const claimed:Item[]=[]
+ for(const item of items)if(await claim(env,value,item,to,step,now))claimed.push(item)
+ if(!claimed.length)return
+ const {subject}=deliverySteps[step],sent=await notify(env,value,to,subject,claimed,tracking)
+ await env.DB.batch(claimed.flatMap(item=>followChange(env,item,'system',step,`${subject} ${sent}`,now,item.state)))
 }
 export async function runFollowUps(env:Env,now=clock()) {
- await each(await rows<Item>(env,`SELECT i.* FROM vane_follow_items i LEFT JOIN vane_follow_policy p ON p.site_id=i.site_id
+ const due=await rows<Item>(env,`SELECT i.* FROM vane_follow_items i LEFT JOIN vane_follow_policy p ON p.site_id=i.site_id
   WHERE i.state='open' AND COALESCE(p.ended,0)=0
   AND (i.outage_json IS NULL OR (${trackingDeliveryAllowed}))
   AND (i.outage_json IS NOT NULL AND i.notified_at IS NULL OR i.reminded_at IS NULL AND i.due_at<=?
-    OR p.second_id IS NOT NULL AND i.escalated_at IS NULL AND i.escalate_at<=?) ORDER BY i.created_at LIMIT 100`,now,now),async item=>{
-  const value=await site(env,item.site_id),p=await policyOf(env,value.id)
-  if(item.outage_json&&item.notified_at===null)await deliver(env,value,item,item.responsible,'notify',now)
-  if(item.reminded_at===null&&item.due_at<=now)await deliver(env,value,item,item.responsible,'remind',now)
-  if(item.escalated_at===null&&item.escalate_at<=now&&p.second_id)await deliver(env,value,item,p.second_id,'escalate',now)
+    OR p.second_id IS NOT NULL AND i.escalated_at IS NULL AND i.escalate_at<=?) ORDER BY i.created_at LIMIT 100`,now,now)
+ await each([...new Set(due.map(item=>item.site_id))],async siteId=>{
+  const value=await site(env,siteId),p=await policyOf(env,siteId),deliveries=new Map<string,Delivery>()
+  // An assigned outage is told alone. Its message goes only to people who may manage it, so its later ones stay apart too.
+  const add=(item:Item,to:string,step:Step)=>{
+   const tracking=Boolean(item.outage_json)&&step!=='escalate',key=JSON.stringify([to,step,tracking,step==='notify'?item.id:'']),same=deliveries.get(key)
+   if(same)same.items.push(item);else deliveries.set(key,{value,to,step,tracking,items:[item]})
+  }
+  for(const item of due.filter(i=>i.site_id===siteId)){
+   if(item.outage_json&&item.notified_at===null)add(item,item.responsible,'notify')
+   if(item.reminded_at===null&&item.due_at<=now)add(item,item.responsible,'remind')
+   if(item.escalated_at===null&&item.escalate_at<=now&&p.second_id)add(item,p.second_id,'escalate')
+  }
+  // In this order, because a reminder of an outage waits for its assignment.
+  await each((['notify','remind','escalate'] as const).flatMap(step=>[...deliveries.values()].filter(d=>d.step===step)),d=>deliver(env,d,now))
  })
 }
 async function load(env:Env,actor:Actor,id:string) {
