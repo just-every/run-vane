@@ -30,6 +30,10 @@ const DAY=86400000,RETRIES=[900000,7200000,43200000]
 export const FREQUENCIES={daily:'Daily',weekly:'Weekly',monthly:'Monthly'} as const
 export const WEEKDAYS=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday']
 type Frequency=keyof typeof FREQUENCIES
+// A reader outside the company, such as a lender, may see the visitors and not the sales. Their subscription holds this in the
+// place of a saved segment. A version that does not know it takes it for a removed segment and sends nothing, so going back
+// to one never mails the money.
+export const VISITORS_ONLY='visitors-only'
 export interface Subscription { id:string; site_id:string; segment_id:string|null; email:string; operator_id:string|null; frequency:Frequency; weekday:number; hour:number; next_at:number; created_by:string; created_at:number }
 const offset=(at:number,timeZone:string)=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone,hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'}).formatToParts(at).map(x=>[x.type,x.value]));return Date.UTC(+p.year!,+p.month!-1,+p.day!,+p.hour!,+p.minute!,+p.second!)-Math.floor(at/1000)*1000}
 // The instant of a local wall-clock hour, found from the zone's offset at that moment (twice, across a change).
@@ -54,14 +58,15 @@ export async function subscribe(env:Env,actor:Actor,p:any) {
  const own=(await rows<{email:string}>(env,'SELECT email FROM oa_operators WHERE id=?',actor.id))[0]!.email,email=String(p.email??'').trim().toLowerCase()||own
  insist(/^[^\s@<>()",;]{1,64}@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email)&&email.length<=254,'email','Enter a valid email address.')
  if(email!==own.toLowerCase())allow(actor,'owner')
- const frequency=String(p.frequency??'weekly') as Frequency,weekday=Number(p.weekday??1),hour=Number(p.hour??8),segment=String(p.segment??'')||null
+ const frequency=String(p.frequency??'weekly') as Frequency,weekday=Number(p.weekday??1),hour=Number(p.hour??8),figures=String(p.figures??'')||'all',chosen=String(p.segment??'')||null,segment=figures==='visitors'?VISITORS_ONLY:chosen
+ insist(['all','visitors'].includes(figures),'figures','Choose all figures or visitors only.');insist(figures==='all'||!chosen,'figures','A report with visitors only covers the whole site. Choose no segment for it.')
  insist(Object.hasOwn(FREQUENCIES,frequency),'frequency','Choose daily, weekly or monthly.');insist(Number.isInteger(weekday)&&weekday>=1&&weekday<=7,'weekday','Choose a weekday.');insist(Number.isInteger(hour)&&hour>=0&&hour<=23,'hour','Choose an hour from 0 to 23.')
- if(segment)insist((await rows(env,'SELECT 1 FROM vane_segments WHERE id=? AND site_id=?',segment,value.id)).length,'segment','Choose one of this site’s segments.')
+ if(chosen)insist((await rows(env,'SELECT 1 FROM vane_segments WHERE id=? AND site_id=?',chosen,value.id)).length,'segment','Choose one of this site’s segments.')
  insist(Number((await rows(env,'SELECT COUNT(*) AS n FROM vane_report_subscriptions WHERE site_id=?',value.id))[0].n)<50,'subscriptions','A site has at most 50 report subscriptions.')
  insist(!(await rows(env,'SELECT 1 FROM vane_report_subscriptions WHERE site_id=? AND email=? AND frequency=?',value.id,email,frequency)).length,'duplicate','This address already gets this report.',409)
  const id=uid(),token=await unsubscribeToken(env,id)
- await env.DB.batch([statement(env,'INSERT INTO vane_report_subscriptions(id,site_id,segment_id,email,operator_id,frequency,weekday,hour,token_hash,next_at,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',id,value.id,segment,email,email===own.toLowerCase()?actor.id:null,frequency,weekday,hour,await digest(token),nextDue({frequency,weekday,hour},value.config.timeZone??'UTC',clock()),actor.id,clock()),auditStatement(env,actor.id,'report.subscribe',value.id,`${frequency} report for ${email===own.toLowerCase()?'their own address':'an external recipient'}`)])
- return {siteId:value.id,token}
+ await env.DB.batch([statement(env,'INSERT INTO vane_report_subscriptions(id,site_id,segment_id,email,operator_id,frequency,weekday,hour,token_hash,next_at,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',id,value.id,segment,email,email===own.toLowerCase()?actor.id:null,frequency,weekday,hour,await digest(token),nextDue({frequency,weekday,hour},value.config.timeZone??'UTC',clock()),actor.id,clock()),auditStatement(env,actor.id,'report.subscribe',value.id,`${frequency} report for ${email===own.toLowerCase()?'their own address':'an external recipient'}${figures==='visitors'?', visitors only':''}`)])
+ return {siteId:value.id,token,visitorsOnly:figures==='visitors'}
 }
 export async function unsubscribe(env:Env,actor:Actor,id:string) {
  const found=(await rows<Subscription>(env,'SELECT * FROM vane_report_subscriptions WHERE id=?',id))[0];insist(found,'subscription','This subscription no longer exists.',404);inScope(actor,found.site_id)
@@ -111,16 +116,17 @@ function render(value:Site,s:Subscription,r:any,from:string,to:string,link:strin
  const change=(now:number,then:number,care=beside(careText(notes)))=>missing?` (${missing} the period before)`:then?` (${now>=then?'+':''}${((now-then)/then*100).toFixed(1)}% from ${then.toLocaleString('en-US')}${care})`:` (${then.toLocaleString('en-US')} the period before${care})`
  // A goal nobody reached now or the period before has no row in the report. Left out here, it would look deleted.
  const names=Object.keys({...value.config.goals,...value.config.scrollGoals,...value.config.customGoals}),unreached=r.goals===null?[]:names.filter(name=>!(r.goalBreakdown??[]).some((g:any)=>g.label===name))
- const lines=[`${value.name}: ${FREQUENCIES[s.frequency].toLowerCase()} report, ${from} to ${shift(to,-1)} (${r.timeZone})${r.segment?`, segment ${r.segment.name}`:''}`,'',
+ const sales=s.segment_id!==VISITORS_ONLY
+ const lines=[`${value.name}: ${FREQUENCIES[s.frequency].toLowerCase()} report, ${from} to ${shift(to,-1)} (${r.timeZone})${r.segment?`, segment ${r.segment.name}`:''}${sales?'':', visitors only'}`,'',
   `Visitors: ${r.visitors}${change(r.visitors,r.previousVisitors)}`,`Visits: ${r.visits}${change(r.visits,r.previousVisits)}`,`Pageviews: ${r.pageviews}${change(r.pageviews,r.previousPageviews,beside(pageviewCare(notes)))}`,`Bounce rate: ${r.bounceRate??'none'}${r.bounceRate===null?'':'%'} (${missing??`${r.previousBounceRate??'none'}${r.previousBounceRate===null?'':'%'}`} the period before)`,
-  r.goals===null?`Goal conversions: not measured. ${r.notMeasured.conversions}`:`Goal conversions: ${r.goals}${r.previousGoals===null&&!missing?' (not measured the period before)':change(r.goals,r.previousGoals)}`,...(r.revenue?.total?[`Revenue: ${r.revenue.total} ${r.revenue.currency}`]:[]),
-  ...(r.revenue?.total&&r.revenue.unnamedOrders?[`Some of this revenue came without an order ID (${r.revenue.unnamedOrders} ${r.revenue.unnamedOrders===1?'event':'events'}). Loading such a page again can count its money again. The site's Settings show how to send one.`]:[]),
+  ...(sales?[r.goals===null?`Goal conversions: not measured. ${r.notMeasured.conversions}`:`Goal conversions: ${r.goals}${r.previousGoals===null&&!missing?' (not measured the period before)':change(r.goals,r.previousGoals)}`]:[]),...(sales&&r.revenue?.total?[`Revenue: ${r.revenue.total} ${r.revenue.currency}`]:[]),
+  ...(sales&&r.revenue?.total&&r.revenue.unnamedOrders?[`Some of this revenue came without an order ID (${r.revenue.unnamedOrders} ${r.revenue.unnamedOrders===1?'event':'events'}). Loading such a page again can count its money again. The site's Settings show how to send one.`]:[]),
   // Money in a currency no rate converts is in no total. Without this line a week of sales would look like a week without any.
-  ...(r.revenue?.unconverted??[]).map((u:any)=>`Revenue in ${u.currency}, in no total: ${u.amount.toLocaleString('en-US')} from ${u.orders} ${u.orders===1?'event':'events'}. This site reports in ${r.revenue.currency}. The owner can change its currency or add a rate in Settings.`),
+  ...(sales?r.revenue?.unconverted??[]:[]).map((u:any)=>`Revenue in ${u.currency}, in no total: ${u.amount.toLocaleString('en-US')} from ${u.orders} ${u.orders===1?'event':'events'}. This site reports in ${r.revenue.currency}. The owner can change its currency or add a rate in Settings.`),
   // The figures above are what was counted. What an outage hid is unknown, so a drop next to one is not a drop in visitors.
   ...notes.known,...notes.looks,...notes.looksBefore,...notes.busy,'',...lastYear,
   'Top pages:',...(r.topPages??[]).slice(0,5).filter((p:any)=>p.pageviews).map((p:any)=>`- ${unlinked(p.path)}: ${p.pageviews} pageviews`),'','Top sources:',...(r.sourceVisits??[]).slice(0,5).map((p:any)=>`- ${unlinked(p.label)}: ${p.visits} visits`),'',
-  'Goals:',...(names.length?[...(r.goalBreakdown??[]).map((g:any)=>`- ${g.label}: ${g.count}`),...unreached.map(name=>`- ${name}: 0`)]:['- none set']),'',
+  ...(sales?['Goals:',...(names.length?[...(r.goalBreakdown??[]).map((g:any)=>`- ${g.label}: ${g.count}`),...unreached.map(name=>`- ${name}: 0`)]:['- none set']),'']:[]),
   `Coverage: ${r.complete===false?'partial; ':''}${(r.explain?.coverage??[]).filter((c:any)=>c.now||c.then).map((c:any)=>`${c.label} ${c.then} → ${c.now}`).join('; ')||'no coverage count changed'}.`,
   transportSummary(r.transport),
   missing?`What moved: nothing to compare yet, because ${missing} the period before.`:`What moved: ${(r.explain?.movers??[]).map(sentMover).join('; ')||'no channel, page, campaign or device changed'}.`,'']
@@ -153,17 +159,18 @@ async function deliver(env:Env,send:{id:string,subscription_id:string,site_id:st
  if((await heldAddresses(env,[send.email])).size)return statement(env,"UPDATE vane_report_sends SET state='failed',next_at=?,reason=? WHERE id=?",now,NOT_LIVE,send.id).run()
  const stop=await mailStop(env,send.email)
  if(stop)return statement(env,"UPDATE vane_report_sends SET state='failed',next_at=?,reason=? WHERE id=?",now,`not sent: the mail provider reported an earlier report email to this address ${STOPS[stop.status]} on ${new Date(stop.occurred_at).toISOString().slice(0,10)}; reports to it stopped`,send.id).run()
- if(s.segment_id&&!(await rows(env,'SELECT 1 FROM vane_segments WHERE id=? AND site_id=?',s.segment_id,send.site_id)).length)return statement(env,"UPDATE vane_report_sends SET state='failed',reason=? WHERE id=?",'the saved segment of this report was removed; not sent',send.id).run()
- const value=await site(env,send.site_id),r=await createInsightsService(env,value,now,{from:send.period_from,to:send.period_to,compare:'previous',segment:s.segment_id}).list() as any
+ const visitorsOnly=s.segment_id===VISITORS_ONLY,segment=visitorsOnly?null:s.segment_id
+ if(segment&&!(await rows(env,'SELECT 1 FROM vane_segments WHERE id=? AND site_id=?',segment,send.site_id)).length)return statement(env,"UPDATE vane_report_sends SET state='failed',reason=? WHERE id=?",'the saved segment of this report was removed; not sent',send.id).run()
+ const value=await site(env,send.site_id),r=await createInsightsService(env,value,now,{from:send.period_from,to:send.period_to,compare:'previous',segment}).list() as any
  if(!await subscriptionAllowed(env,s))return statement(env,"UPDATE vane_report_sends SET state='failed',reason=? WHERE id=?",'recipient no longer has access to this site; not sent',send.id).run()
  const origin=await reportOrigin(env,send.site_id),brand=await brandFor(env,send.site_id)
  const token=await unsubscribeToken(env,s.id),link=`${origin.replace(/\/$/,'')}/reports/unsubscribe/${token}`
  const resends=await weeklyResendLinks(env,s,send.period_from,send.period_to)
  // A saved segment has no counterpart in imported totals, so a segmented report makes no last-year claim.
- const [lastYear,missing]=await Promise.all([s.segment_id?[]:lastYearLines(env,value,s.frequency,send.period_from,send.period_to,now),missingBefore(env,value.id,send.period_from)])
+ const [lastYear,missing]=await Promise.all([segment?[]:lastYearLines(env,value,s.frequency,send.period_from,send.period_to,now,!visitorsOnly),missingBefore(env,value.id,send.period_from)])
  // Nothing is said about a period before that has no figure of its own.
  const periods:Periods={...r,...(missing?{previousTrackingOutages:[],previousTo:r.previousFrom}:{})}
- const notes=s.segment_id?segmentNotes(await publicNotes(env,value.id,periods)):await periodNotes(env,value,periods,now)
+ const notes=segment?segmentNotes(await publicNotes(env,value.id,periods)):await periodNotes(env,value,periods,now)
  const message=render(value,s,r,send.period_from,send.period_to,link,resends,lastYear,missing,notes),mail=operatorMail(env)
  message.html=emailBrand(brand,origin,message.html)
  const writes=[statement(env,'UPDATE vane_report_subscriptions SET token_hash=? WHERE id=?',await digest(token),s.id)]

@@ -104,7 +104,7 @@ Plausible writes `/da/vilkår` where Vane keeps the address as the browser sends
 
 - **Owner:** add the site, grant the agent `vane:history`, choose consent and retention, and approve what company policy holds. The agent asks for the permission itself, by requesting access with that scope. The owner then approves that request.
 - **Whoever can change the website:** add the tag to every hostname.
-- **Each reader:** subscribe their own address to the weekly report under the site's **Settings**. The owner can add outside addresses, such as an investor's. Every report mail names the site's revenue, whoever gets it. Before the first one goes out, tell each reader outside the company that it holds sales figures. A shared link shows money only when you choose the revenue report for it.
+- **Each reader:** subscribe their own address to the weekly report under the site's **Settings**. The owner can add outside addresses, such as an investor's. Plausible's weekly mail names no revenue. Vane's does, unless the owner chooses **Figures → Visitors only** for that address: such a report names no goal and no revenue. A shared link shows money only when you choose the revenue report for it.
 - **Owner:** replace each shared link with one from **Settings**, with a password if the old one had it, send it, and then remove the old email reports and links in Plausible, so nobody gets two. A Vane link opens on the last 7 days and lets the reader choose 28 days, 3 months or 12 months, with the figures you brought over. It shows totals and tables, no line chart. Look at it once as the reader will, before you take the old one away.
 
 ## When you can cancel Plausible

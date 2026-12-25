@@ -63,7 +63,7 @@ test('The script check says when consent or another script decides, and never ca
   assert.match(held.message, /holds it back until a visitor agrees.*cannot agree for a visitor.*Visitors who do not agree are not counted\./)
 })
 
-test('Report mails name the money, a shared link only when its report is chosen, and both in the site’s currency', async t => {
+test('Report mails name the money unless the owner chose visitors only, a shared link only when its report is chosen, and both in the site’s currency', async t => {
   const a = await installation()
   t.after(() => a.close())
   await a.clock(Date.parse('2026-03-03T10:00Z'))
@@ -74,19 +74,26 @@ test('Report mails name the money, a shared link only when its report is chosen,
     assert.equal((await a.post('/api/vane/custom', { id: crypto.randomUUID(), siteId: site, page: visit.id, name: 'order', consent: 'not-required', revenue }, '', { origin: 'https://fern.example' })).status, 202)
   }
   assert.equal((await a.form({ operation: 'report.subscribe', siteId: site, email: 'agency@outside.example', frequency: 'daily', weekday: '1', hour: '8' }, a.owner)).status, 303)
-  const share = async fields => (await (await a.form({ operation: 'share.create', siteId: site, label: 'Agency', ...fields }, a.owner)).text()).match(/\/share\/vane_s_[0-9a-f]{64}/)[0]
+  // A lender may know the visitors and not the sales.
+  const lender = { operation: 'report.subscribe', siteId: site, email: 'lender@outside.example', frequency: 'daily', weekday: '1', hour: '8', figures: 'visitors' }
+  assert.equal((await a.form(lender, a.owner)).status, 303)
+  const share =async fields => (await (await a.form({ operation: 'share.create', siteId: site, label: 'Agency', ...fields }, a.owner)).text()).match(/\/share\/vane_s_[0-9a-f]{64}/)[0]
   const without = await share({ share_totals: 'on', share_goals: 'on', share_sources: 'on', share_pages: 'on' }), withMoney = await share({ share_revenue: 'on' })
   await a.clock(Date.parse('2026-03-04T08:05Z'))
   await a.scheduled()
   const [mail] = a.sentMail.filter(m => JSON.stringify(m.to).includes('agency@outside.example'))
   assert.match(mail.text, /Revenue.*€120|120.*EUR/)
   assert.match(mail.text, /Revenue in SEK, in no total: 777 from 1 event\. This site reports in EUR/)
+  const [visitors] = a.sentMail.filter(m => JSON.stringify(m.to).includes('lender@outside.example'))
+  assert.match(visitors.text, /visitors only[\s\S]*Visitors: [1-9][\s\S]*Top pages:[\s\S]*Unsubscribe with one click/)
+  for (const part of [visitors.text, visitors.html]) assert.doesNotMatch(part, /EUR|€|SEK|Revenue|order|Goal|conversion/i)
   const range = '?from=2026-03-03&to=2026-03-04'
   assert.doesNotMatch(await page(a, without + range, ''), /EUR|€|SEK|Revenue/)
   assert.match(await page(a, withMoney + range, ''), /€120|EUR/)
   const settings = await page(a, `/app/sites/${site}?section=settings`)
-  assert.match(settings, /Every report names the site’s revenue, also to an address outside your team/)
-  assert.match(settings, /revenue only when its report is chosen \(a report by email always names it\)/)
+  assert.match(settings, /A report with all figures names the site’s revenue, also to an address outside your team/)
+  assert.match(settings, /lender@outside\.example: Daily at 08:00, visitors only/)
+  assert.match(settings, /revenue only when its report is chosen \(a report by email names it unless you choose Visitors only\)/)
   assert.match(settings, /Vane erases nothing by itself/)
 })
 
@@ -112,4 +119,13 @@ test('An agent learns that the shop was silent for hours of a normal day, and th
   assert.deepEqual([goal.value, goal.status, goal.reasons.map(r => r.code)], [0, 'partial', ['hours_silent']])
   const whole = await call('vane.stats.query', { site_id, goal: 'thanks', from: '2026-03-10', to: '2026-03-12' })
   assert.deepEqual([whole.value, whole.status], [0, 'complete'])
+
+  // A program that reads the figures with a key gets the same word beside them, and none beside whole days.
+  const key = (await (await a.form({ operation: 'apikey.create', kind: 'stats', label: 'Accountant', ['site_' + site_id]: 'on' }, a.owner)).text()).match(/data-api-key>(vane_k_[0-9a-f]{64})</)[1]
+  const read = async (path, body) => (await a.request(path, { headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' }, ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}) })).json()
+  const missing = /No page load arrived from shop\.fern\.example on 2026-03-12 from 10:15 to 15:00/
+  assert.match((await read(`/api/v1/stats?site_id=${site_id}&from=2026-03-12&to=2026-03-13`)).notes.join(' '), missing)
+  assert.match((await read('/api/v2/query', { site_id, metrics: ['visitors'], date_range: ['2026-03-12', '2026-03-12'] })).meta.notes.join(' '), missing)
+  assert.match((await read('/api/v1/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'query_stats', arguments: { site_id, from: '2026-03-12', to: '2026-03-13' } } })).result.structuredContent.notes.join(' '), missing)
+  assert.equal((await read(`/api/v1/stats?site_id=${site_id}&from=2026-03-10&to=2026-03-12`)).notes, undefined)
 })

@@ -7,8 +7,9 @@ const WORDS:Record<string,string>={sessions:'sessions',screenPageViews:'page vie
 const shown=(value:number)=>value.toLocaleString('en-US')
 
 /** The matching period a year earlier, from what Vane collected or what an import brought, each in its own words.
- * Weeks and days move back 364 days so Monday meets Monday. A month meets the same month. Nothing held means no line. */
-export async function lastYearLines(env:Env,value:Site,frequency:string,from:string,to:string,now:number):Promise<string[]> {
+ * Weeks and days move back 364 days so Monday meets Monday. A month meets the same month. Nothing held means no line.
+ * Without `sales` no goal is named. */
+export async function lastYearLines(env:Env,value:Site,frequency:string,from:string,to:string,now:number,sales=true):Promise<string[]> {
  const back=(day:string)=>frequency==='monthly'?`${Number(day.slice(0,4))-1}${day.slice(4)}`:shift(day,-364)
  const [then,until]=[back(from),back(to)],head=`Same ${frequency==='monthly'?'month':frequency==='daily'?'weekday':'week'} last year, ${then} to ${shift(until,-1)}`
  const [cells]=await rows<{days:number}>(env,'SELECT COUNT(DISTINCT day) AS days FROM vane_analytics_cells WHERE site_id=? AND day>=? AND day<? AND n>0',value.id,then,until)
@@ -17,12 +18,12 @@ export async function lastYearLines(env:Env,value:Site,frequency:string,from:str
   const r=await createInsightsService(env,value,now,{from:then,to:until,imported:'off'}).list() as any
   const span=daysBetween(then,until),began=await beganIn(env,value.id,then,until),outages=(r.trackingOutages??[]).length
   const part=(cells!.days<span?` Vane counted visits on ${cells!.days} of these ${span} days.`:'')+(began?` Counting began on ${began}, which can be only part of a day.`:'')+(outages?` ${outages===1?'A tracking outage is':`${outages} tracking outages are`} on record in it, so it is not a whole one.`:'')
-  native.push(`${head}: ${shown(r.visitors)} visitors, ${shown(r.visits)} visits, ${shown(r.pageviews)} pageviews, ${r.goals===null?'goal conversions not measured':`${shown(r.goals)} goal conversions`}.${part}`,'')
+  native.push(`${head}: ${shown(r.visitors)} visitors, ${shown(r.visits)} visits, ${shown(r.pageviews)} pageviews${!sales?'':r.goals===null?', goal conversions not measured':`, ${shown(r.goals)} goal conversions`}.${part}`,'')
  }
  // Days Vane counted itself never come from an import, so both lines can stand together.
  return native.concat((await importedTotals(env,value.id,then,until)).flatMap(({source,property,currency,days_held,days_in_window,totals,measures_missing_on_some_days},_,all)=>{
   const some=new Map(measures_missing_on_some_days?.map(m=>[m.measure,m.days]))
-  const parts=Object.entries(WORDS).filter(([key])=>totals[key]!==undefined).map(([key,word])=>`${shown(totals[key]!)} ${word}${some.has(key)?` on only ${some.get(key)} of these days`:''}`)
+  const parts=Object.entries(WORDS).filter(([key])=>totals[key]!==undefined&&(sales||key!=='keyEvents')).map(([key,word])=>`${shown(totals[key]!)} ${word}${some.has(key)?` on only ${some.get(key)} of these days`:''}`)
   return parts.length?[`${head}, from ${[source,...(all.length>1?[property,currency]:[])].filter(Boolean).join(' ')}: ${parts.join(', ')}${days_held<days_in_window?` (${days_held} of ${days_in_window} days held)`:''}. Imported figures: ${source} counts in its own way, so read the direction, not the exact gap.`,'']:[]
  }))
 }

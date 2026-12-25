@@ -321,7 +321,7 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
     if(p.operation==='maintenance.delete'){const id=await deleteWindow(env,actor,String(p.id??''));return redirect(`/app/sites/${encodeURIComponent(id)}?${new URLSearchParams({section:'settings',notice:'Maintenance window deleted.'})}`)}
     if(p.operation==='alert.delete'){const id=await deleteAlert(env,actor,String(p.id??''));return redirect(`/app/sites/${encodeURIComponent(id)}?${new URLSearchParams({section:'settings',notice:'Alert deleted.'})}`)}
     // REPORT-001: email report subscriptions.
-    if(p.operation==='report.subscribe'){const made=await subscribe(env,actor,p);return redirect(`/app/sites/${encodeURIComponent(made.siteId)}?${new URLSearchParams({section:'settings',notice:'Subscribed to the email report.'})}`)}
+    if(p.operation==='report.subscribe'){const made=await subscribe(env,actor,p);return redirect(`/app/sites/${encodeURIComponent(made.siteId)}?${new URLSearchParams({section:'settings',notice:made.visitorsOnly?'Subscribed to the email report, with visitors only.':'Subscribed to the email report, with goals and revenue.'})}`)}
     if(p.operation==='report.unsubscribe'){const id=await unsubscribe(env,actor,String(p.id??''));return redirect(`/app/sites/${encodeURIComponent(id)}?${new URLSearchParams({section:'settings',notice:'Unsubscribed from the email report.'})}`)}
     if(p.operation==='address.erase'){const notice=await eraseAddress(env,actor,p);return redirect(`/app/sites/${encodeURIComponent(String(p.siteId))}?${new URLSearchParams({section:'settings',notice})}`)}
     // API-003: a signing secret is rendered once in this response, never put in a redirect URL.
