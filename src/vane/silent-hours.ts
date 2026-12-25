@@ -24,15 +24,19 @@ const FEW = 4, EARLIER_DAYS = 28, JUDGED_DAYS = 62, MIN_WORKING_DAYS = 5, MIN_WE
 /** Per quarter of an hour of a local day: page loads, and visitors whose first page load of the day this was. */
 export interface DayProfile { loads: number[]; arrivals: number[] }
 export type Profiles = Map<string, DayProfile>
-export interface Silence { start: number; end: number; usual: number }
-export interface SilentTime { kind: 'site' | 'hostname' | 'page'; name: string; day: string; start: number; end: number; usual: number; ongoing: boolean; around?: { name: string; start: number; end: number; usual: number }[] }
+/** `busy` is the part of a silence in which its visitors usually arrive, without the empty hours before and after it. */
+export interface Silence { start: number; end: number; usual: number; busy: { start: number; end: number } }
+export interface SilentTime { kind: 'site' | 'hostname' | 'page'; name: string; day: string; start: number; end: number; usual: number; ongoing: boolean; busy?: { start: number; end: number }; around?: { name: string; start: number; end: number; usual: number }[] }
 
 const shift = (day: string, days: number) => new Date(Date.parse(day) + days * DAY).toISOString().slice(0, 10)
 const weekend = (day: string) => [0, 6].includes(new Date(day).getUTCDay())
+/** How many quarters at the start of a silence hold next to none of its visitors: a tenth of them, and two at most. */
+const edge = (arrivals: number[], all: number) => { let sum = 0; return Math.max(0, arrivals.findIndex(n => (sum += n) > Math.min(all / 10, 2))) }
 const between = (counts: number[] | undefined, start: number, end: number) => (counts ?? []).slice(start, end).reduce((sum, n) => sum + n, 0)
 
 /** The silent stretches of a day, in quarters of an hour from its midnight. `through` is where a running day ends for now, and
- * `whole` holds the days of the whole site when `profiles` are those of one of its names. A `planned` quarter ends a silence. */
+ * `whole` holds the days of the whole site when `profiles` are those of one of its names. The visitors of a `planned` quarter
+ * were not to be expected, so a silence is weighed by the others. */
 export function silences(profiles: Profiles, day: string, comparable: string[], names: number, through = DAY_SLOTS, chance = CHANCE, whole = profiles, planned: boolean[] = []): Silence[] {
   const first = [...profiles.keys()].sort()[0]
   if (first === undefined) return []
@@ -45,18 +49,22 @@ export function silences(profiles: Profiles, day: string, comparable: string[], 
   const enough = Math.max(MIN_USUAL, Math.log(chance * Math.max(1, daily) * Math.max(1, names)))
   const loads = profiles.get(day)?.loads ?? [], found: Silence[] = []
   for (let start = 0; start < through;) {
-    if (loads[start] || planned[start]) { start++; continue }
+    if (loads[start]) { start++; continue }
     let end = start
-    while (end < through && !loads[end] && !planned[end]) end++
-    if (end - start >= MIN_SLOTS) {
-      const usual = days.map(d => between(profiles.get(d)?.arrivals, start, end)).sort((a, b) => a - b)
+    while (end < through && !loads[end]) end++
+    const open = Array.from({ length: end - start }, (_, i) => start + i).filter(slot => !planned[slot])
+    if (open.length >= MIN_SLOTS) {
+      const usual = days.map(d => open.reduce((sum, slot) => sum + (profiles.get(d)?.arrivals[slot] ?? 0), 0)).sort((a, b) => a - b)
       const mean = usual.reduce((sum, n) => sum + n, 0) / usual.length
       // On a quiet day fewer visitors were to be expected in these hours too. What the whole site counted besides them tells
       // how quiet it was: a small address alone has too few visitors to tell.
       const rest = between(whole.get(day)?.arrivals, 0, through)
       const usualRest = days.reduce((sum, d) => sum + between(whole.get(d)?.arrivals, 0, through), 0) / days.length - mean
       const quiet = Math.min(1, (rest + FEW) / (usualRest + FEW))
-      if (usual[usual.length >= 8 ? 1 : 0]! >= (chance < CHANCE ? REPORT_MIN_VISITORS : MIN_VISITORS) && mean * quiet >= enough) found.push({ start, end, usual: Math.round(mean) })
+      if (usual[usual.length >= 8 ? 1 : 0]! >= (chance < CHANCE ? REPORT_MIN_VISITORS : MIN_VISITORS) && mean * quiet >= enough) {
+        const arrivals = Array.from({ length: end - start }, (_, i) => days.reduce((sum, d) => sum + (profiles.get(d)?.arrivals[start + i] ?? 0), 0) / days.length), all = arrivals.reduce((sum, n) => sum + n, 0)
+        found.push({ start, end, usual: Math.round(all), busy: { start: start + edge(arrivals, all), end: end - edge(arrivals.reverse(), all) } })
+      }
     }
     start = end
   }
@@ -93,8 +101,8 @@ async function profilesOf(env: Env, siteId: string, level: Level, from: string, 
 /** The hours in which a site, one of its hostnames or one of its pages was silent though visitors usually arrive then.
  * A silence of the whole site is told once, not again for each hostname, and one of a hostname not again for its pages. When
  * a hostname fell silent an hour or more before the rest, or came back after it, the whole site's silence says so (`around`).
- * Of a long range the last 62 days are read, which holds a month and the month before it. A holiday, a closed day, a day the clock changes and hours inside a recorded
- * tracking outage are neither judged nor compared with. A warning passes the site's maintenance windows, so that announced
+ * Of a long range the last 62 days are read, which holds a month and the month before it. A holiday, a closed day, and a day the clock changes are neither judged nor compared with.
+ * A day with a recorded tracking outage is not compared with either, and of a silence only the hours outside the outage are weighed. A warning passes the site's maintenance windows, so that announced
  * hours wake nobody; a report does not, because its figures are too low all the same. */
 export async function silentHours(env: Env, value: Site, from: string, to: string, now: number, levels: Level[] = ['site', 'hostname', 'page'], chance = CHANCE, maintenance: Window[] = []): Promise<SilentTime[]> {
   const zone = value.config.timeZone ?? 'UTC', starts = new Map<string, number>()
@@ -119,10 +127,9 @@ export async function silentHours(env: Env, value: Site, from: string, to: strin
     const around = level === 'site' ? null : (await load('site')).get('')
     for (const [name, profiles] of names) for (const day of judged) {
       const start = midnight(day), through = Math.min(DAY_SLOTS, Math.floor((now - start) / SLOT)), windows = windowsOn(maintenance, day)
-      const planned = Array.from({ length: DAY_SLOTS }, (_, slot) => windows.some(w => w.start_minute < (slot + 1) * 15 && w.end_minute > slot * 15))
+      const planned = Array.from({ length: DAY_SLOTS }, (_, slot) => windows.some(w => w.start_minute < (slot + 1) * 15 && w.end_minute > slot * 15) || missed(start + slot * SLOT, start + (slot + 1) * SLOT))
       for (const silence of silences(profiles, day, comparable.filter(d => d >= shift(day, -EARLIER_DAYS)), names.size, through, chance, around ?? profiles, planned)) {
         const [at, stop] = [start + silence.start * SLOT, start + silence.end * SLOT]
-        if (missed(at, stop)) continue
         // The rest of the site has to be counted in those hours, or nothing says that it is this name.
         if (around && !between(around.get(day)?.loads, silence.start, silence.end)) continue
         // One that lasted much longer is a fault of its own, and is not hidden behind the short one.
@@ -131,12 +138,19 @@ export async function silentHours(env: Env, value: Site, from: string, to: strin
           if (level === 'hostname' && at <= told.start && stop >= told.end && stop - at - (told.end - told.start) >= MIN_SLOTS * SLOT) (told.around ??= []).push({ name, start: at, end: stop, usual: silence.usual })
           continue
         }
-        found.push({ kind: level, name, day, start: at, end: stop, usual: silence.usual, ongoing: through < DAY_SLOTS && silence.end === through })
+        found.push({ kind: level, name, day, start: at, end: stop, usual: silence.usual, busy: { start: start + silence.busy.start * SLOT, end: start + silence.busy.end * SLOT }, ongoing: through < DAY_SLOTS && silence.end === through })
       }
     }
   }
   return found.sort((a, b) => a.start - b.start || a.name.localeCompare(b.name))
 }
+
+/** Whether a silence is the maintenance that the owner entered, and no riddle. Half an hour before and after may be quiet by
+ * chance, and the hours in which nobody usually comes, such as the night before a morning's work, say nothing. */
+export const inMaintenance = (s: SilentTime, windows: Window[], zone: string) => windowsOn(windows, s.day).some(w => {
+  const midnight = localMidnight(s.day, zone), { start, end } = s.busy ?? s
+  return start >= midnight + (w.start_minute - 30) * 60000 && end <= midnight + (w.end_minute + 30) * 60000
+})
 
 const clockOf = (zone: string) => { const format = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }); return (at: number) => format.format(at) }
 

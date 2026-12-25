@@ -206,6 +206,8 @@ test('A shop taken out of use does not mute the warning about the whole site, an
   await act('chat.schedule', { connectionId: (await a.dump()).vane_chat_connections[0].id, frequency: 'daily', weekday: '1', hour: '8' })
   await act('alert.create', { metric: 'silent-site', cooldown: '6' })
   await act('maintenance.add', { kind: 'once', day: '2026-03-10', from: '11:00', to: '15:00' })
+  // An announced hour inside a longer loss does not hide the loss.
+  await act('maintenance.add', { kind: 'once', day: '2026-03-17', from: '12:00', to: '13:00' })
   const lost = (date, origin, hour) => date === '2026-03-10' ? hour >= 11 && hour < 15 : origin === shop && date >= '2026-03-12' || date === '2026-03-17' && hour >= 11 && hour < 16
   const warned = {}
   for (const date of workdays('2026-03-02', '2026-03-19')) {
