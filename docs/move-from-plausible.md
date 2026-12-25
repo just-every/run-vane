@@ -121,7 +121,7 @@ Look at the renewal date before you start, a yearly plan above all, so that it d
 - You have saved a last export ZIP. Keep it private: custom properties can hold what visitors typed.
 - You have screenshots of the funnels for the periods you care about. No export and no API answer has their figures.
 
-On the last day, go in this order: export, import the last days, compare, then choose **Cancel plan** under **Team → Subscription** in Plausible's settings. Remove Plausible's script in a release of its own afterwards. Keep the `window.plausible` line and the `plausible(...)` calls: Vane counts goals from them. The dashboard stays open until the paid period ends. After that Plausible [may delete the site](https://github.com/plausible/docs/blob/master/docs/cancel-subscription.md) and says so by email first.
+On the last day, go in this order: export, ask the Stats API for the revenue and the goals by campaign of the last days, because the API closes with the plan, import both, compare, then choose **Cancel plan** under **Team → Subscription** in Plausible's settings. Remove Plausible's script in a release of its own afterwards. Keep the `window.plausible` line and the `plausible(...)` calls: Vane counts goals from them. The dashboard stays open until the paid period ends. After that Plausible [may delete the site](https://github.com/plausible/docs/blob/master/docs/cancel-subscription.md) and says so by email first.
 
 ## If you go back
 
