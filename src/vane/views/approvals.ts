@@ -3,6 +3,7 @@ import type { ViewData } from './types'
 import { metroProposal } from './metro-names'
 import { categoryLabel } from '../customization'
 import { RETENTION_CHOICES, retentionChoice } from '../retention'
+import { coveredBy } from '../traffic'
 
 export const commands: Record<string, string> = {
   'site.prepare': 'Add site', 'site.create': 'Add site',
@@ -75,8 +76,9 @@ export function proposedValues(data: ViewData, proposal: any): string {
   const all = source+evidence+list([...rows, ...keys.map(k => [label(k), plain(k, config[k])] as [string, string])])
   // Without regions the question goes to everybody, as when consent is first required.
   const effect = (k: string) => (config[k] as unknown[] | undefined)?.length ? config[k] === 'not-required' ? undefined : EFFECTS[k] : k === 'consentRegions' && config.consent === 'required' && !changed.includes('consent') ? EFFECTS.consent : undefined
-  // An entry taken off a list of exclusions has an effect of its own: that much more is counted.
-  const counted = (k: string) => k === 'excludeIps' || k === 'excludeCountries' ? [current[k] ?? []].flat().filter(x => ![config[k] ?? []].flat().includes(x)) : []
+  // An entry taken off a list of exclusions has an effect of its own: that much more is counted, unless a range still covers it.
+  const entries = (value: unknown) => [value ?? []].flat().map(String)
+  const counted = (k: string) => k === 'excludeCountries' ? entries(current[k]).filter(x => !entries(config[k]).includes(x)) : k === 'excludeIps' ? entries(current[k]).filter(x => !coveredBy(x, entries(config[k]))) : []
   const freed = changed.flatMap(k => counted(k).length ? `From then on visits, goals and money from ${counted(k).join(', ')} are counted like any other. The figures rise by that much without more customers.` : [])
   const effects = waiting ? [...changed.flatMap(k => effect(k) ?? []), ...freed].map(text => `<p>${escape(text)}</p>`).join('') : ''
   return changed.length || identity.length ? `${list([...identity, ...changed.map(k => [label(k), `${plain(k, current[k])} → ${plain(k, config[k])}`] as [string, string])])}${effects}<details><summary>Every proposed setting</summary>${all}</details>` : all

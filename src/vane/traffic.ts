@@ -29,6 +29,13 @@ function range(value:string):Range|null {
  return {base,bits:(v4?96:0)+length};
 }
 const within=(ip:bigint,r:Range)=>r.bits===0||(ip>>BigInt(128-r.bits))===(r.base>>BigInt(128-r.bits))
+/** Whether the ranges of `list` exclude every address of a range, one of them alone or several together. */
+export function coveredBy(value:string,list:string[]):boolean {
+ const ranges=list.map(range).filter(r=>r!==null),own=range(value);
+ const covered=(own:Range):boolean=>ranges.some(r=>r.bits<=own.bits&&within(own.base,r))
+  ||ranges.some(r=>within(r.base,own))&&[0n,1n].every(half=>covered({base:(own.base>>BigInt(128-own.bits)<<1n|half)<<BigInt(127-own.bits),bits:own.bits+1}));
+ return own!==null&&covered(own);
+}
 // The owner's excluded addresses and ranges, such as 203.0.113.7, 198.51.100.0/24 or 2001:db8::/32.
 export function cleanExcludedIps(input:unknown):string[] {
  const list=[...new Set((Array.isArray(input)?input.map(String):String(input??'').split(/[\n,]/)).map(x=>x.trim().toLowerCase()).filter(Boolean))];
