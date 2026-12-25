@@ -38,13 +38,13 @@ function said({ consent, regions, before }: ConsentChange): string {
   return 'Vane counts visitors who must be asked only after they agree. That alone lowers the figures, and Vane cannot tell whether fewer people came as well'
 }
 const dayBefore = (day: string) => new Date(Date.parse(day) - 86400000).toISOString().slice(0, 10)
-/** The last change, if the site asks more of its visitors since then, so that it counts fewer. */
+// Without regions everybody is asked, so asking in some places only is asking less.
+const asksFewer = (rule: Rule, than: Rule) => rule.consent !== 'required' || same(rule, than) || than.consent === 'required' && rule.regions.length > 0 && (!than.regions.length || rule.regions.every(r => than.regions.includes(r)))
+/** The change since which the site asks more of its visitors than it did before, so that it counts fewer. The rule it has now
+ * decides: a site that asked everybody for a day and then only some places still asks more than one that asked nobody. */
 export function asksMore({ changes }: ConsentPeriod): ConsentChange | undefined {
   const last = changes.at(-1)
-  if (last?.consent !== 'required') return undefined
-  // Without regions everybody is asked. Asking in fewer places than before raises the count.
-  const { consent, regions } = last.before
-  return consent === 'required' && last.regions.length && (!regions.length || last.regions.every(r => regions.includes(r))) ? undefined : last
+  return last && changes.findLast(change => !asksFewer(last, change.before))
 }
 
 /** One sentence for each change. */
