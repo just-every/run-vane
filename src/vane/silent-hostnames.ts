@@ -42,11 +42,14 @@ export async function silentHostnames(env: Env, siteId: string, from: string, to
     const told = new Set<string>()
     for (const day of silentDays(own, counted, '', 3)) if (!weekend(day) || told.has(counted[counted.indexOf(day) - 1]!) || enough(hostname, day)) told.add(day)
     const days = [...told].filter(day => day >= from), mine = visitors.get(hostname)!, first = [...mine.keys()][0]!
-    const usual = (day: string) => {
-      const same = counted.filter(d => d >= first && d < day && weekend(d) === weekend(day) && !told.has(d))
-      return same.reduce((sum, d) => sum + (mine.get(d) ?? 0), 0) / Math.max(1, same.length)
+    // What earlier days of the same kind had, without the empty ones that are told.
+    const missed: Record<string, number> = {}, usual = { working: { days: 0, visitors: 0 }, weekend: { days: 0, visitors: 0 } }
+    for (const day of counted) if (day >= first) {
+      const same = usual[weekend(day) ? 'weekend' : 'working']
+      if (told.has(day)) missed[day] = same.visitors / Math.max(1, same.days)
+      else { same.days++; same.visitors += mine.get(day) ?? 0 }
     }
-    return { hostname, days, missed: Object.fromEntries(days.map(day => [day, usual(day)])) }
+    return { hostname, days, missed }
   }).filter(s => s.days.length)
 }
 
