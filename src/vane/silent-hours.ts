@@ -24,7 +24,7 @@ const FEW = 4, EARLIER_DAYS = 28, JUDGED_DAYS = 62, MIN_WORKING_DAYS = 5, MIN_WE
 export interface DayProfile { loads: number[]; arrivals: number[] }
 export type Profiles = Map<string, DayProfile>
 export interface Silence { start: number; end: number; usual: number }
-export interface SilentTime { kind: 'site' | 'hostname' | 'page'; name: string; day: string; start: number; end: number; usual: number; ongoing: boolean }
+export interface SilentTime { kind: 'site' | 'hostname' | 'page'; name: string; day: string; start: number; end: number; usual: number; ongoing: boolean; around?: { name: string; start: number; end: number }[] }
 
 const shift = (day: string, days: number) => new Date(Date.parse(day) + days * DAY).toISOString().slice(0, 10)
 const weekend = (day: string) => [0, 6].includes(new Date(day).getUTCDay())
@@ -90,7 +90,8 @@ async function profilesOf(env: Env, siteId: string, level: Level, from: string, 
 }
 
 /** The hours in which a site, one of its hostnames or one of its pages was silent though visitors usually arrive then.
- * A silence of the whole site is told once, not again for each hostname, and one of a hostname not again for its pages.
+ * A silence of the whole site is told once, not again for each hostname, and one of a hostname not again for its pages. When
+ * a hostname fell silent an hour or more before the rest, or came back after it, the whole site's silence says so (`around`).
  * Of a long range the last 62 days are read, which holds a month and the month before it. A holiday, a closed day, a day the clock changes and hours inside a recorded
  * tracking outage are neither judged nor compared with. A warning passes the site's maintenance windows, so that announced
  * hours wake nobody; a report does not, because its figures are too low all the same. */
@@ -124,7 +125,11 @@ export async function silentHours(env: Env, value: Site, from: string, to: strin
         // The rest of the site has to be counted in those hours, or nothing says that it is this name.
         if (around && !between(around.get(day)?.loads, silence.start, silence.end)) continue
         // One that lasted much longer is a fault of its own, and is not hidden behind the short one.
-        if (found.some(f => 2 * (Math.min(f.end, stop) - Math.max(f.start, at)) >= stop - at && (f.kind === 'site' || f.kind === 'hostname' && level === 'page' && name.startsWith(f.name + '/')))) continue
+        const told = found.find(f => 2 * (Math.min(f.end, stop) - Math.max(f.start, at)) >= stop - at && (f.kind === 'site' || f.kind === 'hostname' && level === 'page' && name.startsWith(f.name + '/')))
+        if (told) {
+          if (level === 'hostname' && at <= told.start && stop >= told.end && stop - at - (told.end - told.start) >= MIN_SLOTS * SLOT) (told.around ??= []).push({ name, start: at, end: stop })
+          continue
+        }
         found.push({ kind: level, name, day, start: at, end: stop, usual: silence.usual, ongoing: through < DAY_SLOTS && silence.end === through })
       }
     }
@@ -137,6 +142,8 @@ const clockOf = (zone: string) => { const format = new Intl.DateTimeFormat('en-G
 /** "shop.example.com on 2026-12-22 from 10:15 to 14:00, when about 12 visitors usually arrive", for the first five. */
 export function silentHoursText(silent: SilentTime[], zone: string, shown: (name: string) => string = name => name): string {
   const clock = clockOf(zone)
-  const one = (s: SilentTime) => `${s.kind === 'site' ? 'the whole site' : shown(s.name)} on ${s.day} from ${clock(s.start)} ${s.ongoing ? 'until now' : `to ${clock(s.end) === '00:00' ? '24:00' : clock(s.end)}`}, when about ${s.usual} visitors usually arrive`
+  const until = (end: number, ongoing: boolean) => ongoing ? 'until now' : `to ${clock(end) === '00:00' ? '24:00' : clock(end)}`
+  const around = (s: SilentTime) => s.around?.length ? ` (${s.around.map(a => `${shown(a.name)} from ${clock(a.start)} ${until(a.end, s.ongoing && a.end === s.end)}`).join(', ')})` : ''
+  const one = (s: SilentTime) => `${s.kind === 'site' ? 'the whole site' : shown(s.name)} on ${s.day} from ${clock(s.start)} ${until(s.end, s.ongoing)}${around(s)}, when about ${s.usual} visitors usually arrive`
   return silent.slice(0, 5).map(one).join('; ') + (silent.length > 5 ? ` and ${silent.length - 5} more times` : '')
 }
