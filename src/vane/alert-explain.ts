@@ -1,5 +1,6 @@
 import { rows, type Env, type Site } from './core'
 import { movers } from './explain'
+import { reasons } from './exclusions'
 import { sentMover } from './unlinked'
 import { localDay } from './visitors'
 // ALERT-001: an alert explains its change as REPORT-003 does, for its own window against the same window a week
@@ -31,5 +32,5 @@ export async function alertExplanation(env:Env,value:Site,from:number,to:number,
  const of=(list:{day:string,n:number}[],d:string,match=(_:any)=>true)=>Number(list.filter(r=>r.day===d&&match(r)).reduce((a,r)=>a+Number(r.n),0))
  const coverage=[...[...new Set(excluded.map(r=>r.reason))].sort().map(reason=>({label:reason,now:of(excluded,today,r=>r.reason===reason),then:of(excluded,weekBefore,r=>r.reason===reason)})),{label:'privacy-signals',now:of(signals,today),then:of(signals,weekBefore)}].filter(c=>c.now!==c.then)
  const notes=await rows<{text:string}>(env,'SELECT text FROM vane_annotations WHERE site_id=? AND day=? ORDER BY at',value.id,today)
- return `What moved against the same window a week before: ${list.map(sentMover).join('; ')||'no channel, page, campaign or device changed'}.${notes.length?` Annotations that day: ${notes.map(n=>n.text).join('; ')}.`:''} Coverage that day against a week before: ${coverage.map(c=>`${c.label} ${c.then} → ${c.now}`).join('; ')||'no coverage count changed'}.`
+ return `What moved against the same window a week before: ${list.map(sentMover).join('; ')||'no channel, page, campaign or device changed'}.${notes.length?` Annotations that day: ${notes.map(n=>n.text).join('; ')}.`:''} Left out that day against a week before: ${coverage.map(c=>`${reasons[c.label]??c.label} ${c.then} → ${c.now}`).join('; ')||'nothing changed'}.`
 }

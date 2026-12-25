@@ -102,7 +102,7 @@ async function namesByDay(env:Env,siteId:string,since:string,day:string) {
  const grouped=(list:{name:string,day:string,n:number}[])=>{const names=new Map<string,Map<string,number>>();for(const r of list){if(!names.has(r.name))names.set(r.name,new Map());names.get(r.name)!.set(r.day,Number(r.n))}return names}
  return {site:new Map(site.map(r=>[r.day,Number(r.n)])),goals:grouped(converted),pages:grouped(paths)}
 }
-const stretchText=(s:Stretch,what:string)=>`no ${what} on ${s.days===1?'that day':`any of the ${s.days} days up to then`}; in the weeks before it ${s.longest?`was never without one for more than ${s.longest===1?'a day':`${s.longest} days`}`:'had one every day'}`
+const stretchText=(s:Stretch,what:string)=>`no ${what} on ${s.days===1?'that day':`any of the ${s.days} days up to then`}; in the weeks before it ${s.longest?`was never without one for more than ${s.longest===1?'one day':`${s.longest} days`} of those compared`:'had one on every day compared'}`
 // The names a finding is about ('' is the whole site), so that a second fault is told while the first one lasts. Of pages
 // only the busy ones in silentHours count: after a redesign many small ones go at once, and one message is enough.
 const subjects=(alert:Alert,r:HealthResult)=>alert.metric==='silent-goal'?r.silentGoals.map(g=>g.name)

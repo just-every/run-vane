@@ -96,8 +96,8 @@ test('ALERT-002 the daily tracking-health check names a silent site, a goal sile
  assert.match(silent,/Page \/: 1 → 0 pageviews \(−1, −100%\), of 1 → 0 pageviews in all/)
  assert.match(consent,/Page \/: 10 → 4 pageviews \(−6, −60%\), of 10 → 4 pageviews in all/)
  assert.match(goal,/Annotations that day: Deploy 7\./)
- assert.match(errors,/Coverage that day against a week before: collection-error 0 → 12/)
- assert.match(consent,/consent-declined 0 → 20/)
+ assert.match(errors,/Left out that day against a week before: Collection errors 0 → 12/)
+ assert.match(consent,/Declined consent 0 → 20/)
  // Sent alerts are logged and opened as follow-up items; a second run the same day sends nothing more.
  const after=await a.dump()
  assert.equal(after.vane_alert_log.filter(r=>r.sent_at!==null).length,5)
@@ -180,6 +180,6 @@ test('ALERT-002 on a small site a goal or page with a quiet day raises nothing, 
  }
  // Days 40, 41 and 42 are empty: the check on the morning of day 43 names both, and nothing says so again.
  assert.deepEqual(mails.map(m=>[m.n,m.subject]).sort(),[[43,'Fern Studio: Tracking health: a goal stops firing: Booking'],[43,'Fern Studio: Tracking health: a page stops sending pageviews: /prices']])
- assert.match(mails.find(m=>/goal/.test(m.subject)).text,/Goal Booking had no conversion on 2026-07-13 \(Europe\/Amsterdam\), with no deploy or release annotated since its last conversion; it had no conversion on any of the 3 days up to then; in the weeks before it was never without one for more than a day, last on 2026-07-10\./)
- assert.match(mails.find(m=>/page/.test(m.subject)).text,/\/prices sent no pageview on 2026-07-13 \(Europe\/Amsterdam\) while the rest of the site sent 4: it had no pageview on any of the 3 days up to then; in the weeks before it was never without one for more than a day\./)
+ assert.match(mails.find(m=>/goal/.test(m.subject)).text,/Goal Booking had no conversion on 2026-07-13 \(Europe\/Amsterdam\), with no deploy or release annotated since its last conversion; it had no conversion on any of the 3 days up to then; in the weeks before it was never without one for more than one day of those compared, last on 2026-07-10\./)
+ assert.match(mails.find(m=>/page/.test(m.subject)).text,/\/prices sent no pageview on 2026-07-13 \(Europe\/Amsterdam\) while the rest of the site sent 4: it had no pageview on any of the 3 days up to then; in the weeks before it was never without one for more than one day of those compared\./)
 })

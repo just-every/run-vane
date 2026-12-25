@@ -34,3 +34,5 @@ export async function declinedResponse(request:Request,env:Env):Promise<Response
   return Response.json({counted:true},{status:202,headers:cors});
  } catch(error) { const e=error instanceof VaneError?error:new VaneError('invalid_count','The count could not be recorded.'); return Response.json({error:e.code,message:e.message},{status:e.status,headers:cors}); }
 }
+/** What a reader sees for each reason, in the report and in an alert. */
+export const reasons: Record<string, string> = { 'dropped-property': 'Dropped properties', 'refused-event': 'Refused events', ...Object.fromEntries(['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'ref'].map(field => [REMOVED_TAG + field, `Removed ${field} tags`])), 'consent-declined': 'Declined consent', 'excluded-path': 'Excluded paths', 'excluded-ip': 'Excluded IP addresses', 'excluded-country': 'Excluded countries', bot: 'Bots and automation', 'data-centre': 'Data-centre networks', 'referrer-spam': 'Referrer spam', 'own-browser': 'Own browser (opted out)', 'collection-error': 'Collection errors', 'privacy-signals': 'Privacy signals', imported: 'Imported events' }

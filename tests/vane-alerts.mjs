@@ -125,7 +125,7 @@ test('ALERT-001 a current-visitors alert above 50 is sent by email within 15 min
  // An automated browser is excluded: the coverage count that changes is named in the message.
  await a.post('/api/vane/collect',a.event(id,{path:'/'}),'',{origin:'https://fern.example','cf-connecting-ip':'198.51.9.9','user-agent':'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/141.0.0.0 Safari/537.36'})
  await visitors(2,1);await at(T+300000);assert.equal(alerts().length,1);const [mail]=alerts()
- assert.deepEqual(mail.to,['analyst@example.test']);assert.match(mail.text,/Fern Studio: Current visitors above 50\. Now 51\. What moved against the same window a week before: .*Device desktop: 0 → 51 unique visitors/);assert.match(mail.text,/Coverage that day against a week before: [a-z -]+ 0 → 1\./)
+ assert.deepEqual(mail.to,['analyst@example.test']);assert.match(mail.text,/Fern Studio: Current visitors above 50\. Now 51\. What moved against the same window a week before: .*Device desktop: 0 → 51 unique visitors/);assert.match(mail.text,/Left out that day against a week before: [A-Z][A-Za-z -]+ 0 → 1\./)
  const settings=async()=>unlinked(await (await a.request(`/app/sites/${id}?section=settings`,owner)).text())
  assert.match(await settings(),/<tr><td>Apr 1, 2026, 12:05\sPM UTC<\/td><td>Current visitors above 50<\/td><td class="vane-number">51<\/td><td>Apr 1, 2026, 12:05\sPM UTC<\/td><td>sent: email accepted by the mail provider for one person; push accepted by 0 browsers<\/td><\/tr>/)
  const [log]=(await a.dump()).vane_alert_log;assert.ok(log.sent_at-(T+120000)<=15*60000,'sent within 15 minutes of the crossing')
@@ -183,7 +183,7 @@ test('ALERT-001 against eight weeks of baseline traffic a 4x spike and a 70% dro
  assert.deepEqual(sent(),['Fern Studio: Pageviews above the usual range for the weekday and hour'],'the spike alerts once')
  assert.match(a.sentMail.at(-1).text,/24 pageviews so far in Thursday 2026-10-22 10:00–11:00 \(UTC\); the usual range for this weekday and hour is \d+(\.\d)? to \d+(\.\d)?\./)
  // Like the report's explanation: the largest movers with their totals, against the same window a week before.
- assert.match(a.sentMail.at(-1).text,/What moved against the same window a week before: .*Page \/: 7 → 24 pageviews \(\+17, \+242\.9%\), of 7 → 24 pageviews in all/);assert.match(a.sentMail.at(-1).text,/Coverage that day against a week before: no coverage count changed\./)
+ assert.match(a.sentMail.at(-1).text,/What moved against the same window a week before: .*Page \/: 7 → 24 pageviews \(\+17, \+242\.9%\), of 7 → 24 pageviews in all/);assert.match(a.sentMail.at(-1).text,/Left out that day against a week before: nothing changed\./)
  // A second spike at 12:00 the same day is inside the 6-hour cool-down: held, not sent.
  await pageviews('2026-10-22T12:10:00Z',24);await at('2026-10-22T12:15:00Z');assert.equal(sent().length,1,'the cool-down suppresses a repeat')
  // Saturday 24 Oct: 1 pageview at 2:00 (inside the maintenance window) is held; the same drop at 4:00 alerts.
