@@ -92,8 +92,8 @@ export async function periodNotes(env: Env, value: Site, p: Periods, now: number
     if (paths.length) looks.push(`${lead} page load arrived from ${shown(silentPagesText(paths))}, though the page usually sends some. If it is still online, look whether its tag is missing.`)
     // A day that is empty from end to end has its line above.
     const told = (s: SilentTime) => (s.kind === 'hostname' ? hosts.some(h => h.hostname === s.name && h.days.includes(s.day)) : paths.some(h => h.page === s.name && h.days.includes(s.day))) || hosts.some(h => s.kind === 'page' && s.name.startsWith(h.hostname + '/') && h.days.includes(s.day))
-    const untold = hours.filter(s => !(s.kind !== 'site' && closed(s.name, s.end)) && s.day >= start && s.day < end && !told(s))
-    const { maintained, unexplained: parts } = byMaintenance(untold, windows, p.timeZone, closed)
+    const settled = (s: SilentTime) => (s.kind !== 'site' && closed(s.name, s.end)) || told(s)
+    const { maintained, unexplained: parts } = byMaintenance(hours.filter(s => s.day >= start && s.day < end && !settled(s)), windows, p.timeZone, settled)
     if (maintained.length) looks.push(`${lead} page load arrived from ${silentHoursText(maintained, p.timeZone, shown)}. That is the maintenance time entered in Settings, so the figures are lower by the visits it cost.`)
     if (parts.length) looks.push(`${lead} page load arrived from ${silentHoursText(parts, p.timeZone, shown)}. That is either a very quiet time or a lost tag. If the tag was missing, those visits are in no figure here. ${recordText(parts)}`)
   }

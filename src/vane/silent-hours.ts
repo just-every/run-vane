@@ -149,18 +149,26 @@ export async function silentHours(env: Env, value: Site, from: string, to: strin
 }
 
 /** Whether a silence is the maintenance that the owner entered, and no riddle. Half an hour before and after may be quiet by
- * chance, and the hours in which nobody usually comes, such as the night before a morning's work, say nothing. */
-const inMaintenance = (s: SilentTime, windows: Window[], zone: string) => windowsOn(windows, s.day).some(w => {
+ * chance, and the hours in which nobody usually comes, such as the night before a morning's work, say nothing. Work that was
+ * entered in two windows, one after the other, is one stretch. */
+function inMaintenance(s: SilentTime, windows: Window[], zone: string): boolean {
+  const spans: { from: number; to: number }[] = []
+  for (const w of windowsOn(windows, s.day).sort((a, b) => a.start_minute - b.start_minute)) {
+    const last = spans.at(-1)
+    if (last && w.start_minute <= last.to) last.to = Math.max(last.to, w.end_minute)
+    else spans.push({ from: w.start_minute, to: w.end_minute })
+  }
   const midnight = localMidnight(s.day, zone), { start, end } = s.busy ?? s
-  return start >= midnight + (w.start_minute - 30) * 60000 && end <= midnight + (w.end_minute + 30) * 60000
-})
+  return spans.some(span => start >= midnight + (span.from - 30) * 60000 && end <= midnight + (span.to + 30) * 60000)
+}
 
 /** The silences that are maintenance, and those that are not. An address that was silent for longer than the maintenance of
- * the whole site lost those hours to something else, so it stands among the second, unless the owner closed it. */
-export function byMaintenance(silent: SilentTime[], windows: Window[], zone: string, closed: (name: string, end: number) => boolean) {
+ * the whole site lost those hours to something else, so it stands among the second, unless `settled` says that the owner
+ * closed it or that its day is named already. */
+export function byMaintenance(silent: SilentTime[], windows: Window[], zone: string, settled: (s: SilentTime) => boolean) {
   const planned = silent.filter(s => inMaintenance(s, windows, zone))
-  const longer = planned.flatMap(s => (s.around ?? []).filter(a => !closed(a.name, a.end)).map((a): SilentTime => ({ kind: 'hostname', day: s.day, ongoing: s.ongoing && a.end === s.end, ...a })))
-  return { maintained: planned.map((s): SilentTime => ({ ...s, around: undefined })), unexplained: [...silent.filter(s => !planned.includes(s)), ...longer.filter(s => !inMaintenance(s, windows, zone))] }
+  const longer = planned.flatMap(s => (s.around ?? []).map((a): SilentTime => ({ kind: 'hostname', day: s.day, ongoing: s.ongoing && a.end === s.end, ...a })))
+  return { maintained: planned.map((s): SilentTime => ({ ...s, around: undefined })), unexplained: [...silent.filter(s => !planned.includes(s)), ...longer.filter(s => !settled(s) && !inMaintenance(s, windows, zone))] }
 }
 
 const clockOf = (zone: string) => { const format = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }); return (at: number) => format.format(at) }
