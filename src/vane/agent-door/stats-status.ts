@@ -36,6 +36,8 @@ async function revenueLeftOut(env: Env, value: Awaited<ReturnType<typeof site>>,
   return amounts.length ? { amounts, detail: `The whole site's money in these dates that no revenue figure here holds. Reports are in ${config.currency ?? 'USD'} and the site has no exchange rate for these currencies. Tell it beside the revenue, each currency by itself. The owner can enter rates under Settings.` } : null
 }
 
+const ONLY_AGREED = 'Visitors who must be asked are counted only after they agree, so every split by source, page or campaign is a sample. What the others bought is in no row. Before one source is called better than another, or a budget or a routine is changed for it, compare the counted orders with the company\'s own books and say how many have no source: they can turn the order around.'
+
 // A zero is an observation only where Vane could have counted something.
 const unknownZeros = <T extends object>(figures: T) =>
   Object.fromEntries(Object.entries(figures).map(([key, value]) => [key, value === 0 ? null : value])) as T
@@ -79,8 +81,9 @@ export async function qualifiedStats(env: Env, stats: Stats) {
   if (notes.looksBefore.length) previous.reasons.push('hours_silent')
   if (config.sampleRate < 100) reasons.push('sampled')
   if (asked.rules.includes('required')) reasons.push('consent_required')
-  // Two periods with and without the question are no trend, however whole each of them is.
-  if (both.changes.length) reasons.push('consent_changed')
+  // Two periods with and without the question are no trend, however whole each of them is. The reason stands with the period
+  // that holds the change.
+  if (both.changes.length) (asked.changes.length ? reasons : previous.reasons).push('consent_changed')
   // Imported history can supply figures for days before native collection.
   const results = current.collected ? stats.results : unknownZeros(stats.results)
   const figures = previous.collected ? stats.previous : unknownZeros(stats.previous)
@@ -88,7 +91,7 @@ export async function qualifiedStats(env: Env, stats: Stats) {
     !collected && Object.values(values).every(value => value === null) ? 'no_source' : why.length ? 'partial' : 'recorded'
   return {
     ...stats, status: status(current.collected, results, reasons), reasons, as_of: new Date(now).toISOString(),
-    coverage: { first_collected_day: first, last_collected_day: last, sample_rate: config.sampleRate, consent: asked.rules.includes('required') ? 'required' : 'not-required', ...(both.changes.length ? { consent_changed: consentChangeText(both)[0] } : {}), excluded, ...(refused ? { refused_events: refused } : {}), ...(leftOut ? { revenue_left_out: leftOut } : {}), ...(notes.looks.length ? { silent_times: notes.looks } : {}), ...(notes.busy.length ? { one_visitor: notes.busy } : {}), never_counted: NEVER_COUNTED },
+    coverage: { first_collected_day: first, last_collected_day: last, sample_rate: config.sampleRate, consent: asked.rules.includes('required') ? 'required' : 'not-required', ...(asked.rules.includes('required') ? { consent_detail: ONLY_AGREED } : {}), ...(both.changes.length ? { consent_changed: consentChangeText(both)[0] } : {}), excluded, ...(refused ? { refused_events: refused } : {}), ...(leftOut ? { revenue_left_out: leftOut } : {}), ...(notes.looks.length ? { silent_times: notes.looks } : {}), ...(notes.busy.length ? { one_visitor: notes.busy } : {}), never_counted: NEVER_COUNTED },
     // Every page of a visit has a row, so adding the rows up would count its one sign-up once per page.
     ...(stats.dimension === 'page' ? { rows_overlap: 'A visit and its conversion stand in the row of every page it opened, so these rows never add up to results. For the page where converting visits began, use dimension entry_page.' }
       : stats.dimension === 'hostname' ? { rows_overlap: 'A visit, its conversion and its revenue stand in the row of every hostname it opened, so these rows never add up to results.' } : {}),

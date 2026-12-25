@@ -23,6 +23,7 @@ const LABELS: Record<string, string> = {
 /** What a change takes out of the figures, where its value alone does not say so. */
 const EFFECTS: Record<string, string> = {
   consent: 'From then on Vane counts a visitor only after your page has passed on their yes. Approve it when the banner is live on every address: until a page passes a yes on, nobody who must be asked is counted there. The figures fall even if as many people come. Count declined consent, in the same settings, shows how many page loads came without a yes.',
+  consentRegions: 'From then on Vane counts a visitor from these places only after a yes, and everybody else without asking. The figures move with that even if as many people come.',
   excludeIps: 'From then on nothing from the excluded addresses is counted: no visit, no goal and no money. That includes orders or bookings your own people type in there for customers. Orders that your checkout sends to Vane itself still arrive. What was counted before stays.',
   excludeCountries: 'From then on nothing from the excluded countries is counted: no visit, no goal and no money. What was counted before stays.',
 }
@@ -72,7 +73,9 @@ export function proposedValues(data: ViewData, proposal: any): string {
       ['Agent operation', parsed.authority.operation])
   }
   const all = source+evidence+list([...rows, ...keys.map(k => [label(k), plain(k, config[k])] as [string, string])])
-  const effects = waiting ? changed.filter(k => EFFECTS[k] && (config[k] as unknown[] | undefined)?.length && config[k] !== 'not-required').map(k => `<p>${escape(EFFECTS[k])}</p>`).join('') : ''
+  // Without regions the question goes to everybody, as when consent is first required.
+  const effect = (k: string) => (config[k] as unknown[] | undefined)?.length ? config[k] === 'not-required' ? undefined : EFFECTS[k] : k === 'consentRegions' && config.consent === 'required' && !changed.includes('consent') ? EFFECTS.consent : undefined
+  const effects = waiting ? changed.flatMap(k => effect(k) ?? []).map(text => `<p>${escape(text)}</p>`).join('') : ''
   return changed.length || identity.length ? `${list([...identity, ...changed.map(k => [label(k), `${plain(k, current[k])} → ${plain(k, config[k])}`] as [string, string])])}${effects}<details><summary>Every proposed setting</summary>${all}</details>` : all
 }
 
