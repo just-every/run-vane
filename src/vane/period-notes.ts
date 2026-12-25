@@ -7,7 +7,7 @@ import { silentHostnames, silentHostnamesText, silentPages, silentPagesText } fr
 import { localMidnight } from './periods'
 import { eventsByDay } from './raw/by-day'
 import { recordText, silentHours, silentHoursText, type SilentTime } from './silent-hours'
-import type { TrackingOutage } from './tracking-outages'
+import { trackingOutagesFor, type TrackingOutage } from './tracking-outages'
 import { unlinked } from './unlinked'
 import { outageRange } from './views/tracking-outages'
 import { localDay } from './visitors'
@@ -61,8 +61,9 @@ export async function periodNotes(env: Env, value: Site, p: Periods, now: number
   const today = localDay(now, p.timeZone), wholeTo = p.to < today ? p.to : today
   // The period before is read together with this one when it lies right before it.
   const adjoining = p.previousTo === p.from, since = adjoining ? p.previousFrom : p.from
-  const [first, hostnames, hours, busy, windows, asked] = await Promise.all([
+  const [first, outages, hostnames, hours, busy, windows, asked] = await Promise.all([
     firstCounted(env, value.id),
+    trackingOutagesFor(env, JSON.stringify([value.id]), localMidnight(since, p.timeZone), localMidnight(p.to, p.timeZone)),
     silentHostnames(env, value.id, since, wholeTo),
     silentHours(env, value, since, p.to, now, undefined, REPORT_CHANCE * Math.max(1, (Date.parse(p.to) - Date.parse(since)) / 86400000 / REPORT_DAYS)),
     oneVisitorDays(env, value.id, since, p.to),
@@ -74,14 +75,16 @@ export async function periodNotes(env: Env, value: Site, p: Periods, now: number
   const planned = (s: SilentTime) => windowsOn(windows, s.day).some(w => { const from = (s.start - localMidnight(s.day, p.timeZone)) / 60000, to = (s.end - localMidnight(s.day, p.timeZone)) / 60000; return from >= w.start_minute - 30 && to <= w.end_minute + 30 })
   const closed = await closedAddresses(env, value, [...hostnames.map(s => s.hostname), ...pages.map(s => s.page), ...hours.filter(s => s.kind !== 'site').map(s => s.name)], since)
   const dayAfter = (day: string) => localMidnight(new Date(Date.parse(day) + 86400000).toISOString().slice(0, 10), p.timeZone)
+  // An empty day that the owner has recorded as a tracking outage, for at least half of it, has its line under what is known.
+  const recorded = (day: string) => outages.some(o => Math.min(o.end_at, dayAfter(day)) - Math.max(o.start_at, localMidnight(day, p.timeZone)) >= 12 * 3600000)
   const looksNow: string[] = [], looksBefore: string[] = []
   for (const [start, end, when] of [[p.from, p.to, ''], [since, p.from, ' In the period before:']] as const) {
     if (start >= end) continue
     const looks = when ? looksBefore : looksNow
     const within = <T extends { days: string[] }>(list: T[]) => list.map(s => ({ ...s, days: s.days.filter(d => d >= start && d < end) })).filter(s => s.days.length)
     // A page is named for two empty days in a row, so both stay together, in the period that holds the later one.
-    const last = (s: { days: string[] }) => s.days[s.days.length - 1]!, paths = pages.filter(s => !closed(s.page, dayAfter(last(s))) && last(s) >= start && last(s) < end)
-    const hosts = within(hostnames.map(s => ({ ...s, days: s.days.filter(d => !closed(s.hostname, dayAfter(d))) }))), lead = when ? `${when.trim()} no` : 'No'
+    const last = (s: { days: string[] }) => s.days[s.days.length - 1]!, paths = pages.map(s => ({ ...s, days: s.days.filter(d => !closed(s.page, dayAfter(d)) && !recorded(d)) })).filter(s => s.days.length > 1 && last(s) >= start && last(s) < end)
+    const hosts = within(hostnames.map(s => ({ ...s, days: s.days.filter(d => !closed(s.hostname, dayAfter(d)) && !recorded(d)) }))), lead = when ? `${when.trim()} no` : 'No'
     if (hosts.length) looks.push(`${lead} page load arrived from ${silentHostnamesText(hosts)}, though the rest of the site was counted. If the tag was missing there, those visits and goals are in no figure here. If the address was closed on purpose, the owner can take it out of Extra allowed origins in Settings, and reports no longer name it.`)
     if (paths.length) looks.push(`${lead} page load arrived from ${shown(silentPagesText(paths))}, though the page usually sends some. If it is still online, look whether its tag is missing.`)
     // A day that is empty from end to end has its line above.

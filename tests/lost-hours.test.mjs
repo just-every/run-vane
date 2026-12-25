@@ -297,4 +297,8 @@ test('An address the owner closed raises no alarm, and what it lost while it was
   assert.equal(await silent('2026-03-17', '2026-03-18'), '')
   assert.match(await silent('2026-03-11', '2026-03-12'), /shop\.fern\.example on 2026-03-11/)
   assert.deepEqual((await call('vane.tracking.diagnose', { site_id: site, from: '2026-03-09', to: '2026-03-18', page_limit: 1 })).problems.filter(p => /shop\.fern\.example/.test(p.detail)).map(p => [p.kind, /2026-03-11/.test(p.detail), /refuses page loads/.test(p.detail)]), [['silent-hostname', true, false]])
+  // Once the owner has recorded the time, it is known and no longer a question.
+  await act('tracking-outage.record', { start: '2026-03-11T08:00', end: '2026-03-11T20:30', clock: 'site' })
+  assert.equal(await silent('2026-03-11', '2026-03-12'), '')
+  assert.ok((await call('vane.stats.query', { site_id: site, from: '2026-03-11', to: '2026-03-12', metrics: ['pageviews'] })).reasons.includes('tracking_outage'))
 })

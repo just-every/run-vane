@@ -60,6 +60,6 @@ export async function silentPages(env: Env, siteId: string, from: string, to: st
   })
 }
 
-const listed = (name: string, days: string[]) => `${name} on ${days.slice(0, 5).join(', ')}${days.length > 5 ? ` and ${days.length - 5} more days` : ''}`
+const listed = (name: string, days: string[]) => `${name} on ${days.slice(0, 5).join(', ')}${days.length > 5 ? ` and ${days.length - 5} more day${days.length > 6 ? 's' : ''}` : ''}`
 export const silentHostnamesText = (silent: SilentHostname[]) => silent.map(s => listed(s.hostname, s.days)).join('; ')
-export const silentPagesText = (silent: SilentPage[]) => silent.slice(0, 5).map(s => listed(s.page, s.days)).join('; ') + (silent.length > 5 ? ` and ${silent.length - 5} more pages` : '')
+export const silentPagesText = (silent: SilentPage[]) => silent.slice(0, 5).map(s => listed(s.page, s.days)).join('; ') + (silent.length > 5 ? ` and ${silent.length - 5} more page${silent.length > 6 ? 's' : ''}` : '')

@@ -151,7 +151,7 @@ async function watchHostnames(env:Env,alert:Alert,value:Site,now:number,look:Loo
  const hour=Math.floor(now/HOUR);if(alert.judged_hour===hour)return
  const {silent,last}=await look(value),zone=value.config.timeZone??'UTC',known:Record<string,Silent>=JSON.parse(alert.silent_json??'{}')
  const missed=await unmeasured(env,value.id,Math.min(now,...Object.values(known).map(s=>s.since)),now+1)
- const allowed=JSON.parse(allowedHostnames(value)) as string[]
+ const allowed=allowedHostnames(value)
  const state=Object.fromEntries(Object.entries(known).filter(([name,s])=>allowed.includes(name)&&(last.get(name)??0)<=s.seen&&(s.told||!missed(s.since,now+1))))
  const added=silent.filter(s=>!state[s.name]);for(const s of added)state[s.name]={since:s.start,usual:s.usual,seen:now,told:null}
  const waiting=Object.entries(state).filter(([,s])=>!s.told),at=(t:number)=>held(env,{...alert,last_sent_at:null},value,t,localDay(t,zone),localHour(t,zone),holiday(localDay(t,zone)))

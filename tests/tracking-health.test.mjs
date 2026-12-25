@@ -183,3 +183,33 @@ test('ALERT-002 on a small site a goal or page with a quiet day raises nothing, 
  assert.match(mails.find(m=>/goal/.test(m.subject)).text,/Goal Booking had no conversion on 2026-07-13 \(Europe\/Amsterdam\), with no deploy or release annotated since its last conversion; it had no conversion on any of the 3 days up to then; in the weeks before it was never without one for more than one day of those compared, last on 2026-07-10\./)
  assert.match(mails.find(m=>/page/.test(m.subject)).text,/\/prices sent no pageview on 2026-07-13 \(Europe\/Amsterdam\) while the rest of the site sent 4: it had no pageview on any of the 3 days up to then; in the weeks before it was never without one for more than one day of those compared\./)
 })
+
+test('A goal of an address that the owner closed raises no alarm, and a site that moves to another address still learns that a page lost its tag',async t=>{
+ const a=await installation();t.after(()=>a.close())
+ const DAY=86400000,start=Date.parse('2026-06-01T10:00:00Z'),shop='https://shop.fern.example',old='https://old.example',next='https://next.example'
+ await a.clock(start)
+ const config={paths:[],goals:{},timeZone:'UTC',consent:'not-required',sampleRate:100,retentionDays:90},order={Order:{event:'Order',revenue:false,currency:'EUR'}}
+ const closing=await a.addSite({...config,customGoals:order,origins:[shop]}),moving=await a.addSite({...config,name:'Moving Studio',origin:old})
+ const load=async(site,origin,path)=>{const page=a.event(site,{path});assert.equal((await a.post('/api/vane/collect',page,'',{origin})).status,202);return page}
+ const configure=async input=>{const proposed=await(await a.post('/api/vane/commands',{command:'site.configure',input},a.owner)).json();assert.equal((await a.form({operation:'proposal.approve',siteId:input.siteId,id:proposed.id},a.owner)).status,303)}
+ for(const [siteId,metric] of [[closing,'silent-goal'],[moving,'silent-page']])assert.equal((await a.form({operation:'alert.create',siteId,metric,cooldown:6},a.owner)).status,303)
+ const mails=[]
+ for(let n=0;n<40;n++){
+  await a.clock(start+n*DAY)
+  if(n===35){
+   await configure({siteId:closing,name:'Fern Studio',origin:'https://fern.example',config:{...config,customGoals:order}})
+   await configure({siteId:moving,name:'Moving Studio',origin:next,config})
+  }
+  for(let i=0;i<6;i++){
+   await load(closing,'https://fern.example','/')
+   await load(moving,n<35?old:next,'/')
+   if(n>=35)continue
+   await load(moving,old,'/book')
+   const page=await load(closing,shop,'/')
+   assert.equal((await a.post('/api/vane/custom',{id:crypto.randomUUID(),siteId:closing,page:page.id,name:'Order',consent:'not-required'},'',{origin:shop})).status,202)
+  }
+  a.sentMail.length=0;await a.scheduled()
+  for(const mail of a.sentMail.filter(m=>/Tracking health/.test(m.subject)))mails.push([n,mail.subject])
+ }
+ assert.deepEqual(mails,[[36,'Moving Studio: Tracking health: a page stops sending pageviews: /book']])
+})

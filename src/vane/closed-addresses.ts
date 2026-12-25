@@ -15,5 +15,13 @@ export async function closedAddresses(env: Env, value: Site, names: string[], fr
   return (name, end) => taken.includes(hostnameOf(name)) && (last.get(hostnameOf(name)) ?? 0) < end
 }
 
-/** The hostnames the site still allows, for a query that leaves the closed ones out. */
-export const allowedHostnames = (value: Site) => JSON.stringify([...new Set(open(value))])
+/** The hostnames the site still allows. */
+export const allowedHostnames = (value: Site) => [...new Set(open(value))]
+
+/** The hostnames whose earlier days say what is usual, as JSON for a query that leaves the closed addresses out. It is null
+ * when none of the allowed ones was counted from `from` to `to`: such a site moved to another address, so its pages and goals
+ * are the same ones, and what they had on the old address still counts. */
+export async function usualHostnames(env: Env, value: Site, from: string, to: string): Promise<string | null> {
+  const allowed = JSON.stringify(allowedHostnames(value))
+  return (await rows(env, `SELECT 1 FROM ${eventsByDay} WHERE site_id=? AND kind='pageview' AND day>=? AND day<=? AND (hostname IS NULL OR hostname IN (SELECT value FROM json_each(?))) LIMIT 1`, value.id, from, to, allowed)).length ? allowed : null
+}
