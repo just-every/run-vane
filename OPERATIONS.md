@@ -320,6 +320,8 @@ The records stay as they are; only the program changes. Do not restore the backu
 this: that loses everything since. Do not use `git revert`: the next update would then
 leave the reverted changes out.
 
+From 0.1.60, first read
+[Before you go back from 0.1.60 to 0.1.59](#before-you-go-back-from-0160-to-0159).
 From 0.1.59, first read
 [Before you go back from 0.1.59 to 0.1.58](#before-you-go-back-from-0159-to-0158).
 From 0.1.58, first do what
@@ -345,6 +347,22 @@ while 0.1.58 still runs. Other people may have to act, so allow time for it.
    ```
 3. Make the same checks as after an update, and a new backup. Tell the owner what `Undo` says will look
    different again, and that no visits were counted while Vane was stopped.
+
+### Before you go back from 0.1.60 to 0.1.59
+
+No figure changes and no migration comes or goes, so backups made on either release restore on both.
+Three things differ for people, so settle them with the owner first:
+
+- **Reports with visitors only.** 0.1.59 does not know this choice. It sends such a report to
+  nobody, and the send log says that the saved segment was removed. Nothing with revenue goes out in
+  its place. The subscriptions stay stored and send again after the next update.
+- **Shared links without conversions.** A link made on 0.1.60 without the goals report does not
+  open on 0.1.59. Make a new link there only for a reader who may see how many conversions there were.
+- **The public statistics page.** 0.1.59 shows the number of conversions on it again, whatever you
+  published. If nobody outside may see that number, turn the page off before you go back.
+
+Then compare the hostnames by hand each week: 0.1.59 names a silent hostname later, warns about an
+address you have closed, and does not say that a change of consent lowered the figures.
 
 ### Before you go back from 0.1.59 to 0.1.58
 
