@@ -22,7 +22,8 @@ import { localDay } from './visitors'
 const REPORT_CHANCE = 50, REPORT_DAYS = 14
 export interface PeriodNotes { known: string[]; looks: string[]; looksBefore: string[]; busy: string[]; whole: boolean; measured: boolean }
 export interface Periods { from: string; to: string; previousFrom: string; previousTo: string; timeZone: string; trackingOutages?: TrackingOutage[]; previousTrackingOutages?: TrackingOutage[]
-  /** The figures leave imported history out. */ importedOff?: boolean }
+  /** The figures leave imported history out. */ importedOff?: boolean
+  /** The reader must not learn how often a page was opened, such as the thank-you page of a shop. */ withoutPages?: boolean }
 
 /** The first day Vane itself counted, which began with the tag and not at midnight, and whether imported days in the figures lie before it. */
 const firstCounted = async (env: Env, siteId: string, importedOff = false) =>
@@ -66,12 +67,12 @@ export async function periodNotes(env: Env, value: Site, p: Periods, now: number
     firstCounted(env, value.id, p.importedOff),
     trackingOutagesFor(env, JSON.stringify([value.id]), localMidnight(since, p.timeZone), localMidnight(p.to, p.timeZone)),
     silentHostnames(env, value.id, since, wholeTo),
-    silentHours(env, value, since, p.to, now, undefined, REPORT_CHANCE * Math.max(1, (Date.parse(p.to) - Date.parse(since)) / 86400000 / REPORT_DAYS)),
+    silentHours(env, value, since, p.to, now, p.withoutPages ? ['site', 'hostname'] : undefined, REPORT_CHANCE * Math.max(1, (Date.parse(p.to) - Date.parse(since)) / 86400000 / REPORT_DAYS)),
     oneVisitorDays(env, value.id, since, p.to),
     siteWindows(env, value.id),
     consentPeriod(env, value, p.previousFrom, p.to),
   ])
-  const pages = await silentPages(env, value.id, since, wholeTo, hostnames)
+  const pages = p.withoutPages ? [] : await silentPages(env, value.id, since, wholeTo, hostnames)
   // Hours the owner entered as maintenance are no riddle. Half an hour before and after may be quiet by chance.
   const planned = (s: SilentTime) => windowsOn(windows, s.day).some(w => { const from = (s.start - localMidnight(s.day, p.timeZone)) / 60000, to = (s.end - localMidnight(s.day, p.timeZone)) / 60000; return from >= w.start_minute - 30 && to <= w.end_minute + 30 })
   const closed = await closedAddresses(env, value, [...hostnames.map(s => s.hostname), ...pages.map(s => s.page), ...hours.filter(s => s.kind !== 'site').map(s => s.name)], since)

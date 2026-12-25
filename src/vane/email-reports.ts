@@ -176,7 +176,7 @@ async function deliver(env:Env,send:{id:string,subscription_id:string,site_id:st
  // A saved segment has no counterpart in imported totals, so a segmented report makes no last-year claim.
  const [lastYear,missing]=await Promise.all([segment?[]:lastYearLines(env,value,s.frequency,send.period_from,send.period_to,now,!visitorsOnly),missingBefore(env,value.id,send.period_from)])
  // Nothing is said about a period before that has no figure of its own.
- const periods:Periods={...r,...(missing?{previousTrackingOutages:[],previousTo:r.previousFrom}:{})}
+ const periods:Periods={...r,withoutPages:visitorsOnly,...(missing?{previousTrackingOutages:[],previousTo:r.previousFrom}:{})}
  const notes=segment?segmentNotes(await publicNotes(env,value,periods)):await periodNotes(env,value,periods,now)
  // By the rule of the days it reports on, and not by the one of the morning it is sent.
  const asked=(await consentPeriod(env,value,send.period_from,send.period_to)).rules.includes('required')
