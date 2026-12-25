@@ -233,4 +233,30 @@ test('A shop taken out of use does not mute the warning about the whole site, an
   const said = date => chat.find(text => text.includes(`report ${date} to ${date}`))
   assert.match(said('2026-03-17'), /Some visits may be missing in one of the two periods\. Open Vane before you compare\./)
   assert.doesNotMatch(said('2026-03-06'), /may be missing|like for like/)
+
+  // An agent sees whether the owner was told. The shop was closed on purpose: once the owner takes its address out of the
+  // site, reports no longer name it and only the diagnosis still says why nothing arrives from there.
+  const diagnose = () => call('vane.tracking.diagnose', { site_id: site, from: '2026-03-12', to: '2026-03-19', page_limit: 1 }), found = await diagnose()
+  assert.deepEqual(found.alerts.map(x => [x.alert, x.last_sent_at.slice(0, 10)]), [['Tracking health: the site stops sending page loads', '2026-03-18']])
+  assert.match(found.alerts[0].last_outcome, /email accepted by the mail provider for one person/)
+  assert.match(found.problems.find(p => p.kind === 'silent-hostname').detail, /shop\.fern\.example on 2026-03-12.* If it was closed on purpose, the owner can take it out of Extra allowed origins/)
+  const closing = async () => { const day = await read('2026-03-12', '2026-03-13'); return (day.coverage.silent_times ?? []).join(' ') }
+  assert.match(await closing(), /shop\.fern\.example on 2026-03-12/)
+  const { name, origin, config_json } = (await a.dump()).vane_sites[0], { origins, ...config } = JSON.parse(config_json)
+  assert.deepEqual(origins, [shop])
+  const proposed = await (await a.post('/api/vane/commands', { command: 'site.configure', input: { siteId: site, name, origin, config } }, a.owner)).json()
+  await act('proposal.approve', { id: proposed.id })
+  assert.equal(await closing(), '')
+  assert.match((await diagnose()).problems.find(p => p.kind === 'silent-hostname').detail, /shop\.fern\.example on 2026-03-12.*not among the site's allowed origins, so Vane refuses page loads from it/)
+})
+
+test('When one address loses its tag hours before the rest, the report gives the hours of both', async t => {
+  const ring = await businessRing(), a = await installation({ vars: ring.vars })
+  t.after(() => a.close())
+  await a.clock(at('2026-03-02', 8))
+  const site = await a.addSite({ paths: [], goals: {}, origins: [shop], timeZone: zone }), { day } = recorder(a, site)
+  for (const date of workdays('2026-03-02', '2026-03-12')) await day(date, [www, shop], 2, (origin, hour) => date === '2026-03-12' && hour >= (origin === www ? 11 : 14) && hour < 17)
+  await a.clock(at('2026-03-13', 9))
+  const call = await companyAgent(a, ring), read = await call('vane.stats.query', { site_id: site, from: '2026-03-12', to: '2026-03-13', metrics: ['pageviews'] })
+  assert.match(read.coverage.silent_times.join(' '), /the whole site on 2026-03-12 from 13:45 to 17:00 \(fern\.example from 10:45 to 17:00\), when about \d+ visitors usually arrive/)
 })

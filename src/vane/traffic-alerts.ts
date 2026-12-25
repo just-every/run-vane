@@ -230,5 +230,8 @@ export async function raiseHealth(env:Env,alert:Alert,value:Site,found:Found|nul
  await log(env,alert,found.value,0,now,!reason,`${outcome}; ${waiting?'held before; ':''}${found.bound}`,null).run()
  if(!reason)await openItem(env,value,alert.id,itemTitle(alert,value,found),alert.created_by,now,outage)
 }
+/** Each alert of the site with its last message, for an agent that has to know whether the owner was told. It names no person. */
+export const alertStates=async(env:Env,value:Site)=>(await rows<Alert&{outcome:string|null}>(env,'SELECT a.*,(SELECT outcome FROM vane_alert_log l WHERE l.site_id=a.site_id AND l.alert_id=a.id ORDER BY seen_at DESC LIMIT 1) AS outcome FROM vane_alerts a WHERE a.site_id=? ORDER BY a.created_at',value.id))
+ .map(a=>({alert:alertName(a,value.config.currency??'USD'),last_sent_at:a.last_sent_at===null?null:new Date(a.last_sent_at).toISOString(),last_outcome:a.outcome}))
 export const siteAlerts=(env:Env,siteId:string)=>rows<Alert>(env,'SELECT * FROM vane_alerts WHERE site_id=? ORDER BY created_at',siteId)
 export const alertLog=(env:Env,siteId:string)=>rows<{metric:Metric,condition:string,direction:string,threshold:number,value:number,seen_at:number,sent_at:number|null,outcome:string,currency:string|null}>(env,'SELECT metric,condition,direction,threshold,value,seen_at,sent_at,outcome,currency FROM vane_alert_log WHERE site_id=? ORDER BY seen_at DESC LIMIT 20',siteId)

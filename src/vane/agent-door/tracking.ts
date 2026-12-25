@@ -11,6 +11,7 @@ import { goalHistory, goalRule, ruleRevisions } from '../goal-outcome'
 import { localMidnight } from '../periods'
 import { namedPath } from '../paths'
 import { doorActor } from './people'
+import { alertStates } from '../traffic-alerts'
 import { excludedLoads } from './stats-status'
 import { handover } from './handover'
 
@@ -114,9 +115,10 @@ export function trackingTools(env:Env,recheck:Recheck,native:<T>(fn:()=>Promise<
    const {id,scanId,problems,unread,countedLately,taggedElsewhere,lapsedSince,tagManager,...detail}=report
    // An omitted field, not an empty one: no handover means nothing is known to be missing.
    const missing=handover(env,value,report,actor.access==='owner'||actor.access==='admin')
+   const alerts=!capture&&actor.access!=='viewer'?await alertStates(env,value):undefined
    const observed=report.pageviews.count>0,previous=report.pageviews.previous>0
    return {result:{...detail,...capture?{run_id:id,scan_id:scanId}:missing?{handover:missing}:{},consent:value.config.consent,time_zone:value.config.timeZone??'UTC',
-    pageviews:{count:observed?report.pageviews.count:null,previous:previous?report.pageviews.previous:null,newest},excluded,
+    pageviews:{count:observed?report.pageviews.count:null,previous:previous?report.pageviews.previous:null,newest},excluded,...alerts?{alerts}:{},
     goals:goals.map(g=>opened?.has(g.name)?{...g,address:opened.get(g.name)}:g),funnels:report.funnels.map(f=>({...f,steps:f.steps.map(s=>({...s,visits:observed?s.visits:null,previous:previous?s.previous:null}))})),
     problems:problems.filter(p=>p.kind!=='silent-goal'||goals.some(g=>g.name===p.name&&g.count===0)).map(p=>!capture&&p.evidence.includes('#scan-')?{...p,evidence:'Transient public page inspection'}:p)}}
   })
