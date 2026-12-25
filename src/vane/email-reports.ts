@@ -10,6 +10,7 @@ import { localDay } from './visitors'
 import { createInsightsService } from './reports'
 import { operatorMail } from '../mail.server.mjs'
 import { escape } from './views/html'
+import { reasons } from './exclusions'
 import { mailStop, STOPS } from './mail-events'
 import { brandFor, emailBrand, reportOrigin } from './agency/branding'
 import { reportGenerated } from './webhooks'
@@ -110,6 +111,9 @@ export async function unsubscribeResponse(request:Request,env:Env):Promise<Respo
  await env.DB.batch([statement(env,'DELETE FROM vane_report_subscriptions WHERE id=?',found.id),auditStatement(env,'unsubscribe-link','report.unsubscribe',found.site_id,`${found.frequency} report, by its one-click link`)])
  return page(200,`Unsubscribed: ${found.email} no longer gets this ${found.frequency} report.`)
 }
+// A goal whose event is refused reads 0, as if nobody had reached it.
+const refusedLine=(r:any)=>{const n=Number((r.exclusions??[]).find((e:any)=>e.reason==='refused-event')?.count??0);return n?[`Vane refused ${n} custom ${n===1?'event':'events'}, for an email address in a property, say. A goal that waits for one of them stands too low here, or at 0.`]:[]}
+const onlyAgreed=(sales:boolean)=>`Visitors who must be asked are counted only after they agree. ${sales?'The orders and goals of the others are in no figure here, so take what was sold from your own books':'The others are in no figure here'}.`
 function render(value:Site,s:Subscription,r:any,from:string,to:string,link:string,resends:string[],lastYear:string[],missing:string|null,notes:PeriodNotes) {
  // Beside the figure, where it is read, and not only in a note further down.
  const beside=(text:string)=>text&&`; ${text}, see below`
@@ -126,8 +130,9 @@ function render(value:Site,s:Subscription,r:any,from:string,to:string,link:strin
   // The figures above are what was counted. What an outage hid is unknown, so a drop next to one is not a drop in visitors.
   ...notes.known,...notes.looks,...notes.looksBefore,...notes.busy,'',...lastYear,
   'Top pages:',...(r.topPages??[]).slice(0,5).filter((p:any)=>p.pageviews).map((p:any)=>`- ${unlinked(p.path)}: ${p.pageviews} pageviews`),'','Top sources:',...(r.sourceVisits??[]).slice(0,5).map((p:any)=>`- ${unlinked(p.label)}: ${p.visits} visits`),'',
-  ...(sales?['Goals:',...(names.length?[...(r.goalBreakdown??[]).map((g:any)=>`- ${g.label}: ${g.count}`),...unreached.map(name=>`- ${name}: 0`)]:['- none set']),'']:[]),
-  `Coverage: ${r.complete===false?'partial; ':''}${(r.explain?.coverage??[]).filter((c:any)=>c.now||c.then).map((c:any)=>`${c.label} ${c.then} → ${c.now}`).join('; ')||'no coverage count changed'}.`,
+  ...(sales?['Goals:',...(names.length?[...(r.goalBreakdown??[]).map((g:any)=>`- ${g.label}: ${g.count}`),...unreached.map(name=>`- ${name}: 0`)]:['- none set']),...refusedLine(r),'']:[]),
+  ...(value.config.consent==='required'?[onlyAgreed(sales)]:[]),
+  `Coverage: ${r.complete===false?'partial; ':''}${(r.explain?.coverage??[]).filter((c:any)=>c.now||c.then).map((c:any)=>`${reasons[c.label]??c.label} ${c.then} → ${c.now}`).join('; ')||'no coverage count changed'}.`,
   transportSummary(r.transport),
   missing?`What moved: nothing to compare yet, because ${missing} the period before.`:`What moved: ${(r.explain?.movers??[]).map(sentMover).join('; ')||'no channel, page, campaign or device changed'}.`,'']
  const draftLabel='Review newsletter resend draft'
