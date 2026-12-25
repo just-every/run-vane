@@ -18,7 +18,12 @@ const LABELS: Record<string, string> = {
   consent: 'Consent', consentRegions: 'Consent regions', consentAdapter: 'Consent manager', sampleRate: 'Sample rate', retention: 'Retention', siteCategory: categoryLabel,
   signalCounter: 'Privacy-signal counter', timeZone: 'Time zone', currency: 'Currency', origins: 'Extra allowed addresses', rewrites: 'Rewrite rules',
   sourceRules: 'Source grouping rules', queryKeys: 'Kept query parameters', funnels: 'Funnels', eventDefinitions: 'No-code events', campaigns: 'Campaigns',
-  autoEvents: 'Automatic events', searchParam: 'Site search parameter', experiments: 'Split tests', rates: 'Exchange rates', excludeCountries: 'Excluded countries',
+  autoEvents: 'Automatic events', searchParam: 'Site search parameter', experiments: 'Split tests', rates: 'Exchange rates', excludeCountries: 'Excluded countries', excludeIps: 'Excluded IP addresses',
+}
+/** What a change takes out of the figures, where its value alone does not say so. */
+const EFFECTS: Record<string, string> = {
+  excludeIps: 'From then on nothing from the excluded addresses is counted: no visit, no goal and no money. That includes orders or bookings your own people type in there for customers. What was counted before stays.',
+  excludeCountries: 'From then on nothing from the excluded countries is counted: no visit, no goal and no money. What was counted before stays.',
 }
 const label = (key: string) => LABELS[key] ?? key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase()).replace(/ ([A-Z])/g, (_, c: string) => ` ${c.toLowerCase()}`)
 function plain(key: string, value: unknown): string {
@@ -66,7 +71,8 @@ export function proposedValues(data: ViewData, proposal: any): string {
       ['Agent operation', parsed.authority.operation])
   }
   const all = source+evidence+list([...rows, ...keys.map(k => [label(k), plain(k, config[k])] as [string, string])])
-  return changed.length || identity.length ? `${list([...identity, ...changed.map(k => [label(k), `${plain(k, current[k])} → ${plain(k, config[k])}`] as [string, string])])}<details><summary>Every proposed setting</summary>${all}</details>` : all
+  const effects = waiting ? changed.filter(k => EFFECTS[k] && (config[k] as unknown[] | undefined)?.length).map(k => `<p>${escape(EFFECTS[k])}</p>`).join('') : ''
+  return changed.length || identity.length ? `${list([...identity, ...changed.map(k => [label(k), `${plain(k, current[k])} → ${plain(k, config[k])}`] as [string, string])])}${effects}<details><summary>Every proposed setting</summary>${all}</details>` : all
 }
 
 export function approvalsPage(data: ViewData): string {
