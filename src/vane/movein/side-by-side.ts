@@ -10,15 +10,17 @@ import { MoveinError } from './types'
 import { oneCopy } from './overlap'
 import { amountSql, MICROS } from '../revenue'
 
-interface Source { key: string; totals: string; events: string; event: string; money: string[]; paid: string; measures: ['visits' | 'pageviews' | 'visitors', string][]; zone: string; excluded: string; consent: [string, string]; definition: string; revenue: string }
+interface Source { key: string; totals: string; events: string; event: string; money: string[]; paid: string; measures: ['visits' | 'pageviews' | 'visitors', string][]; zone: string; excluded: string; ownVisits: string; consent: [string, string]; definition: string; revenue: string }
 const SOURCES: Record<string, Source> = {
   ga4: { key: 'google', totals: 'GA4.totals', events: 'GA4.eventName', event: 'eventName', money: ['totalRevenue', 'purchaseRevenue', 'grossPurchaseRevenue'], paid: 'eventName', measures: [['visits', 'sessions'], ['pageviews', 'screenPageViews'], ['visitors', 'totalUsers'], ['visitors', 'activeUsers']],
     zone: 'The export did not carry its time zone. Check Admin > Property details.', excluded: 'Google may have counted some of these. Its own bot filter does not say how many it removed.',
+    ownVisits: 'Look under Admin > Data streams > Configure tag settings > Define internal traffic, and under Data filters',
     consent: ['Vane counts nobody before consent on this site. Google can add modelled figures for people who declined.', 'Vane counts cookie-free visits here without asking. A Google tag held back by a consent banner never sees people who decline. The consent manager knows that share. Vane does not. Vane event tags in Tag Manager also wait for consent, so goals sent that way miss the same people.'],
     definition: 'A Vane visit ends at local midnight and after its inactivity limit. A Google session runs on past midnight. Google total users share an ID across days. Vane visitors without consent are counted per day.',
     revenue: 'Google turns every amount into the property\'s currency and takes refunds off, except in grossPurchaseRevenue.' },
   plausible: { key: 'plausible', totals: 'Plausible.visitors', events: 'Plausible.events', event: 'name', money: ['total_revenue'], paid: 'goal', measures: [['visits', 'visits'], ['pageviews', 'pageviews'], ['visitors', 'visitors']],
     zone: 'A Plausible export does not carry its time zone. Check the time zone in Plausible under Site settings.', excluded: 'Plausible may have counted some of these. Its export does not say what it removed.',
+    ownVisits: 'Look under Site settings > Shields > IP addresses',
     consent: ['Vane counts nobody before consent on this site. Plausible counts without asking unless the site holds its script back.', 'Both count without cookies here, unless the site holds one of the scripts back.'],
     definition: 'A Vane visit ends at local midnight and after its inactivity limit. Each script loads and is blocked on its own.',
     revenue: 'Plausible turns every amount into the goal\'s currency. It has money per goal and no total, and two goals of one event hold the same money twice, so do not add them up.' },
@@ -105,6 +107,8 @@ export async function sideBySide(env: Env, value: Site, from: string, to: string
   } else if (!zones.length) causes.push({ cause: 'time_zone', [key]: null, vane: zone, detail: source.zone })
   const excluded = await excludedLoads(env, value.id, from, to)
   if (excluded.length) causes.push({ cause: 'loads_vane_left_out', excluded, detail: source.excluded })
+  // Nothing in either product counts what a filter of the old one took out, and nobody remembers who set it.
+  if (!value.config.excludeIps?.length) causes.push({ cause: 'no_excluded_address', detail: `Vane leaves out no address on this site. The other product may leave out the company's own, such as an office, and its export does not say so. ${source.ownVisits} there. If it does, those visits, goals and money are in Vane's figures alone, mostly without a source. The owner can enter the same addresses in Vane under Settings > Excluded IP addresses. Ask first what is done there: orders or bookings that staff type in for customers are real, and Vane then stops counting them too.` })
   const refused = await refusedEvents(env, value.id, from, to)
   if (refused) causes.push({ cause: 'events_vane_refused', ...refused })
   // A tag that went missing from one hostname leaves the day itself counted by the others.

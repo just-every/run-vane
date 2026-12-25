@@ -395,6 +395,8 @@ test('IMPORT-003 an owner\'s agent brings the files of Plausible\'s export and i
   assert.deepEqual([partly.status, partly.common_days, partly.days.map(d => [d.day, d.vane.pageviews, d.plausible.pageviews]), partly.goals], ['partial', 1, [['2026-03-03', null, 14], ['2026-03-04', 1, 6]], []])
   assert.deepEqual(partly.measures.map(m => [m.vane, m.vane_total, m.plausible_total]), [['visits', 1, 5], ['pageviews', 1, 6], ['sum_of_daily_visitors', 1, 5]], 'only the measured day is compared')
   assert.equal(partly.causes[0].cause, 'tracking_outage')
+  // A filter in the old product leaves no count anywhere, so the comparison says where to look for it.
+  assert.match(partly.causes.find(c => c.cause === 'no_excluded_address').detail, /Look under Site settings > Shields > IP addresses there\./)
   assert.equal(partly.not_compared, undefined)
   const google = { document: 'date,sessions,totalUsers\n20260225,4,4\n', ga4 }, seenToo = await call('vane.history.preview', { site_id, ...google })
   assert.equal((await call('vane.history.apply', { site_id, ...google, fingerprint: seenToo.fingerprint, idempotency_key: key() })).complete, true)
