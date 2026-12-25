@@ -38,9 +38,16 @@ test('Going back to Plausible: one saved ZIP and Vane’s ZIP, cut at one day, h
   assert.equal((await call('vane.history.apply', { site_id, document, cutover: day(5), fingerprint, idempotency_key: key() })).complete, true)
   for (const n of [5, 6, 7, 8]) await visit(app, site_id, n, truth[n])
   await app.clock(Date.parse('2026-03-09T08:00Z'))
-  const zip = files(await (await app.request('/api/vane/site-zip?siteId=' + site_id, { headers: { cookie: app.owner } })).arrayBuffer())
+  const download = async (query = '') => files(await (await app.request('/api/vane/site-zip?siteId=' + site_id + query, { headers: { cookie: app.owner } })).arrayBuffer()), zip = await download()
   const own = views(zip[Object.keys(zip).find(name => name.startsWith('imported_visitors_'))]), last = views(saved(2, 6, truth)), first = views(saved(2, 4, truth))
-  const cut = day(6), joined = [...last.filter(row => row.day < cut), ...own.filter(row => row.day >= cut)]
+  // The saved ZIP stays as it is, and Vane's begins on the day after it. Plausible takes the days of an import from the file
+  // names and cuts off what another import holds, so the names must not reach into each other either.
+  const after = await download('&first=' + day(7)), name = Object.keys(after).find(name => name.startsWith('imported_visitors_'))
+  assert.equal(name, 'imported_visitors_20260307_20260308.csv')
+  assert.ok(Object.entries(after).filter(([file]) => file.startsWith('imported_')).every(([file, text]) => file.includes('_20260307_') && !text.includes(day(6))))
+  const cut = day(7), joined = [...last, ...views(after[name])]
+  assert.deepEqual(joined, [...last.filter(row => row.day < cut), ...own.filter(row => row.day >= cut)])
+  assert.match(zip['read_first.txt'], /- The first day Vane counted is 2026-03-05, which can be only part of a day\./)
   assert.deepEqual(joined.map(row => [row.day, row.views]), Object.entries(truth).map(([n, count]) => [day(n), count]))
   assert.equal(sum(joined), total)
   assert.equal(sum(last) + sum(own), total + truth[5] + truth[6], 'uncut, the weeks of both count twice')

@@ -6,6 +6,10 @@ import { sourceNameSql } from './sources'
 import { amountSql } from './revenue'
 import { toCsv } from './csv'
 import { zip } from './zip'
+import { periodNotes } from './period-notes'
+import { localMidnight } from './periods'
+import { trackingOutagesFor } from './tracking-outages'
+import { localDay } from './visitors'
 // API-002: a whole site as a ZIP of CSVs in the layout of Plausible's export (imported_<table>_<first>_<last>.csv,
 // one row per site-local date and dimension value). Each file is measured with the visit SQL the dashboard uses
 // (METRIC-002/003): visitors are daily-unique hashes, a visit is attributed to its first page load (DASH-004), so
@@ -16,6 +20,7 @@ import { zip } from './zip'
 // properties or revenue, so those files are for any other reader. Automatic events take Plausible's names; Vane does not
 // count their visitors, so that cell stays empty. The metros file carries each US metro code and the name the site's
 // owner-approved table gives it at export time (empty when unnamed), and direct visits have an empty source, as in Plausible.
+export const isDay=(day:string)=>/^\d{4}-\d{2}-\d{2}$/.test(day)&&Number.isFinite(Date.parse(day))
 const ALL=['0000-01-01','9999-12-31'] as const
 const regions=new Intl.DisplayNames(['en'],{type:'region'}),letters=[...'ABCDEFGHIJKLMNOPQRSTUVWXYZ']
 // Collection stores a country as the English name of its code (locations.ts), so the name leads back to it. A retired code such as DD carries
@@ -24,13 +29,15 @@ let codes:Map<string,string>|undefined
 const countryCode=(name:unknown)=>{codes??=new Map(letters.flatMap(a=>letters.map(b=>a+b)).filter(code=>Intl.getCanonicalLocales('und-'+code)[0]==='und-'+code).reverse().map(code=>[regions.of(code)??code,code]));const text=String(name??'');return codes.get(text)??(/^[A-Z]{2}$/.test(text)?text:'')}
 const seconds=(ms:unknown)=>ms===null||ms===undefined?null:Math.round(Number(ms)/1000)
 type Row=Record<string,unknown>
-export async function siteZip(env:Env,value:Site,now:number,includeImports=true):Promise<{name:string,bytes:Uint8Array<ArrayBuffer>}> {
+// `from` leaves out the days before it. Plausible reads the days of an import from its file names and cuts off what another
+// import holds already, so the files that follow a saved Plausible export have to begin, by name too, on the day after it.
+export async function siteZip(env:Env,value:Site,now:number,includeImports=true,from:string=ALL[0]):Promise<{name:string,bytes:Uint8Array<ArrayBuffer>}> {
  const args=[JSON.stringify([value.id]),ALL[0],ALL[1],null],timed=timedFrom('vane_events'),source=sourceNameSql(value.config.sourceRules,'q.source')
  // Visits grouped by date and the given first-page-load columns (ev holds the browser and system of that load).
  const visits=(columns:Record<string,string>,where='q.starts=1')=>env.DB.prepare(`${timed},vp AS (SELECT day,visitor,visit,COUNT(*) AS pages FROM q GROUP BY day,visitor,visit),
 x AS (SELECT q.day,${Object.entries(columns).map(([name,sql])=>`${sql} AS "${name}"`).join(',')},v.visitor,v.visit,v.bounce,v.duration,vp.pages FROM q JOIN v USING(day,visitor,visit) JOIN vp USING(day,visitor,visit) JOIN vane_events ev ON ev.id=q.id WHERE ${where})
 SELECT day,${Object.keys(columns).map(name=>`"${name}"`).join(',')},COUNT(DISTINCT visitor) AS visitors,COUNT(*) AS visits,SUM(bounce) AS bounces,SUM(duration) AS duration,SUM(pages) AS pageviews FROM x GROUP BY day,${Object.keys(columns).map(name=>`"${name}"`).join(',')} ORDER BY day,visits DESC`).bind(...args)
- const [days,loads,sources,pages,entries,exits,devices,browsers,systems,custom,props,revenue,locations,metros]=await env.DB.batch<any>([
+ const [days,loads,sources,pages,entries,exits,devices,browsers,systems,custom,props,revenue,locations,metros]=(await env.DB.batch<any>([
   env.DB.prepare(`${timed} SELECT day,COUNT(DISTINCT visitor) AS visitors,COUNT(*) AS visits,SUM(bounce) AS bounces,SUM(duration) AS duration FROM v GROUP BY day`).bind(...args),
   // Pageviews per date count every page load, imported ones included, as the dashboard's pageviews do.
   env.DB.prepare(`SELECT day,COUNT(*) AS pageviews FROM (SELECT day FROM vane_events WHERE site_id=?1 AND kind='pageview' ${includeImports?`UNION ALL SELECT day FROM ${visibleImports('vane_import_events')} WHERE site_id=?1 AND kind='pageview'`:''}) GROUP BY day ORDER BY day`).bind(value.id),
@@ -46,7 +53,7 @@ UNION ALL SELECT day,CASE kind WHEN 'outbound' THEN 'Outbound Link: Click' WHEN 
   WHERE ce.site_id=? AND ce.revenue_micros IS NOT NULL GROUP BY 1,2,3,4,5 ORDER BY 1,2,3,4,5`).bind(value.id),
   visits({country:'q.country',region:'q.region',city:'q.city'}),
   visits({metro_code:'q.metro_code',metro_name:"COALESCE((SELECT n.metro_name FROM vane_metro_names n WHERE n.site_id=ev.site_id AND n.metro_code=q.metro_code),'')"},"q.starts=1 AND q.country='United States'"),
- ])
+ ])).map(r=>({...r,results:r.results.filter((row:any)=>(row.day??row.date)>=from)}))
  const totals=new Map<string,Row>(days!.results.map((r:any)=>[r.day,r]))
  const visitorRows=[...new Set([...totals.keys(),...loads!.results.map((r:any)=>r.day as string)])].sort().map(day=>{const t=totals.get(day) as any,l=loads!.results.find((r:any)=>r.day===day) as any;return {date:day,visitors:Number(t?.visitors??0),pageviews:Number(l?.pageviews??0),bounces:Number(t?.bounces??0),visits:Number(t?.visits??0),visit_duration:seconds(t?.duration)}})
  const measured=(rows:any[],columns:string[],names:Record<string,string>={visits:'visits'}):any[]=>rows.map(r=>({date:r.day,...Object.fromEntries(columns.map(c=>[c,r[c]])),visitors:Number(r.visitors),[names.visits!]:Number(r.visits),visit_duration:seconds(r.duration),bounces:Number(r.bounces),pageviews:Number(r.pageviews)}))
@@ -70,11 +77,15 @@ UNION ALL SELECT day,CASE kind WHEN 'outbound' THEN 'Outbound Link: Click' WHEN 
  ]
  // Plausible has no table for money, so this one file is not named after one.
  if(revenue!.results.length)files.push({name:`revenue_${first}_${last}.csv`,text:toCsv(revenue!.results)});
- const sourceReports=includeImports?await importedReports(env,[value.id],ALL[0],ALL[1]):[];
+ const sourceReports=includeImports?await importedReports(env,[value.id],from,ALL[1]):[];
  for(const method of new Set(sourceReports.map(r=>r.report))){const records=sourceReports.filter(r=>r.report===method);files.push({name:`${records[0]!.provider}_${method}_${records[0]!.day}_${records.at(-1)!.day}.csv`,text:toCsv(records.map(aggregateCsvRow))})}
- const bingRows=await rows<Record<string,unknown>>(env,'SELECT property,day,kind,query,page,clicks,impressions,CASE WHEN impressions>0 THEN 1.0*clicks/impressions ELSE NULL END AS ctr,CASE WHEN position_weight>0 THEN position_sum/position_weight ELSE NULL END AS position FROM vane_bing_rows WHERE site_id=? ORDER BY day,kind,query,page',value.id);
+ const bingRows=await rows<Record<string,unknown>>(env,'SELECT property,day,kind,query,page,clicks,impressions,CASE WHEN impressions>0 THEN 1.0*clicks/impressions ELSE NULL END AS ctr,CASE WHEN position_weight>0 THEN position_sum/position_weight ELSE NULL END AS position FROM vane_bing_rows WHERE site_id=? AND day>=? ORDER BY day,kind,query,page',value.id,from);
  if(bingRows.length)files.push({name:'bing_search.csv',text:toCsv(bingRows)});
- const searchRows=await rows<Record<string,unknown>>(env,"SELECT r.day,r.grain,r.query,r.page,r.path,r.clicks,r.impressions,r.ctr,r.position FROM vane_search_rows r JOIN vane_search_days d ON d.site_id=r.site_id AND d.day=r.day AND d.snapshot_id=r.snapshot_id WHERE r.site_id=? AND d.status='final' ORDER BY r.day,r.grain,r.query,r.page",value.id);
+ const searchRows=await rows<Record<string,unknown>>(env,"SELECT r.day,r.grain,r.query,r.page,r.path,r.clicks,r.impressions,r.ctr,r.position FROM vane_search_rows r JOIN vane_search_days d ON d.site_id=r.site_id AND d.day=r.day AND d.snapshot_id=r.snapshot_id WHERE r.site_id=? AND r.day>=? AND d.status='final' ORDER BY r.day,r.grain,r.query,r.page",value.id,from);
  if(searchRows.length)files.push({name:'google_search.csv',text:toCsv(searchRows)});
+ // The files of an export carry no word beside a figure, so what a report says about days that are too low goes with them.
+ const zone=value.config.timeZone??'UTC',start=dates[0]??localDay(now,zone),end=new Date(Date.parse(localDay(now,zone))+86400000).toISOString().slice(0,10)
+ const notes=await periodNotes(env,value,{from:start,to:end,previousFrom:start,previousTo:start,timeZone:zone,trackingOutages:await trackingOutagesFor(env,JSON.stringify([value.id]),localMidnight(start,zone),now)},now,name=>name),said=[...notes.known,...notes.looks,...notes.busy]
+ if(said.length)files.push({name:'read_first.txt',text:['Before you use these figures:',...said.map(line=>`- ${line}`),'Quiet hours are looked for in the last 62 days only.',''].join('\r\n')});
  return {name:`vane-${value.id}_${first}_${last}.zip`,bytes:zip(files,now)}
 }
