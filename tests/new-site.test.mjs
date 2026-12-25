@@ -216,6 +216,11 @@ test('A goal on a hostname whose tag went missing is not a real zero, and diagno
   assert.deepEqual([gap.value, gap.status, gap.reasons.map(r => r.code)], [0, 'partial', ['hostname_silent']])
   assert.match(gap.reasons[0].detail, /shop\.fern\.example on 2026-03-06, 2026-03-07, though others were counted/)
   assert.deepEqual([whole.value, whole.status], [2, 'complete'])
+  // A count above 0 is no whole one when days are missing from it.
+  const partly = await read('2026-03-04', '2026-03-09')
+  assert.equal(partly.value, 3)
+  assert.match(partly.coverage.silent_times.join(), /shop\.fern\.example on 2026-03-06, 2026-03-07\. If the tag was missing there, what was done then is not in this count/)
+  assert.equal(whole.coverage.silent_times, undefined)
   const silent = async (from, to) => (await call('vane.tracking.diagnose', { site_id, from, to })).problems.filter(p => p.kind === 'silent-hostname')
   const [problem, ...more] = await silent('2026-03-02', '2026-03-09')
   assert.deepEqual([problem.name, more, await silent('2026-03-02', '2026-03-06')], ['shop.fern.example', [], []])

@@ -12,6 +12,7 @@ import { goalVisits } from '../goal-counts'
 import { closedAddresses } from '../closed-addresses'
 import { silentHostnames, silentHostnamesText, silentPages, silentPagesText } from '../silent-hostnames'
 import { silentHours, silentHoursText } from '../silent-hours'
+import { siteWindows } from '../alert-baseline'
 import { localDate } from '../annotations'
 import { prepare } from '../commands'
 import { scan, scans, type UnreadAddress } from '../cutover/scan'
@@ -112,7 +113,7 @@ export async function investigateInstrumentation(env:Env,actor:Actor,p:any,door?
  const partly=outage?' A recorded tracking outage covers part of this window; what it missed is unknown.':''
  const comparedOutage=(await unmeasured(env,value.id,localMidnight(report.previousFrom,zone),localMidnight(report.previousTo,zone)))(localMidnight(report.previousFrom,zone),localMidnight(report.previousTo,zone))
  const wholeDays=to<today?to:today,quietHostnames=await silentHostnames(env,value.id,from,wholeDays),quietPages=await silentPages(env,value.id,from,wholeDays,quietHostnames)
- const quietHours=await silentHours(env,value,from,to,clock()),closed=await closedAddresses(env,value,[...quietHostnames.map(s=>s.hostname),...quietPages.map(s=>s.page),...quietHours.map(s=>s.name)],from)
+ const quietHours=await silentHours(env,value,from,to,clock(),undefined,undefined,await siteWindows(env,value.id)),closed=await closedAddresses(env,value,[...quietHostnames.map(s=>s.hostname),...quietPages.map(s=>s.page),...quietHours.map(s=>s.name)],from)
  const shut=(name:string,day:string)=>closed(name,localMidnight(new Date(Date.parse(day)+86400000).toISOString().slice(0,10),zone))
  for(const s of quietPages.map(s=>({...s,days:s.days.filter(d=>!shut(s.page,d))})).filter(s=>s.days.length>1))problems.push({kind:'silent-page',name:s.page,detail:`No page load arrived from ${silentPagesText([s])}, though the page usually sends some and the rest of the site was counted. Look at the page as visitors get it: is the tag on it, and is it still online and linked? A visitor who went on to another page is counted there, without the campaign that brought them. If the tag was missing, write a note on the chart for that time.${partly}`,evidence:reportLink+'#pages'})
  for(const [s,gone] of quietHostnames.flatMap(s=>[true,false].map(gone=>[{...s,days:s.days.filter(d=>shut(s.hostname,d)===gone)},gone] as const)).filter(([s])=>s.days.length))problems.push({kind:'silent-hostname',name:s.hostname,detail:gone?`No page load arrived from ${silentHostnamesText([s])}. The address is not among the site's allowed origins, so Vane refuses page loads from it. That is right if it was closed. If it is still in use, ask the owner to add it under Extra allowed origins.`:`No page load arrived from ${silentHostnamesText([s])}, though the site's other hostnames were counted. If it was closed on purpose, the owner can take it out of Extra allowed origins in Settings, and reports no longer name it. Otherwise look at its pages for the tag. If it was missing, what was missed is unknown. Write a note on the chart for that time. A recorded tracking outage would take those days of the other addresses out of a comparison with the old product too.${partly}`,evidence:reportLink})

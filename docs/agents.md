@@ -1147,8 +1147,12 @@ recorded nothing here) or `hours_silent`: the site, a hostname or a page sent no
 page load at a time when visitors usually arrive. `coverage.silent_times` names
 it with its days or hours, and `compare.silent_times` does so for the compared
 window. The figures may then be too low. Look at the page before you call it a
-drop. A funnel read has the same reason. The Stats API, exports and the list of
-sites do not say it. `recorded` describes observed traffic only. Check
+drop. A funnel read has the same reason, and the Stats API says it in `notes`.
+Exports of a single table and the list of sites do not say it.
+`vane.tracking.diagnose` also has `alerts`: for each alert of the site when it
+was last sent, how that went, and in `not_sent` why a later message was held
+back. Those times are in UTC, and older messages are not listed.
+`recorded` describes observed traffic only. Check
 `compare.status` too. A previous period before collection is null, so there
 is no growth to report. Treat null as unknown, never as 0, and do no arithmetic
 with it. The Stats API and dashboard still show the traffic counts of such a
@@ -1297,7 +1301,9 @@ say which was used, and `window` gives the exact instants. The answer has:
   `goal_never_recorded` (this rule has never matched, so its 0 is unproven),
   `hostname_silent` (one hostname sent no page load on days the others did, so
   a 0 may be a missing tag) and `hours_silent` (the site or a hostname sent none
-  for hours in which visitors usually arrive).
+  for hours in which visitors usually arrive). Both stand beside a 0 only. A
+  count above 0 names such times in `coverage.silent_times`, because what was
+  done then is missing from it.
   `coverage.first_recorded_day` dates the first retained match of the counted rule.
   `no_source` has no figure: `goal_not_configured`, `collection_not_started`,
   `rule_after_window`, or a window that ended before collection or has not begun

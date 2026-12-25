@@ -227,6 +227,7 @@ test('A shop taken out of use does not mute the warning about the whole site, an
   assert.match(low.coverage.silent_times.join(' '), /the whole site on 2026-03-17 from 10:45 to 16:00/)
   // Announced hours are named as what they were, and not as a tag that may be lost.
   assert.match((await read('2026-03-10', '2026-03-11')).coverage.silent_times.join(' '), /the whole site on 2026-03-10 from 10:45 to 15:00, when about \d+ visitors usually arrive\. That is the maintenance time entered in Settings/)
+  assert.deepEqual((await call('vane.tracking.diagnose', { site_id: site, from: '2026-03-10', to: '2026-03-11', page_limit: 1 })).problems.filter(p => p.kind === 'silent-hours'), [], 'the diagnosis looks for faults')
   const whole = await read('2026-03-05', '2026-03-06')
   assert.deepEqual([whole.status, whole.reasons, whole.coverage.silent_times], ['recorded', [], undefined])
   assert.ok((await call('vane.stats.query', { site_id: site, from: '2026-03-17', to: '2026-03-18', dimension: 'funnel', steps: ['/', '/more'] })).reasons.includes('hours_silent'))

@@ -1,6 +1,7 @@
 import { insist, rows, site, type Config, type Env, type Site } from './core'
 import { clock } from './clock'
 import { closedAddresses } from './closed-addresses'
+import { consentPeriod } from './consent-change'
 import { removedTags } from './exclusions'
 import { localMidnight } from './periods'
 import { goalCounts, type GoalDimension } from './goal-counts'
@@ -150,7 +151,9 @@ export async function goalOutcome(env: Env, args: { site_id: string, goal: strin
     if (deletions[0]) reasons.push({ code: 'history_erased', detail: `History before ${deletions[0].before_day} was erased (${deletions[0].reason}).` })
     if (outages.length) reasons.push({ code: 'tracking_outage', detail: `${outages.length} recorded tracking outage(s) overlap the window.` })
     if (value.config.sampleRate < 100) reasons.push({ code: 'sampled', detail: `The site collects ${value.config.sampleRate}% of page loads; counts are of the sample.` })
-    if (value.config.consent === 'required') reasons.push({ code: 'consent_required', detail: 'Only page loads with granted consent are collected.' })
+    // The rule of the days asked for. Today's can have begun after them.
+    const asked = (await consentPeriod(env, value, days.from, days.to)).rules.includes('required')
+    if (asked) reasons.push({ code: 'consent_required', detail: 'Only page loads with granted consent are collected.' })
     // Nothing in this window could have been counted, so there is no figure. The reasons above say why.
     if (start >= end) return { ...head, status: 'no_source' as Status, value: null, definition: ruled, reasons }
     const siteZone = value.config.timeZone ?? 'UTC'
@@ -163,24 +166,26 @@ export async function goalOutcome(env: Env, args: { site_id: string, goal: strin
     if ((unit === 'visits' || filters.length) && c.unlinked) reasons.push({ code: 'visit_unlinked', detail: `${c.unlinked} conversion(s) are not linked to a visit and are excluded from visit counts and filtered outcomes.` })
     // Counted by site-local day, so over UTC dates it can differ from the window at its edges.
     const removed = dimension?.startsWith('utm_') ? await removedTags(env, value.id, dimension, days.from, days.to) : null
-    const count = c.numerator
+    const count = c.numerator, silentTimes: string[] = []
     // An untouched goal and an unwired one both count zero. Only a recorded match tells them apart.
     if (!recordedDay) reasons.push({ code: 'goal_never_recorded', detail: measured.kind === 'event'
       ? `No retained event has met this goal's rule on this site, so a zero cannot tell "nobody did it" from "the site does not send it". Check that the site calls vane(${JSON.stringify(measured.event)}) or sends that event through the Events API on completion, with this spelling.`
       : `No retained page load has met this goal's rule on this site, so a zero cannot tell "nobody reached it" from a wrong path or a page without the tag. Check that ${measured.path} exists and carries the tag.` })
-    else if (!count) {
-      // The goal works, and nobody reached it here. Say when the page it is reached on may simply have had no tag.
+    else {
+      // The goal works. Say when the page it is reached on may simply have had no tag: beside a 0 as the reason that it is unknown, and
+      // beside a count as what may be missing from it.
       const today = localDay(now, siteZone), quiet = await silentHostnames(env, value.id, days.from, days.to < today ? days.to : today)
       const quietHours = await silentHours(env, value, days.from, days.to, now, ['site', 'hostname'])
       const closed = await closedAddresses(env, value, [...quiet.map(s => s.hostname), ...quietHours.filter(s => s.kind !== 'site').map(s => s.name)], days.from)
       const silent = quiet.map(s => ({ ...s, days: s.days.filter(day => !closed(s.hostname, localMidnight(new Date(Date.parse(day) + DAY).toISOString().slice(0, 10), siteZone))) })).filter(s => s.days.length)
-      if (silent.length) reasons.push({ code: 'hostname_silent', detail: `No page load arrived from ${silentHostnamesText(silent)}, though others were counted. If its tag was missing, this 0 is unknown, not a real zero. Check it with vane.tracking.diagnose.` })
+      if (silent.length && !count) reasons.push({ code: 'hostname_silent', detail: `No page load arrived from ${silentHostnamesText(silent)}, though others were counted. If its tag was missing, this 0 is unknown, not a real zero. Check it with vane.tracking.diagnose.` })
       const hours = quietHours.filter(s => (s.kind === 'site' || !closed(s.name, s.end)) && s.start < to && s.end > from && !silent.some(h => h.hostname === s.name && h.days.includes(s.day)))
-      if (hours.length) reasons.push({ code: 'hours_silent', detail: `No page load arrived from ${silentHoursText(hours, siteZone)} (${siteZone}). If the tag was missing then, this 0 is unknown, not a real zero. Check it with vane.tracking.diagnose.` })
+      if (hours.length && !count) reasons.push({ code: 'hours_silent', detail: `No page load arrived from ${silentHoursText(hours, siteZone)} (${siteZone}). If the tag was missing then, this 0 is unknown, not a real zero. Check it with vane.tracking.diagnose.` })
+      if (count && (silent.length || hours.length)) silentTimes.push(`No page load arrived from ${[...(silent.length ? [silentHostnamesText(silent)] : []), ...(hours.length ? [`${silentHoursText(hours, siteZone)} (${siteZone})`] : [])].join('; ')}. If the tag was missing there, what was done then is not in this count.`)
     }
     if (!filters.length && now >= to && !c.denominator) reasons.push({ code: 'no_page_loads', detail: 'No visit at all was recorded in the counted window. Check that the tag is still installed before reading this as no interest.' })
     return { ...head, status: (reasons.length ? 'partial' : 'complete') as Status, value: count, definition: ruled,
-      coverage: { counted: { from: iso(start), to: iso(end) }, first_collected_day: firstDay, first_recorded_day: recordedDay, sample_rate: value.config.sampleRate, consent: value.config.consent, tracking_outages: outages.map(o => ({ from: iso(o.start_at), to: iso(o.end_at) })), never_counted: NEVER_COUNTED },
+      coverage: { counted: { from: iso(start), to: iso(end) }, first_collected_day: firstDay, first_recorded_day: recordedDay, sample_rate: value.config.sampleRate, consent: asked ? 'required' : 'not-required', ...(silentTimes.length ? { silent_times: silentTimes } : {}), tracking_outages: outages.map(o => ({ from: iso(o.start_at), to: iso(o.end_at) })), never_counted: NEVER_COUNTED },
       numerator: count, denominator: c.denominator, rate: c.rate, by_source: c.by_source,
       ...(c.breakdown ? { breakdown: c.breakdown } : {}), ...(removed ? { removed_tags: removed } : {}), ...(c.attribution ? { attribution: c.attribution } : {}), reasons }
   } catch (error) {
