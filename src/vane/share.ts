@@ -32,9 +32,14 @@ async function passwordHash(password:string,salt:string):Promise<string> {
 const macKey=(env:Env)=>crypto.subtle.importKey('raw',utf8.encode(`vane-share-v1\0${env.SESSION_SECRET}`),{name:'HMAC',hash:'SHA-256'},false,['sign'])
 const signature=async(env:Env,link:any,expires:number)=>hex(await crypto.subtle.sign('HMAC',await macKey(env),utf8.encode(`${link.id}\0${link.password_hash}\0${expires}`)))
 const cookieName='vane_share'
+// Vane up to 0.1.59 shows how many conversions there were on every link. It cannot open a link that holds this word, so
+// going back to it never shows them to a reader who was not to see them.
+const WITHOUT_GOALS='without conversions'
+const stored=(reports:string[])=>JSON.stringify(reports.includes('goals')?reports:[...reports,WITHOUT_GOALS])
+const chosen=(json:string)=>(JSON.parse(json) as string[]).filter(key=>key!==WITHOUT_GOALS)
 export interface ShareLink { id:string; label:string; segmentId:string|null; segmentName:string|null; reports:string[]; password:boolean; expiresAt:number|null; embedOrigins:string[]; createdAt:number }
 export async function shareLinks(env:Env,siteId:string):Promise<ShareLink[]> {
- return (await rows<any>(env,'SELECT l.*,s.name AS segment_name FROM vane_share_links l LEFT JOIN vane_segments s ON s.id=l.segment_id WHERE l.site_id=? ORDER BY l.created_at DESC',siteId)).map(r=>({id:r.id,label:r.label,segmentId:r.segment_id,segmentName:r.segment_name,reports:JSON.parse(r.reports_json),password:Boolean(r.password_hash),expiresAt:r.expires_at,embedOrigins:JSON.parse(r.embed_origins_json),createdAt:r.created_at}))
+ return (await rows<any>(env,'SELECT l.*,s.name AS segment_name FROM vane_share_links l LEFT JOIN vane_segments s ON s.id=l.segment_id WHERE l.site_id=? ORDER BY l.created_at DESC',siteId)).map(r=>({id:r.id,label:r.label,segmentId:r.segment_id,segmentName:r.segment_name,reports:chosen(r.reports_json),password:Boolean(r.password_hash),expiresAt:r.expires_at,embedOrigins:JSON.parse(r.embed_origins_json),createdAt:r.created_at}))
 }
 // Returns the link's path, holding its token: shown once and never stored.
 export async function createShareLink(env:Env,actor:Actor,input:any):Promise<{siteId:string,path:string}> {
@@ -50,7 +55,7 @@ export async function createShareLink(env:Env,actor:Actor,input:any):Promise<{si
  const origins=(Array.isArray(input.embedOrigins)?input.embedOrigins:String(input.embedOrigins??'').split('\n')).map((x:unknown)=>String(x).trim()).filter(Boolean);
  insist(origins.length<=5&&origins.every((o:string)=>{try{const u=new URL(o);return u.protocol==='https:'&&u.origin===o}catch{return false}}),'share_embed','List at most 5 more embedding origins, each https://host with no path.');
  const id=uid(),token='vane_s_'+random(32),salt=password?random(16):null,now=clock();
- await env.DB.batch([statement(env,'INSERT INTO vane_share_links(id,site_id,label,segment_id,reports_json,token_hash,password_salt,password_hash,expires_at,embed_origins_json,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',id,value.id,label,segmentId,JSON.stringify(reports),await digest(token),salt,salt?await passwordHash(password,salt):null,days===null?null:now+days*86_400_000,JSON.stringify([...new Set(origins)]),actor.id,now),auditStatement(env,actor.id,'share.create',value.id,`link ${id}${segmentId?`, segment ${segmentId}`:''}, reports ${reports.join(' ')}${salt?', password':''}${days===null?'':`, expires after ${days} days`}`)]);
+ await env.DB.batch([statement(env,'INSERT INTO vane_share_links(id,site_id,label,segment_id,reports_json,token_hash,password_salt,password_hash,expires_at,embed_origins_json,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',id,value.id,label,segmentId,stored(reports),await digest(token),salt,salt?await passwordHash(password,salt):null,days===null?null:now+days*86_400_000,JSON.stringify([...new Set(origins)]),actor.id,now),auditStatement(env,actor.id,'share.create',value.id,`link ${id}${segmentId?`, segment ${segmentId}`:''}, reports ${reports.join(' ')}${salt?', password':''}${days===null?'':`, expires after ${days} days`}`)]);
  return {siteId:value.id,path:'/share/'+token};
 }
 export async function revokeShareLink(env:Env,actor:Actor,id:string):Promise<string> {
@@ -103,7 +108,7 @@ export async function shareResponse(request:Request,env:Env):Promise<Response|nu
   // Only a request that passed the link's expiry and password above gets here. The link's own ID keeps links apart.
   const body=await publicBody(env,value,'link '+link.id,Boolean(from||to||imported),[link.segment_id,link.reports_json,from,to,imported],async()=>{
    const report=await createInsightsService(env,value,now,{from,to,segment:link.segment_id,imported}).list();
-   return `${link.segment_id?`<p class="vane-help">Segment: ${escape(report.segment?.name??'')}</p>`:''}${publicStats(value,JSON.parse(link.reports_json),report,env.AUTH_ORIGIN,await publicNotes(env,value,report as Periods))}`;
+   return `${link.segment_id?`<p class="vane-help">Segment: ${escape(report.segment?.name??'')}</p>`:''}${publicStats(value,chosen(link.reports_json),report,env.AUTH_ORIGIN,await publicNotes(env,value,report as Periods))}`;
   });
   const response=await document(env,value,link,body,dark);
   return request.method==='HEAD'?new Response(null,{headers:response.headers}):response;

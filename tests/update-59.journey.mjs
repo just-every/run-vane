@@ -63,6 +63,10 @@ test('A filled 0.1.59 store updates, goes back and updates again: no row and no 
   // Forward: the new program reads what 0.1.59 stored, and the owner gives a lender a report without the sales.
   await change(here)
   await act('report.subscribe', { email: 'lender@outside.example', frequency: 'daily', weekday: '1', hour: '9', figures: 'visitors' })
+  const link = await app.form({ operation: 'share.create', siteId: site, label: 'Lender', share_totals: 'on' }, app.owner)
+  const shared = (await link.text()).match(/\/share\/vane_s_[0-9a-f]{64}/)[0], lentPage = async () => { const r = await app.request(shared); return { status: r.status, text: plain(await r.text()) } }
+  assert.equal((await lentPage()).status, 200)
+  assert.doesNotMatch((await lentPage()).text, /onversion/)
   for (const date of dates('2026-04-01', 2)) await day(date)
   assert.ok(mailsTo('lender@outside.example').length)
   const lent = mailsTo('lender@outside.example').length, team = mailsTo('team@fern.example').length
@@ -71,10 +75,13 @@ test('A filled 0.1.59 store updates, goes back and updates again: no row and no 
   await change(before)
   for (const date of dates('2026-04-03', 2)) await day(date)
   assert.equal(mailsTo('lender@outside.example').length, lent)
+  // Nor does it open the lender's link, because it would show there how many ordered.
+  assert.deepEqual([(await lentPage()).status, /onversion/.test((await lentPage()).text)], [500, false])
   assert.ok(mailsTo('team@fern.example').length > team)
 
-  // Forward again: the lender's report goes on.
+  // Forward again: the lender's report and link go on.
   await change(here)
+  assert.equal((await lentPage()).status, 200)
   for (const date of dates('2026-04-05', 2)) await day(date)
   assert.ok(mailsTo('lender@outside.example').length > lent)
   for (const mail of mailsTo('lender@outside.example')) for (const part of [mail.text, mail.html]) assert.doesNotMatch(part, /EUR|€|Revenue|order\b/i)
