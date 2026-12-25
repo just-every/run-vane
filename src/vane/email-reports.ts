@@ -2,6 +2,7 @@ import { transportSummary } from './proxy/summary'
 import { allow, digest, inScope, insist, rows, site, statement, uid, VaneError, type Actor, type Env, type Site } from './core'
 import { auditStatement } from './audit'
 import { clock } from './clock'
+import { consentPeriod } from './consent-change'
 import { each } from './each'
 import { heldAddresses, NOT_LIVE } from './live-copy'
 import { sentMover, unlinked } from './unlinked'
@@ -114,7 +115,7 @@ export async function unsubscribeResponse(request:Request,env:Env):Promise<Respo
 // A goal whose event is refused reads 0, as if nobody had reached it.
 const refusedLine=(r:any)=>{const n=Number((r.exclusions??[]).find((e:any)=>e.reason==='refused-event')?.count??0);return n?[`Vane refused ${n} custom ${n===1?'event':'events'}, for an email address in a property, say. A goal that waits for one of them stands too low here, or at 0.`]:[]}
 const onlyAgreed=(sales:boolean)=>`Visitors who must be asked are counted only after they agree. ${sales?'The orders and goals of the others are in no figure here, so take what was sold from your own books':'The others are in no figure here'}.`
-function render(value:Site,s:Subscription,r:any,from:string,to:string,link:string,resends:string[],lastYear:string[],missing:string|null,notes:PeriodNotes) {
+function render(value:Site,s:Subscription,r:any,from:string,to:string,link:string,resends:string[],lastYear:string[],missing:string|null,notes:PeriodNotes,asked:boolean) {
  // Beside the figure, where it is read, and not only in a note further down.
  const beside=(text:string)=>text&&`; ${text}, see below`
  const change=(now:number,then:number,care=beside(careText(notes)))=>missing?` (${missing} the period before)`:then?` (${now>=then?'+':''}${((now-then)/then*100).toFixed(1)}% from ${then.toLocaleString('en-US')}${care})`:` (${then.toLocaleString('en-US')} the period before${care})`
@@ -131,7 +132,7 @@ function render(value:Site,s:Subscription,r:any,from:string,to:string,link:strin
   ...notes.known,...notes.looks,...notes.looksBefore,...notes.busy,'',...lastYear,
   'Top pages:',...(r.topPages??[]).slice(0,5).filter((p:any)=>p.pageviews).map((p:any)=>`- ${unlinked(p.path)}: ${p.pageviews} pageviews`),'','Top sources:',...(r.sourceVisits??[]).slice(0,5).map((p:any)=>`- ${unlinked(p.label)}: ${p.visits} visits`),'',
   ...(sales?['Goals:',...(names.length?[...(r.goalBreakdown??[]).map((g:any)=>`- ${g.label}: ${g.count}`),...unreached.map(name=>`- ${name}: 0`)]:['- none set']),...refusedLine(r),'']:[]),
-  ...(value.config.consent==='required'?[onlyAgreed(sales)]:[]),
+  ...(asked?[onlyAgreed(sales)]:[]),
   `Coverage: ${r.complete===false?'partial; ':''}${(r.explain?.coverage??[]).filter((c:any)=>c.now||c.then).map((c:any)=>`${reasons[c.label]??c.label} ${c.then} → ${c.now}`).join('; ')||'no coverage count changed'}.`,
   transportSummary(r.transport),
   missing?`What moved: nothing to compare yet, because ${missing} the period before.`:`What moved: ${(r.explain?.movers??[]).map(sentMover).join('; ')||'no channel, page, campaign or device changed'}.`,'']
@@ -176,7 +177,9 @@ async function deliver(env:Env,send:{id:string,subscription_id:string,site_id:st
  // Nothing is said about a period before that has no figure of its own.
  const periods:Periods={...r,...(missing?{previousTrackingOutages:[],previousTo:r.previousFrom}:{})}
  const notes=segment?segmentNotes(await publicNotes(env,value,periods)):await periodNotes(env,value,periods,now)
- const message=render(value,s,r,send.period_from,send.period_to,link,resends,lastYear,missing,notes),mail=operatorMail(env)
+ // By the rule of the days it reports on, and not by the one of the morning it is sent.
+ const asked=(await consentPeriod(env,value,send.period_from,send.period_to)).rules.includes('required')
+ const message=render(value,s,r,send.period_from,send.period_to,link,resends,lastYear,missing,notes,asked),mail=operatorMail(env)
  message.html=emailBrand(brand,origin,message.html)
  const writes=[statement(env,'UPDATE vane_report_subscriptions SET token_hash=? WHERE id=?',await digest(token),s.id)]
  if(send.attempts===0)writes.push(reportGenerated(env,send.site_id,send.id,{

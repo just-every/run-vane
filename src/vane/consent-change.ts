@@ -22,7 +22,8 @@ export async function consentPeriod(env: Env, value: Site, from: string, to: str
       WHERE command IN ('site.create','site.configure') AND state='approved' AND approved_at IS NOT NULL AND json_extract(payload_json,'$.siteId')=? ORDER BY approved_at`, value.id),
     rows<{ day: string | null }>(env, 'SELECT MIN(day) AS day FROM vane_admission WHERE site_id=?', value.id),
   ])
-  const approved = approvals.map(r => ({ day: localDay(r.at, value.config.timeZone ?? 'UTC'), ...rule(r.consent, JSON.parse(r.regions ?? '[]')) }))
+  // What was approved and taken back on the same day changed nothing for the days after it.
+  const approved = [...new Map(approvals.map(r => [localDay(r.at, value.config.timeZone ?? 'UTC'), rule(r.consent, JSON.parse(r.regions ?? '[]'))]))].map(([day, r]) => ({ day, ...r }))
   const changes = approved.flatMap((r, i) => i > 0 && !same(r, approved[i - 1]!) && !(counted?.day && r.day <= counted.day) ? [{ ...r, before: rule(approved[i - 1]!.consent, approved[i - 1]!.regions) }] : [])
   const inside = changes.filter(c => c.day >= from && c.day < to)
   // A site without a recorded change always had today's rule.
@@ -36,7 +37,7 @@ function said({ consent, regions, before }: ConsentChange): string {
   if (before.consent === 'required') return `Vane counts ${places(regions)} only after they agree${regions.length ? ' and all others without asking' : ''}. Before, it asked ${places(before.regions)}. That alone moves the figures, and Vane cannot tell whether the number of visitors changed as well`
   return 'Vane counts visitors who must be asked only after they agree. That alone lowers the figures, and Vane cannot tell whether fewer people came as well'
 }
-export const consentChangeText = ({ changes }: ConsentPeriod): string[] => {
-  const last = changes.at(-1)
-  return last ? [`Since ${last.day} ${said(last)}. So do not compare the days before it with the days after.`] : []
-}
+const dayBefore = (day: string) => new Date(Date.parse(day) - 86400000).toISOString().slice(0, 10)
+/** One sentence for each change, the last three of them. */
+export const consentChangeText = ({ changes }: ConsentPeriod): string[] => changes.slice(-3).map((change, i, list) =>
+  `${list[i + 1] ? `From ${change.day} to ${dayBefore(list[i + 1]!.day)}` : `Since ${change.day}`} ${said(change)}. So do not compare the days before it with the days after.`)

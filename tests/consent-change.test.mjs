@@ -13,6 +13,8 @@ test('A site that starts to ask its visitors tells the owner before, and the rep
   const site_id = await a.addSite({ paths: [], goals: {}, customGoals: { Newsletter: { event: 'Newsletter', revenue: false, currency: 'EUR' } }, consent: 'not-required', timeZone: 'UTC' })
   const page = async path => (await a.request(path, { headers: { cookie: a.owner } })).text()
   assert.equal((await a.form({ operation: 'report.subscribe', siteId: site_id, email: 'owner@fern.example', frequency: 'weekly', weekday: '1', hour: '8' }, a.owner)).status, 303)
+  assert.equal((await a.form({ operation: 'report.subscribe', siteId: site_id, email: 'desk@fern.example', frequency: 'daily', hour: '8' }, a.owner)).status, 303)
+  const report = (kind, said) => a.sentMail.find(m => m.subject.includes(`${kind} report, ${said}`)).text
 
   // Ten visitors come every day. From 18 March the page asks first, and six of ten say yes.
   const days = async (from, to, agreed, consent) => {
@@ -39,11 +41,15 @@ test('A site that starts to ask its visitors tells the owner before, and the rep
   await a.clock(Date.parse('2026-03-23T08:05Z'))
   await a.scheduled()
   const why = /Since 2026-03-18 Vane counts visitors who must be asked only after they agree\. That alone lowers the figures, and Vane cannot tell whether fewer people came as well\. So do not compare the days before it with the days after\./
-  assert.match(a.sentMail.at(-1).text, /Visitors: .*not like for like/)
-  assert.match(a.sentMail.at(-1).text, why)
+  const weekly = report('weekly', '2026-03-16 to')
+  assert.match(weekly, /Visitors: .*not like for like/)
+  assert.match(weekly, why)
+  // The mail of the 18th is about the day before, on which everybody was counted.
+  assert.doesNotMatch(report('daily', '2026-03-17 to'), /only after they agree/)
+  assert.match(report('daily', '2026-03-19 to'), /counted only after they agree/)
   // Nor is a goal at 0 left to look as if nobody had signed up, or the counted orders as if they were all.
-  assert.match(a.sentMail.at(-1).text, /- Newsletter: 0\nVane refused 1 custom event, for an email address in a property, say\. A goal that waits for one of them stands too low here, or at 0\./)
-  assert.match(a.sentMail.at(-1).text, /counted only after they agree\. The orders and goals of the others are in no figure here/)
+  assert.match(weekly, /- Newsletter: 0\nVane refused 1 custom event, for an email address in a property, say\. A goal that waits for one of them stands too low here, or at 0\./)
+  assert.match(weekly, /counted only after they agree\. The orders and goals of the others are in no figure here/)
 
   const call = await companyAgent(a, ring), read = (from, to) => call('vane.stats.query', { site_id, from, to, metrics: ['visitors'] })
   const changed = await read('2026-03-18', '2026-03-23')
@@ -68,4 +74,6 @@ test('A site that starts to ask its visitors tells the owner before, and the rep
   assert.match(shown(await page('/app?section=approvals')), /Consent regions None → EU From then on Vane counts a visitor from these places only after a yes, and everybody else without asking\./)
   assert.equal((await a.form({ operation: 'proposal.approve', id: regional.id }, a.owner)).status, 303)
   assert.match((await read('2026-03-30', '2026-03-31')).coverage.consent_changed, /Since 2026-03-30 Vane counts visitors from EU only after they agree and all others without asking\. Before, it asked every visitor\./)
+  // A period with both changes tells both.
+  assert.match((await read('2026-03-09', '2026-03-31')).coverage.consent_changed, /From 2026-03-18 to 2026-03-29 Vane counts visitors who must be asked only after they agree\..* Since 2026-03-30 Vane counts visitors from EU/)
 })
