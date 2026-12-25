@@ -71,8 +71,9 @@ const requireExactGoals=(env:Env,value:Site):ValidateFilters=>async(filters,from
 
 // What a report mail says beside its figures: time that was not measured, time that looks as if it was not, and one visitor who
 // made much of a day. A caller sees no chart, so a figure that may be too low says so in the answer that carries it.
-const figureNotes=async(env:Env,value:Site,r:any)=>{
- const {known,looks,looksBefore,busy}=await periodNotes(env,value,r,clock(),name=>name)
+// Without a comparison in the answer nothing is said of the period before.
+const figureNotes=async(env:Env,value:Site,r:any,compared=true)=>{
+ const {known,looks,looksBefore,busy}=await periodNotes(env,value,compared?r:{...r,previousFrom:r.from,previousTo:r.from,previousTrackingOutages:[]},clock(),name=>name)
  return {now:[...known,...looks,...busy],before:looksBefore}
 }
 export async function statsV1(env:Env,url:URL,{notes=false}={}) {
@@ -148,7 +149,7 @@ export async function plausibleQuery(env:Env,body:any,canRead:(siteId:string)=>v
  const warnings=Object.fromEntries([...(table?lacking(r[table],metrics,dimension!):[]).map(({metric,reason})=>[metric,{code:'not_available',warning:reason}]),
   ...(metrics.includes('conversion_rate')&&r.notMeasured.conversions?[['conversion_rate',{code:'not_measured',warning:r.notMeasured.conversions}]]:[]),
   ...(metrics.includes('visit_duration')&&r.notMeasured.visit_duration?[['visit_duration',{code:'not_measured',warning:r.notMeasured.visit_duration}]]:[])]);
- const said=await figureNotes(env,value,r),notes=[...said.now,...(query.compare?said.before:[])]
+ const said=await figureNotes(env,value,r,Boolean(query.compare)),notes=[...said.now,...said.before]
  return {results,meta:{time_zone:r.timeZone,imports_included:!r.importedOff,transport:r.transport,...(notes.length?{notes}:{}),...(Object.keys(warnings).length?{metric_warnings:warnings}:{})},query:{site_id:body.site_id,metrics,date_range:[r.from,before(r.to)],dimensions,filters:body.filters??[]}};
 }
 export function openApi(origin:string) {
