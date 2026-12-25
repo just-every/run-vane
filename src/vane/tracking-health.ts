@@ -1,6 +1,7 @@
 import { allow, inScope, insist, rows, site, sites, statement, type Actor, type Env, type Site } from './core'
 import { auditStatement } from './audit'
 import { clock } from './clock'
+import { allowedHostnames, closedAddresses } from './closed-addresses'
 import { each } from './each'
 import { localDay } from './visitors'
 import { instant } from './email-reports'
@@ -8,8 +9,9 @@ import { unmeasured } from './tracking-outages'
 import { BASELINE_WEEKS, MIN_BASELINE_DAYS } from './explain'
 import { holiday, localHour, siteWindows, T95, WEEKDAY_NAMES } from './alert-baseline'
 import { clockText, HEALTH_METRICS, HELD, raiseHealth, type Alert, type Found } from './traffic-alerts'
-import { silentHours, silentHoursText, type SilentTime } from './silent-hours'
-import { missing, quietness, stopped, type Stretch } from './stopped-names'
+import { recordText, silentHours, silentHoursText, type SilentTime } from './silent-hours'
+import { missing, quietness, READ_DAYS, stopped, type Stretch } from './stopped-names'
+import { consentPeriod } from './consent-change'
 import { checkoutEnabled } from './checkout-webhook'
 import { checkoutReport } from './ecommerce'
 import { unlinked } from './unlinked'
@@ -44,7 +46,7 @@ export async function checkHealth(env:Env,value:Site,now:number):Promise<HealthR
   UNION ALL SELECT MIN(day) AS d FROM vane_checkout_orders WHERE site_id=?1 AND gross_minor IS NOT NULL
  )`,value.id))[0]?.d??null
  const closed=Object.fromEntries((await rows<{day:string,label:string}>(env,'SELECT day,label FROM vane_closed_days WHERE site_id=?',value.id)).map(r=>[r.day,r.label]))
- const start=(d:string)=>instant(d,0,zone),gap=await unmeasured(env,value.id,start(shift(day,-7*BASELINE_WEEKS)),start(today)),missed=(d:string)=>gap(start(d),start(shift(d,1)))
+ const start=(d:string)=>instant(d,0,zone),gap=await unmeasured(env,value.id,start(shift(day,-READ_DAYS)),start(today)),missed=(d:string)=>gap(start(d),start(shift(d,1)))
  const baseline=Array.from({length:BASELINE_WEEKS},(_,i)=>shift(day,-7*(i+1))).filter(b=>!holiday(b)&&!closed[b]&&!missed(b)&&first!==null&&b>=first),days=JSON.stringify([day,...baseline])
  const within='site_id=? AND day IN (SELECT value FROM json_each(?))'
  const [loads,converted,counted]=await Promise.all([
@@ -61,7 +63,9 @@ export async function checkHealth(env:Env,value:Site,now:number):Promise<HealthR
  let silentGoals:HealthResult['silentGoals']=[],silentPages:string[]=[]
  const pageStretches:Record<string,Stretch>={}
  if(judged&&pageviews>0){
-  const since=shift(day,-7*BASELINE_WEEKS),names=await namesByDay(env,value.id,since,day),quiet=quietness(pageviews,baseline.map(d=>pageviewsOn(d)))
+  const since=shift(day,-READ_DAYS),[names,consents]=await Promise.all([namesByDay(env,value,since,day),consentPeriod(env,value,since,today)])
+  // Where visitors are asked since some day, each empty day after it says less.
+  const asked=consents.changes.filter(c=>c.consent==='required').at(-1)?.day,quiet=quietness(pageviews,baseline.map(d=>pageviewsOn(d)),asked!==undefined&&baseline.some(d=>d<asked))
   const counted=[...names.site.keys()].sort().filter(d=>!holiday(d)&&!closed[d]&&!missed(d))
   // A site that deploys every few days has a deploy beside every quiet day, so there it explains nothing.
   const deploys=(await rows<{day:string}>(env,"SELECT DISTINCT day FROM vane_annotations WHERE site_id=? AND kind IN ('deploy','release') AND day>? AND day<=?",value.id,shift(day,-14),day)).map(r=>r.day)
@@ -69,7 +73,7 @@ export async function checkHealth(env:Env,value:Site,now:number):Promise<HealthR
   // Undefined: it was counted, or chance explains the day without it.
   const silence=(n:Map<string,number>,judged:number):{stretch?:Stretch}|undefined=>{
    if(missing(baseline.map(d=>n.get(d)??0),quiet,judged))return {}
-   const stretch=stopped(n,counted,judged,changedSince(n))
+   const stretch=stopped(n,counted,judged,{changed:changedSince(n),...(asked?{asked}:{})})
    return stretch?stretch.longest===0&&stretch.days===1&&everyBaseline(d=>n.get(d)??0)?{}:{stretch}:undefined
   }
   const quietGoals=goals.filter(g=>g.conversions===0)
@@ -91,18 +95,20 @@ export async function checkHealth(env:Env,value:Site,now:number):Promise<HealthR
   consent={rate:round1(rate*100),usual:round1(usual*100),reached,collapse:judged&&rates.length>=MIN_BASELINE_DAYS&&reached>=MIN_REACHED&&rate<usual/2}
  }
  const checkout=judged&&await checkoutEnabled(env,value.id)?(await checkoutReport(env,value,day,today,'vane_events'))?.totals:undefined
- return {day,baseline,notJudged,unknown:Boolean(holiday(day)||closed[day]||missed(day)),pageviews,goals,siteSilent:judged&&pageviews===0&&everyBaseline(pageviewsOn),silentGoals,silentPages,pageStretches,silentHours:await silentHours(env,value,day,today,now,undefined,undefined,await siteWindows(env,value.id)),errors,consent,checkout}
+ const hours=await silentHours(env,value,day,today,now,undefined,undefined,await siteWindows(env,value.id)),shut=await closedAddresses(env,value,hours.filter(s=>s.kind!=='site').map(s=>s.name),day)
+ return {day,baseline,notJudged,unknown:Boolean(holiday(day)||closed[day]||missed(day)),pageviews,goals,siteSilent:judged&&pageviews===0&&everyBaseline(pageviewsOn),silentGoals,silentPages,pageStretches,silentHours:hours.filter(s=>s.kind==='site'||!shut(s.name,s.end)),errors,consent,checkout}
 }
 // How often each goal, and each page without a page load on the judged day, was counted per day. Of the pages those that are
-// often visited come first, and one that is new or was seen on a few days only is left out.
-async function namesByDay(env:Env,siteId:string,since:string,day:string) {
- const [site,converted,paths]=await Promise.all([
+// often visited come first, and one that is new or was seen on a few days only is left out. So is what a page had on an address
+// that the site no longer allows.
+async function namesByDay(env:Env,value:Site,since:string,day:string) {
+ const siteId=value.id,[site,converted,paths]=await Promise.all([
   rows<{day:string,n:number}>(env,"SELECT day,COUNT(*) AS n FROM vane_events WHERE site_id=? AND kind='pageview' AND day>=? AND day<=? GROUP BY day",siteId,since,day),
   rows<{name:string,day:string,n:number}>(env,"SELECT kind AS name,day,COUNT(*) AS n FROM vane_events WHERE site_id=? AND kind<>'pageview' AND day>=? AND day<=? GROUP BY kind,day",siteId,since,day),
   rows<{name:string,day:string,n:number}>(env,`WITH quiet AS (SELECT path,COUNT(*) AS loads FROM vane_events WHERE site_id=?1 AND kind='pageview' AND day>=?2 AND day<=?3
-    GROUP BY path HAVING MAX(day)<?3 AND MIN(day)<=?4 AND COUNT(DISTINCT day)>=${MIN_BASELINE_DAYS} ORDER BY loads DESC,path LIMIT ${PAGES_JUDGED})
-   SELECT e.path AS name,e.day,COUNT(*) AS n FROM quiet q JOIN vane_events e ON e.site_id=?1 AND e.kind='pageview' AND e.day>=?2 AND e.day<=?3 AND e.path=q.path
-   GROUP BY e.path,e.day ORDER BY q.loads DESC,e.path,e.day`,siteId,since,day,shift(day,-7*MIN_BASELINE_DAYS))])
+    AND (hostname IS NULL OR hostname IN (SELECT value FROM json_each(?5))) GROUP BY path HAVING MAX(day)<?3 AND MIN(day)<=?4 AND COUNT(DISTINCT day)>=${MIN_BASELINE_DAYS} ORDER BY loads DESC,path LIMIT ${PAGES_JUDGED})
+   SELECT e.path AS name,e.day,COUNT(*) AS n FROM quiet q JOIN vane_events e ON e.site_id=?1 AND e.kind='pageview' AND e.day>=?2 AND e.day<=?3 AND e.path=q.path AND (e.hostname IS NULL OR e.hostname IN (SELECT value FROM json_each(?5)))
+   GROUP BY e.path,e.day ORDER BY q.loads DESC,e.path,e.day`,siteId,since,day,shift(day,-7*MIN_BASELINE_DAYS),allowedHostnames(value))])
  const grouped=(list:{name:string,day:string,n:number}[])=>{const names=new Map<string,Map<string,number>>();for(const r of list){if(!names.has(r.name))names.set(r.name,new Map());names.get(r.name)!.set(r.day,Number(r.n))}return names}
  return {site:new Map(site.map(r=>[r.day,Number(r.n)])),goals:grouped(converted),pages:grouped(paths)}
 }
@@ -134,7 +140,7 @@ function silentPart(alert:Alert,r:HealthResult,zone:string):Found|null {
  const hours=(r.silentHours??[]).filter(s=>alert.metric==='silent-page'?s.kind==='page'&&!r.silentPages.includes(s.name.slice(s.name.indexOf('/'))):alert.metric==='silent-site'&&s.kind!=='page'&&!r.siteSilent)
  if(!hours.length)return null
  const names=[...new Set(hours.map(s=>s.name))],usual=hours.reduce((n,s)=>n+s.usual,0),whole=hours.some(s=>s.kind==='site')
- return {value:names.length,text:`No page load arrived from ${silentHoursText(hours,zone,unlinked)} (${zone}).${whole?'':' The rest of the site was counted in that time.'} If the tag was missing, record a tracking outage for that time in Settings.`,bound:`about ${usual} visitors`,
+ return {value:names.length,text:`No page load arrived from ${silentHoursText(hours,zone,unlinked)} (${zone}).${whole?'':' The rest of the site was counted in that time.'} If the tag was missing, that belongs beside the figures. ${recordText(hours)}${!whole&&alert.metric==='silent-site'?' If the address was closed on purpose, the owner can take it out of Extra allowed origins in Settings.':''}`,bound:`about ${usual} visitors`,
   ...(whole?{title:'Tracking health: the site sent no page loads for part of a day'}:alert.metric==='silent-site'?{title:'Tracking health: no page loads for part of a day from',names,hosts:names}:{names,pages:true})}
 }
 function judgedFinding(alert:Alert,r:HealthResult,zone:string,partly:Found|null):Found|null|undefined {

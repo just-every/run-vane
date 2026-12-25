@@ -1,4 +1,4 @@
-import { rows, type Env, type Site } from './core'
+import { rows, type Env } from './core'
 
 export interface SilentHostname { hostname: string; days: string[] }
 export interface SilentPage { page: string; days: string[] }
@@ -57,13 +57,6 @@ export async function silentPages(env: Env, siteId: string, from: string, to: st
     for (const [i, day] of counted.entries()) if (i && day >= from && silent.has(day) && silent.has(counted[i - 1]!)) { told.add(counted[i - 1]!); told.add(day) }
     return told.size ? [{ page, days: [...told] }] : []
   })
-}
-
-/** Whether a silent name (a hostname, or a page after its hostname) is of an address the owner took out of the site's allowed
- * origins. Vane refuses page loads from there, so its silence is no riddle and lowers no figure. */
-export function closedAddress(value: Site): (name: string) => boolean {
-  const open = new Set([value.origin, ...(value.config.origins ?? [])].map(origin => new URL(origin).hostname))
-  return name => { const hostname = name.split('/')[0]!; return hostname !== '' && !open.has(hostname) }
 }
 
 const listed = (name: string, days: string[]) => `${name} on ${days.slice(0, 5).join(', ')}${days.length > 5 ? ` and ${days.length - 5} more days` : ''}`

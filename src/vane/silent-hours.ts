@@ -24,7 +24,7 @@ const FEW = 4, EARLIER_DAYS = 28, JUDGED_DAYS = 62, MIN_WORKING_DAYS = 5, MIN_WE
 export interface DayProfile { loads: number[]; arrivals: number[] }
 export type Profiles = Map<string, DayProfile>
 export interface Silence { start: number; end: number; usual: number }
-export interface SilentTime { kind: 'site' | 'hostname' | 'page'; name: string; day: string; start: number; end: number; usual: number; ongoing: boolean; around?: { name: string; start: number; end: number }[] }
+export interface SilentTime { kind: 'site' | 'hostname' | 'page'; name: string; day: string; start: number; end: number; usual: number; ongoing: boolean; around?: { name: string; start: number; end: number; usual: number }[] }
 
 const shift = (day: string, days: number) => new Date(Date.parse(day) + days * DAY).toISOString().slice(0, 10)
 const weekend = (day: string) => [0, 6].includes(new Date(day).getUTCDay())
@@ -127,7 +127,7 @@ export async function silentHours(env: Env, value: Site, from: string, to: strin
         // One that lasted much longer is a fault of its own, and is not hidden behind the short one.
         const told = found.find(f => 2 * (Math.min(f.end, stop) - Math.max(f.start, at)) >= stop - at && (f.kind === 'site' || f.kind === 'hostname' && level === 'page' && name.startsWith(f.name + '/')))
         if (told) {
-          if (level === 'hostname' && at <= told.start && stop >= told.end && stop - at - (told.end - told.start) >= MIN_SLOTS * SLOT) (told.around ??= []).push({ name, start: at, end: stop })
+          if (level === 'hostname' && at <= told.start && stop >= told.end && stop - at - (told.end - told.start) >= MIN_SLOTS * SLOT) (told.around ??= []).push({ name, start: at, end: stop, usual: silence.usual })
           continue
         }
         found.push({ kind: level, name, day, start: at, end: stop, usual: silence.usual, ongoing: through < DAY_SLOTS && silence.end === through })
@@ -138,6 +138,14 @@ export async function silentHours(env: Env, value: Site, from: string, to: strin
 }
 
 const clockOf = (zone: string) => { const format = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }); return (at: number) => format.format(at) }
+
+/** Where the owner writes down that a tag was missing. A tracking outage takes the time of every address out of a comparison
+ * with the old product, so it is for the whole site. */
+export function recordText(silent: { kind: SilentTime['kind'] }[]): string {
+  const whole = silent.some(s => s.kind === 'site'), part = silent.some(s => s.kind !== 'site')
+  return whole && part ? 'The owner can record the time in Settings as a tracking outage if the whole site was silent, and otherwise write a note on the chart.'
+    : whole ? 'The owner can record the time in Settings as a tracking outage.' : 'The owner can write a note on the chart for that time.'
+}
 
 /** "shop.example.com on 2026-12-22 from 10:15 to 14:00, when about 12 visitors usually arrive", for the first five. */
 export function silentHoursText(silent: SilentTime[], zone: string, shown: (name: string) => string = name => name): string {

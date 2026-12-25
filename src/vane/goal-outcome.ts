@@ -1,5 +1,6 @@
 import { insist, rows, site, type Config, type Env, type Site } from './core'
 import { clock } from './clock'
+import { closedAddresses } from './closed-addresses'
 import { removedTags } from './exclusions'
 import { localMidnight } from './periods'
 import { goalCounts, type GoalDimension } from './goal-counts'
@@ -169,9 +170,12 @@ export async function goalOutcome(env: Env, args: { site_id: string, goal: strin
       : `No retained page load has met this goal's rule on this site, so a zero cannot tell "nobody reached it" from a wrong path or a page without the tag. Check that ${measured.path} exists and carries the tag.` })
     else if (!count) {
       // The goal works, and nobody reached it here. Say when the page it is reached on may simply have had no tag.
-      const today = localDay(now, siteZone), silent = await silentHostnames(env, value.id, days.from, days.to < today ? days.to : today)
+      const today = localDay(now, siteZone), quiet = await silentHostnames(env, value.id, days.from, days.to < today ? days.to : today)
+      const quietHours = await silentHours(env, value, days.from, days.to, now, ['site', 'hostname'])
+      const closed = await closedAddresses(env, value, [...quiet.map(s => s.hostname), ...quietHours.filter(s => s.kind !== 'site').map(s => s.name)], days.from)
+      const silent = quiet.map(s => ({ ...s, days: s.days.filter(day => !closed(s.hostname, localMidnight(new Date(Date.parse(day) + DAY).toISOString().slice(0, 10), siteZone))) })).filter(s => s.days.length)
       if (silent.length) reasons.push({ code: 'hostname_silent', detail: `No page load arrived from ${silentHostnamesText(silent)}, though others were counted. If its tag was missing, this 0 is unknown, not a real zero. Check it with vane.tracking.diagnose.` })
-      const hours = (await silentHours(env, value, days.from, days.to, now, ['site', 'hostname'])).filter(s => s.start < to && s.end > from && !silent.some(h => h.hostname === s.name && h.days.includes(s.day)))
+      const hours = quietHours.filter(s => (s.kind === 'site' || !closed(s.name, s.end)) && s.start < to && s.end > from && !silent.some(h => h.hostname === s.name && h.days.includes(s.day)))
       if (hours.length) reasons.push({ code: 'hours_silent', detail: `No page load arrived from ${silentHoursText(hours, siteZone)} (${siteZone}). If the tag was missing then, this 0 is unknown, not a real zero. Check it with vane.tracking.diagnose.` })
     }
     if (!filters.length && now >= to && !c.denominator) reasons.push({ code: 'no_page_loads', detail: 'No visit at all was recorded in the counted window. Check that the tag is still installed before reading this as no interest.' })

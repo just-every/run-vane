@@ -1,10 +1,11 @@
 import { siteWindows, windowsOn } from './alert-baseline'
+import { closedAddresses } from './closed-addresses'
 import { consentChangeText, consentPeriod } from './consent-change'
 import { rows, type Env, type Site } from './core'
 import { oneVisitorDays, oneVisitorText } from './one-visitor'
-import { closedAddress, silentHostnames, silentHostnamesText, silentPages, silentPagesText } from './silent-hostnames'
+import { silentHostnames, silentHostnamesText, silentPages, silentPagesText } from './silent-hostnames'
 import { localMidnight } from './periods'
-import { silentHours, silentHoursText, type SilentTime } from './silent-hours'
+import { recordText, silentHours, silentHoursText, type SilentTime } from './silent-hours'
 import type { TrackingOutage } from './tracking-outages'
 import { unlinked } from './unlinked'
 import { outageRange } from './views/tracking-outages'
@@ -70,22 +71,26 @@ export async function periodNotes(env: Env, value: Site, p: Periods, now: number
   const pages = await silentPages(env, value.id, since, wholeTo, hostnames)
   // Hours the owner entered as maintenance are no riddle. Half an hour before and after may be quiet by chance.
   const planned = (s: SilentTime) => windowsOn(windows, s.day).some(w => { const from = (s.start - localMidnight(s.day, p.timeZone)) / 60000, to = (s.end - localMidnight(s.day, p.timeZone)) / 60000; return from >= w.start_minute - 30 && to <= w.end_minute + 30 })
-  const closed = closedAddress(value)
+  const closed = await closedAddresses(env, value, [...hostnames.map(s => s.hostname), ...pages.map(s => s.page), ...hours.filter(s => s.kind !== 'site').map(s => s.name)], since)
+  const dayAfter = (day: string) => localMidnight(new Date(Date.parse(day) + 86400000).toISOString().slice(0, 10), p.timeZone)
   const looksNow: string[] = [], looksBefore: string[] = []
   for (const [start, end, when] of [[p.from, p.to, ''], [since, p.from, ' In the period before:']] as const) {
     if (start >= end) continue
     const looks = when ? looksBefore : looksNow
     const within = <T extends { days: string[] }>(list: T[]) => list.map(s => ({ ...s, days: s.days.filter(d => d >= start && d < end) })).filter(s => s.days.length)
     // A page is named for two empty days in a row, so both stay together, in the period that holds the later one.
-    const last = (s: { days: string[] }) => s.days[s.days.length - 1]!, paths = pages.filter(s => !closed(s.page) && last(s) >= start && last(s) < end)
-    const hosts = within(hostnames.filter(s => !closed(s.hostname))), lead = when ? `${when.trim()} no` : 'No'
+    const last = (s: { days: string[] }) => s.days[s.days.length - 1]!, paths = pages.filter(s => !closed(s.page, dayAfter(last(s))) && last(s) >= start && last(s) < end)
+    const hosts = within(hostnames.map(s => ({ ...s, days: s.days.filter(d => !closed(s.hostname, dayAfter(d))) }))), lead = when ? `${when.trim()} no` : 'No'
     if (hosts.length) looks.push(`${lead} page load arrived from ${silentHostnamesText(hosts)}, though the rest of the site was counted. If the tag was missing there, those visits and goals are in no figure here. If the address was closed on purpose, the owner can take it out of Extra allowed origins in Settings, and reports no longer name it.`)
     if (paths.length) looks.push(`${lead} page load arrived from ${shown(silentPagesText(paths))}, though the page usually sends some. If it is still online, look whether its tag is missing.`)
     // A day that is empty from end to end has its line above.
     const told = (s: SilentTime) => (s.kind === 'hostname' ? hosts.some(h => h.hostname === s.name && h.days.includes(s.day)) : paths.some(h => h.page === s.name && h.days.includes(s.day))) || hosts.some(h => s.kind === 'page' && s.name.startsWith(h.hostname + '/') && h.days.includes(s.day))
-    const untold = hours.filter(s => !(s.kind !== 'site' && closed(s.name)) && s.day >= start && s.day < end && !told(s)), parts = untold.filter(s => !planned(s)), maintained = untold.filter(planned).map(s => ({ ...s, around: undefined }))
+    const untold = hours.filter(s => !(s.kind !== 'site' && closed(s.name, s.end)) && s.day >= start && s.day < end && !told(s)), maintained = untold.filter(planned).map(s => ({ ...s, around: undefined }))
+    // An address that was silent for longer than the maintenance lost those hours to something else.
+    const longer = untold.filter(planned).flatMap(s => (s.around ?? []).filter(a => !closed(a.name, a.end)).map((a): SilentTime => ({ kind: 'hostname', day: s.day, ongoing: s.ongoing && a.end === s.end, ...a })))
+    const parts = [...untold.filter(s => !planned(s)), ...longer]
     if (maintained.length) looks.push(`${lead} page load arrived from ${silentHoursText(maintained, p.timeZone, shown)}. That is the maintenance time entered in Settings, so the figures are lower by the visits it cost.`)
-    if (parts.length) looks.push(`${lead} page load arrived from ${silentHoursText(parts, p.timeZone, shown)}. That is either a very quiet time or a lost tag. If the tag was missing, those visits are in no figure here, and the owner can record the time in Settings as a tracking outage.`)
+    if (parts.length) looks.push(`${lead} page load arrived from ${silentHoursText(parts, p.timeZone, shown)}. That is either a very quiet time or a lost tag. If the tag was missing, those visits are in no figure here. ${recordText(parts)}`)
   }
   const known = [...outageLines(p), ...firstDayLines(p, first), ...consentChangeText(asked)]
   const own = busy.filter(d => d.day >= p.from), before = busy.filter(d => d.day < p.from)

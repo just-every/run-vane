@@ -259,4 +259,42 @@ test('When one address loses its tag hours before the rest, the report gives the
   await a.clock(at('2026-03-13', 9))
   const call = await companyAgent(a, ring), read = await call('vane.stats.query', { site_id: site, from: '2026-03-12', to: '2026-03-13', metrics: ['pageviews'] })
   assert.match(read.coverage.silent_times.join(' '), /the whole site on 2026-03-12 from 13:45 to 17:00 \(fern\.example from 10:45 to 17:00\), when about \d+ visitors usually arrive/)
+  // Maintenance explains the hours of the whole site, and not those the address had lost before it.
+  assert.equal((await a.form({ operation: 'maintenance.add', siteId: site, kind: 'once', day: '2026-03-12', from: '14:00', to: '17:00' }, a.owner)).status, 303)
+  const planned = (await call('vane.stats.query', { site_id: site, from: '2026-03-12', to: '2026-03-13', metrics: ['pageviews'] })).coverage.silent_times
+  assert.equal(planned.length, 2)
+  assert.match(planned[0], /the whole site on 2026-03-12 from 13:45 to 17:00, .*That is the maintenance time/)
+  assert.match(planned[1], /fern\.example on 2026-03-12 from 10:45 to 17:00, .*a lost tag.*write a note on the chart/)
+})
+
+test('An address the owner closed raises no alarm, and what it lost while it was in use stays named', async t => {
+  const ring = await businessRing(), a = await installation({ vars: ring.vars })
+  t.after(() => a.close())
+  await a.clock(at('2026-03-02', 8))
+  const site = await a.addSite({ paths: [], goals: {}, origins: [shop], timeZone: zone }), { half, day } = recorder(a, site)
+  const act = async (operation, fields) => { const r = await a.form({ operation, siteId: site, ...fields }, a.owner); assert.equal(r.status, 303, await r.clone().text()) }
+  await act('alert.create', { metric: 'silent-site', cooldown: '6' })
+  await act('alert.create', { metric: 'pageviews', direction: 'below', threshold: '1', cooldown: '1', quietFrom: '18:00', quietTo: '09:00' })
+  const morning = async date => { const before = a.sentMail.length; await a.clock(at(date, 9.1)); await a.scheduled(); return a.sentMail.slice(before).filter(m => !/Follow-up/.test(m.subject) && /shop\.fern\.example/.test(plain(m.text))) }
+  // The shop loses its tag on the 11th. On the 17th it closes at eleven, and the owner takes its address out the same day.
+  for (const date of workdays('2026-03-02', '2026-03-16')) {
+    assert.equal((await morning(date)).length, date === '2026-03-12' ? 1 : 0, date)
+    await day(date, [www, shop], 2, origin => origin === shop && date === '2026-03-11')
+  }
+  const before = a.sentMail.length
+  for (let hour = 9; hour < 18; hour += 0.5) {
+    await half('2026-03-17', hour, [www, shop], 2, origin => origin === shop && hour >= 11)
+    if (hour === 11.5) {
+      const { name, origin, config_json } = (await a.dump()).vane_sites[0], { origins, ...config } = JSON.parse(config_json)
+      const proposed = await (await a.post('/api/vane/commands', { command: 'site.configure', input: { siteId: site, name, origin, config } }, a.owner)).json()
+      await act('proposal.approve', { id: proposed.id })
+    }
+    if (hour >= 12) await a.scheduled()
+  }
+  assert.deepEqual(a.sentMail.slice(before).map(m => m.subject).filter(subject => !/Follow-up/.test(subject)), [], 'the hourly alert knows that the address is closed')
+  assert.deepEqual(await morning('2026-03-18'), [], 'and so does the daily check')
+  const call = await companyAgent(a, ring), silent = async (from, to) => ((await call('vane.stats.query', { site_id: site, from, to, metrics: ['pageviews'] })).coverage.silent_times ?? []).join(' ')
+  assert.equal(await silent('2026-03-17', '2026-03-18'), '')
+  assert.match(await silent('2026-03-11', '2026-03-12'), /shop\.fern\.example on 2026-03-11/)
+  assert.deepEqual((await call('vane.tracking.diagnose', { site_id: site, from: '2026-03-09', to: '2026-03-18', page_limit: 1 })).problems.filter(p => /shop\.fern\.example/.test(p.detail)).map(p => [p.kind, /2026-03-11/.test(p.detail), /refuses page loads/.test(p.detail)]), [['silent-hostname', true, false]])
 })

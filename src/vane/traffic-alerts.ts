@@ -2,6 +2,7 @@ import { alertDestinations, sendChatAlert } from './chat/delivery'
 import { allow, digest, inScope, insist, rows, site, statement, uid, type Actor, type Env, type Site } from './core'
 import { auditStatement } from './audit'
 import { clock } from './clock'
+import { allowedHostnames, closedAddresses } from './closed-addresses'
 import { each } from './each'
 import { keptVisits } from './segments'
 import { openItem, type TrackingOutage } from './follow-up'
@@ -140,16 +141,18 @@ function silentNow(env:Env,now:number):Lookup {
   const last=new Map((await rows<{hostname:string,at:number}>(env,"SELECT hostname,MAX(at) AS at FROM vane_events WHERE site_id=? AND kind='pageview' AND import_job IS NULL AND hostname IS NOT NULL AND day>=? GROUP BY hostname",value.id,day(-3))).map(r=>[r.hostname,Number(r.at)]))
   // The four weeks to compare with are read only when a hostname beside others was quiet for an hour.
   const quiet=last.size>1&&[...last.values()].some(at=>at<=now-HOUR)
-  return {last,silent:quiet?(await silentHours(env,value,today,day(1),now,['site','hostname'])).filter(s=>s.ongoing&&s.kind==='hostname'):[]}
+  const silent=quiet?(await silentHours(env,value,today,day(1),now,['site','hostname'])).filter(s=>s.ongoing&&s.kind==='hostname'):[],shut=await closedAddresses(env,value,silent.map(s=>s.name),today)
+  return {last,silent:silent.filter(s=>!shut(s.name,s.end))}
  }
  return value=>{let one=found.get(value.id);if(!one)found.set(value.id,one=look(value));return one}
 }
-const silentText=(names:[string,Silent][],zone:string,empty=false)=>`No page load arrived from ${names.map(([name,s])=>`${name} since ${new Intl.DateTimeFormat('en-US',{timeZone:zone,month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'}).format(s.since)}, when about ${s.usual} visitors usually arrive`).join('; ')}. The rest of the site was counted in that time${empty?', though not in the last hour':''}. Its tag may be missing: open a page there and look. If it was, record a tracking outage for that time in Settings.`
+const silentText=(names:[string,Silent][],zone:string,empty=false)=>`No page load arrived from ${names.map(([name,s])=>`${name} since ${new Intl.DateTimeFormat('en-US',{timeZone:zone,month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'}).format(s.since)}, when about ${s.usual} visitors usually arrive`).join('; ')}. The rest of the site was counted in that time${empty?', though not in the last hour':''}. Its tag may be missing: open a page there and look. If it was, write a note on the chart for that time. If the address was closed on purpose, take it out of Extra allowed origins in Settings.`
 async function watchHostnames(env:Env,alert:Alert,value:Site,now:number,look:Lookup) {
  const hour=Math.floor(now/HOUR);if(alert.judged_hour===hour)return
  const {silent,last}=await look(value),zone=value.config.timeZone??'UTC',known:Record<string,Silent>=JSON.parse(alert.silent_json??'{}')
  const missed=await unmeasured(env,value.id,Math.min(now,...Object.values(known).map(s=>s.since)),now+1)
- const state=Object.fromEntries(Object.entries(known).filter(([name,s])=>(last.get(name)??0)<=s.seen&&(s.told||!missed(s.since,now+1))))
+ const allowed=JSON.parse(allowedHostnames(value)) as string[]
+ const state=Object.fromEntries(Object.entries(known).filter(([name,s])=>allowed.includes(name)&&(last.get(name)??0)<=s.seen&&(s.told||!missed(s.since,now+1))))
  const added=silent.filter(s=>!state[s.name]);for(const s of added)state[s.name]={since:s.start,usual:s.usual,seen:now,told:null}
  const waiting=Object.entries(state).filter(([,s])=>!s.told),at=(t:number)=>held(env,{...alert,last_sent_at:null},value,t,localDay(t,zone),localHour(t,zone),holiday(localDay(t,zone)))
  const reason=waiting.length?await at(now)??await at(now-HOUR):null,names=waiting.map(([name])=>name),writes:D1PreparedStatement[]=[],save=()=>statement(env,'UPDATE vane_alerts SET judged_hour=?1,silent_json=?2 WHERE id=?3 AND judged_hour IS NOT ?1',hour,Object.keys(state).length?JSON.stringify(state):null,alert.id)
@@ -230,8 +233,16 @@ export async function raiseHealth(env:Env,alert:Alert,value:Site,found:Found|nul
  await log(env,alert,found.value,0,now,!reason,`${outcome}; ${waiting?'held before; ':''}${found.bound}`,null).run()
  if(!reason)await openItem(env,value,alert.id,itemTitle(alert,value,found),alert.created_by,now,outage)
 }
-/** Each alert of the site with its last message, for an agent that has to know whether the owner was told. It names no person. */
-export const alertStates=async(env:Env,value:Site)=>(await rows<Alert&{outcome:string|null}>(env,'SELECT a.*,(SELECT outcome FROM vane_alert_log l WHERE l.site_id=a.site_id AND l.alert_id=a.id ORDER BY seen_at DESC LIMIT 1) AS outcome FROM vane_alerts a WHERE a.site_id=? ORDER BY a.created_at',value.id))
- .map(a=>({alert:alertName(a,value.config.currency??'USD'),last_sent_at:a.last_sent_at===null?null:new Date(a.last_sent_at).toISOString(),last_outcome:a.outcome}))
+/** Each alert of the site with its last message and what came of it, for an agent that has to know whether the owner was told.
+ * A later one that was held back stands apart, so that it does not hide a message that reached nobody. It names no person. */
+export async function alertStates(env:Env,value:Site) {
+ const [alerts,entries]=await Promise.all([siteAlerts(env,value.id),rows<{alert_id:string,seen_at:number,sent_at:number|null,outcome:string}>(env,`SELECT alert_id,seen_at,sent_at,outcome FROM (
+  SELECT *,ROW_NUMBER() OVER (PARTITION BY alert_id,sent_at IS NULL ORDER BY seen_at DESC) AS place FROM vane_alert_log WHERE site_id=?) WHERE place=1`,value.id)])
+ const iso=(at:number)=>new Date(at).toISOString()
+ return alerts.map(a=>{
+  const sent=entries.find(e=>e.alert_id===a.id&&e.sent_at!==null),kept=entries.find(e=>e.alert_id===a.id&&e.sent_at===null),at=sent?.sent_at??a.last_sent_at
+  return {alert:alertName(a,value.config.currency??'USD'),last_sent_at:at===null?null:iso(at),last_outcome:sent?.outcome??null,...(kept&&kept.seen_at>(at??0)?{not_sent:{at:iso(kept.seen_at),why:kept.outcome}}:{})}
+ })
+}
 export const siteAlerts=(env:Env,siteId:string)=>rows<Alert>(env,'SELECT * FROM vane_alerts WHERE site_id=? ORDER BY created_at',siteId)
 export const alertLog=(env:Env,siteId:string)=>rows<{metric:Metric,condition:string,direction:string,threshold:number,value:number,seen_at:number,sent_at:number|null,outcome:string,currency:string|null}>(env,'SELECT metric,condition,direction,threshold,value,seen_at,sent_at,outcome,currency FROM vane_alert_log WHERE site_id=? ORDER BY seen_at DESC LIMIT 20',siteId)
