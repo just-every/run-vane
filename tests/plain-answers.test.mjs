@@ -90,6 +90,11 @@ test('Report mails name the money unless the owner chose visitors only, a shared
   const range = '?from=2026-03-03&to=2026-03-04'
   assert.doesNotMatch(await page(a, without + range, ''), /EUR|€|SEK|Revenue/)
   assert.match(await page(a, withMoney + range, ''), /€120|EUR/)
+  // How many sales there were is for readers of the goals report only.
+  assert.match(await page(a, without + range, ''), /<h2>Goal conversions<\/h2>[\s\S]*<th scope="col" class="vane-number">Conversions<\/th>/)
+  const noGoals = await page(a, await share({ share_totals: 'on', share_sources: 'on', share_pages: 'on', share_devices: 'on', share_locations: 'on' }) + range, '')
+  assert.match(noGoals, /<h2>Unique visitors<\/h2>[\s\S]*Top pages/)
+  assert.doesNotMatch(noGoals, /conversion/i)
   const settings = await page(a, `/app/sites/${site}?section=settings`)
   assert.match(settings, /A report with all figures names the site’s revenue, also to an address outside your team/)
   assert.match(settings, /lender@outside\.example: Daily at 08:00, visitors only/)
