@@ -63,21 +63,25 @@ export async function checkHealth(env:Env,value:Site,now:number):Promise<HealthR
  if(judged&&pageviews>0){
   const since=shift(day,-7*BASELINE_WEEKS),names=await namesByDay(env,value.id,since,day),quiet=quietness(pageviews,baseline.map(d=>pageviewsOn(d)))
   const counted=[...names.site.keys()].sort().filter(d=>!holiday(d)&&!closed[d]&&!missed(d))
+  // A site that deploys every few days has a deploy beside every quiet day, so there it explains nothing.
+  const deploys=(await rows<{day:string}>(env,"SELECT DISTINCT day FROM vane_annotations WHERE site_id=? AND kind IN ('deploy','release') AND day>? AND day<=?",value.id,shift(day,-14),day)).map(r=>r.day)
+  const changedSince=(n:Map<string,number>)=>{const last=[...n.keys()].sort().at(-1);return deploys.length<=2&&last!==undefined&&deploys.some(d=>d>=last)}
   // Undefined: it was counted, or chance explains the day without it.
-  const silence=(n:Map<string,number>):{stretch?:Stretch}|undefined=>{
-   if(missing(baseline.map(d=>n.get(d)??0),quiet))return {}
-   const stretch=stopped(new Set(n.keys()),counted)
+  const silence=(n:Map<string,number>,judged:number):{stretch?:Stretch}|undefined=>{
+   if(missing(baseline.map(d=>n.get(d)??0),quiet,judged))return {}
+   const stretch=stopped(n,counted,judged,changedSince(n))
    return stretch?stretch.longest===0&&stretch.days===1&&everyBaseline(d=>n.get(d)??0)?{}:{stretch}:undefined
   }
-  silentGoals=(await Promise.all(goals.filter(g=>g.conversions===0).map(async g=>{
-   const found=silence(names.goals.get(g.name)??new Map());if(!found)return []
+  const quietGoals=goals.filter(g=>g.conversions===0)
+  silentGoals=(await Promise.all(quietGoals.map(async g=>{
+   const found=silence(names.goals.get(g.name)??new Map(),quietGoals.length);if(!found)return []
    const last=(await rows<{d:string|null}>(env,"SELECT MAX(day) AS d FROM vane_events WHERE site_id=? AND kind=? AND day<?",value.id,g.name,day))[0]?.d??null
    const deploy=(await rows<{day:string,kind:string,text:string}>(env,"SELECT day,kind,text FROM vane_annotations WHERE site_id=? AND kind IN ('deploy','release') AND day>=? AND day<=? ORDER BY at DESC LIMIT 1",value.id,last??day,day))[0]??null
    return [{name:g.name,last,deploy,...found}]
   }))).flat()
   for(const [path,n] of names.pages){
    if(silentPages.length===PAGES_LISTED)break
-   const found=silence(n);if(!found)continue
+   const found=silence(n,names.pages.size);if(!found)continue
    silentPages.push(path);if(found.stretch)pageStretches[path]=found.stretch
   }
  }
