@@ -25,13 +25,17 @@ test('REPORT-001, ALERT-001 and ALERT-002 what a visitor wrote stays readable te
   await act({ operation: 'chat.teams.connect', label: 'Marketing', endpoint: 'https://workflow.example/hook' })
   for (let week = 4; week > 0; week--) {
     await a.clock(last - week * 7 * DAY)
-    for (const path of ['/', ...silent]) await load(path)
+    // Often enough that chance does not explain a day without them.
+    for (const path of silent) for (let n = 0; n < 10; n++) await load(path)
+    await load('/')
   }
   await act({ operation: 'report.subscribe', frequency: 'daily', hour: '8' })
   await act({ operation: 'alert.create', metric: 'silent-page', cooldown: '6' })
   const chat = (await a.dump()).vane_chat_connections[0].id
   await act({ operation: 'alert.create', metric: 'pageviews', direction: 'above', threshold: '3', cooldown: '6', ['chat_' + chat]: 'on' })
   await act({ operation: 'chat.schedule', connectionId: chat, frequency: 'daily', hour: '8' })
+  await a.clock(last - 5 * 3_600_000)
+  for (let n = 0; n < 16; n++) await load('/')
   await a.clock(last)
   await a.scheduled()
   a.sentMail.length = posted.length = 0
