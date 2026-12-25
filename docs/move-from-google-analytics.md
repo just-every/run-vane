@@ -120,7 +120,7 @@ Campaign names stay as they were tagged. `summer_sale`, `Summer-Sale` and `summe
 
 - **Owner:** grant the agent `vane:history`, choose retention, and approve what company policy holds. The agent asks for the permission itself, by requesting access with that scope. The owner then approves that request.
 - **Whoever may publish the container:** add and publish the Vane tags.
-- **Each reader:** subscribe their own address to the Monday report under the site's **Settings**. The owner can add outside addresses. A report names the site's goals and revenue, unless the owner chooses **Figures → Visitors only** for that address.
+- **Each reader:** subscribe their own address to the Monday report under the site's **Settings**. The owner can add outside addresses. A report names the site's pages, goals and revenue, unless the owner chooses **Figures → Visitors only** for that address.
 - **Owner:** create a shared link for an agency under **Settings**. It shows money only when you choose the revenue report for it, so leave that report out for somebody who should not see the revenue. An agency that builds its own dashboards can use the [Looker Studio connector](https://github.com/just-every/run-vane#looker-studio) with a read-only key.
 - **Google administrator:** delete the old report under [**Admin → Scheduled emails**](https://support.google.com/analytics/answer/13722168) once the new one has arrived, so nobody gets two.
 

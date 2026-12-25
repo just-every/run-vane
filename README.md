@@ -198,7 +198,7 @@ Create an **events token** for one site on the API keys page, then `POST /api/v1
 
 ### Email reports
 
-In a site's settings anyone on the team subscribes to a daily, weekly or monthly report at an hour in the site's time zone; the owner can also add outside recipients. Each email has the headline figures with their comparison, top pages and sources, goals, revenue, coverage notes and what moved, and a one-click unsubscribe link. With **Visitors only** chosen for an address, its report leaves out goals and revenue. Mail goes through the installation's configured mail provider.
+In a site's settings anyone on the team subscribes to a daily, weekly or monthly report at an hour in the site's time zone; the owner can also add outside recipients. Each email has the headline figures with their comparison, top pages and sources, goals, revenue, coverage notes and what moved, and a one-click unsubscribe link. With **Visitors only** chosen for an address, its report leaves out pages, goals and revenue. Mail goes through the installation's configured mail provider.
 
 ### Browser alerts
 

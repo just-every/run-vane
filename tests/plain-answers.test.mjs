@@ -85,8 +85,9 @@ test('Report mails name the money unless the owner chose visitors only, a shared
   assert.match(mail.text, /Revenue.*€120|120.*EUR/)
   assert.match(mail.text, /Revenue in SEK, in no total: 777 from 1 event\. This site reports in EUR/)
   const [visitors] = a.sentMail.filter(m => JSON.stringify(m.to).includes('lender@outside.example'))
-  assert.match(visitors.text, /visitors only[\s\S]*Visitors: [1-9][\s\S]*Top pages:[\s\S]*Unsubscribe with one click/)
-  for (const part of [visitors.text, visitors.html]) assert.doesNotMatch(part, /EUR|€|SEK|Revenue|order|Goal|conversion/i)
+  assert.match(visitors.text, /visitors only[\s\S]*Visitors: [1-9][\s\S]*Top sources:[\s\S]*What moved: [\s\S]*Unsubscribe with one click/)
+  // How often a page was opened tells the orders too, when the page is a thank-you page.
+  for (const part of [visitors.text, visitors.html]) assert.doesNotMatch(part, /EUR|€|SEK|Revenue|order|Goal|conversion|Top pages|Page \//i)
   const range = '?from=2026-03-03&to=2026-03-04'
   assert.doesNotMatch(await page(a, without + range, ''), /EUR|€|SEK|Revenue/)
   assert.match(await page(a, withMoney + range, ''), /€120|EUR/)

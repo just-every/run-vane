@@ -130,12 +130,13 @@ function render(value:Site,s:Subscription,r:any,from:string,to:string,link:strin
   ...(sales?r.revenue?.unconverted??[]:[]).map((u:any)=>`Revenue in ${u.currency}, in no total: ${u.amount.toLocaleString('en-US')} from ${u.orders} ${u.orders===1?'event':'events'}. This site reports in ${r.revenue.currency}. The owner can change its currency or add a rate in Settings.`),
   // The figures above are what was counted. What an outage hid is unknown, so a drop next to one is not a drop in visitors.
   ...notes.known,...notes.looks,...notes.looksBefore,...notes.busy,'',...lastYear,
-  'Top pages:',...(r.topPages??[]).slice(0,5).filter((p:any)=>p.pageviews).map((p:any)=>`- ${unlinked(p.path)}: ${p.pageviews} pageviews`),'','Top sources:',...(r.sourceVisits??[]).slice(0,5).map((p:any)=>`- ${unlinked(p.label)}: ${p.visits} visits`),'',
+  // How often a thank-you page was opened is about the number of sales, so a report with visitors only counts no page.
+  ...(sales?['Top pages:',...(r.topPages??[]).slice(0,5).filter((p:any)=>p.pageviews).map((p:any)=>`- ${unlinked(p.path)}: ${p.pageviews} pageviews`),'']:[]),'Top sources:',...(r.sourceVisits??[]).slice(0,5).map((p:any)=>`- ${unlinked(p.label)}: ${p.visits} visits`),'',
   ...(sales?['Goals:',...(names.length?[...(r.goalBreakdown??[]).map((g:any)=>`- ${g.label}: ${g.count}`),...unreached.map(name=>`- ${name}: 0`)]:['- none set']),...refusedLine(r),'']:[]),
   ...(asked?[onlyAgreed(sales)]:[]),
   `Coverage: ${r.complete===false?'partial; ':''}${(r.explain?.coverage??[]).filter((c:any)=>c.now||c.then).map((c:any)=>`${reasons[c.label]??c.label} ${c.then} → ${c.now}`).join('; ')||'no coverage count changed'}.`,
   transportSummary(r.transport),
-  missing?`What moved: nothing to compare yet, because ${missing} the period before.`:`What moved: ${(r.explain?.movers??[]).map(sentMover).join('; ')||'no channel, page, campaign or device changed'}.`,'']
+  missing?`What moved: nothing to compare yet, because ${missing} the period before.`:`What moved: ${(r.explain?.movers??[]).filter((m:any)=>sales||m.dimension!=='Page').map(sentMover).join('; ')||'no channel, page, campaign or device changed'}.`,'']
  const draftLabel='Review newsletter resend draft'
  const text=[...lines,...resends.map(url=>`${draftLabel}: ${url}`),`Unsubscribe with one click: ${link}`].join('\n')
  return {subject:`${value.name}: ${FREQUENCIES[s.frequency].toLowerCase()} report, ${from} to ${shift(to,-1)}`,text,html:`<!doctype html><html><body><pre style="font:14px/1.5 system-ui,sans-serif;white-space:pre-wrap">${escape(lines.join('\n'))}</pre>${resends.map(url=>`<p><a href="${escape(url)}">${draftLabel}</a></p>`).join('')}<p><a href="${escape(link)}">Unsubscribe with one click</a></p></body></html>`}
