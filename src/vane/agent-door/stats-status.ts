@@ -4,6 +4,7 @@ import { clock } from '../clock'
 import { NEVER_COUNTED } from '../goal-outcome'
 import { localMidnight } from '../periods'
 import type { statsV1 } from '../stats-api'
+import { consentChangeText, consentPeriod } from '../consent-change'
 import { periodNotes } from '../period-notes'
 import { trackingOutagesFor } from '../tracking-outages'
 import { amountSql, convertedSql, MICROS } from '../revenue'
@@ -43,7 +44,7 @@ const unknownZeros = <T extends object>(figures: T) =>
  * API keeps its own contract (a missing count is zero). Here a window without any collection has unknown figures. */
 export async function qualifiedStats(env: Env, stats: Stats) {
   const value = await site(env, stats.site_id), { config } = value, zone = stats.time_zone, now = clock()
-  const [[coverage], excluded, refused, leftOut, notes] = await Promise.all([
+  const [[coverage], excluded, refused, leftOut, notes, asked, both] = await Promise.all([
     rows<Coverage>(env, `SELECT (SELECT MIN(day) FROM vane_admission WHERE site_id=?1) AS admitted,
       (SELECT MIN(day) FROM vane_analytics_cells WHERE site_id=?1) AS retained,
       (SELECT MAX(day) FROM vane_analytics_cells WHERE site_id=?1 AND kind='pageview' AND n>0) AS last,
@@ -54,6 +55,8 @@ export async function qualifiedStats(env: Env, stats: Stats) {
     refusedEvents(env, stats.site_id, stats.from, stats.to),
     revenueLeftOut(env, value, stats.from, stats.to),
     periodNotes(env, value, { from: stats.from, to: stats.to, previousFrom: stats.compare.from, previousTo: stats.compare.to, timeZone: zone }, now, name => name),
+    consentPeriod(env, value, stats.from, stats.to),
+    consentPeriod(env, value, stats.compare.from < stats.from ? stats.compare.from : stats.from, stats.to),
   ])
   const { admitted, retained, last, erased, loads } = coverage!
   // A moved site brings its history without the admission record, so its earliest retained day counts too.
@@ -75,7 +78,9 @@ export async function qualifiedStats(env: Env, stats: Stats) {
   if (notes.looks.length) reasons.push('hours_silent')
   if (notes.looksBefore.length) previous.reasons.push('hours_silent')
   if (config.sampleRate < 100) reasons.push('sampled')
-  if (config.consent === 'required') reasons.push('consent_required')
+  if (asked.rules.includes('required')) reasons.push('consent_required')
+  // Two periods with and without the question are no trend, however whole each of them is.
+  if (both.changes.length) reasons.push('consent_changed')
   // Imported history can supply figures for days before native collection.
   const results = current.collected ? stats.results : unknownZeros(stats.results)
   const figures = previous.collected ? stats.previous : unknownZeros(stats.previous)
@@ -83,7 +88,7 @@ export async function qualifiedStats(env: Env, stats: Stats) {
     !collected && Object.values(values).every(value => value === null) ? 'no_source' : why.length ? 'partial' : 'recorded'
   return {
     ...stats, status: status(current.collected, results, reasons), reasons, as_of: new Date(now).toISOString(),
-    coverage: { first_collected_day: first, last_collected_day: last, sample_rate: config.sampleRate, consent: config.consent, excluded, ...(refused ? { refused_events: refused } : {}), ...(leftOut ? { revenue_left_out: leftOut } : {}), ...(notes.looks.length ? { silent_times: notes.looks } : {}), ...(notes.busy.length ? { one_visitor: notes.busy } : {}), never_counted: NEVER_COUNTED },
+    coverage: { first_collected_day: first, last_collected_day: last, sample_rate: config.sampleRate, consent: asked.rules.includes('required') ? 'required' : 'not-required', ...(both.changes.length ? { consent_changed: consentChangeText(both)[0] } : {}), excluded, ...(refused ? { refused_events: refused } : {}), ...(leftOut ? { revenue_left_out: leftOut } : {}), ...(notes.looks.length ? { silent_times: notes.looks } : {}), ...(notes.busy.length ? { one_visitor: notes.busy } : {}), never_counted: NEVER_COUNTED },
     // Every page of a visit has a row, so adding the rows up would count its one sign-up once per page.
     ...(stats.dimension === 'page' ? { rows_overlap: 'A visit and its conversion stand in the row of every page it opened, so these rows never add up to results. For the page where converting visits began, use dimension entry_page.' }
       : stats.dimension === 'hostname' ? { rows_overlap: 'A visit, its conversion and its revenue stand in the row of every hostname it opened, so these rows never add up to results.' } : {}),

@@ -170,7 +170,7 @@ async function deliver(env:Env,send:{id:string,subscription_id:string,site_id:st
  const [lastYear,missing]=await Promise.all([segment?[]:lastYearLines(env,value,s.frequency,send.period_from,send.period_to,now,!visitorsOnly),missingBefore(env,value.id,send.period_from)])
  // Nothing is said about a period before that has no figure of its own.
  const periods:Periods={...r,...(missing?{previousTrackingOutages:[],previousTo:r.previousFrom}:{})}
- const notes=segment?segmentNotes(await publicNotes(env,value.id,periods)):await periodNotes(env,value,periods,now)
+ const notes=segment?segmentNotes(await publicNotes(env,value,periods)):await periodNotes(env,value,periods,now)
  const message=render(value,s,r,send.period_from,send.period_to,link,resends,lastYear,missing,notes),mail=operatorMail(env)
  message.html=emailBrand(brand,origin,message.html)
  const writes=[statement(env,'UPDATE vane_report_subscriptions SET token_hash=? WHERE id=?',await digest(token),s.id)]

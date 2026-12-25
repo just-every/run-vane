@@ -103,7 +103,7 @@ export async function shareResponse(request:Request,env:Env):Promise<Response|nu
   // Only a request that passed the link's expiry and password above gets here. The link's own ID keeps links apart.
   const body=await publicBody(env,value,'link '+link.id,Boolean(from||to||imported),[link.segment_id,link.reports_json,from,to,imported],async()=>{
    const report=await createInsightsService(env,value,now,{from,to,segment:link.segment_id,imported}).list();
-   return `${link.segment_id?`<p class="vane-help">Segment: ${escape(report.segment?.name??'')}</p>`:''}${publicStats(value,JSON.parse(link.reports_json),report,env.AUTH_ORIGIN,await publicNotes(env,value.id,report as Periods))}`;
+   return `${link.segment_id?`<p class="vane-help">Segment: ${escape(report.segment?.name??'')}</p>`:''}${publicStats(value,JSON.parse(link.reports_json),report,env.AUTH_ORIGIN,await publicNotes(env,value,report as Periods))}`;
   });
   const response=await document(env,value,link,body,dark);
   return request.method==='HEAD'?new Response(null,{headers:response.headers}):response;

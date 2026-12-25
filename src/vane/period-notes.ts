@@ -1,4 +1,5 @@
 import { siteWindows, windowsOn } from './alert-baseline'
+import { consentChangeText, consentPeriod } from './consent-change'
 import { rows, type Env, type Site } from './core'
 import { oneVisitorDays, oneVisitorText } from './one-visitor'
 import { silentHostnames, silentHostnamesText, silentPages, silentPagesText } from './silent-hostnames'
@@ -10,7 +11,7 @@ import { outageRange } from './views/tracking-outages'
 import { localDay } from './visitors'
 
 // What a reader has to know before comparing two periods: time that was not measured, time that looks as if it was not,
-// the day counting began, and a day made by one visitor. The report mail, the dashboard and the public pages say it in the
+// the day counting began, the day consent changed, and a day made by one visitor. The report mail, the dashboard and the public pages say it in the
 // same words. `measured` is false when a part of either period is known to be missing, and `whole` is false as soon as it
 // may be, so that no change between them is printed as if it were like for like.
 // How sure a report is before it names a quiet time (the `chance` of silent-hours.ts). A daily and a weekly report use the same
@@ -40,8 +41,9 @@ function firstDayLines(p: Periods, { day, earlier }: Awaited<ReturnType<typeof f
 
 /** The notes a public page or shared link may show: what the owner recorded, and when counting began. What only looks
  * wrong, and which address it is about, is for the team. */
-export async function publicNotes(env: Env, siteId: string, p: Periods): Promise<string[]> {
-  return [...outageLines(p), ...firstDayLines(p, await firstCounted(env, siteId))]
+export async function publicNotes(env: Env, value: Site, p: Periods): Promise<string[]> {
+  const [first, asked] = await Promise.all([firstCounted(env, value.id), consentPeriod(env, value, p.previousFrom, p.to)])
+  return [...outageLines(p), ...firstDayLines(p, first), ...consentChangeText(asked)]
 }
 
 /** Beside each change, where it is read, and not only in a note further on. Empty when the periods can be compared. */
@@ -57,12 +59,13 @@ export async function periodNotes(env: Env, value: Site, p: Periods, now: number
   const today = localDay(now, p.timeZone), wholeTo = p.to < today ? p.to : today
   // The period before is read together with this one when it lies right before it.
   const adjoining = p.previousTo === p.from, since = adjoining ? p.previousFrom : p.from
-  const [first, hostnames, hours, busy, windows] = await Promise.all([
+  const [first, hostnames, hours, busy, windows, asked] = await Promise.all([
     firstCounted(env, value.id),
     silentHostnames(env, value.id, since, wholeTo),
     silentHours(env, value, since, p.to, now, undefined, REPORT_CHANCE * Math.max(1, (Date.parse(p.to) - Date.parse(since)) / 86400000 / REPORT_DAYS)),
     oneVisitorDays(env, value.id, since, p.to),
     siteWindows(env, value.id),
+    consentPeriod(env, value, p.previousFrom, p.to),
   ])
   const pages = await silentPages(env, value.id, since, wholeTo, hostnames)
   // Hours the owner entered as maintenance are no riddle. Half an hour before and after may be quiet by chance.
@@ -83,7 +86,7 @@ export async function periodNotes(env: Env, value: Site, p: Periods, now: number
     if (maintained.length) looks.push(`${lead} page load arrived from ${silentHoursText(maintained, p.timeZone, shown)}. That is the maintenance time entered in Settings, so the figures are lower by the visits it cost.`)
     if (parts.length) looks.push(`${lead} page load arrived from ${silentHoursText(parts, p.timeZone, shown)}. That is either a very quiet time or a lost tag. If the tag was missing, those visits are in no figure here, and the owner can record the time in Settings as a tracking outage.`)
   }
-  const known = [...outageLines(p), ...firstDayLines(p, first)]
+  const known = [...outageLines(p), ...firstDayLines(p, first), ...consentChangeText(asked)]
   const own = busy.filter(d => d.day >= p.from), before = busy.filter(d => d.day < p.from)
   return { known, looks: looksNow, looksBefore, busy: [oneVisitorText(own), before.length ? `In the period before: ${oneVisitorText(before).replace(/^One/, 'one')}` : ''].filter(Boolean), measured: !known.length, whole: !known.length && !looksNow.length && !looksBefore.length }
 }

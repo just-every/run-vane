@@ -1264,7 +1264,9 @@ that sum with `all.results`. A campaign filter already excludes unlinked cash.
 
 Report `status` with the figures. `recorded` describes observed payments
 only. `partial` flags limits such as consent, sampling, outages, unmatched
-orders or an open window. `no_source` means no usable amounts. Check
+orders or an open window. `consent_changed` in an ordinary statistics answer means
+that the site began or stopped asking its visitors inside the two periods, so
+their difference says nothing about how many came. `no_source` means no usable amounts. Check
 `reasons` and `coverage` even when visits are available. Unobserved sales
 and total tracking coverage remain unknown.
 

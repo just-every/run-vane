@@ -116,7 +116,7 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
   const askData=selected&&asked==='ask'?{setting:await askSetting(env,actor!,selected.id),result:extra.ask?.result}:undefined;
   const report=selected&&!live?await createInsightsService(env,selected,clock(),{...range,pageHostnames:true}).list():undefined;
   // A filter, a hostname or a segment has no usual hours of its own, so such a report names only what is on record.
-  const notes=report&&(!asked||asked==='report')?report.filters.length||report.segment||report.host||report.searchQuery?segmentNotes(await publicNotes(env,selected!.id,report as Periods)):await periodNotes(env,selected!,report as Periods,clock()):undefined;
+  const notes=report&&(!asked||asked==='report')?report.filters.length||report.segment||report.host||report.searchQuery?segmentNotes(await publicNotes(env,selected!,report as Periods)):await periodNotes(env,selected!,report as Periods,clock()):undefined;
   const bingReport=selected&&!live?await bing.report(env,actor!,selected.id,report!.from,report!.to):undefined;
   const search=selected&&!live?await searchConsole.report(env,actor!,selected.id,report!.from,report!.to):undefined;
   const proxyConnections=settings&&actor!.role==='owner'?await listConnections(env,actor!,selected.id):undefined,proxyPlatform=url.searchParams.get('proxyPlatform')??'nextjs',setup=settings&&actor!.role==='owner'&&url.searchParams.get('proxyId')?await proxySetup(env,actor!,selected.id,url.searchParams.get('proxyId')!,proxyPlatform):undefined;

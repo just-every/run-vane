@@ -19,7 +19,7 @@ export async function publicStatsResponse(request:Request,env:Env):Promise<Respo
  let body:string;
  try{body=await publicBody(env,site,'public '+site.id,Boolean(from||to||imported),[keys,from,to,imported],async()=>{
   const report=await createInsightsService(env,site,clock(),{from,to,imported}).list()
-  return publicStats(site,keys,report,env.AUTH_ORIGIN,await publicNotes(env,site.id,report as Periods))
+  return publicStats(site,keys,report,env.AUTH_ORIGIN,await publicNotes(env,site,report as Periods))
  })}
  catch(error){return publicRefusal(error)}
  const frame=await reportFrame(env,site.id),robots=site.config.publicIndexing?'index, follow':'noindex, nofollow';

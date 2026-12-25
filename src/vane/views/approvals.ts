@@ -22,6 +22,7 @@ const LABELS: Record<string, string> = {
 }
 /** What a change takes out of the figures, where its value alone does not say so. */
 const EFFECTS: Record<string, string> = {
+  consent: 'From then on Vane counts a visitor only after your page has passed on their yes. Approve it when the banner is live on every address: a page that passes nothing on counts nobody. The figures fall although as many people come. Count declined consent, in the same settings, shows how many page loads came without a yes.',
   excludeIps: 'From then on nothing from the excluded addresses is counted: no visit, no goal and no money. That includes orders or bookings your own people type in there for customers. What was counted before stays.',
   excludeCountries: 'From then on nothing from the excluded countries is counted: no visit, no goal and no money. What was counted before stays.',
 }
@@ -71,7 +72,7 @@ export function proposedValues(data: ViewData, proposal: any): string {
       ['Agent operation', parsed.authority.operation])
   }
   const all = source+evidence+list([...rows, ...keys.map(k => [label(k), plain(k, config[k])] as [string, string])])
-  const effects = waiting ? changed.filter(k => EFFECTS[k] && (config[k] as unknown[] | undefined)?.length).map(k => `<p>${escape(EFFECTS[k])}</p>`).join('') : ''
+  const effects = waiting ? changed.filter(k => EFFECTS[k] && (config[k] as unknown[] | undefined)?.length && config[k] !== 'not-required').map(k => `<p>${escape(EFFECTS[k])}</p>`).join('') : ''
   return changed.length || identity.length ? `${list([...identity, ...changed.map(k => [label(k), `${plain(k, current[k])} → ${plain(k, config[k])}`] as [string, string])])}${effects}<details><summary>Every proposed setting</summary>${all}</details>` : all
 }
 

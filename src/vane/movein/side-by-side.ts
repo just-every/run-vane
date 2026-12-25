@@ -1,3 +1,4 @@
+import { consentChangeText, consentPeriod } from '../consent-change'
 import { rows, type Env, type Site } from '../core'
 import { createInsightsService } from '../reports'
 import { goalSettings } from '../goal-settings'
@@ -116,7 +117,8 @@ export async function sideBySide(env: Env, value: Site, from: string, to: string
   const hostnames = (await rows<{ hostname: string; days: string }>(env, "SELECT hostname,json_group_array(DISTINCT day) AS days FROM vane_events WHERE site_id=? AND kind='pageview' AND hostname IS NOT NULL AND day>=? AND day<? GROUP BY hostname ORDER BY hostname", value.id, new Date(Date.parse(from) - 14 * 86400000).toISOString().slice(0, 10), to))
     .map(r => { const seen = JSON.parse(r.days) as string[]; return { hostname: r.hostname, days: both.filter(day => !seen.includes(day)), other_days_with_page_loads: both.filter(day => seen.includes(day)).length } }).filter(r => r.days.length)
   if (hostnames.length) causes.push({ cause: 'hostname_without_page_loads', hostnames, detail: 'Vane got no page load from these hostnames on these days, though it did on others in this window or the two weeks before. Check whether the tag was missing. The first and last day of a gap are often half counted: compare them with the days around them.' })
-  causes.push({ cause: 'consent', detail: source.consent[value.config.consent === 'required' ? 0 : 1] })
+  const asked = await consentPeriod(env, value, from, to), changed = asked.changes.at(-1)
+  causes.push({ cause: 'consent', ...(changed ? { changed_on: asked.changes.map(c => c.day) } : {}), detail: `${changed ? `${consentChangeText(asked)[0]} Read the days before and after it apart. ` : ''}${source.consent[(changed?.consent ?? asked.rules[0]) === 'required' ? 0 : 1]}` })
   if (value.config.sampleRate < 100) causes.push({ cause: 'sampling', vane_sample_rate: value.config.sampleRate })
   causes.push({ cause: 'definition', detail: source.definition })
   // Goals follow the same event name in both, over the days both can speak for.
