@@ -34,7 +34,7 @@ export async function recordedDays(env: Env, value: Site, silent: { name: string
     const covered = covers.get(day)
     if (!covered) return false
     let all = 0, during = 0
-    for (let ago = 1; ago <= EARLIER_DAYS; ago++) usual.get(hostname)?.get(shift(day, -ago))?.forEach((n, slot) => { all += n; if (covered[slot]) during += n })
+    for (let ago = 1; ago <= EARLIER_DAYS; ago++) usual.get(hostname)?.get(shift(day, -ago))?.forEach((n, slot) => { all += n; if (covered[Math.min(slot, covered.length - 1)]) during += n })
     return all ? during >= COVERED * all : 2 * covered.filter(Boolean).length >= covered.length
   }
   return (name, day) => recorded(hostnameOf(name), day)
