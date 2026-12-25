@@ -13,6 +13,6 @@ export function statsUrl(origin:string,siteId:string,q:AskQuery):URL {
 }
 export interface AskAnswer { kind:'answer'; siteId:string; query:AskQuery; api:string; range:{from:string;to:string;timeZone:string}; filters:string[]; stats:any }
 export async function run(env:Env,siteId:string,q:AskQuery):Promise<AskAnswer> {
- const value=await site(env,siteId),url=statsUrl(env.AUTH_ORIGIN,value.id,q),stats=await statsV1(env,url)
+ const value=await site(env,siteId),url=statsUrl(env.AUTH_ORIGIN,value.id,q),stats=await statsV1(env,url,{notes:true})
  return {kind:'answer',siteId:value.id,query:q,api:url.pathname+url.search,range:{from:stats.from,to:stats.to,timeZone:stats.time_zone},filters:parseFilters(q.filters).map(f=>filterText(f)),stats}
 }

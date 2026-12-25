@@ -18,7 +18,7 @@ export async function apiDoor(request:Request,original:Bindings):Promise<Respons
   if(path==='/api/v1/openapi.json'&&request.method==='GET')return json(openApi(env.AUTH_ORIGIN));
   // API-002: the warehouse export's published schema.
   if(path==='/api/v1/export-schema.json'&&request.method==='GET')return json(exportSchema());
-  if(path==='/api/v1/stats'&&request.method==='GET'){const key=await keyOf(env,request,'stats');keySites(key,url.searchParams.get('site_id')??'');return json(await statsV1(env,url))}
+  if(path==='/api/v1/stats'&&request.method==='GET'){const key=await keyOf(env,request,'stats');keySites(key,url.searchParams.get('site_id')??'');return json(await statsV1(env,url,{notes:true}))}
   // INSTALL-008: server-side and mobile events with a site's events token.
   if(path==='/api/v1/events'&&request.method==='POST'){const key=await keyOf(env,request,'events');return await eventsDoor(request,original,env,key)}
   // API-004: the MCP endpoint, with the same key, scope and limits; it opens no event stream.

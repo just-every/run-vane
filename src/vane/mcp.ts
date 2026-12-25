@@ -55,7 +55,7 @@ const tool=(value:unknown,isError=false)=>({content:[{type:'text',text:JSON.stri
 async function call(env:Env,key:ApiKey,origin:string,name:string,args:any) {
  if(name==='list_sites'){const covered=JSON.parse(key.site_ids??'[]') as string[];return tool({sites:(await sites(env)).filter(s=>covered.includes(s.id)).map(s=>({id:s.id,name:s.name,origin:s.origin,time_zone:s.config.timeZone??'UTC'}))})}
  if(name==='query_stats'){
-  try{return tool(await statsV1(env,statsUrl(key,origin,args)))}catch(error){if(error instanceof VaneError)return tool({error:error.code,message:error.message},true);throw error}
+  try{return tool(await statsV1(env,statsUrl(key,origin,args),{notes:true}))}catch(error){if(error instanceof VaneError)return tool({error:error.code,message:error.message},true);throw error}
  }
  if(name==='ask_question'){try{keySites(key,String(args.site_id??''));return tool(await ask(env,{siteId:String(args.site_id),question:args.question,actor:'key:'+key.label}))}catch(error){if(error instanceof VaneError)return tool({error:error.code,message:error.message},true);throw error}}
  if(name==='add_annotation')return tool({error:'grant_required',message:'Write tools need an agent grant (AGENT-003); this Stats API key is read-only, so nothing was changed.'},true)
