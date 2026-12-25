@@ -1,4 +1,5 @@
 import { rows, type Env, type Site } from './core'
+import { eventsByDay } from './raw/by-day'
 
 const open = (value: Site) => [value.origin, ...(value.config.origins ?? [])].map(origin => new URL(origin).hostname)
 const hostnameOf = (name: string) => name.split('/')[0]!
@@ -9,7 +10,7 @@ const hostnameOf = (name: string) => name.split('/')[0]!
  * `from` is the first day of the silences asked about. */
 export async function closedAddresses(env: Env, value: Site, names: string[], from: string): Promise<(name: string, end: number) => boolean> {
   const allowed = new Set(open(value)), taken = [...new Set(names.map(hostnameOf))].filter(hostname => hostname && !allowed.has(hostname))
-  const last = new Map(taken.length ? (await rows<{ hostname: string; at: number }>(env, `SELECT hostname,MAX(at) AS at FROM vane_events
+  const last = new Map(taken.length ? (await rows<{ hostname: string; at: number }>(env, `SELECT hostname,MAX(at) AS at FROM ${eventsByDay}
     WHERE site_id=? AND kind='pageview' AND import_job IS NULL AND day>=? AND hostname IN (SELECT value FROM json_each(?)) GROUP BY hostname`, value.id, from, JSON.stringify(taken))).map(r => [r.hostname, Number(r.at)]) : [])
   return (name, end) => taken.includes(hostnameOf(name)) && (last.get(hostnameOf(name)) ?? 0) < end
 }

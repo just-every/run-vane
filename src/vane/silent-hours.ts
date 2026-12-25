@@ -1,6 +1,7 @@
 import { holiday, windowsOn, type Window } from './alert-baseline'
 import { rows, type Env, type Site } from './core'
 import { localMidnight } from './periods'
+import { eventsByDay } from './raw/by-day'
 import { trackingOutagesFor } from './tracking-outages'
 import { localDay } from './visitors'
 
@@ -70,7 +71,7 @@ async function profilesOf(env: Env, siteId: string, level: Level, from: string, 
   const counted = await rows<{ name: string; day: string; slot: number; loads: number; arrivals: number }>(env, `SELECT name,day,slot,loads,arrivals FROM (
     SELECT name,day,slot,SUM(n) AS loads,SUM(visitor IS NOT NULL AND slot=began) AS arrivals,SUM(SUM(n)) OVER (PARTITION BY name) AS total FROM (
       SELECT name,day,slot,visitor,COUNT(*) AS n,MIN(slot) OVER (PARTITION BY name,day,visitor) AS began FROM (
-        SELECT ${NAME[level]} AS name,day,CAST(at/${SLOT} AS INTEGER) AS slot,visitor FROM vane_events
+        SELECT ${NAME[level]} AS name,day,CAST(at/${SLOT} AS INTEGER) AS slot,visitor FROM ${eventsByDay}
         WHERE site_id=? AND kind='pageview' AND import_job IS NULL AND at IS NOT NULL AND day>=? AND day<?${level === 'hostname' ? ' AND hostname IS NOT NULL' : ''}
       ) GROUP BY name,day,slot,visitor
     ) GROUP BY name,day,slot

@@ -5,6 +5,7 @@ import { rows, type Env, type Site } from './core'
 import { oneVisitorDays, oneVisitorText } from './one-visitor'
 import { silentHostnames, silentHostnamesText, silentPages, silentPagesText } from './silent-hostnames'
 import { localMidnight } from './periods'
+import { eventsByDay } from './raw/by-day'
 import { recordText, silentHours, silentHoursText, type SilentTime } from './silent-hours'
 import type { TrackingOutage } from './tracking-outages'
 import { unlinked } from './unlinked'
@@ -25,7 +26,7 @@ export interface Periods { from: string; to: string; previousFrom: string; previ
 /** The first day Vane itself counted, which began with the tag and not at midnight, and whether imported days lie before it. */
 const firstCounted = async (env: Env, siteId: string) =>
   (await rows<{ day: string | null; earlier: number }>(env, `SELECT d AS day,EXISTS(SELECT 1 FROM vane_import_events WHERE site_id=?1 AND day<d) AS earlier FROM (SELECT MIN(d) AS d FROM (
-    SELECT MIN(day) AS d FROM vane_admission WHERE site_id=?1 UNION ALL SELECT MIN(day) FROM vane_events WHERE site_id=?1))`, siteId))[0]!
+    SELECT MIN(day) AS d FROM vane_admission WHERE site_id=?1 UNION ALL SELECT * FROM (SELECT day FROM ${eventsByDay} WHERE site_id=?1 ORDER BY day LIMIT 1)))`, siteId))[0]!
 
 function outageLines(p: Periods): string[] {
   return ([[p.trackingOutages, 'this period'], [p.previousTrackingOutages, 'the period before']] as const).flatMap(([list, when]) => (list ?? []).length

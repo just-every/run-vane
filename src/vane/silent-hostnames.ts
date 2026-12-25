@@ -1,4 +1,5 @@
 import { rows, type Env } from './core'
+import { eventsByDay } from './raw/by-day'
 
 export interface SilentHostname { hostname: string; days: string[] }
 export interface SilentPage { page: string; days: string[] }
@@ -27,7 +28,7 @@ function byName(loads: { name: string; day: string; n: number }[]) {
 /** Hostnames that usually send page loads and sent none on a day the site itself was counted. A tag missing from one of
  * several hostnames hides behind the others: their day looks whole, and a goal that is reached there reads 0. */
 export async function silentHostnames(env: Env, siteId: string, from: string, to: string): Promise<SilentHostname[]> {
-  const loads = await rows<{ name: string; day: string; n: number; visitors: number }>(env, "SELECT hostname AS name,day,COUNT(*) AS n,COUNT(DISTINCT visitor) AS visitors FROM vane_events WHERE site_id=? AND kind='pageview' AND import_job IS NULL AND hostname IS NOT NULL AND day>=? AND day<? GROUP BY hostname,day ORDER BY day", siteId, since(from), to)
+  const loads = await rows<{ name: string; day: string; n: number; visitors: number }>(env, `SELECT hostname AS name,day,COUNT(*) AS n,COUNT(DISTINCT visitor) AS visitors FROM ${eventsByDay} WHERE site_id=? AND kind='pageview' AND import_job IS NULL AND hostname IS NOT NULL AND day>=? AND day<? GROUP BY hostname,day ORDER BY day`, siteId, since(from), to)
   const counted = [...new Set(loads.map(r => r.day))], names = byName(loads), visitors = byName(loads.map(r => ({ ...r, n: r.visitors })))
   if (names.size < 2) return []
   // A few visitors who read several pages each make enough page loads for a usual day, and still stay away on some Sunday.
@@ -47,9 +48,9 @@ export async function silentHostnames(env: Env, siteId: string, from: string, to
  * One empty day happens to a small page by chance. The pages of a hostname that was silent itself are left to
  * silentHostnames. */
 export async function silentPages(env: Env, siteId: string, from: string, to: string, hostnames: SilentHostname[] = []): Promise<SilentPage[]> {
-  const counted = (await rows<{ day: string }>(env, "SELECT DISTINCT day FROM vane_events WHERE site_id=? AND kind='pageview' AND import_job IS NULL AND day>=? AND day<? ORDER BY day", siteId, since(from), to)).map(r => r.day)
+  const counted = (await rows<{ day: string }>(env, `SELECT DISTINCT day FROM ${eventsByDay} WHERE site_id=? AND kind='pageview' AND import_job IS NULL AND day>=? AND day<? ORDER BY day`, siteId, since(from), to)).map(r => r.day)
   // Only a page with enough loads to have a usual day is read, so a site with very many pages costs one grouped read.
-  const loads = await rows<{ hostname: string | null; path: string; day: string; n: number }>(env, "SELECT hostname,path,day,n FROM (SELECT hostname,path,day,COUNT(*) AS n,SUM(COUNT(*)) OVER (PARTITION BY hostname,path) AS total FROM vane_events WHERE site_id=? AND kind='pageview' AND import_job IS NULL AND day>=? AND day<? GROUP BY hostname,path,day) WHERE total>=? ORDER BY day", siteId, since(from), to, PAGE_DAYS * USUAL_LOADS)
+  const loads = await rows<{ hostname: string | null; path: string; day: string; n: number }>(env, `SELECT hostname,path,day,n FROM (SELECT hostname,path,day,COUNT(*) AS n,SUM(COUNT(*)) OVER (PARTITION BY hostname,path) AS total FROM ${eventsByDay} WHERE site_id=? AND kind='pageview' AND import_job IS NULL AND day>=? AND day<? GROUP BY hostname,path,day) WHERE total>=? ORDER BY day`, siteId, since(from), to, PAGE_DAYS * USUAL_LOADS)
   const quiet = new Set(hostnames.map(s => s.hostname))
   const pages = byName(loads.filter(r => !r.hostname || !quiet.has(r.hostname)).map(r => ({ name: (r.hostname ?? '') + r.path, day: r.day, n: r.n })))
   return [...pages].flatMap(([page, own]) => {

@@ -1,4 +1,5 @@
 import { rows, type Env } from './core'
+import { eventsByDay } from './raw/by-day'
 
 // A busy hour or a good day can be one visitor. Vane says so with counts alone: how many page loads, of how many. Who it
 // was, where from and which pages stay unsaid, and so does a verdict, because the same count can be a person testing the
@@ -10,7 +11,7 @@ export interface OneVisitor { day: string; loads: number; of: number }
  * A cookie-free visitor is counted anew each day, so no longer time is looked at. */
 export const oneVisitorDays = (env: Env, siteId: string, from: string, to: string): Promise<OneVisitor[]> =>
   rows<OneVisitor>(env, `SELECT day,loads,total AS "of" FROM (SELECT day,MAX(CASE WHEN visitor IS NOT NULL THEN n END) AS loads,SUM(n) AS total FROM (
-    SELECT day,visitor,COUNT(*) AS n FROM vane_events WHERE site_id=? AND kind='pageview' AND import_job IS NULL AND day>=? AND day<? GROUP BY day,visitor) GROUP BY day)
+    SELECT day,visitor,COUNT(*) AS n FROM ${eventsByDay} WHERE site_id=? AND kind='pageview' AND import_job IS NULL AND day>=? AND day<? GROUP BY day,visitor) GROUP BY day)
     WHERE loads>=${MIN_LOADS} AND loads*${SHARE}>=total ORDER BY loads DESC,day`, siteId, from, to)
 
 /** The same question for a stretch of time inside a day, for an alert. */
