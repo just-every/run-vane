@@ -10,8 +10,10 @@ import { encodeFilter } from './segments'
 import { visitTimeout } from './definitions'
 import { localDay } from './visitors'
 import { trackingOutagesFor } from './tracking-outages'
-import { silentHostnames, silentHostnamesText } from './silent-hostnames'
-import { silentHours, silentHoursText } from './silent-hours'
+import { recordedDays } from './recorded-days'
+import { siteWindows } from './alert-baseline'
+import { beyondChance, silentHostnames, silentHostnamesText } from './silent-hostnames'
+import { inMaintenance, silentHours, silentHoursText } from './silent-hours'
 
 // A goal's outcome over a [from,to) window of UTC dates, or of the site's own dates when asked, for an agent that must tell a real zero from a missing, partial or
 // failed read. A page or scroll goal counts distinct visits with a qualifying page load; an event goal counts each
@@ -166,26 +168,33 @@ export async function goalOutcome(env: Env, args: { site_id: string, goal: strin
     if ((unit === 'visits' || filters.length) && c.unlinked) reasons.push({ code: 'visit_unlinked', detail: `${c.unlinked} conversion(s) are not linked to a visit and are excluded from visit counts and filtered outcomes.` })
     // Counted by site-local day, so over UTC dates it can differ from the window at its edges.
     const removed = dimension?.startsWith('utm_') ? await removedTags(env, value.id, dimension, days.from, days.to) : null
-    const count = c.numerator, silentTimes: string[] = []
+    const count = c.numerator
     // An untouched goal and an unwired one both count zero. Only a recorded match tells them apart.
     if (!recordedDay) reasons.push({ code: 'goal_never_recorded', detail: measured.kind === 'event'
       ? `No retained event has met this goal's rule on this site, so a zero cannot tell "nobody did it" from "the site does not send it". Check that the site calls vane(${JSON.stringify(measured.event)}) or sends that event through the Events API on completion, with this spelling.`
       : `No retained page load has met this goal's rule on this site, so a zero cannot tell "nobody reached it" from a wrong path or a page without the tag. Check that ${measured.path} exists and carries the tag.` })
     else {
-      // The goal works. Say when the page it is reached on may simply have had no tag: beside a 0 as the reason that it is unknown, and
-      // beside a count as what may be missing from it.
+      // The goal works. The page it is reached on may simply have had no tag for a part of the counted time.
       const today = localDay(now, siteZone), quiet = await silentHostnames(env, value.id, days.from, days.to < today ? days.to : today)
       const quietHours = await silentHours(env, value, days.from, days.to, now, ['site', 'hostname'])
-      const closed = await closedAddresses(env, value, [...quiet.map(s => s.hostname), ...quietHours.filter(s => s.kind !== 'site').map(s => s.name)], days.from)
-      const silent = quiet.map(s => ({ ...s, days: s.days.filter(day => !closed(s.hostname, localMidnight(new Date(Date.parse(day) + DAY).toISOString().slice(0, 10), siteZone))) })).filter(s => s.days.length)
-      if (silent.length && !count) reasons.push({ code: 'hostname_silent', detail: `No page load arrived from ${silentHostnamesText(silent)}, though others were counted. If its tag was missing, this 0 is unknown, not a real zero. Check it with vane.tracking.diagnose.` })
-      const hours = quietHours.filter(s => (s.kind === 'site' || !closed(s.name, s.end)) && s.start < to && s.end > from && !silent.some(h => h.hostname === s.name && h.days.includes(s.day)))
-      if (hours.length && !count) reasons.push({ code: 'hours_silent', detail: `No page load arrived from ${silentHoursText(hours, siteZone)} (${siteZone}). If the tag was missing then, this 0 is unknown, not a real zero. Check it with vane.tracking.diagnose.` })
-      if (count && (silent.length || hours.length)) silentTimes.push(`No page load arrived from ${[...(silent.length ? [silentHostnamesText(silent)] : []), ...(hours.length ? [`${silentHoursText(hours, siteZone)} (${siteZone})`] : [])].join('; ')}. If the tag was missing there, what was done then is not in this count.`)
+      const [closed, recorded] = await Promise.all([
+        closedAddresses(env, value, [...quiet.map(s => s.hostname), ...quietHours.filter(s => s.kind !== 'site').map(s => s.name)], days.from),
+        recordedDays(env, value, quiet.map(s => ({ name: s.hostname, days: s.days }))),
+      ])
+      const dayAfter = (day: string) => localMidnight(new Date(Date.parse(day) + DAY).toISOString().slice(0, 10), siteZone)
+      const silent = quiet.map(s => ({ ...s, days: s.days.filter(day => localMidnight(day, siteZone) < end && dayAfter(day) > start && !closed(s.hostname, dayAfter(day)) && !recorded(s.hostname, day)) }))
+        // An address with a few visitors has an empty day now and then. That leaves a 0 unproven, but takes nothing from a count.
+        .filter(s => s.days.length && (!count || beyondChance(s)))
+      const unsure = `${count ? 'what was done then is not in this count' : 'this 0 is unknown, not a real zero'}. Check it with vane.tracking.diagnose.`
+      if (silent.length) reasons.push({ code: 'hostname_silent', detail: `No page load arrived from ${silentHostnamesText(silent)}, though others were counted. If its tag was missing, ${unsure}` })
+      const named = quietHours.filter(s => (s.kind === 'site' || !closed(s.name, s.end)) && s.start < end && s.end > start && !silent.some(h => h.hostname === s.name && h.days.includes(s.day)))
+      const windows = await siteWindows(env, value.id), hours = named.filter(s => !inMaintenance(s, windows, siteZone)), maintained = named.filter(s => inMaintenance(s, windows, siteZone))
+      if (maintained.length) reasons.push({ code: 'maintenance', detail: `No page load arrived from ${silentHoursText(maintained, siteZone)} (${siteZone}). That is the maintenance time entered in Settings, so the count is lower by what it cost.` })
+      if (hours.length) reasons.push({ code: 'hours_silent', detail: `No page load arrived from ${silentHoursText(hours, siteZone)} (${siteZone}). If the tag was missing then, ${unsure}` })
     }
     if (!filters.length && now >= to && !c.denominator) reasons.push({ code: 'no_page_loads', detail: 'No visit at all was recorded in the counted window. Check that the tag is still installed before reading this as no interest.' })
     return { ...head, status: (reasons.length ? 'partial' : 'complete') as Status, value: count, definition: ruled,
-      coverage: { counted: { from: iso(start), to: iso(end) }, first_collected_day: firstDay, first_recorded_day: recordedDay, sample_rate: value.config.sampleRate, consent: asked ? 'required' : 'not-required', ...(silentTimes.length ? { silent_times: silentTimes } : {}), tracking_outages: outages.map(o => ({ from: iso(o.start_at), to: iso(o.end_at) })), never_counted: NEVER_COUNTED },
+      coverage: { counted: { from: iso(start), to: iso(end) }, first_collected_day: firstDay, first_recorded_day: recordedDay, sample_rate: value.config.sampleRate, consent: asked ? 'required' : 'not-required', tracking_outages: outages.map(o => ({ from: iso(o.start_at), to: iso(o.end_at) })), never_counted: NEVER_COUNTED },
       numerator: count, denominator: c.denominator, rate: c.rate, by_source: c.by_source,
       ...(c.breakdown ? { breakdown: c.breakdown } : {}), ...(removed ? { removed_tags: removed } : {}), ...(c.attribution ? { attribution: c.attribution } : {}), reasons }
   } catch (error) {

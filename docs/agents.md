@@ -1107,6 +1107,8 @@ why in `reasons`:
 - `goal_recorded_later`: the goal first worked after a baseline of zero.
 - `more_conversions_than_visits`: visits that began before a window converted
   inside it, so the counts are not a share of its visits.
+- `hostname_silent` or `hours_silent`: a tag may have been missing for a part of
+  one window, which moves the rate by itself.
 - Any other reason comes from one of the goal reads.
 
 If you know the instant the change went live, give it to `compare: "change"` as
@@ -1299,11 +1301,12 @@ say which was used, and `window` gives the exact instants. The answer has:
   `rule_changed`, `rule_removed`, `history_erased`, `tracking_outage`, `sampled`,
   `consent_required`, `imported_untimed`, `rule_history_unknown`, `no_page_loads`,
   `goal_never_recorded` (this rule has never matched, so its 0 is unproven),
-  `hostname_silent` (one hostname sent no page load on days the others did, so
-  a 0 may be a missing tag) and `hours_silent` (the site or a hostname sent none
-  for hours in which visitors usually arrive). Both stand beside a 0 only. A
-  count above 0 names such times in `coverage.silent_times`, because what was
-  done then is missing from it.
+  `hostname_silent` (one hostname sent no page load on days the others did) and
+  `hours_silent` (the site or a hostname sent none for hours in which visitors
+  usually arrive). If the tag was missing then, a 0 is unknown and a count is
+  too low. The `detail` names the days or hours. An address with a few visitors
+  has an empty day now and then, so beside a count one is named only when chance
+  does not explain it. `maintenance` names the hours the owner had announced.
   `coverage.first_recorded_day` dates the first retained match of the counted rule.
   `no_source` has no figure: `goal_not_configured`, `collection_not_started`,
   `rule_after_window`, or a window that ended before collection or has not begun

@@ -206,7 +206,8 @@ test('A goal on a hostname whose tag went missing is not a real zero, and diagno
     for (let n = 0; n < 6; n++) await load('https://fern.example')
     if (day === 5) assert.equal((await a.form({ operation: 'report.subscribe', siteId: site_id, frequency: 'weekly', weekday: '1', hour: '8' }, a.owner)).status, 303)
     if (day === 6 || day === 7) continue
-    for (let n = 0; n < 5; n++) await load(shop)
+    // Five visitors in the shop, and one more who orders.
+    for (let n = 1; n <= 5; n++) assert.equal((await a.post('/api/vane/collect', a.event(site_id), '', { origin: shop, 'cf-connecting-ip': `203.0.113.${n}` })).status, 202)
     const page = await load(shop, { path: '/thanks' })
     assert.equal((await a.post('/api/vane/custom', { id: crypto.randomUUID(), siteId: site_id, page, name: 'purchase', consent: 'not-required', revenue: { amount: 20, currency: 'EUR' } }, '', { origin: shop })).status, 202)
   }
@@ -218,9 +219,12 @@ test('A goal on a hostname whose tag went missing is not a real zero, and diagno
   assert.deepEqual([whole.value, whole.status], [2, 'complete'])
   // A count above 0 is no whole one when days are missing from it.
   const partly = await read('2026-03-04', '2026-03-09')
-  assert.equal(partly.value, 3)
-  assert.match(partly.coverage.silent_times.join(), /shop\.fern\.example on 2026-03-06, 2026-03-07\. If the tag was missing there, what was done then is not in this count/)
-  assert.equal(whole.coverage.silent_times, undefined)
+  assert.deepEqual([partly.value, partly.status, partly.reasons.map(r => r.code)], [3, 'partial', ['hostname_silent']])
+  assert.match(partly.reasons[0].detail, /shop\.fern\.example on 2026-03-06, 2026-03-07, .* what was done then is not in this count/)
+  // Such a gap lowers a goal by itself, so it is no verdict on the goal.
+  const { comparison } = await read('2026-03-06', '2026-03-08', { goal: 'order', compare: 'previous' })
+  assert.equal(comparison.verdict, 'inconclusive')
+  assert.ok(comparison.reasons.includes('hostname_silent'))
   const silent = async (from, to) => (await call('vane.tracking.diagnose', { site_id, from, to })).problems.filter(p => p.kind === 'silent-hostname')
   const [problem, ...more] = await silent('2026-03-02', '2026-03-09')
   assert.deepEqual([problem.name, more, await silent('2026-03-02', '2026-03-06')], ['shop.fern.example', [], []])

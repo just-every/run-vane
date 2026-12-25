@@ -1,7 +1,8 @@
 import { rows, type Env } from './core'
 import { eventsByDay } from './raw/by-day'
 
-export interface SilentHostname { hostname: string; days: string[] }
+/** `missed` holds how many visitors each of the days usually has. */
+export interface SilentHostname { hostname: string; days: string[]; missed: Record<string, number> }
 export interface SilentPage { page: string; days: string[] }
 
 const EARLIER_DAYS = 14, PAGE_DAYS = 6, USUAL_LOADS = 5, USUAL_VISITORS = 5
@@ -40,9 +41,17 @@ export async function silentHostnames(env: Env, siteId: string, from: string, to
   return [...names].map(([hostname, own]) => {
     const told = new Set<string>()
     for (const day of silentDays(own, counted, '', 3)) if (!weekend(day) || told.has(counted[counted.indexOf(day) - 1]!) || enough(hostname, day)) told.add(day)
-    return { hostname, days: [...told].filter(day => day >= from) }
+    const days = [...told].filter(day => day >= from), mine = visitors.get(hostname)!, first = [...mine.keys()][0]!
+    const usual = (day: string) => {
+      const same = counted.filter(d => d >= first && d < day && weekend(d) === weekend(day) && !told.has(d))
+      return same.reduce((sum, d) => sum + (mine.get(d) ?? 0), 0) / Math.max(1, same.length)
+    }
+    return { hostname, days, missed: Object.fromEntries(days.map(day => [day, usual(day)])) }
   }).filter(s => s.days.length)
 }
+
+/** Whether visitors were expected in a number that chance does not turn into none: that happens by itself once in e^7. */
+export const beyondChance = ({ days, missed }: SilentHostname) => days.reduce((sum, day) => sum + missed[day]!, 0) >= 7
 
 /** Pages that usually send page loads and sent none for two counted days in a row, the second of them in the period.
  * One empty day happens to a small page by chance. The pages of a hostname that was silent itself are left to

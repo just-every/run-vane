@@ -10,7 +10,7 @@ const shift = (day: unknown, by: number) => new Date(Date.parse(String(day)) + b
 // Six places keep a difference between low rates on a busy site visible.
 const round = (n: number) => Math.round(n * 1e6) / 1e6
 // These qualify a rate without favouring either window. Anything else can move the rate by itself.
-const harmless = ['collection_started', 'rule_started', 'sampled', 'consent_required']
+const harmless = ['collection_started', 'rule_started', 'sampled', 'consent_required', 'maintenance']
 
 type Received = { measured: number, compared: number }
 
