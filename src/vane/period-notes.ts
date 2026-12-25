@@ -1,6 +1,8 @@
+import { siteWindows, windowsOn } from './alert-baseline'
 import { rows, type Env, type Site } from './core'
 import { oneVisitorDays, oneVisitorText } from './one-visitor'
 import { silentHostnames, silentHostnamesText, silentPages, silentPagesText } from './silent-hostnames'
+import { localMidnight } from './periods'
 import { silentHours, silentHoursText, type SilentTime } from './silent-hours'
 import type { TrackingOutage } from './tracking-outages'
 import { unlinked } from './unlinked'
@@ -55,13 +57,16 @@ export async function periodNotes(env: Env, value: Site, p: Periods, now: number
   const today = localDay(now, p.timeZone), wholeTo = p.to < today ? p.to : today
   // The period before is read together with this one when it lies right before it.
   const adjoining = p.previousTo === p.from, since = adjoining ? p.previousFrom : p.from
-  const [first, hostnames, hours, busy] = await Promise.all([
+  const [first, hostnames, hours, busy, windows] = await Promise.all([
     firstCounted(env, value.id),
     silentHostnames(env, value.id, since, wholeTo),
     silentHours(env, value, since, p.to, now, undefined, REPORT_CHANCE * Math.max(1, (Date.parse(p.to) - Date.parse(since)) / 86400000 / REPORT_DAYS)),
     oneVisitorDays(env, value.id, since, p.to),
+    siteWindows(env, value.id),
   ])
   const pages = await silentPages(env, value.id, since, wholeTo, hostnames)
+  // Hours the owner entered as maintenance are no riddle. Half an hour before and after may be quiet by chance.
+  const planned = (s: SilentTime) => windowsOn(windows, s.day).some(w => { const from = (s.start - localMidnight(s.day, p.timeZone)) / 60000, to = (s.end - localMidnight(s.day, p.timeZone)) / 60000; return from >= w.start_minute - 30 && to <= w.end_minute + 30 })
   const looksNow: string[] = [], looksBefore: string[] = []
   for (const [start, end, when] of [[p.from, p.to, ''], [since, p.from, ' In the period before:']] as const) {
     if (start >= end) continue
@@ -74,7 +79,8 @@ export async function periodNotes(env: Env, value: Site, p: Periods, now: number
     if (paths.length) looks.push(`${lead} page load arrived from ${shown(silentPagesText(paths))}, though the page usually sends some. If it is still online, look whether its tag is missing.`)
     // A day that is empty from end to end has its line above.
     const told = (s: SilentTime) => (s.kind === 'hostname' ? hosts.some(h => h.hostname === s.name && h.days.includes(s.day)) : paths.some(h => h.page === s.name && h.days.includes(s.day))) || hosts.some(h => s.kind === 'page' && s.name.startsWith(h.hostname + '/') && h.days.includes(s.day))
-    const parts = hours.filter(s => s.day >= start && s.day < end && !told(s))
+    const untold = hours.filter(s => s.day >= start && s.day < end && !told(s)), parts = untold.filter(s => !planned(s)), maintained = untold.filter(planned)
+    if (maintained.length) looks.push(`${lead} page load arrived from ${silentHoursText(maintained, p.timeZone, shown)}. That is the maintenance time entered in Settings, so the figures are lower by the visits it cost.`)
     if (parts.length) looks.push(`${lead} page load arrived from ${silentHoursText(parts, p.timeZone, shown)}. That is either a very quiet time or a lost tag. If the tag was missing, those visits are in no figure here, and the owner can record the time in Settings as a tracking outage.`)
   }
   const known = [...outageLines(p), ...firstDayLines(p, first)]
