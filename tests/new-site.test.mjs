@@ -220,6 +220,8 @@ test('A goal on a hostname whose tag went missing is not a real zero, and diagno
   const [problem, ...more] = await silent('2026-03-02', '2026-03-09')
   assert.deepEqual([problem.name, more, await silent('2026-03-02', '2026-03-06')], ['shop.fern.example', [], []])
   assert.match(problem.detail, /2026-03-06, 2026-03-07.*ask the owner to record a tracking outage/)
+  assert.match((await call('vane.tracking.diagnose', { site_id, from: '2026-03-02', to: '2026-03-09' })).unknown.join(' '), /Only pages of fern\.example were opened, not those of shop\.fern\.example/)
+  assert.match(JSON.stringify(await call('vane.stats.query', { site_id, from: '2026-03-02', to: '2026-03-09', metrics: ['visits'], filters: ['entry_page:is:/'] })), /could not read a filter.*entry:is:/)
   // The people who read the report by mail learn it too: their totals look whole.
   await a.scheduled()
   assert.match(a.sentMail.at(-1).text, /No page load arrived from shop\.fern\.example on 2026-03-06, 2026-03-07, though the rest of the site was counted\./)
