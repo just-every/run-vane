@@ -171,7 +171,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "3ce60d24234f07cd61bd498f8aa42ebf94f13118e34816b4996bc7e60f5af521",
+      "sha256": "82c1ce984a9f2969fa79bebd44c4cf5996c2c0c17e100d648de3fa85098e0c2b",
       "executable": false
     },
     "CLAUDE.md": {
@@ -331,7 +331,7 @@
       "executable": false
     },
     "docs/movement.md": {
-      "sha256": "197b5af7d5852b3a8e040e655e79e2228ab642cc2d35b2c1440041af0b128900",
+      "sha256": "a2f826ccb33a32711d84deb8229ebe3cbe4dc8ce87009409f5f866ca42be7d60",
       "executable": false
     },
     "docs/sign-in-security.md": {
@@ -907,11 +907,11 @@
       "executable": false
     },
     "OPERATIONS.md": {
-      "sha256": "5c5941cac13ca0c2d6cbfda6b3fe9ca7ed66af0a2490d2cd4f6fe740628237e6",
+      "sha256": "e239bc8ed2d1a073bdafc4b47880a35c1b576861ccef6794c261a2a4ca0fca60",
       "executable": false
     },
     "package.json": {
-      "sha256": "9a253662ebed20fc02b9f01bb834557e1ce397cf8bae962ca637dbc366c7214d",
+      "sha256": "9cd8ee544cb30de0d672098282470a76e5496651ee4ca00fb217aebc625e4260",
       "executable": false
     },
     "packaging.json": {
@@ -1231,11 +1231,11 @@
       "executable": false
     },
     "README.md": {
-      "sha256": "c8a68442436070f9d9e41fa48170b320527c81e70a1060d7fb83450e5f158be4",
+      "sha256": "f5c82208a9d408b6c01af90f952f6383ebc7151c8b78271f28226852616e983a",
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "dfd99862e7ce5971fff96dfa426b441c89910906aa6589e72f0458c73927a570",
+      "sha256": "f6e11ed6b29bd8d123f2c086ff3a0ea77aa0812d76465a1b52c747d0736d6b7e",
       "executable": false
     },
     "rer-project.json": {
@@ -1499,7 +1499,7 @@
       "executable": false
     },
     "seed.json": {
-      "sha256": "8ec5c01ac4ef7dcb1698b817f1cf7812a3abdf328d848f147f8e3d2409270a90",
+      "sha256": "48587294fbcd27e73348ed95595262bf98907c030c201bdc8a901da9dd6eb2b4",
       "executable": false
     },
     "SOURCES.md": {
@@ -5206,6 +5206,10 @@
       "sha256": "e65414aa8f4cc0d9bf8a8f376a80422b4bc0e59ab1be9c187fbb36fba0d53adb",
       "executable": false
     },
+    "src/vane/movement/mix.ts": {
+      "sha256": "2aaa8fdcda6cd93e7f940e22a5d618450f04ce9e9010a044d7255513f220ee1f",
+      "executable": false
+    },
     "src/vane/movement/snapshot.ts": {
       "sha256": "b8107499ff29504c10f308b4b68fae3735bef7ce6315e949862584fad531bc8e",
       "executable": false
@@ -6018,6 +6022,10 @@
       "sha256": "3136cf9fe52eec64f39551023cc5e24824a9f9308d37890c6a1e7148017dc111",
       "executable": false
     },
+    "tests/fixtures/conversion-mix.json": {
+      "sha256": "82c41d85745a736b9101f679ead671d1a6a3b1a7a7272d00d649d7cc21f0605c",
+      "executable": false
+    },
     "tests/fixtures/fathom/events.csv": {
       "sha256": "0ddc9b6f2b124e15b3b7d4d88fa98856ae7d26bff1d2f1746ee9ec86606dbd22",
       "executable": false
@@ -6320,6 +6328,10 @@
     },
     "tests/move-guides.test.mjs": {
       "sha256": "19810d21e688ed2f4036c9204a95a4f49ea9c82a4b5c7d4cf12ee4748f566ac7",
+      "executable": false
+    },
+    "tests/movement-mix.test.mjs": {
+      "sha256": "343904c9b7b8f58d60e6c60a7467548f943ec0fab3df167630d69d0b647637b2",
       "executable": false
     },
     "tests/movement-snapshot.test.mjs": {

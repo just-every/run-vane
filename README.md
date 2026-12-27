@@ -105,6 +105,10 @@ Follow [Move from Google Analytics 4](docs/move-from-google-analytics.md) or [Mo
    page loads, the matching goal, sources and campaigns, and compares the current
    seven days against the preceding seven days in the site's time zone.
 
+To check whether signup rates changed within groups or the traffic mix shifted,
+[compare conversion rates offline](docs/movement.md#compare-conversion-rates-offline).
+The two-site example uses invented visit totals and works without a running site.
+
 For a real local website, save an `index.html` containing the tag in a separate
 folder outside this checkout and serve it with
 `python3 -m http.server 8098 --bind 127.0.0.1`. Register

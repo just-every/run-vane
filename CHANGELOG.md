@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.62 — 2026-12-27
+
+You can now see why a conversion rate moved: because the rates inside the groups changed, because the share of visits from each group changed, or because groups came or went. A new command, `node src/vane/movement/mix.ts`, reads goal comparisons that you saved, one for each site, and prints this split for every site and for all sites together. It says when a total fell although every group improved. Fractions stay exact until they are shown, and the difference from rounding is shown too.
+
+The command works offline on counts that you give it. It reads JSON on standard input, writes text, and needs no running site. It changes no figure in Vane and no saved investigation. When a visit count is missing or the groups do not add up to the site's own total, it gives no split for that site or for all sites together, and names the site and the window. After a late correction, run it again on a corrected copy and keep the first input and output beside it. [Compare conversion rates offline](docs/movement.md#compare-conversion-rates-offline) has an invented example with two sites, the arithmetic and the steps for a correction.
+
+The split describes the visits that were recorded. It proves no cause and is no statistical verdict: keep the verdict, reasons and cautions of the saved comparison. The command is not in the dashboard, in reports or in an agent tool. Never tried: figures of a real company, or a real deployment of this version.
+
+No database change, new scope or grant, and nobody has to sign in again. To undo, read [Before you go back from 0.1.62 to 0.1.61](OPERATIONS.md#before-you-go-back-from-0162-to-0161), then put back signed 0.1.61 (commit b2ef9bdc) and its matching assets on the same stores: no row changes in either direction.
+
 ## 0.1.61 — 2026-12-27
 
 The Plausible-compatible Stats API refuses a wrongly written filter instead of answering with figures for the whole site. When `filters` in `POST /api/v2/query` was not a list, for example an object or `null`, every release up to 0.1.60 counted all visits and gave no warning, so a script that asked for signups could report all traffic as signups. Such a request now gets `400` with the error `filters` and no figures. So does a filter with a missing or extra part, an unknown operator or dimension, no value or several values, or a value that is empty or not text. Requests without filters, with `[]` or with correct filters get the same figures as before.

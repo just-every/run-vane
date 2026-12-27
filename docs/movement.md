@@ -1,5 +1,8 @@
 # Investigate why numbers moved
 
+Already have aggregate goal counts? [Compare conversion rates offline](#compare-conversion-rates-offline)
+to separate changes within groups from changes in the mix of visits.
+
 Open **Coverage** in a site's report and use **Investigate why numbers moved**. Only the owner can run or read an investigation. Choose two non-overlapping windows of equal length, from 1 to 31 ended local days. Today is incomplete and is refused. Investigations use stored native observations, finalized search data and explicitly connected daily sender aggregates, and make no model or provider request. Imported history is excluded from native-arrival hypotheses because its collection and consent coverage are unknown; ordinary reports still show that source-labelled history. Evidence links and the returned report use the existing imported-history-off choice. No figure, annotation or visitor field leaves this installation.
 
 The result separates tracking coverage, channel mix, page behavior and external events. Every supported hypothesis names its evidence, the current and compared numerator and denominator, qualitative confidence, limitations and the observation that would weaken or disprove it. Unknown prior figures display as **unknown**, never zero. All dated annotations in the investigated window are included. US observed federal holidays are calendar context; they do not establish seasonality for this site's audience.
@@ -7,6 +10,139 @@ The result separates tracking coverage, channel mix, page behavior and external 
 Ranking is deterministic evidence ordering, not a causal model or a probability. Direct in-window instrumentation observations score 100, corroborating reported checkout-error/completion-rate changes 98, consent/refusal coverage changes 95, finalized query ranking/click changes 85, native loss with steady reported order rates 80, launch posts with matching traffic increases 65, tracked funnel completion changes 60, reported availability failures 50, source and named-campaign contributions 35, slow measured LCP 20 and dated incident/campaign overlap 10. A score is not shown as a confidence percentage. Evidence can support several competing hypotheses. Correlation never proves causality.
 
 A Google query candidate requires finalized dates in both windows, fewer clicks and an impression-weighted position more than two places worse. Google uses Pacific dates and source-limited query rows; native reports use the site's zone. Funnel candidates compare reached-final / entered visits and need a drop greater than 15 percentage points. Slow LCP is a current p75 above 2500 ms over measured page loads, with its prior value explicitly unknown. A collection-refusal candidate needs at least 10 refusals and more than twice the comparison count; these are server refusals, not browser execution errors. A consent candidate requires unsampled required-consent collection and the enabled declined counter, with accepted / (accepted + declined) less than half the compared share. A consent comparison also requires preserved, approved configuration already active at the earlier window’s start and retaining that regime through both windows; current settings do not prove historical settings. Denominator units are shown as context alongside each value, so an average position is never displayed as a fraction of impressions.
+
+## Compare conversion rates offline
+
+Did signup improve for the same sources, or did a different share of visits
+come from each source? Divide visits that reached the goal by all visits in
+that group. Count each visit once even if it converted twice. A person can
+make several visits. The dashboard's visitor rate, pageview movers and counts
+of goal events answer different questions.
+
+From the checkout root with Node 22.20.0, run the
+[invented two-site example](../tests/fixtures/conversion-mix.json). The analysis reads
+JSON on standard input and writes text to standard output. It needs no server.
+
+```sh
+node src/vane/movement/mix.ts < tests/fixtures/conversion-mix.json
+```
+
+For the two weeks starting September 7 and 14, 2026, Meadow's Direct rate rose
+from 8/10 to 2/2 and Referral rose from 1/5 to 6/20. Yet Direct fell from
+two thirds of visits to 2/22. The shift toward the lower-rate group outweighed
+both improvements. Vale gained a new source, Display, with one signup in two
+visits. Its old rate is unknown.
+
+| Scope | Converting visits / visits | Change (pp) | Within | Mix | New/lost | Rounding |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Meadow | 9/15 → 8/22 | −23.64 | +13.79 | −37.42 | 0.00 | −0.01 |
+| Vale | 3/10 → 6/14 | +12.86 | +10.83 | −5.12 | +7.14 | +0.01 |
+| All sites | 12/25 → 14/36 | −9.11 | +12.61 | −24.50 | +2.78 | 0.00 |
+
+### Check the arithmetic
+
+All changes run from the compared window to the current one. The rate change
+is in **percentage points** (pp). Relative change divides that difference by
+the old rate and needs a positive old rate. For each group with visits in
+both windows, calculate its share of all visits in that window.
+
+- **Within** multiplies the change in the group's rate by its average visit
+  share across the two windows. For Meadow Direct this gives
+  `100 × (1 − 8/10) × (10/15 + 2/22) / 2 = +7.58 pp`.
+- **Mix** multiplies the change in share by the group's average rate. For
+  Meadow Direct this gives `100 × (2/22 − 10/15) × (8/10 + 1) / 2 = −51.82 pp`.
+- **New/lost** keeps one-sided groups separate. Add their converting visits
+  divided by all current visits for arrivals, subtract the corresponding
+  compared share for departures. Display contributes `100 × 1/14` points at Vale
+  and `100 × 1/36` across both sites. Check how many visits have a group
+  in both windows. Even a new source with no conversions can change the
+  other groups' shares and therefore the mix.
+- For **net**, divide the group's converting visits by all visits in each
+  window, then subtract the earlier fraction from the later one and multiply
+  by 100. Meadow Direct's own rate rose by 20 points while its contribution
+  to the site rate fell by 44.24 points. Groups are ordered by absolute net contribution.
+  Exact fractions are rounded once per displayed figure to
+  two decimals, halves away from zero. **Rounding** reconciles the displayed
+  components to the displayed overall change. Rounded rows can also differ
+  from their total.
+
+**All sites** recomputes the rate from counts summed per site. Each site and
+group pair stays distinct, even for identical labels. Mix therefore includes
+shifts between sites. No one is linked across sites.
+
+### Check the input before deciding
+
+Use one local copy of a [goal comparison](agents.md#from-a-new-site-to-a-first-decision)
+per site in a JSON array. The example shows the aggregate fields used from
+the current outcome and `comparison.previous`. The saved `comparison.verdict`,
+`comparison.reasons` and `comparison.cautions` are optional. Preserve them
+when present. This calculation uses counts and never generates a statistical
+verdict.
+
+Check that the goal means the same thing across sites. Use one breakdown
+where each visit belongs to just one group, such as `source`, `utm_campaign`
+or `entry_page`. Use `definition.unit` of `visits`. Keep zero-conversion rows
+and the `null` group for missing tags. The `by_source` list and historical
+pageview citations lack the visit denominators needed here.
+
+Use complete outcomes over two ended, non-overlapping windows of 1 to 31
+whole days with equal length and matching weekdays. End dates are exclusive.
+Keep the original filters, goal revision, timestamps and date basis.
+`as_of` records when the counts were read. Use Vane's UTC timestamps
+with milliseconds, as in the fixture. For
+`dates: "site"` each site's local `from_day` and `to_day` must agree with
+its window instants. Compare the same calendar dates across sites.
+
+Check each breakdown against the site's separately recorded numerator and
+denominator before treating an absent group as having no visits. If you only
+have the rows, summing them cannot reveal an omitted group. Treat such a
+reconstruction as provisional.
+
+Zero conversions in five visits gives 0%. Zero visits gives no rate. A
+missing denominator, partial read or conflicting totals withhold the
+affected comparison and the combined one. Check the named site and window.
+If no groups continue, the overall rates can still be compared but the split
+is indeterminate.
+
+### Reopen after a correction
+
+Keep the original input, output and checkout revision together. Try a local
+correction in a separate folder. Meadow Referral had **one** converting
+visit in the second week. The revised site total is three.
+
+```sh
+work=$(mktemp -d "$HOME/vane-mix.XXXXXX")
+git rev-parse HEAD > "$work/revision.txt"
+echo 'Meadow Referral in week two was recounted as 1/20.' > "$work/correction.txt"
+cp tests/fixtures/conversion-mix.json "$work/original.json"
+node src/vane/movement/mix.ts < "$work/original.json" > "$work/original.txt"
+node --input-type=module - "$work/original.json" > "$work/revised.json" <<'NODE'
+import { readFileSync } from 'node:fs'
+const sites = JSON.parse(readFileSync(process.argv[2], 'utf8'))
+const meadow = sites.find(s => s.site_id === 'Meadow')
+meadow.breakdown.find(r => r.value === 'Referral').numerator = 1
+meadow.numerator = 3
+meadow.as_of = '2026-09-23T15:00:00.000Z'
+console.log(JSON.stringify(sites, null, 2))
+NODE
+node src/vane/movement/mix.ts < "$work/revised.json" | tee "$work/revised.txt"
+node src/vane/movement/mix.ts < "$work/original.json" | cmp - "$work/original.txt"
+echo "Keep both versions in $work"
+```
+
+Meadow now falls to 3/22. Its within-group contribution turns negative
+(−1.74 pp). Vale stays unchanged. All sites fall to 9/36, down 23 points,
+with **+3.17 pp within**, **−28.94 pp mix**, **+2.78 pp new/lost** and
+**−0.01 pp rounding**. Give the next reader both versions and the reason for
+the correction. Replace a corrected site in the new copy. Duplicate sites
+are refused. A saved investigation remains historical. Editing counts locally
+does not update a saved verdict or its interval.
+
+This describes the recorded visits. It cannot prove a cause or establish a
+performance improvement. Two out of two is especially uncertain. Keep any
+inconclusive verdict. Check another comparable pair of weeks and the group
+definitions before acting. A shift that vanishes there weakens the case for
+a lasting pattern.
 
 ## Explain a launch spike
 
