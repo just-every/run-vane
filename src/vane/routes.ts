@@ -114,7 +114,7 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
   const chatData=settings?{connections:(await chat.connections(env,selected.id)).map(({sealed_secret,created_by,...c})=>c),schedules:await chatDelivery.schedules(env,selected.id),log:await chatDelivery.deliveryLog(env,selected.id)}:undefined;
   const heat=selected&&asked==='heat'?await heatReport(env,actor!,{siteId:selected.id,path:url.searchParams.get('heatPath')??undefined,from:range.from??new Date(clock()-6*86400000).toISOString().slice(0,10),to:range.to??new Date(clock()+86400000).toISOString().slice(0,10),width:url.searchParams.has('heatWidth')?Number(url.searchParams.get('heatWidth')):undefined}):undefined;
   const askData=selected&&asked==='ask'?{setting:await askSetting(env,actor!,selected.id),result:extra.ask?.result}:undefined;
-  const report=selected&&!live?await createInsightsService(env,selected,clock(),{...range,pageHostnames:true}).list():undefined;
+  const report=selected&&!live?await createInsightsService(env,selected,clock(),{...range,dashboardPages:true}).list():undefined;
   // A filter, a hostname or a segment has no usual hours of its own, so such a report names only what is on record.
   const notes=report&&(!asked||asked==='report')?report.filters.length||report.segment||report.host||report.searchQuery?segmentNotes(await publicNotes(env,selected!,report as Periods)):await periodNotes(env,selected!,report as Periods,clock()):undefined;
   const bingReport=selected&&!live?await bing.report(env,actor!,selected.id,report!.from,report!.to):undefined;
