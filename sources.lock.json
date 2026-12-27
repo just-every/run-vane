@@ -243,7 +243,7 @@
       "executable": false
     },
     "docs/agents.md": {
-      "sha256": "49b5b8b6418b7bb9a6c8972046af3762430ac208673526f3686a3476cf022070",
+      "sha256": "2d93899079105facf2e2802aa5f0f7523bd0fde84bb33b36af551c9be2210f32",
       "executable": false
     },
     "docs/approvals.md": {
@@ -259,7 +259,7 @@
       "executable": false
     },
     "docs/checkout-webhook.md": {
-      "sha256": "af17738f83410639be7da3e01ac2272f39451a2789d33080fe60b4b5dad64f86",
+      "sha256": "b9a1b2dcfb96a5fba5140edf17d1d30c165f54f48a5595dee6e232601f9fc0d5",
       "executable": false
     },
     "docs/CLAIMS.md": {
@@ -4375,7 +4375,7 @@
       "executable": false
     },
     "src/vane/agent-door/purchase-value.ts": {
-      "sha256": "d0d43932822b77f386a7b077fb3a98323c500850263239f2ee12d71541d7f9ba",
+      "sha256": "e51b800ddb4d827333206131528b1bbf74fd1cf90e6de6fbeddc46deec0e5933",
       "executable": false
     },
     "src/vane/agent-door/rollups.ts": {
@@ -4399,7 +4399,7 @@
       "executable": false
     },
     "src/vane/agent-door/tools.ts": {
-      "sha256": "5c7f472993dc242e446c4e72e1119620501f1a692c5589cd8793b1eee7a3c2ec",
+      "sha256": "7d935588b946657fe89b341e340b129b35d5b208a3770b4dd82283a03b3af909",
       "executable": false
     },
     "src/vane/agent-door/tracking.ts": {
@@ -4815,7 +4815,7 @@
       "executable": false
     },
     "src/vane/ecommerce.ts": {
-      "sha256": "119e730171cb196d19208e349228eb275ce1e28a7dc9f1e24ca489cc374c2b25",
+      "sha256": "8718640cafe886b1ff12d0cb1c47ad28ead5cff5fa6fe38cf21ac50a8c8820b9",
       "executable": false
     },
     "src/vane/email-reports.ts": {
@@ -5975,7 +5975,7 @@
       "executable": false
     },
     "tests/checkout-orders.test.mjs": {
-      "sha256": "b770da2792eca5b46d4341402003d45dd25aeca06e5cfbc5537fbe57e3894cc1",
+      "sha256": "133fed018e83a21b439285a02a0f4474fe9ac50dc1a1637bed7ce9d1b3054f81",
       "executable": false
     },
     "tests/collection-batch.test.mjs": {

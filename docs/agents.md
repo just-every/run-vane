@@ -1318,6 +1318,33 @@ their difference says nothing about how many came. `no_source` means no usable a
 `reasons` and `coverage` even when visits are available. Unobserved sales
 and total tracking coverage remain unknown.
 
+**Before repeating a campaign**, look for `refund_retention_limit` in
+`reasons`. It makes the result `partial`. Under the site's current setting
+Vane refuses refund updates for orders before
+`coverage.refund_retention.cutoff_day`, even while the payments are still
+visible. Vane calculates the cutoff from the site's local date at `as_of`.
+The cutoff day itself is eligible. A renewal uses its own payment day.
+
+`refund_limited_orders` counts the older payments whose recorded net is
+still positive, by currency. It appears only where affected in `results`,
+each breakdown row and `unattributed`, after entry filters. These orders
+are already in the totals. A count here cannot prove that a refund happened
+or that Vane refused a delivery. Zero recorded refunds can hide a gap.
+After erasure, `history_erased` warns about lost history. The surviving
+orders cannot tell you what was erased. Even a clean read cannot establish
+earlier retention settings or final payment amounts.
+
+For example, on December 10, 2026 a UTC shop records ten search orders and
+eight video orders at USD 120 each. With 90 days of history, four full search
+refunds sent on March 15 (day 95) fall outside retention. On April 1, before
+erasure, a query from `2026-12-10` to `2027-04-01` flags all 18 orders,
+including the eight with no refund attempts. It still shows USD 1,200 for
+search and USD 960 for video. If billing confirms those four refunds on
+distinct orders, search falls to USD 720 in the shop's reconciliation.
+Vane cannot infer that correction. [Match the same orders in checkout and
+billing](checkout-webhook.md#when-retention-cuts-off-refunds) by currency
+with equal time for refunds before comparing campaigns.
+
 ### Read a goal's outcome
 
 A manager can use goals approved in Settings or

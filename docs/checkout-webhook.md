@@ -32,15 +32,35 @@ async function sendCheckoutEvent(event) {
     },
     body,
   })
+  if (response.status === 409 && (await response.json()).error === 'retention') {
+    // Stop delivery and reconcile this order in checkout and billing.
+    return 'retention'
+  }
   if (!response.ok) throw new Error('Vane returned HTTP ' + response.status)
+  return 'accepted'
 }
 
 const order = { orderId, orderDay: '2026-12-01', currency: 'USD' }
-await sendCheckoutEvent({ ...order, type: 'purchase', amountMinor: 7500 })
-await sendCheckoutEvent({ ...order, type: 'refund', amountMinor: 2000 })
+const payment = await sendCheckoutEvent({ ...order, type: 'purchase', amountMinor: 7500 })
+// Later, when billing issues a partial refund on the recorded payment
+if (payment === 'accepted') {
+  await sendCheckoutEvent({ ...order, type: 'refund', amountMinor: 2000 })
+}
 ```
 
-Use the original order's date in the Vane site's time zone and the original currency in both messages. Amounts are whole minor units, such as cents for USD or yen for JPY. For each refund, send the **total refunded so far** for that order. For example, send `3000` after another $10.00 is refunded on the order above. You can resend a delivery safely. A refund received before payment is applied when the purchase arrives. Vane returns HTTP 409 for conflicting order dates, currencies or purchase amounts, or refunds above the purchase amount.
+Use the original order's date in the Vane site's time zone and the original currency in both messages. Amounts are whole minor units, such as cents for USD or yen for JPY. For each refund, send the **total refunded so far** for that order. For example, send `3000` after another $10.00 is refunded on the order above. Vane keeps the largest accepted cumulative refund. A refund received before payment is applied when the purchase arrives. Vane returns HTTP 409 for conflicting order dates, currencies or purchase amounts, or refunds above the purchase amount.
+
+## When retention cuts off refunds
+
+On HTTP 409, check the response body. An `error` of `retention` means Vane refused that delivery because the **original order day** was before the site's current cutoff. The cutoff day itself is eligible. With 90 days of history, an order from December 10, 2026 can still receive a refund update on March 10, 2027, but falls outside the window on March 11. Vane uses the site's local calendar. A renewal has its own order day.
+
+The cutoff applies even before the owner runs **Apply retention**. The old payment can still appear with too little refunded and too much net. Vane keeps no record of the refused update. The response tells the sender what happened to that delivery. It says nothing about whether billing issued the refund. Stop delivery on `retention`. Keep the original dates, leave the site's privacy settings in place and never resubmit an expired or erased order.
+
+Before choosing a campaign to repeat, check [the agent's `purchase_value` answer](agents.md#compare-recorded-purchase-value-with-visits). A `partial` result with reason `refund_retention_limit` means late refunds **could** be missing, even when recorded refunds are zero. `coverage.refund_retention.cutoff_day` gives the cutoff at read time. `refund_limited_orders` counts older orders with positive recorded net by currency. It cannot show whether any delivery was refused or how much, if anything, is missing.
+
+1. Match the same orders by their opaque IDs inside your own checkout and billing systems. Vane's aggregate answer omits the IDs. Use the same site, entry filters, original order dates and time zone as Vane, with the end date excluded. Keep orders without a campaign separate.
+2. For each currency, compare gross and the cumulative refunds for those orders through the same observation time, including refunds issued after the order period. Subtract the cumulative amount once. A report of refunds processed during the period can include unrelated orders and miss later refunds.
+3. Give both campaigns the same time after purchase for refunds to appear. If the windows differ or the orders cannot be matched, leave the ranking open.
 
 ## Send subscription renewals
 
@@ -52,9 +72,9 @@ await sendCheckoutEvent({ ...renewal, type: 'purchase', amountMinor: 7500, renew
 await sendCheckoutEvent({ ...renewal, type: 'refund', amountMinor: 7500 })
 ```
 
-The renewal counts on its own day and is credited to the campaign of the first order. A refund names the renewal's own `orderId` and lowers the renewal amount. It may omit `renewalOf`. A renewal needs no browser event. If you already sent one without `renewalOf`, send the same purchase again with it to add the link.
+The renewal counts on its own day and is credited to the campaign of the first order. A refund names the renewal's own `orderId` and lowers the renewal amount. It may omit `renewalOf`. A renewal needs no browser event. A new payment sent without `renewalOf` counts in `first_value`.
 
-The answer to a delivery with `renewalOf` says whether the first order can be credited: `"renewal": {"matched": true}`, or `matched: false` with a `reason` and `detail`. The payment is recorded either way.
+An HTTP 202 response to a purchase with `renewalOf` says whether the first order can be credited. Look for `"renewal": {"matched": true}`, or `matched: false` with a `reason` and `detail`. Vane records the reported payment in either case.
 
 | Reason | Meaning |
 | --- | --- |
@@ -62,9 +82,9 @@ The answer to a delivery with `renewalOf` says whether the first order can be cr
 | `original_unknown_or_erased` | The same, on a site where history was erased. Vane cannot tell an erased ID from an unknown one. |
 | `original_outside_retention` | The first purchase is older than the site keeps history. |
 | `original_without_receipt` | The first payment arrived, but its browser purchase did not, so its campaign was never known. |
-| `original_is_renewal` | The ID belongs to a renewal that arrived after this one. Send this renewal again. |
+| `original_is_renewal` | The ID belongs to a renewal that arrived after this one. Check the first order ID in billing. |
 
-Choose a retention period longer than the renewals you want to credit. With 90 days, a monthly plan loses its campaign after the third month. A renewal keeps the first order it was given. Naming a different one returns HTTP 409.
+Once the first receipt falls outside retention, a renewal loses its campaign credit. Its own refund window still follows the renewal's order day. A renewal keeps the first order it was given. Naming a different one returns HTTP 409.
 
 ## Read the report
 
