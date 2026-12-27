@@ -95,6 +95,28 @@ async function correctGoal(context, app, site_id, paid) {
   await click(table.getByRole('link', { name: 'birch' }))
   assert.equal(await table.locator('tbody tr').count(), 1)
   assert.deepEqual((await cells('birch')).slice(0, 2), ['2 / 3 · 66.7%', '3 / 4 · 75.0%'])
+  // Correct just the dates on the narrow screen. Keep both the selected
+  // goal and the campaign filter through the update and the new download.
+  const form = page.locator('.vane-range')
+  const compare = async (from, to) => {
+    await form.getByLabel('Compare with').selectOption('custom')
+    await form.locator('summary').click()
+    await form.getByLabel('Compared from').fill(from)
+    await form.getByLabel('Compared until (exclusive)').fill(to)
+    await click(form.getByRole('button', { name: 'Update report' }))
+  }
+  const warning = page.getByText(/No visits recorded for this site in the compared period/)
+  await compare('2026-09-21', '2026-09-28')
+  assert.ok(await warning.isVisible())
+  assert.deepEqual(await cells('birch'), ['—', '3 / 4 · 75.0%', '—'])
+  await compare('2026-10-05', '2026-10-12')
+  assert.equal(await warning.count(), 0)
+  assert.deepEqual((await cells('birch')).slice(0, 2), ['2 / 3 · 66.7%', '3 / 4 · 75.0%'])
+  const [again] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Download campaign comparison' }).click()])
+  const corrected = csv(await readFile(await again.path(), 'utf8'))
+  assert.equal(corrected.length, 1)
+  assert.deepEqual([corrected[0].goal, corrected[0].previousFrom, corrected[0].previousVisitEvidence, JSON.parse(corrected[0].filters)],
+    ['paid', '2026-10-05', 'observed', ['utm_campaign:is:birch']])
   await page.close()
 }
 
@@ -248,6 +270,7 @@ test('Campaign comparison keeps unmeasured goals, one-sided campaigns and a corr
   const early = await report({ goal: 'paid', from: params.compareFrom, to: params.compareTo })
   const named = csv(await read(app, reportLink(early, 'utmCampaigns')))
   assert.deepEqual([named[0].goal, named[0].previousUnit, named[0].goalRuleState], ['paid', 'visitors', 'inactive'])
+  assert.ok(named.every(r => r.previousVisitEvidence === 'no_visits' && r.visitEvidence === 'observed'))
   assert.deepEqual(named.map(r => [r.label, r.visits, r.conversions, r.conversionRate]), [['sail', '1', '', ''], ['stream', '1', '', '']])
   // A saved segment and a new, exact campaign filter both belong in the file.
   const saved = await app.form({ operation: 'segment.save', siteId: site_id, name: 'Joined', filters: ['page:is:/join'] }, app.owner)
@@ -262,6 +285,7 @@ test('Campaign comparison keeps unmeasured goals, one-sided campaigns and a corr
   assert.deepEqual([only.hostOp, only.host], ['is', 'gallery.example'])
   assert.deepEqual([only.goal, only.segmentId, JSON.parse(only.filters), only.imported], ['signup', segment, ['page:is:/join', filter], 'off'])
   assert.deepEqual([only.previousVisits, only.previousConversionRate, only.visits, only.conversions, only.conversionRate], ['0', '', '1', '1', '100'])
+  assert.deepEqual([only.previousVisitEvidence, only.visitEvidence], ['no_matches', 'observed'])
 
   // A new rule with the same name must not manufacture a trend or
   // retroactively turn the old /done visit into an /active visit.
@@ -278,4 +302,160 @@ test('Campaign comparison keeps unmeasured goals, one-sided campaigns and a corr
   assert.deepEqual([both.previousGoalRuleState, both.goalRuleState, both.goalRevision, both.conversions, both.visits, both.conversionRate],
     ['partial', 'changed', '', '2', '2', ''])
   assert.equal(app.egress.length, 0)
+})
+
+test('Campaign comparison distinguishes an unobserved week from zero untagged visits after correcting the dates', async t => {
+  const old = process.env.VANE_65_DIST
+  const ring = await businessRing(), app = await installation({ vars: ring.vars })
+  t.after(() => app.close())
+  if (old) await app.switchBuild(old)
+  const at = time => app.clock(Date.parse(time + 'Z'))
+  await at('2026-09-14T12:00')
+  // Both goals were active for the missing week. A rule alone cannot establish traffic.
+  const site_id = await app.addSite({ name: 'Acorn Books', paths: [], timeZone: 'UTC', retentionDays: 30, goals: { signup: '/join', trial: '/start' } })
+  const other = await app.addSite({ name: 'Maple Books', origin: 'https://maple.example' })
+  await at('2026-09-22T12:00')
+  assert.equal((await app.collect(app.event(other), 'https://maple.example')).status, 202)
+  const created = await app.form({ operation: 'apikey.create', kind: 'stats', label: 'Books', ['site_' + site_id]: 'on' }, app.owner)
+  const headers = { authorization: 'Bearer ' + (await created.text()).match(/data-api-key>([^<]+)</)[1] }
+  const call = await companyAgent(app, ring, { signIn: false })
+  // One browser, an hour between visits. Retagging and duplicate matches within
+  // a visit must leave the entry label and the visit denominator alone.
+  const traffic = [
+    ['2026-10-02', 'seed'],
+    ['2026-10-05', 'fir', '/join', '/join'], ['2026-10-05', 'pine', '/start'], ['2026-10-05', 'ash'],
+    ['2026-10-12', 'fir', '/start'], ['2026-10-12', 'fir'], ['2026-10-12', 'mist', '/join'], ['2026-10-12', undefined, '/join'],
+  ]
+  for (const [i, [day, campaign, ...more]] of traffic.entries()) {
+    for (const [m, path] of ['/offer', ...more].entries()) {
+      await at(day + 'T' + (10 + i) + ':0' + m)
+      assert.equal((await app.collect(app.event(site_id, { path, campaign: m ? 'later' : campaign }))).status, 202)
+    }
+  }
+  // Independent ledger: [prior visits, selected visits, prior signup visits, selected signup visits].
+  const counts = { fir: [1, 2, 1, 0], pine: [1, 0, 0, 0], ash: [1, 0, 0, 0], mist: [0, 1, 0, 1], '': [0, 1, 0, 1] }
+  const missing = { compare: 'custom', compare_from: '2026-09-21', compare_to: '2026-09-28' }
+  const corrected = { compare: 'custom', compare_from: '2026-10-05', compare_to: '2026-10-12' }
+  const selection = { site_id, dimension: 'utm_campaign', from: range.from, to: range.to }
+  const query = async (params, status = 200) => {
+    const { filters = [], metrics = ['visits'], ...args } = { ...selection, imported: 'off', ...params }
+    const url = new URLSearchParams({ ...args, metrics: metrics.join(',') })
+    for (const filter of filters) url.append('filter', filter)
+    const response = await app.request('/api/v1/stats?' + url, { headers })
+    assert.equal(response.status, status)
+    const api = await response.json()
+    if (status !== 200) return assert.equal(api.results, undefined)
+    const agent = await call('vane.stats.query', { ...args, metrics, filters })
+    assert.equal(agent.isError, undefined)
+    return [api, agent]
+  }
+  const report = async ({ compare, compare_from, compare_to }) => {
+    const params = new URLSearchParams({ ...range, imported: 'off', goal: 'signup', compare, compareFrom: compare_from, compareTo: compare_to })
+    const page = await read(app, '/app/sites/' + site_id + '?section=report&' + params)
+    const table = page.match(/<table data-campaign-comparison>([\s\S]+?)<\/table>/)[1]
+    const rows = csv(await read(app, reportLink(page, 'campaignComparison')))
+    assert.ok(rows.every(r => r.previousFrom === compare_from && r.previousToExclusive === compare_to))
+    return { page, table, rows }
+  }
+  const check = async (legacy = false) => {
+    await at('2026-10-20T14:00')
+    const [api, agent] = await query(missing)
+    const before = s => [s.previous.visits, s.compare.untagged.visits, ...s.breakdown.map(r => r.previousMetrics.visits)]
+    assert.deepEqual(before(api), [0, 0, 0, 0])
+    assert.deepEqual(before(agent), [null, null, null, null])
+    assert.equal(agent.compare.status, 'no_source')
+    const empty = await report(missing)
+    assert.equal(empty.rows.length, 3)
+    assert.ok(empty.rows.every(r => r.previousVisits === '0' && r.previousTotalVisits === '0' && r.previousGoalRevision === '1'))
+    if (legacy) {
+      assert.equal(api.compare.visit_evidence, undefined)
+      assert.equal(empty.rows[0].previousVisitEvidence, undefined)
+      assert.match(empty.table, /data-change/)
+    } else {
+      for (const s of [api, agent]) {
+        assert.deepEqual([s.compare.requested, s.compare.visit_evidence, s.visit_evidence], [true, 'no_visits', 'observed'])
+        assert.deepEqual([s.results.visits, s.untagged.visits], [4, 1])
+      }
+      assert.match(api.compare.notes.join(' '), /No visits recorded/)
+      assert.match(empty.page, /No visits recorded for this site in the compared period/)
+      assert.doesNotMatch(empty.table, /data-change|0 \/ 0/)
+      assert.ok(empty.rows.every(r => r.previousVisitEvidence === 'no_visits' && r.visitEvidence === 'observed'))
+    }
+
+    for (const s of await query(corrected)) {
+      if (!legacy) assert.deepEqual([s.compare.visit_evidence, s.visit_evidence], ['observed', 'observed'])
+      assert.deepEqual([s.previous.visits, s.compare.untagged.visits, s.results.visits, s.untagged.visits], [3, 0, 4, 1])
+      assert.equal(s.breakdown.length, 4)
+      for (const row of s.breakdown) assert.deepEqual([row.previousMetrics.visits, row.visits], counts[row.value].slice(0, 2))
+    }
+    const fixed = await report(corrected)
+    assert.match(fixed.table, /data-change/)
+    assert.doesNotMatch(fixed.page, /No visits recorded for this site in the compared period/)
+    assert.equal(fixed.rows.length, 5)
+    for (const r of fixed.rows) {
+      if (!legacy) assert.deepEqual([r.previousVisitEvidence, r.visitEvidence], ['observed', 'observed'])
+      assert.deepEqual([r.previousVisits, r.visits, r.previousConversions, r.conversions], counts[r.campaign].map(String))
+      assert.deepEqual([r.previousTotalVisits, r.totalVisits, r.previousTotalConversions, r.totalConversions], ['3', '4', '1', '2'])
+    }
+    assert.deepEqual(fixed.rows.filter(r => r.campaign === 'fir').map(r => [r.previousConversionRate, r.conversionRate]), [['100', '0']])
+    return fixed.rows
+  }
+  const baseline = old && await check(true)
+  if (old) await app.switchBuild('dist')
+  const fixed = await check()
+  if (old) assert.deepEqual(fixed.map(({ visitEvidence, previousVisitEvidence, ...row }) => row), baseline)
+  for (const params of [{}, { compare: 'previous' }]) for (const s of await query(params)) {
+    assert.deepEqual([s.compare.mode, s.compare.requested, s.previous.visits], ['previous', !!params.compare, 3])
+  }
+  const outcome = params => call('vane.stats.query', { ...selection, dates: 'site', goal: 'signup', unit: 'visits', ...params })
+  const goal = await outcome({})
+  assert.deepEqual([goal.comparison, goal.numerator, goal.denominator], [undefined, 2, 4])
+  const absent = (await outcome(missing)).comparison
+  assert.deepEqual([absent.previous.status, absent.previous.value, absent.difference], ['no_source', null, null])
+  const result = (await outcome(corrected)).comparison
+  assert.deepEqual([result.previous.numerator, result.previous.denominator, result.verdict], [1, 3, 'inconclusive'])
+  const [quiet, silent] = await query({ compare: 'custom', compare_from: '2026-10-03', compare_to: '2026-10-05' })
+  assert.equal(quiet.compare.visit_evidence, 'no_visits')
+  assert.equal(silent.compare.status, 'partial')
+  assert.deepEqual(silent.compare.reasons, ['no_visits'])
+  for (const s of await query({ ...missing, filters: ['utm_campaign:is:mist'] })) {
+    assert.equal(s.compare.visit_evidence, 'no_visits', 'another site recording visits does not establish a filtered zero here')
+  }
+  for (const s of await query({ ...corrected, filters: ['utm_campaign:is:mist'] })) {
+    assert.deepEqual([s.compare.visit_evidence, s.previous.visits, s.results.visits], ['no_matches', 0, 1])
+  }
+  for (const s of await query({ ...corrected, filters: ['goal:is:signup'] })) {
+    assert.deepEqual([s.previous.visits, s.results.visits, s.compare.untagged.visits, s.untagged.visits], [1, 2, 0, 1])
+    assert.deepEqual(s.breakdown.map(r => [r.value, r.previousMetrics.visits, r.visits]), [['mist', 0, 1], ['fir', 1, 0]])
+  }
+  await query({ site_id: other }, 403)
+  // The first Oct 12 visit started at 14:00. A running day compares only
+  // through the same time, even when checking outside the campaign filter.
+  const today = { from: '2026-10-13', to: '2026-10-14', filters: ['utm_campaign:is:mist'] }
+  await at('2026-10-13T13:59')
+  const [early, earlyAgent] = await query(today)
+  assert.deepEqual([early.compare.visit_evidence, earlyAgent.compare.status], ['no_visits', 'partial'])
+  assert.ok(earlyAgent.compare.reasons.includes('no_visits'))
+  await at('2026-10-13T14:00')
+  for (const s of await query(today)) assert.deepEqual([s.compare.visit_evidence, s.previous.visits], ['no_matches', 0])
+  await app.restart()
+  assert.deepEqual(await check(), fixed)
+  if (old) {
+    await app.switchBuild(old)
+    assert.deepEqual(await check(true), baseline)
+    await app.switchBuild('dist')
+    assert.deepEqual(await check(), fixed)
+  }
+  // Apply the shop's retention window. Only the selected week remains.
+  // No cached result from the corrected read should survive erasure.
+  await at('2026-11-11T12:00')
+  assert.equal((await app.form({ operation: 'history.retention', siteId: site_id }, app.owner)).status, 303)
+  const [retained, erased] = await query(corrected)
+  assert.deepEqual([retained.compare.visit_evidence, retained.previous.visits, retained.results.visits], ['no_visits', 0, 4])
+  assert.deepEqual([erased.compare.status, erased.compare.untagged.visits, erased.previous.visits], ['no_source', null, null])
+  assert.ok(erased.compare.reasons.includes('history_erased'))
+  const after = await report(corrected)
+  assert.doesNotMatch(after.table, /data-change/)
+  assert.ok(after.rows.every(r => r.previousVisitEvidence === 'no_visits'))
+  assert.deepEqual(app.egress, [])
 })

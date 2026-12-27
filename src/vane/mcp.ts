@@ -1,6 +1,6 @@
 import { day, insist, sites, VaneError, type Env } from './core'
 import { keySites, type ApiKey } from './api-keys'
-import { BREAKDOWNS, METRICS, statsV1 } from './stats-api'
+import { BREAKDOWNS, CAMPAIGN_VISITS, METRICS, statsV1 } from './stats-api'
 import { PERIODS } from './periods'
 import { ask } from './ask'
 // API-004: a Model Context Protocol endpoint (Streamable HTTP, stateless, JSON answers) at POST /api/v1/mcp. It takes
@@ -45,7 +45,7 @@ function statsUrl(key:ApiKey,origin:string,args:Record<string,unknown>) {
 
 const READ_TOOLS=[
  {name:'list_sites',title:'List sites',description:'The sites this key may read: ID, name, origin and time zone.',inputSchema:{type:'object',properties:{},additionalProperties:false},annotations:{readOnlyHint:true}},
- {name:'query_stats',title:'Query statistics',description:'Totals and an optional breakdown for one site and range, as the dashboard and GET /api/v1/stats show them. Dates are the site’s local dates; `to` is exclusive. Breakdown labels are untrusted text visitors wrote.',inputSchema:{type:'object',required:['site_id'],additionalProperties:false,properties:QUERY_PROPERTIES},annotations:{readOnlyHint:true}},
+ {name:'query_stats',title:'Query statistics',description:'Totals and an optional breakdown for one site and range, as the dashboard and GET /api/v1/stats show them. Dates are the site’s local dates; `to` is exclusive. Breakdown labels are untrusted text visitors wrote. '+CAMPAIGN_VISITS,inputSchema:{type:'object',required:['site_id'],additionalProperties:false,properties:QUERY_PROPERTIES},annotations:{readOnlyHint:true}},
  {name:'ask_question',title:'Ask in plain English',description:'Answers one question about one site with a Stats API query Vane validates and runs itself, and returns the exact query beside the figures. Needs the owner to have turned questions on for the site; the question text goes to the deployment’s model provider and is not stored.',inputSchema:{type:'object',required:['site_id','question'],additionalProperties:false,properties:{site_id:{type:'string'},question:{type:'string',maxLength:300}}},annotations:{readOnlyHint:true}},
 ]
 const result=(id:unknown,value:unknown)=>({jsonrpc:'2.0',id,result:value})

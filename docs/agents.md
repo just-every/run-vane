@@ -349,6 +349,8 @@ two native visits. Imported pageviews have no visits to attribute.
 The returned flag shows the inclusion setting. It cannot tell you how much
 history matched. Use the same dates, segment and source on both calls.
 If the segment has been deleted, refresh the selection with the owner.
+For campaigns, [check both visit windows](#check-an-earlier-campaign-window)
+before using a zero.
 
 **Prior results and rollback**
 
@@ -1154,17 +1156,19 @@ Exports of a single table and the list of sites do not say it.
 `vane.tracking.diagnose` also has `alerts`: for each alert of the site when it
 was last sent, how that went, and in `not_sent` why a later message was held
 back. Those times are in UTC, and older messages are not listed.
-`recorded` describes observed traffic only. Check
-`compare.status` too. A previous period before collection is null, so there
-is no growth to report. Treat null as unknown, never as 0, and do no arithmetic
-with it. The Stats API and dashboard still show the traffic counts of such a
-window as 0.
+`recorded` describes observed traffic only. Check `compare.status` and
+`compare.reasons` too. An earlier period before collection gives null visit
+counts. Withhold growth and never do arithmetic with null. A silent period
+after collection began can give 0 with `partial`. Look for `no_page_loads`
+in the selected period or `no_visits` in a campaign comparison. Check tracking
+before judging demand.
 
 Conversions and revenue are null wherever nothing counts them, in every report,
 export and screen, and `not_measured` says why. `conversions` is there while no
 goal is set, `revenue` while no event has sent an amount in the window or the one
-it is compared with. On a site with a goal, 0 conversions means that nobody
-converted. `compare.not_measured` says the same of the compared window.
+it is compared with. With recorded visits and an active goal, 0 conversions
+means no matching visit was recorded. Check `compare.not_measured` for the
+compared window.
 `visit_duration` is the average over the visits whose end is known. A visit of
 one page load that sent no engagement signal has no known end, so it is left
 out and still counts in `visits` and `bounce_rate`. When every visit was like
@@ -1174,12 +1178,8 @@ A breakdown answers only what its rows count. `unavailable` names each metric
 you asked for that this dimension does not have, such as `visits` by `browser`,
 and it is null in every row.
 
-With a UTM dimension, `untagged.visits` counts visits without that tag, so the
-rows and `untagged` add up to `results.visits`. For `utm_campaign`, request
-`visits` and include campaigns seen only in the compared period. Sum every
-`previousMetrics.visits` plus `compare.untagged.visits` to check
-`previous.visits` when measured. To keep the denominator when changing goals,
-[compare campaigns using a named goal](movement.md#compare-campaigns-for-a-paid-start).
+With a UTM dimension, `untagged.visits` counts visits without that tag.
+When measured, the rows and `untagged` add up to `results.visits`.
 
 `removed_tags.page_loads` says how
 many page loads carried a tag that looked like an email address, phone number or
@@ -1187,6 +1187,42 @@ web address, so that Vane removed it. It covers the whole site, whatever the
 filters. Null means none was counted, which includes page loads from before Vane
 counted them. Goal and purchase reads show untagged visits in the `value: null`
 row and carry the same `removed_tags`, counted by site-local day.
+
+### Check an earlier campaign window
+
+Use ordinary `vane.stats.query` with `dimension: "utm_campaign"`,
+`metrics: ["visits"]` and `imported: "off"`. The same fields work with
+`query_stats` at `/api/v1/mcp` and with `GET /api/v1/stats` (use
+`metrics=visits` and one `filter` per condition). Keep the site, time zone,
+filters and segment fixed. Check both ranges and their exclusive ends.
+Omitting `compare` still gives the previous period with
+`compare.requested: false`. A goal outcome requested with `goal` has
+no `comparison` unless you ask for one.
+
+Read `visit_evidence` for the selection and `compare.visit_evidence` for
+the comparison **before** using visit totals, campaign rows or untagged visits.
+Use ended days. When the selection ends today, the comparison stops at
+the matching time on its last day. An agent can report `partial` with
+`no_visits` even if visits arrived later that day.
+
+| Evidence | How to read a zero |
+| --- | --- |
+| `observed` | At least one native visit matched. Zero untagged means every recorded matching visit had a campaign. A campaign can occur in only one period. |
+| `no_matches` | The site recorded visits but none passed the filters. The filtered count is zero. There is no base for a rate. |
+| `no_visits` | The site has no recorded visits in that window. Withhold that side and any change. Check the dates, tracking and retained history. |
+
+The Stats API, its `query_stats` tool and both campaign CSVs keep numeric
+traffic counts for existing readers. An earlier 0 there can be `null` with
+`no_source` on the agent. A quiet site and lost tracking can look alike.
+Imported pageviews cannot establish visits. Even `observed` says nothing
+about full coverage or whether a particular goal was active. Check the
+notes and the goal's revisions too.
+
+For an observed comparison, sum **all** `previousMetrics.visits`, including
+earlier-only campaigns, plus `compare.untagged.visits` to check
+`previous.visits`. With multiple metrics a row's `previous` counts visitors.
+Keep the denominator when changing goals and
+[check a corrected comparison against the CSV](movement.md#check-the-comparison-dates).
 
 ### Choose a growth action
 
