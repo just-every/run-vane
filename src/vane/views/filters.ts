@@ -14,11 +14,15 @@ export function reportInputs(report: any) {
 // DASH-007: the report's own query, so a filter link or form keeps the range, comparison and other choices.
 export function reportQuery(
   report: any, filters: string[] = report.filterParams ?? [], segment: string | null = report.segment?.id ?? null,
-  journey: { path: string; mode: string } | null = report.journey?.selected ? report.journey : null,
+  journey: { path: string; mode: string; hostname?: string } | null = report.journey?.selected ? report.journey : null,
 ): URLSearchParams {
   const query = new URLSearchParams({ section: 'report' })
   // Let an automatic journey follow the busiest page as the audience changes.
-  if (journey) { query.set('journey', journey.path); query.set('journeyMode', journey.mode) }
+  if (journey) {
+    query.set('journey', journey.path)
+    query.set('journeyMode', journey.mode)
+    if (journey.hostname) query.set('journeyHost', journey.hostname)
+  }
   const { compareFrom, compareTo, interval } = reportInputs(report)
   if (report.period === 'custom') { query.set('from', report.from); query.set('to', report.to) } else query.set('period', report.period)
   if (report.compare && report.compare !== 'previous') query.set('compare', report.compare)
@@ -57,9 +61,9 @@ export const canAddFilter = (report: any) => (report.filters?.length ?? 0) < MAX
 // A table's row value links to the report filtered by that value (is), added to the filters already applied.
 export function filterBy(report: any, dimension: string): (label: string) => string | null {
   if (!canAddFilter(report)) return () => null
-  return label => {
-    const value = dimension === 'page' || dimension === 'entry' ? label.slice(Math.max(0, label.indexOf('/'))) : label
-    if (!value || (dimension === 'utm_campaign' && value === 'none') || ((dimension === 'page' || dimension === 'entry') && !value.startsWith('/'))) return null
+  return value => {
+    if (!value || (dimension === 'utm_campaign' && value === 'none')) return null
+    if ((dimension === 'page' || dimension === 'entry') && (!value.includes('/') || value.length > 200)) return null
     const filter = `${dimension}:is:${value}`
     return (report.filters ?? []).some((f: Filter) => encodeFilter(f) === filter) ? null : `?${reportQuery(report, [...(report.filterParams ?? []), filter])}#filters`
   }
@@ -85,6 +89,6 @@ export function filterPanel(data: ViewData, report: any): string {
   const save = manage && active.length ? `<form action="/app/action" method="post" class="vane-filter">${operation('segment.save', data.site.id)}${hidden('filters', active.map(f => f.encoded).join('\n'))}${field('Segment name', 'name', report.segment?.name ?? '', 'required maxlength="60" placeholder="Organic mobile"')}<button>Save as segment</button></form>` : ''
   const segmentsList = saved.length ? `<ul class="vane-annotations" data-segments>${saved.map(s => `<li data-segment="${escape(s.name)}"><strong><a href="?${escape(reportQuery(report, [], s.id))}#filters">${escape(s.name)}</a></strong>: ${escape(s.filters.map(f => `${dimensionOf(f.dimension)?.label ?? f.dimension} ${(FILTER_OPS as Record<string, string>)[f.op] ?? f.op} ${f.value}`).join('; '))}${manage ? `<form action="/app/action" method="post" class="vane-inline-form">${operation('segment.delete', data.site.id)}${hidden('id', s.id)}<button aria-label="Delete the segment ${escape(s.name)}">Delete</button></form>` : ''}</li>`).join('')}</ul>` : ''
   const savedHelp = saved.length ? '<p class="vane-help">Apply a segment to keep your extra filters, or open a name below to use only its saved filters. Removing a condition here leaves the saved segment unchanged.</p>' : ''
-  const help = '<p class="vane-help">A filter keeps whole visits. Channel, source, referring page, UTM, entry page and device filters judge each visit’s first page load; page, hostname, site-search and goal filters keep visits where any page load matches, or with is not and does not contain, where none does. Filters combine with AND. is and is not compare exactly (on pages with the goal wildcards * and **); contains ignores case; matches uses a restricted regular expression and refuses backreferences and lookaround with a reason. Imported history and automatic events have no visit, so a filtered report leaves them out; coverage counts stay site-wide. Owners and administrators save segments for the team; everyone can apply them.</p>'
+  const help = '<p class="vane-help">A filter keeps whole visits. Channel, source, referring page, UTM, entry page and device filters judge each visit’s first page load; page, hostname, site-search and goal filters keep visits where any page load matches, or with is not and does not contain, where none does. Filters combine with AND. For Page or Entry page, use is with blog.example.com/news for one hostname or /news across matching hosts. is and is not compare exactly (on pages with the goal wildcards * and **); contains ignores case; matches uses a restricted regular expression and refuses backreferences and lookaround with a reason. Imported history and automatic events have no visit, so a filtered report leaves them out; coverage counts stay site-wide. Owners and administrators save segments for the team; everyone can apply them.</p>'
   return `<section class="vane-panel vane-filters${report.segment ? ' is-open' : ''}" id="filters"><h2>Filters and segments</h2>${report.segment ? `<p data-segment-applied>Segment: <strong>${escape(report.segment.name)}</strong>.</p>` : ''}${list}${add}${save}${choose}${savedHelp}${segmentsList}${help}</section>`
 }

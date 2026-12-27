@@ -31,7 +31,7 @@ export function rangeBar(data: ViewData, report: any): string {
   const sourceHidden=report?.searchQuery?`<input type="hidden" name="searchQuery" value="${escape(report.searchQuery)}"><input type="hidden" name="searchProvider" value="${escape(report.searchProvider)}">`:''
   const params: string[] = report?.filterParams ?? []
   const carriedFilters = report ? [...reportQuery(report, params)]
-    .filter(([key]) => key === 'segment' || key === 'filter' || key === 'journey' || key === 'journeyMode')
+    .filter(([key]) => key === 'segment' || key === 'filter' || key === 'journey' || key === 'journeyMode' || key === 'journeyHost')
     .map(([key, value]) => hidden(key, value)).join('') : ''
   const form = `<form method="get" class="vane-range" aria-label="Reporting period"><input type="hidden" name="section" value="report">${sourceHidden}${carriedFilters}<div class="vane-range-pick">${quiet('Range', 'period', report?.period ?? '7d', { ...PERIODS, custom: 'Custom (From and Until)' }, icon('calendar'))}${dates}</div>${quiet('Compare with', 'compare', report?.compare ?? 'previous', COMPARISONS)}${more}<button type="submit" class="vane-secondary">Update report</button></form>`
   // DASH-007: each active filter as a chip that removes it; the full filter panel opens from Filter.

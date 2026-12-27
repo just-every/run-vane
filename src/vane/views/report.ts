@@ -69,16 +69,18 @@ function explanationPanel(report: any): string {
 // API-002: each table of this report as CSV, for the same range, comparison, filters and segment.
 function csvPanel(data: ViewData, report: any): string {
   if (!data.site || data.rollup) return ''
-  const query = (table: string) => new URLSearchParams([
-    ['siteId', data.site.id], ['table', table], ['from', report.from], ['to', report.to], ['compare', report.compare],
-    ...(report.compare === 'custom' ? [['compareFrom', report.previousFrom], ['compareTo', report.previousTo]] : []),
-    ...(report.weekdays ? [['weekdays', 'on']] : []),
-    ...(report.host ? [['host', report.host.value], ['hostOp', report.host.op]] : []),
-    ...(report.searchQuery ? [['searchQuery', report.searchQuery], ['searchProvider', report.searchProvider]] : []),
-    ...(report.filterParams ?? []).map((f: string) => ['filter', f]),
-    ...(report.segment ? [['segment', report.segment.id]] : []), ...(report.importedOff ? [['imported', 'off']] : []),
-  ] as [string, string][]).toString()
-  return panel('Download tables as CSV', `<ul class="vane-csv-links">${Object.keys(csvTables(report)).map(table => `<li><a href="/api/vane/csv?${escape(query(table))}" data-csv="${escape(table)}" download>${escape(tableTitle(table))}</a></li>`).join('')}</ul><p><a href="/api/vane/site-zip?siteId=${escape(encodeURIComponent(data.site.id))}${report.importedOff?'&amp;imported=off':''}" data-site-zip download>Whole site as a ZIP of CSVs</a> (every date, in Plausible’s export layout).</p><form action="/api/vane/site-zip" method="get" class="vane-filter">${hidden('siteId', data.site.id)}${report.importedOff ? hidden('imported', 'off') : ''}<label>The same from day<input type="date" name="first" required></label><button>Download ZIP from this day</button></form><p class="vane-help">To continue a saved Plausible export in Plausible, choose the day after its last one. Then no day is there twice.</p>`)
+  // Freeze preset dates at the displayed range. Journey selection only
+  // changes the paths shown in Journeys, never a downloadable table.
+  const scope = reportQuery({ ...report, period: 'custom' }, report.filterParams, report.segment?.id, null)
+  scope.delete('section')
+  scope.set('siteId', data.site.id)
+  const query = (table: string) => {
+    const params = new URLSearchParams(scope)
+    params.set('table', table)
+    return params.toString()
+  }
+  const goal = report.goal ? `<p class="vane-help">Page table conversions count visits that reached <strong>${escape(report.goal)}</strong>. Include the goal name when sharing the file. The Goals table lists events for all goals.</p>` : ''
+  return panel('Download tables as CSV', `${goal}<ul class="vane-csv-links">${Object.keys(csvTables(report)).map(table => `<li><a href="/api/vane/csv?${escape(query(table))}" data-csv="${escape(table)}" download>${escape(tableTitle(table))}</a></li>`).join('')}</ul><p><a href="/api/vane/site-zip?siteId=${escape(encodeURIComponent(data.site.id))}${report.importedOff?'&amp;imported=off':''}" data-site-zip download>Whole site as a ZIP of CSVs</a> (every date, in Plausible’s export layout).</p><form action="/api/vane/site-zip" method="get" class="vane-filter">${hidden('siteId', data.site.id)}${report.importedOff ? hidden('imported', 'off') : ''}<label>The same from day<input type="date" name="first" required></label><button>Download ZIP from this day</button></form><p class="vane-help">To continue a saved Plausible export in Plausible, choose the day after its last one. Then no day is there twice.</p>`)
 }
 
 // Each rail destination below the Overview is a group of the full report tables, reached by its anchor.
@@ -186,8 +188,10 @@ function pageReports(report: any, goal: string): string {
 }
 
 // DASH-011: a journey changes the path and mode, keeping the report's audience and comparison.
-function journeyLink(report: any, path: string, mode: string): string {
-  return `?${reportQuery(report, report.filterParams, report.segment?.id, { path, mode })}#journeys`
+function journeyLink(report: any, label: string, mode: string): string {
+  const slash = Math.max(0, label.indexOf('/'))
+  const hostname = label.slice(0, slash), path = label.slice(slash)
+  return `?${reportQuery(report, report.filterParams, report.segment?.id, { path, mode, hostname })}#journeys`
 }
 function journeyPanel(report: any): string {
   const j = report.journey
@@ -195,8 +199,11 @@ function journeyPanel(report: any): string {
   const paths = (title: string, rows: any[], arrow: string) => `<div class="vane-table-scroll" role="region" aria-label="${escape(title)}" tabindex="0"><table><caption class="vane-sr-only">${escape(title)}</caption><thead><tr><th scope="col">${escape(title)}</th><th scope="col" class="vane-number">Visits</th>${changeHead}</tr></thead><tbody>${rows.map(row => `<tr><th scope="row">${escape(row.steps.join(arrow))}</th><td class="vane-number">${count(row.visits)}</td>${change(row.visits, row.previous)}</tr>`).join('')}</tbody></table></div>`
   const steps = (title: string, rows: any[]) => `<div class="vane-table-scroll" role="region" aria-label="${escape(title)}" tabindex="0"><table><caption class="vane-sr-only">${escape(title)}</caption><thead><tr><th scope="col">${escape(title)}</th><th scope="col" class="vane-number">Visits reaching it</th><th scope="col" class="vane-number">Continuing</th><th scope="col" class="vane-number">Drop-off</th>${changeHead}</tr></thead><tbody>${rows.map(row => `<tr><th scope="row">Step ${row.step}</th><td class="vane-number">${count(row.reached)}</td><td class="vane-number">${count(row.continuing)}</td><td class="vane-number">${count(row.dropOff)}</td>${change(row.reached, row.previous)}</tr>`).join('')}</tbody></table></div>`
   const carried = reportFields(reportQuery(report, report.filterParams, report.segment?.id, null))
-  const form = `<form method="get" class="vane-filter" action="#journeys">${carried}${field('Journey page', 'journey', j.path, 'placeholder="/pricing"')}<label>Journey<select name="journeyMode" aria-label="Journey">${Object.entries(JOURNEY_MODES).map(([key, title]) => `<option value="${key}"${key === j.mode ? ' selected' : ''}>${escape(title)}</option>`).join('')}</select></label><button type="submit">Show journeys</button></form>`
-  return `<section class="vane-panel" id="journeys"><h2>Journeys</h2>${form}<p>${count(j.visits)} ${Number(j.visits) === 1 ? 'visit' : 'visits'} ${j.mode === 'entry' ? 'entered at' : 'passed through'} ${escape(j.path)}${j.previousVisits == null ? '' : `, compared with ${count(j.previousVisits)} in the comparison period`}.</p><div class="vane-breakdowns">${paths(`Next steps from ${j.path}`, j.next, ' → ')}${paths(`Previous steps to ${j.path}`, j.previous, ' ← ')}${steps('Next steps', j.nextSteps)}${steps('Previous steps', j.previousSteps)}</div><p class="vane-help">Counts are visits, in aggregate; no single visit is shown. A visit passes through a page at its first load of it, and each page load is a step. Drop-off at a step is the visits that left before it.</p></section>`
+  const anchor = (j.hostname ?? '') + j.path
+  const host = j.hostname || report.hostnames?.length > 1
+    ? field('Journey hostname', 'journeyHost', j.hostname ?? '', 'placeholder="All matching hosts"') : ''
+  const form = `<form method="get" class="vane-filter" action="#journeys">${carried}${host}${field('Journey page', 'journey', j.path, 'placeholder="/pricing"')}<label>Journey<select name="journeyMode" aria-label="Journey">${Object.entries(JOURNEY_MODES).map(([key, title]) => `<option value="${key}"${key === j.mode ? ' selected' : ''}>${escape(title)}</option>`).join('')}</select></label><button type="submit">Show journeys</button></form>`
+  return `<section class="vane-panel" id="journeys"><h2>Journeys</h2>${form}<p>${count(j.visits)} ${Number(j.visits) === 1 ? 'visit' : 'visits'} ${j.mode === 'entry' ? 'entered at' : 'passed through'} ${escape(anchor)}${j.previousVisits == null ? '' : `, compared with ${count(j.previousVisits)} in the comparison period`}.</p><div class="vane-breakdowns">${paths(`Next steps from ${anchor}`, j.next, ' → ')}${paths(`Previous steps to ${anchor}`, j.previous, ' ← ')}${steps('Next steps', j.nextSteps)}${steps('Previous steps', j.previousSteps)}</div><p class="vane-help">${host ? 'Leave the journey hostname blank to combine the path across matching hosts. Choose a hostname here to follow a page while keeping steps on other hosts. ' : ''}Counts are visits, in aggregate; no single visit is shown. A visit passes through a page at its first load of it, and each page load is a step. Drop-off at a step is the visits that left before it.</p></section>`
 }
 
 // PERF-001: the 75th percentile of each figure per page and per device class.

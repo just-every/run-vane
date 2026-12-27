@@ -59,7 +59,14 @@ const resolved=(f:Filter)=>f.op==='matches'||(f.op==='is'||f.op==='is_not')&&(f.
 // under a fresh report ID, every table reads those events by primary key (an event's own ID is rebuilt, so it has no index), and release() deletes them when the report returns.
 export async function keptVisits(env:Env,scope:string,filters:Filter[],from:string,to:string,base:string,sourceRules:SourceRule[]=[],entryPaths?:string[]):Promise<{events:string,release:()=>Promise<void>}> {
  const sites=(row:string)=>`${row}.site_id IN (SELECT value FROM json_each(${literal(scope)}))`,days=(row:string)=>`${row}.day>=${literal(from)} AND ${row}.day<${literal(to)}`
- const expr=(f:Filter,row:string)=>f.dimension==='source'?sourceNameSql(sourceRules,`${row}.source`):dimensionOf(f.dimension)!.sql!(row)
+ const expr=(f:Filter,row:string)=>{
+  if(f.dimension==='source')return sourceNameSql(sourceRules,`${row}.source`)
+  // Match both parts on one load. Separate page and hostname conditions
+  // could match two different loads in a visit that crossed hosts.
+  if((f.dimension==='page'||f.dimension==='entry')&&(f.op==='is'||f.op==='is_not')&&f.value.indexOf('/')>0)
+   return `${row}.hostname||${row}.path`
+  return dimensionOf(f.dimension)!.sql!(row)
+ }
  const positive=async(f:Filter,row:string)=>{
   const e=`COALESCE(${expr(f,row)},'')`;
   if(f.op==='contains'||f.op==='not_contains')return `instr(lower(${e}),lower(${literal(f.value)}))>0`;
