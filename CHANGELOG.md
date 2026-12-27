@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.61 — 2026-12-27
+
+The Plausible-compatible Stats API refuses a wrongly written filter instead of answering with figures for the whole site. When `filters` in `POST /api/v2/query` was not a list, for example an object or `null`, every release up to 0.1.60 counted all visits and gave no warning, so a script that asked for signups could report all traffic as signups. Such a request now gets `400` with the error `filters` and no figures. So does a filter with a missing or extra part, an unknown operator or dimension, no value or several values, or a value that is empty or not text. Requests without filters, with `[]` or with correct filters get the same figures as before.
+
+To update, first look at every client of `/api/v2/query`. Each filter is `["is", "event:goal", ["signup"]]`: an operator, a dimension and a list with one text, all inside the list `filters`. Leave `filters` out or send `[]` for no filter, and send a number as text. A client that gets `400` after the update was sending a wrong filter: correct it, do not drop the filter. Then ask again for the dates it reported earlier, because those figures may be too high.
+
+Still open: a goal name that the site does not have is not refused at this address. It counts 0, or every visit with `is_not`. Never tried: a real deployment of this version.
+
+No database change, new scope or grant, and nobody has to sign in again. To undo, read [Before you go back from 0.1.61 to 0.1.60](OPERATIONS.md#before-you-go-back-from-0161-to-0160), then put back signed 0.1.60 (commit fd71ac85) and its matching assets on the same stores: no row changes in either direction.
+
 ## 0.1.60 — 2026-12-25
 
 Figures now say more honestly what they miss, and you can share them without your sales. When a site begins or stops asking its visitors for consent, reports, mails and agents name the day and say that the change alone moves the figures, and that the orders of visitors who did not agree are in no figure. A report by email can hold visitors only, without pages, goals and revenue. A shared link and the public statistics page show conversions only when the goals report is chosen for them, also on links you already have. The Stats API carries the same warnings about too low figures as the reports. Time that you record as a tracking outage is no longer asked about. The count of one goal says beside it which days or hours are missing, and two periods get no verdict when an address was silent in one of them. The comparison with Plausible lists for each goal the days on which Vane counted fewer. An address that you closed and took out of the allowed origins raises no more alarms, and a loss it came back from stays named. A stopped goal or page is named when chance no longer explains it, maintenance is called maintenance, and reminders of several alerts come in one mail. Before an address is excluded, the approval says what came from it. The ZIP of a site can begin at a chosen day, so that going back to Plausible counts no day twice. The guide for the move from Plausible is corrected in many places.

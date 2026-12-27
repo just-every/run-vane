@@ -120,10 +120,14 @@ export async function plausibleQuery(env:Env,body:any,canRead:(siteId:string)=>v
  const range=body.date_range,query:StatsQuery={filters:[]};
  if(Array.isArray(range)){insist(range.length===2&&range.every((d:unknown)=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)),'date_range','A date_range is [first day, last day], both included.');query.from=range[0];query.to=next(range[1])}
  else{insist(Object.hasOwn(PLAUSIBLE_RANGES,String(range)),'date_range',`Use a date_range among ${Object.keys(PLAUSIBLE_RANGES).join(', ')} or [first day, last day].`);query.period=PLAUSIBLE_RANGES[String(range)]!;insist(Object.hasOwn(PERIODS,query.period),'date_range','Unknown range.')}
- for(const filter of Array.isArray(body.filters)?body.filters:[]){
-  const [op,dimension,values]=Array.isArray(filter)?filter:[];
-  insist(Object.hasOwn(PLAUSIBLE_OPS,op)&&Object.hasOwn(PLAUSIBLE_FILTERS,dimension)&&Array.isArray(values)&&values.length===1,'filters','Each filter is [is|is_not|contains|contains_not|matches, dimension, [one value]].');
-  query.filters.push(`${PLAUSIBLE_FILTERS[dimension]}:${PLAUSIBLE_OPS[op]}:${String(values[0])}`);
+ const {filters=[]}=body;
+ insist(Array.isArray(filters),'filters','Send filters as an array.');
+ for(const filter of filters){
+  insist(Array.isArray(filter)&&filter.length===3,'filters','Each filter is [operator, dimension, [one value]].');
+  const [op,dimension,values]=filter;
+  insist(typeof op==='string'&&Object.hasOwn(PLAUSIBLE_OPS,op)&&typeof dimension==='string'&&Object.hasOwn(PLAUSIBLE_FILTERS,dimension),'filters','Use is, is_not, contains, contains_not or matches with a supported filter dimension.');
+  insist(Array.isArray(values)&&values.length===1&&typeof values[0]==='string'&&values[0].trim().length>0,'filters','Each filter value list must contain one non-empty string.');
+  query.filters.push(`${PLAUSIBLE_FILTERS[dimension]}:${PLAUSIBLE_OPS[op]}:${values[0]}`);
  }
  insist(body.include?.imports===undefined||typeof body.include.imports==='boolean','imports','include.imports is true or false.');if(body.include?.imports===false)query.imported='off';
  const comparisons=body.include?.comparisons;
@@ -150,7 +154,7 @@ export async function plausibleQuery(env:Env,body:any,canRead:(siteId:string)=>v
   ...(metrics.includes('conversion_rate')&&r.notMeasured.conversions?[['conversion_rate',{code:'not_measured',warning:r.notMeasured.conversions}]]:[]),
   ...(metrics.includes('visit_duration')&&r.notMeasured.visit_duration?[['visit_duration',{code:'not_measured',warning:r.notMeasured.visit_duration}]]:[])]);
  const said=await figureNotes(env,value,r,Boolean(query.compare)),notes=[...said.now,...said.before]
- return {results,meta:{time_zone:r.timeZone,imports_included:!r.importedOff,transport:r.transport,...(notes.length?{notes}:{}),...(Object.keys(warnings).length?{metric_warnings:warnings}:{})},query:{site_id:body.site_id,metrics,date_range:[r.from,before(r.to)],dimensions,filters:body.filters??[]}};
+ return {results,meta:{time_zone:r.timeZone,imports_included:!r.importedOff,transport:r.transport,...(notes.length?{notes}:{}),...(Object.keys(warnings).length?{metric_warnings:warnings}:{})},query:{site_id:body.site_id,metrics,date_range:[r.from,before(r.to)],dimensions,filters}};
 }
 export function openApi(origin:string) {
  const limits=`Per key: ${RATE_LIMITS.burst.requests} requests per ${RATE_LIMITS.burst.seconds}-second window and ${RATE_LIMITS.hourly.requests} per clock hour (UTC); over either, 429 with Retry-After.`;

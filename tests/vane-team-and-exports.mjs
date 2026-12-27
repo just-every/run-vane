@@ -271,6 +271,14 @@ test('API-001 filtered Plausible source and campaign rows compare the same visit
   assert.deepEqual(unfiltered.comparison,compared.results[0].comparison)
   assert.deepEqual(allRows.find(row=>row.dimensions[0]===newLabel).comparison.metrics,[1,1,1,null,100,1,0])
  }
+ const signup=await plausible('visit:source',undefined,[['is','event:goal',['signup']]])
+ assert.deepEqual(signup.results,[{dimensions:['newsletter.example'],metrics:[1,1,2,60,0,2,100]}])
+ for(const filters of [{is:['event:goal',['signup']]},null,[['is','event:goal',['signup'],{}]],
+  ...[[],['signup','other'],[null],[{}],[['signup']],[' ']].map(values=>[['is','event:goal',values]])]){
+  const response=await query('visit:source',undefined,filters)
+  assert.equal(response.status,400,`reject filters=${JSON.stringify(filters)}`)
+  assert.equal((await response.json()).error,'filters')
+ }
  assert.equal((await query('visit:source',{mode:'previous_period'},undefined,other)).status,403)
  for(const comparisons of [false,null,{}, {mode:'unsupported'}]){
   const response=await query('visit:source',comparisons)

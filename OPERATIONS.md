@@ -320,6 +320,8 @@ The records stay as they are; only the program changes. Do not restore the backu
 this: that loses everything since. Do not use `git revert`: the next update would then
 leave the reverted changes out.
 
+From 0.1.61, first read
+[Before you go back from 0.1.61 to 0.1.60](#before-you-go-back-from-0161-to-0160).
 From 0.1.60, first read
 [Before you go back from 0.1.60 to 0.1.59](#before-you-go-back-from-0160-to-0159).
 From 0.1.59, first read
@@ -347,6 +349,18 @@ while 0.1.58 still runs. Other people may have to act, so allow time for it.
    ```
 3. Make the same checks as after an update, and a new backup. Tell the owner what `Undo` says will look
    different again, and that no visits were counted while Vane was stopped.
+
+### Before you go back from 0.1.61 to 0.1.60
+
+No stored row changes and no migration comes or goes, so backups made on either release restore on both.
+One thing is worse on 0.1.60, and it gives no error: when `filters` in `POST /api/v2/query` is not a
+list, 0.1.60 answers with figures for the whole site. A count of signups can then be the count of all
+visits.
+
+1. Before you go back, correct every client that 0.1.61 refuses with the error `filters`. The correct
+   form gives the same figures on both releases, so leave the clients corrected.
+2. Stop a client that you cannot correct, or tell its readers that its filtered figures are not to be used.
+3. After you went back, compare one filtered figure of each client with the dashboard under the same filter.
 
 ### Before you go back from 0.1.60 to 0.1.59
 
