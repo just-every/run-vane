@@ -284,8 +284,16 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
     if(p.operation==='search.google.property'){await searchConsole.selectProperty(env,actor,{siteId:String(p.siteId),property:String(p.property)});await searchConsole.runNow(env,actor,String(p.siteId));return redirect(`/app/sites/${encodeURIComponent(p.siteId)}?section=settings&notice=Google+property+connected.`)}
     if(p.operation==='search.google.sync'){await searchConsole.runNow(env,actor,String(p.siteId),p.from&&p.to?{from:p.from,to:p.to}:undefined);return redirect(`/app/sites/${encodeURIComponent(p.siteId)}?section=settings&notice=Google+source+checked.`)}
     if(p.operation==='search.google.disconnect'){await searchConsole.disconnect(env,actor,String(p.siteId));return redirect(`/app/sites/${encodeURIComponent(p.siteId)}?section=settings&notice=Google+disconnected.`)}
-    // DASH-007: a saved segment reopens the report with it applied.
-    if(p.operation==='segment.save'){const saved=await saveSegment(env,actor,p);return redirect(`/app/sites/${encodeURIComponent(saved.siteId)}?${new URLSearchParams({section:'report',segment:saved.id,notice:'Segment saved for the team.'})}`)}
+    // Only the filters are saved. Reopen the same report with those
+    // conditions supplied once, by the new segment.
+    if(p.operation==='segment.save'){
+     const saved=await saveSegment(env,actor,p)
+     const query=new URLSearchParams({section:'report',segment:saved.id,notice:'Segment saved for the team.'})
+     for(const key of Object.keys(range)){
+      if(key!=='filters'&&key!=='segment'&&Object.hasOwn(p,key)&&typeof p[key]==='string')query.set(key,p[key])
+     }
+     return redirect(`/app/sites/${encodeURIComponent(saved.siteId)}?${query}`)
+    }
     // CONV-009: a selector preview renders on the settings page; nothing is stored.
     if(p.operation==='event.preview')return view(p.siteId,{section:'settings',eventPreview:await previewSelector(env,actor,p)});
     // TEAM-001: invitations, grants, removal and ownership transfer go through Base's account doors with this request.

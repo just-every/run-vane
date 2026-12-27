@@ -174,10 +174,13 @@ function pageReports(report: any, goal: string): string {
   const page = report.group ? undefined : filterBy(report, 'page')
   const entry = report.group ? undefined : filterBy(report, 'entry')
   const filterHelp = canAddFilter(report)
-    ? 'Select an entry path to see visits that started there. Selecting a top or exit path shows visits that included it anywhere.'
+    ? 'Select an entry path to see visits that started there. Selecting a top or exit path shows visits that included it anywhere. Stars in these links match the exact text shown.'
     : '<a href="#filters">Remove a filter</a> to filter by another page.'
+  const goalHelp = report.goal
+    ? `To see only visits that reached this goal, add <strong>Goal is</strong> ${goal} in <a href="#filters">Filters</a>.`
+    : 'A Goal filter narrows the whole report.'
   const help = panel('Pages, entries and exits', `<p class="vane-help">Top pages count every load, including reloads. Entry and exit pages count the first and last load of each visit, including visits by returning readers. Change compares visitors in all three tables.</p>
-    <p class="vane-help">Conversions count visits that reached ${goal}. Each visit counts once per row and can contribute to several pages. Rates use the visits on that row. Choose a conversion goal in More options. A Goal filter narrows the whole report.</p>
+    <p class="vane-help">Conversions count visits that reached ${goal}. Each visit counts once per row and can contribute to several pages. Rates use the visits on that row. Choose a conversion goal in More options. ${goalHelp}</p>
     ${page ? `<p class="vane-help">${filterHelp}</p>` : ''}
     <p class="vane-help">Time on a page runs to the next page load or, on the last page, to its last engagement ping. Both scroll percentages use only measured views. Each measured load counts once at its deepest point.${definition('time-on-page', 'Time on page')}${definition('scroll-depth', 'Scroll depth')}</p>`)
   return `${help}<div class="vane-page-tables">
@@ -203,7 +206,7 @@ function journeyPanel(report: any): string {
   const host = j.hostname || report.hostnames?.length > 1
     ? field('Journey hostname', 'journeyHost', j.hostname ?? '', 'placeholder="All matching hosts"') : ''
   const form = `<form method="get" class="vane-filter" action="#journeys">${carried}${host}${field('Journey page', 'journey', j.path, 'placeholder="/pricing"')}<label>Journey<select name="journeyMode" aria-label="Journey">${Object.entries(JOURNEY_MODES).map(([key, title]) => `<option value="${key}"${key === j.mode ? ' selected' : ''}>${escape(title)}</option>`).join('')}</select></label><button type="submit">Show journeys</button></form>`
-  return `<section class="vane-panel" id="journeys"><h2>Journeys</h2>${form}<p>${count(j.visits)} ${Number(j.visits) === 1 ? 'visit' : 'visits'} ${j.mode === 'entry' ? 'entered at' : 'passed through'} ${escape(anchor)}${j.previousVisits == null ? '' : `, compared with ${count(j.previousVisits)} in the comparison period`}.</p><div class="vane-breakdowns">${paths(`Next steps from ${anchor}`, j.next, ' → ')}${paths(`Previous steps to ${anchor}`, j.previous, ' ← ')}${steps('Next steps', j.nextSteps)}${steps('Previous steps', j.previousSteps)}</div><p class="vane-help">${host ? 'Leave the journey hostname blank to combine the path across matching hosts. Choose a hostname here to follow a page while keeping steps on other hosts. ' : ''}Counts are visits, in aggregate; no single visit is shown. A visit passes through a page at its first load of it, and each page load is a step. Drop-off at a step is the visits that left before it.</p></section>`
+  return `<section class="vane-panel" id="journeys"><h2>Journeys</h2>${form}<p>${count(j.visits)} ${Number(j.visits) === 1 ? 'visit' : 'visits'} ${j.mode === 'entry' ? 'entered at' : 'passed through'} ${escape(anchor)}${j.previousVisits == null ? '' : `, compared with ${count(j.previousVisits)} in the comparison period`}.</p><div class="vane-breakdowns">${paths(`Next steps from ${anchor}`, j.next, ' → ')}${paths(`Previous steps to ${anchor}`, j.previous, ' ← ')}${steps('Next steps', j.nextSteps)}${steps('Previous steps', j.previousSteps)}</div><p class="vane-help">${host ? 'Leave the journey hostname blank to combine the path across matching hosts. Use the stored hostname without its port, keeping IPv6 brackets, to follow one page and retain steps on other hosts. ' : ''}Counts are visits, in aggregate; no single visit is shown. A visit passes through a page at its first load of it, and each page load is a step. Drop-off at a step is the visits that left before it.</p></section>`
 }
 
 // PERF-001: the 75th percentile of each figure per page and per device class.

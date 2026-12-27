@@ -8,6 +8,15 @@ import { readJourneyRows, type JourneyRow } from './analytics/visits/journeys'
 // left before it. Journeys follow the report's range and hostname filter; a hostname on the anchor keeps the rest of the visit.
 export const JOURNEY_MODES={page:'Through the page',entry:'Entering at the page'} as const
 export type JourneyMode=keyof typeof JOURNEY_MODES
+// A journey anchors one load by its stored URL hostname, including IPv6
+// brackets. This is a bound value, independent of the report's host pattern.
+export function journeyHostname(input?:string|null) {
+ if(!input)return undefined
+ const name=input.trim().toLowerCase(),origin='http://'+name
+ insist(origin.length<=1024&&!name.includes('*')&&URL.parse(origin)?.hostname===name,
+  'hostname','Use the hostname alone, such as blog.example.com or [2001:db8::1], without a port or wildcard.')
+ return name
+}
 const DEPTH=3
 export async function journeys(env:Env,scope:string,from:string,to:string,events:string,path:string,mode:JourneyMode,hostname?:string) {
  insist(/^\/[^?#\s]{0,1023}$/.test(path),'journey','Choose a page path, such as /pricing.')

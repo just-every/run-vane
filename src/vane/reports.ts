@@ -21,7 +21,7 @@ import { encodeFilter, filterText, parseFilters, segment, keptVisits, segmentSta
 import { chartCut, chartDayStart, localMidnight, PERIODS, presetRange, reportComparison, runningCut, upTo, type Period, type Interval } from './periods'
 import { METRICS, timeSeries, type Metric } from './series'
 import { trackingOutagesFor } from './tracking-outages'
-import { journeys, type JourneyMode } from './journeys'
+import { journeyHostname, journeys, type JourneyMode } from './journeys'
 import { funnelReport } from './funnels'
 import { perfReport } from './performance'
 import { customReport } from './custom-reports'
@@ -43,6 +43,8 @@ export type ValidateFilters = (filters:Filter[],from:string,to:string,timeZone:s
 export function createInsightsService(env:Env,value:Site,now=clock(),range?:{from:string|null,to:string|null,journey?:string|null,journeyHost?:string|null,journeyMode?:string|null,period?:string|null,compare?:string|null,compareFrom?:string|null,compareTo?:string|null,weekdays?:string|null,interval?:string|null,metric?:string|null,group?:string|null,goal?:string|null,host?:string|null,hostOp?:string|null,filters?:string[],segment?:string|null,searchQuery?:string|null,searchProvider?:string|null,imported?:string|null,dashboardPages?:boolean},members?:string[]) {
  // DASH-010: a report covers one site or a roll-up's member sites, bound as a JSON array of site IDs.
  const scope=JSON.stringify(members??[value.id]);
+ const hostname=journeyHostname(range?.journeyHost)
+ insist(!hostname||range?.journey,'journey','Choose a page path for the journey hostname.')
  // DASH-013: keep the dashboard's page labels identical across aggregate cells,
  // filtered events and the timed comparison. Imports have only their original path.
  const pagePath=range?.dashboardPages&&value.config.origins?.length?"COALESCE(hostname,'')||path AS path":'path'
@@ -133,7 +135,6 @@ export function createInsightsService(env:Env,value:Site,now=clock(),range?:{fro
    const path=range?.journey||(await rows<{path:string}>(env,evNow==='vane_events'?`SELECT ${dimensionSql('path')} AS path FROM vane_analytics_cells WHERE site_id IN (SELECT value FROM json_each(?)) AND day>=? AND day<? AND kind='pageview' AND timed>0 GROUP BY path ORDER BY SUM(timed) DESC,path LIMIT 1`:`SELECT path FROM ${evNow} WHERE site_id IN (SELECT value FROM json_each(?)) AND day>=? AND day<? AND kind='pageview' AND at IS NOT NULL GROUP BY path ORDER BY COUNT(*) DESC,path LIMIT 1`,scope,from,to))[0]?.path
    if(!path)return null
    const mode=(range?.journeyMode||'page') as JourneyMode;
-   const hostname=range?.journey?hostFilter('is',range.journeyHost)?.value:undefined
    const [now,then]=await Promise.all([journeys(env,scope,from,to,evNow,path,mode,hostname),journeys(env,scope,previousFrom,previousTo,evThen,path,mode,hostname)]);
    // DASH-008: each journey row carries its visits in the compared period.
    const key=(row:{steps:string[]})=>row.steps.join('\u0000');
