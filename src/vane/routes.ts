@@ -86,7 +86,7 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
  const briefId=url.searchParams.get('brief'),draftId=url.searchParams.get('resend');
  const resendReview=siteInPath&&briefId&&draftId&&url.searchParams.get('section')==='settings'
   ?{briefId,draftId,returnTo:resendLink(siteInPath,briefId,draftId)}:null;
- const range={from:url.searchParams.get('from'),to:url.searchParams.get('to'),journey:url.searchParams.get('journey'),journeyMode:url.searchParams.get('journeyMode'),period:url.searchParams.get('period'),compare:url.searchParams.get('compare'),compareFrom:url.searchParams.get('compareFrom'),compareTo:url.searchParams.get('compareTo'),weekdays:url.searchParams.get('weekdays'),interval:url.searchParams.get('interval'),metric:url.searchParams.get('metric'),group:url.searchParams.get('group'),goal:url.searchParams.get('goal'),host:url.searchParams.get('host'),hostOp:url.searchParams.get('hostOp'),filters:[...url.searchParams.getAll('filter'),...(url.searchParams.get('filterValue')?[`${url.searchParams.get('filterDimension')==='prop'?'prop.'+url.searchParams.get('filterKey'):url.searchParams.get('filterDimension')}:${url.searchParams.get('filterOp')}:${url.searchParams.get('filterValue')}`]:[])],segment:url.searchParams.get('segment'),searchQuery:url.searchParams.get('searchQuery'),searchProvider:url.searchParams.get('searchProvider'),imported:url.searchParams.get('imported')};
+ const range={from:url.searchParams.get('from'),to:url.searchParams.get('to'),journey:url.searchParams.get('journey'),journeyHost:url.searchParams.get('journeyHost'),journeyMode:url.searchParams.get('journeyMode'),period:url.searchParams.get('period'),compare:url.searchParams.get('compare'),compareFrom:url.searchParams.get('compareFrom'),compareTo:url.searchParams.get('compareTo'),weekdays:url.searchParams.get('weekdays'),interval:url.searchParams.get('interval'),metric:url.searchParams.get('metric'),group:url.searchParams.get('group'),goal:url.searchParams.get('goal'),host:url.searchParams.get('host'),hostOp:url.searchParams.get('hostOp'),filters:[...url.searchParams.getAll('filter'),...(url.searchParams.get('filterValue')?[`${url.searchParams.get('filterDimension')==='prop'?'prop.'+url.searchParams.get('filterKey'):url.searchParams.get('filterDimension')}:${url.searchParams.get('filterOp')}:${url.searchParams.get('filterValue')}`]:[])],segment:url.searchParams.get('segment'),searchQuery:url.searchParams.get('searchQuery'),searchProvider:url.searchParams.get('searchProvider'),imported:url.searchParams.get('imported')};
  // A notice follows one of Vane's own redirects; a link from another site or a message cannot put words in it.
  const ownNotice=['same-origin',null].includes(request.headers.get('sec-fetch-site'))?url.searchParams.get('notice')??undefined:undefined;
  let actor:Actor|undefined;
@@ -114,7 +114,7 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
   const chatData=settings?{connections:(await chat.connections(env,selected.id)).map(({sealed_secret,created_by,...c})=>c),schedules:await chatDelivery.schedules(env,selected.id),log:await chatDelivery.deliveryLog(env,selected.id)}:undefined;
   const heat=selected&&asked==='heat'?await heatReport(env,actor!,{siteId:selected.id,path:url.searchParams.get('heatPath')??undefined,from:range.from??new Date(clock()-6*86400000).toISOString().slice(0,10),to:range.to??new Date(clock()+86400000).toISOString().slice(0,10),width:url.searchParams.has('heatWidth')?Number(url.searchParams.get('heatWidth')):undefined}):undefined;
   const askData=selected&&asked==='ask'?{setting:await askSetting(env,actor!,selected.id),result:extra.ask?.result}:undefined;
-  const report=selected&&!live?await createInsightsService(env,selected,clock(),{...range,pageHostnames:true}).list():undefined;
+  const report=selected&&!live?await createInsightsService(env,selected,clock(),{...range,dashboardPages:true}).list():undefined;
   // A filter, a hostname or a segment has no usual hours of its own, so such a report names only what is on record.
   const notes=report&&(!asked||asked==='report')?report.filters.length||report.segment||report.host||report.searchQuery?segmentNotes(await publicNotes(env,selected!,report as Periods)):await periodNotes(env,selected!,report as Periods,clock()):undefined;
   const bingReport=selected&&!live?await bing.report(env,actor!,selected.id,report!.from,report!.to):undefined;
@@ -162,7 +162,7 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
    if(path==='/api/vane/summary'&&url.searchParams.has('rollupId'))return json(withoutPlaces(await rollupReport(env,await rollup(env,actor,url.searchParams.get('rollupId')!),range,url.searchParams.get('split')==='site')));
    if(path==='/api/vane/summary')return json(withoutPlaces(await createInsightsService(env,await site(env,url.searchParams.get('siteId')??''),clock(),range).list()));
    // API-002: one report table as CSV, with the dashboard's range, comparison, filters and segment.
-   if(path==='/api/vane/csv'){const value=await site(env,url.searchParams.get('siteId')??''),report=await createInsightsService(env,value,clock(),range).list() as Record<string,any>,table=url.searchParams.get('table')??'',tables=csvTables(report);insist(Object.hasOwn(tables,table),'table','Choose one of the report’s tables.',404);return new Response(toCsv(tables[table]!),{headers:{...headers,'content-type':'text/csv; charset=utf-8','content-disposition':`attachment; filename="vane-${value.id}-${table}-${report.from}-${report.to}.csv"`}})}
+   if(path==='/api/vane/csv'){const value=await site(env,url.searchParams.get('siteId')??''),report=await createInsightsService(env,value,clock(),{...range,dashboardPages:true}).list() as Record<string,any>,table=url.searchParams.get('table')??'',tables=csvTables(report);insist(Object.hasOwn(tables,table),'table','Choose one of the report’s tables.',404);return new Response(toCsv(tables[table]!),{headers:{...headers,'content-type':'text/csv; charset=utf-8','content-disposition':`attachment; filename="vane-${value.id}-${table}-${report.from}-${report.to}.csv"`}})}
    // API-002: the whole site as a ZIP of CSVs in Plausible's export layout, for anyone who may open the site.
    if(path==='/api/vane/site-zip'){const value=await site(env,url.searchParams.get('siteId')??''),from=url.searchParams.get('first')||undefined;insist(from===undefined||isDay(from),'first','Choose the first day as YYYY-MM-DD.');const file=await siteZip(env,value,clock(),range.imported!=='off',from);return new Response(file.bytes,{headers:{...headers,'content-type':'application/zip','content-disposition':`attachment; filename="${file.name}"`}})}
    if(path==='/api/vane/realtime'){const live=await realtime(env,await site(env,url.searchParams.get('siteId')??''),clock());return json({...live,metros:live.metros.map(({place,...row})=>row)})}
@@ -284,8 +284,16 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
     if(p.operation==='search.google.property'){await searchConsole.selectProperty(env,actor,{siteId:String(p.siteId),property:String(p.property)});await searchConsole.runNow(env,actor,String(p.siteId));return redirect(`/app/sites/${encodeURIComponent(p.siteId)}?section=settings&notice=Google+property+connected.`)}
     if(p.operation==='search.google.sync'){await searchConsole.runNow(env,actor,String(p.siteId),p.from&&p.to?{from:p.from,to:p.to}:undefined);return redirect(`/app/sites/${encodeURIComponent(p.siteId)}?section=settings&notice=Google+source+checked.`)}
     if(p.operation==='search.google.disconnect'){await searchConsole.disconnect(env,actor,String(p.siteId));return redirect(`/app/sites/${encodeURIComponent(p.siteId)}?section=settings&notice=Google+disconnected.`)}
-    // DASH-007: a saved segment reopens the report with it applied.
-    if(p.operation==='segment.save'){const saved=await saveSegment(env,actor,p);return redirect(`/app/sites/${encodeURIComponent(saved.siteId)}?${new URLSearchParams({section:'report',segment:saved.id,notice:'Segment saved for the team.'})}`)}
+    // Only the filters are saved. Reopen the same report with those
+    // conditions supplied once, by the new segment.
+    if(p.operation==='segment.save'){
+     const saved=await saveSegment(env,actor,p)
+     const query=new URLSearchParams({section:'report',segment:saved.id,notice:'Segment saved for the team.'})
+     for(const key of Object.keys(range)){
+      if(key!=='filters'&&key!=='segment'&&Object.hasOwn(p,key)&&typeof p[key]==='string')query.set(key,p[key])
+     }
+     return redirect(`/app/sites/${encodeURIComponent(saved.siteId)}?${query}`)
+    }
     // CONV-009: a selector preview renders on the settings page; nothing is stored.
     if(p.operation==='event.preview')return view(p.siteId,{section:'settings',eventPreview:await previewSelector(env,actor,p)});
     // TEAM-001: invitations, grants, removal and ownership transfer go through Base's account doors with this request.

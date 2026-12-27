@@ -320,6 +320,8 @@ The records stay as they are; only the program changes. Do not restore the backu
 this: that loses everything since. Do not use `git revert`: the next update would then
 leave the reverted changes out.
 
+From 0.1.64, first read
+[Before you go back from 0.1.64 to 0.1.63](#before-you-go-back-from-0164-to-0163).
 From 0.1.63, first read
 [Before you go back from 0.1.63 to 0.1.62](#before-you-go-back-from-0163-to-0162).
 From 0.1.62, first read
@@ -353,6 +355,33 @@ while 0.1.58 still runs. Other people may have to act, so allow time for it.
    ```
 3. Make the same checks as after an update, and a new backup. Tell the owner what `Undo` says will look
    different again, and that no visits were counted while Vane was stopped.
+
+### Before you go back from 0.1.64 to 0.1.63
+
+No stored row changes and no migration comes or goes, so backups made on either release restore on both.
+Some figures are wrong on 0.1.63, and nothing on the page says so:
+
+- **Segments and links that name an address or an exact path.** In a page or entry page condition,
+  0.1.63 does not know `blog.example.com/news` or `literal:/review*`. With **is** it counts zero visits,
+  with **is not** every visit. Its alerts, email reports, chat reports, shared links and Stats API
+  answers do the same, so an alert on a drop can go out although the visits are there.
+- **Tables downloaded as CSV.** Conversions, rates and revenue of pages, channels, sources, UTM fields and
+  places ignore the goal chosen in the report: 33.3% there can be 66.7% in the file. The goal's name
+  written beside the file does not correct it.
+- **A click on a page row.** It drops the address and reads a star as a pattern. On a site with several
+  addresses the row's **Journeys** link answers `400`.
+
+1. While 0.1.64 still runs, open **Filters and segments** in each site's report. Write down every segment
+   with a Page or Entry page condition that names an address or says **exactly**, with its visits for one
+   period that has ended.
+2. Vane cannot pause a single report or alert. For each such segment write down the settings of its traffic
+   alerts, email reports and chat reports, and remove them. Revoke its shared links or tell their readers
+   not to use the figures. Stop the Stats API clients that send such a filter. Leave the segment itself.
+3. Then go back, with the server and its assets of 0.1.63 together. Reports of whole sites, bare paths such
+   as `/news` and typed patterns go on as before. On a site with several addresses do not use a page click
+   there, and nowhere a CSV of a report with a goal chosen.
+4. After the next update to 0.1.64 or later, compare each segment with the visits you wrote down. Only when
+   they agree, set up its alerts, reports and links again and download the CSVs again.
 
 ### Before you go back from 0.1.63 to 0.1.62
 

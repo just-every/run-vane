@@ -104,7 +104,7 @@ test('DOCS-001 each built guide renders its Markdown code blocks, tables and hea
     const context = await browser.newContext()
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base })
     const page = await context.newPage()
-    for (const guide of ['commands', 'history', 'first-party-proxy', 'google-tag-manager']) {
+    for (const guide of ['commands', 'history', 'first-party-proxy', 'google-tag-manager', 'page-conversions']) {
       await page.goto(`${base}/docs/${guide}`)
       if(guide==='first-party-proxy')for(const width of [1440,390]){
         await page.setViewportSize({width,height:1000});
@@ -128,6 +128,39 @@ test('DOCS-001 each built guide renders its Markdown code blocks, tables and hea
           await page.screenshot({ path: join(process.env.VANE_SCREEN_DIR, `${guide}-guide-${width}.png`), fullPage: true })
         }
       }
+    }
+  } finally {
+    await browser.close()
+    server.close()
+  }
+})
+
+test('RUNSITE-001 editors can find page conversions without JavaScript and read the exact filter values', async () => {
+  const { browser, server, base } = await serve()
+  try {
+    const page = await browser.newPage({ javaScriptEnabled: false })
+    const guide = '/docs/page-conversions'
+    for (const [width, from, links, nav] of [
+      [1440, '/docs', '.docs-index-grid', '.docs-sidebar'],
+      [390, '/docs/getting-started', '.docs-prose', '.docs-mobile-nav'],
+    ]) {
+      await page.setViewportSize({ width, height: 1000 })
+      await page.goto(base + from)
+      const link = page.locator(`${links} a[href="${guide}"]`)
+      assert.equal(await link.count(), 1, `${from} links directly to the guide`)
+      await link.click()
+      assert.equal(page.url(), base + guide)
+      assert.match(await page.locator('h1').innerText(), /page conversions/i)
+      if (width === 390) await page.locator('.docs-mobile-nav summary').click()
+      const current = page.locator(`${nav} a[aria-current="page"]`)
+      assert.ok(await current.isVisible())
+      assert.equal(await current.getAttribute('href'), guide)
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `guide fits at ${width} px`)
+    }
+    const examples = await page.locator('.docs-prose code').allTextContents()
+    for (const value of ['literal:/review*', 'literal:press.example.test/review*', 'literal:/guide+print/**',
+      '[2001:db8::42]/guide+print/**', 'literal:[2001:db8::42]/guide+print/**']) {
+      assert.ok(examples.includes(value), `rendered filter preserves ${value}`)
     }
   } finally {
     await browser.close()

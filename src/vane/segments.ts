@@ -33,7 +33,21 @@ export const DIMENSIONS:Record<string,Dimension>={
 export const dimensionOf=(name:string):Dimension|undefined=>Object.hasOwn(DIMENSIONS,name)?DIMENSIONS[name]:/^prop\.[a-z0-9_-]{1,40}$/.test(name)?{label:`Property ${name.slice(5)}`,scope:'prop',sql:column('value'),key:name.slice(5)}:undefined
 export interface Filter { dimension:string; op:Op; value:string }
 export const MAX_FILTERS=10,MAX_MATCHED_VALUES=500
-export const filterText=(f:Filter)=>`${dimensionOf(f.dimension)!.label} ${FILTER_OPS[f.op]} ${f.value}`
+// A stored page can itself contain * or **. Reserve a prefix that cannot
+// start a path or a canonical hostname. Keep the existing filter shape so
+// older installations can still read the site's list of saved segments.
+const LITERAL_PAGE='literal:'
+export const pageFilterValue=(label:string)=>label.includes('*')?LITERAL_PAGE+label:label
+function pageComparison(f:Filter) {
+ if((f.dimension!=='page'&&f.dimension!=='entry')||(f.op!=='is'&&f.op!=='is_not'))return
+ const exact=f.value.startsWith(LITERAL_PAGE)
+ return {exact,label:exact?f.value.slice(LITERAL_PAGE.length):f.value}
+}
+export function filterText(f:Filter) {
+ const page=pageComparison(f)
+ return `${dimensionOf(f.dimension)!.label} ${FILTER_OPS[f.op]} ${page?.exact?'exactly '+page.label:f.value}`
+}
+export const validFilterValue=(value:string)=>value.length>0&&value.length<=200&&!/[\u0000-\u001f\u007f]/.test(value)
 export const encodeFilter=(f:Filter)=>`${f.dimension}:${f.op}:${f.value}`
 // A filter is written dimension:op:value, as in channel:is:Organic Search or page:is_not:/blog/*.
 export function parseFilters(input:unknown):Filter[] {
@@ -41,7 +55,7 @@ export function parseFilters(input:unknown):Filter[] {
  insist(list.length<=MAX_FILTERS,'filter',`Use at most ${MAX_FILTERS} filters.`);
  const filters=list.map(text=>{
   const [dimension='',op='',...rest]=text.split(':'),value=rest.join(':').trim();
-  insist(dimensionOf(dimension)!==undefined&&Object.hasOwn(FILTER_OPS,op)&&value.length>0&&value.length<=200&&!/[\u0000-\u001f\u007f]/.test(value),'filter','Filter by a listed dimension with is, is not, contains, does not contain or matches, and a value of up to 200 characters.');
+  insist(dimensionOf(dimension)!==undefined&&Object.hasOwn(FILTER_OPS,op)&&validFilterValue(value),'filter','Filter by a listed dimension with is, is not, contains, does not contain or matches, and a value of up to 200 characters.');
   if(op==='matches')matcher(value);
   return {dimension,op:op as Op,value};
  });
@@ -51,20 +65,25 @@ function matcher(value:string) {
  try{new RegExp(value);return linearPattern(value)}catch{throw new VaneError('filter','Write matches as a valid regular expression without backreferences or lookaround, such as ^/blog/.',400)}
 }
 const literal=(value:string)=>`'${value.replace(/'/g,"''")}'`
-// A wildcard is or is not on a page, and every matches, is decided in code over the distinct values in the window,
-// on the linear-time matcher, since any viewer writes the pattern.
-const resolved=(f:Filter)=>f.op==='matches'||(f.op==='is'||f.op==='is_not')&&(f.dimension==='page'||f.dimension==='entry')&&f.value.includes('*')
 // The event set of the kept visits over local days [from, to), drawn from `base` (the hostname-filtered events).
 // The kept visits are found once per report: the row IDs of their page loads and goal events are written to vane_report_kept
 // under a fresh report ID, every table reads those events by primary key (an event's own ID is rebuilt, so it has no index), and release() deletes them when the report returns.
 export async function keptVisits(env:Env,scope:string,filters:Filter[],from:string,to:string,base:string,sourceRules:SourceRule[]=[],entryPaths?:string[]):Promise<{events:string,release:()=>Promise<void>}> {
  const sites=(row:string)=>`${row}.site_id IN (SELECT value FROM json_each(${literal(scope)}))`,days=(row:string)=>`${row}.day>=${literal(from)} AND ${row}.day<${literal(to)}`
- const expr=(f:Filter,row:string)=>f.dimension==='source'?sourceNameSql(sourceRules,`${row}.source`):dimensionOf(f.dimension)!.sql!(row)
  const positive=async(f:Filter,row:string)=>{
-  const e=`COALESCE(${expr(f,row)},'')`;
+  const page=pageComparison(f),value=page?.label??f.value
+  // Bind the hostname and path to one load, keeping the rest of the visit.
+  const expr=(alias:string)=>{
+   if(f.dimension==='source')return sourceNameSql(sourceRules,`${alias}.source`)
+   if(page&&value.indexOf('/')>0)return `${alias}.hostname||${alias}.path`
+   return dimensionOf(f.dimension)!.sql!(alias)
+  }
+  const e=`COALESCE(${expr(row)},'')`;
   if(f.op==='contains'||f.op==='not_contains')return `instr(lower(${e}),lower(${literal(f.value)}))>0`;
-  if(!resolved(f))return `${e}=${literal(f.value)}`;
-  const d=dimensionOf(f.dimension)!,values=(await rows<{v:string|null}>(env,d.scope==='event'?`SELECT DISTINCT x.name AS v FROM vane_custom_events x WHERE ${sites('x')} AND ${days('x')}`:d.scope==='prop'?`SELECT DISTINCT x.value AS v FROM vane_event_props x WHERE ${sites('x')} AND ${days('x')} AND x.key=${literal(d.key!)}`:`SELECT DISTINCT ${expr(f,'x')} AS v FROM ${base} x WHERE ${sites('x')} AND ${days('x')} AND x.kind${f.dimension==='goal'?'<>':'='}'pageview'`)).map(r=>r.v).filter((v):v is string=>v!==null);
+  // Only user patterns need the linear-time matcher and its distinct-value limit.
+  const wildcard=page&&!page.exact&&value.includes('*')
+  if(f.op!=='matches'&&!wildcard)return `${e}=${literal(value)}`;
+  const d=dimensionOf(f.dimension)!,values=(await rows<{v:string|null}>(env,d.scope==='event'?`SELECT DISTINCT x.name AS v FROM vane_custom_events x WHERE ${sites('x')} AND ${days('x')}`:d.scope==='prop'?`SELECT DISTINCT x.value AS v FROM vane_event_props x WHERE ${sites('x')} AND ${days('x')} AND x.key=${literal(d.key!)}`:`SELECT DISTINCT ${expr('x')} AS v FROM ${base} x WHERE ${sites('x')} AND ${days('x')} AND x.kind${f.dimension==='goal'?'<>':'='}'pageview'`)).map(r=>r.v).filter((v):v is string=>v!==null);
   const pattern=matcher(f.op==='matches'?f.value:goalSource(f.value)),kept=values.filter(v=>pattern.test(v));
   insist(kept.length<=MAX_MATCHED_VALUES,'filter',`The filter matches more than ${MAX_MATCHED_VALUES} values; narrow it.`);
   return kept.length?`${e} IN (${kept.map(literal).join(',')})`:'0';

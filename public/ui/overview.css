@@ -14,8 +14,8 @@
 .vane-more-body { position: absolute; z-index: 15; top: calc(100% + 6px); right: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; width: min(560px, 100%); padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--card-shadow); }
 .vane-more-body > .vane-help, .vane-more-body > .vane-check { grid-column: 1 / -1; }
 .rer-themed .vane-topbar .vane-range > button { min-height: 44px; border-radius: 10px; padding: 9px 16px; }
-.vane-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.rer-themed .vane-chip { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 14px; border-radius: 10px; background: var(--blue-tint); color: #18326e; font-size: 14.5px; text-decoration: none; }
+.vane-chips { max-width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.rer-themed .vane-chip { max-width: 100%; overflow-wrap: anywhere; display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 14px; border-radius: 10px; background: var(--blue-tint); color: #18326e; font-size: 14.5px; text-decoration: none; }
 .vane-chip span[aria-hidden] { color: #6f8fc6; font-size: 19px; line-height: 1; }
 .rer-themed .vane-topbar .vane-button { min-height: 44px; padding: 9px 16px; border-radius: 10px; }
 .rer-themed .vane-topbar .vane-share { margin-left: auto; }

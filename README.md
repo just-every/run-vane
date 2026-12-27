@@ -193,7 +193,9 @@ Deletion retires affected import custody and records a deletion fence.
 
 ## Exports and Looker Studio
 
-Every report table downloads as CSV, and **Whole site as a ZIP of CSVs** on a report gives every date in the layout of Plausible's export. In a site's settings the owner can schedule a daily export to their own Amazon S3 or Cloudflare R2 bucket: each ended date arrives as `daily_rollups/<date>.csv` and `events/<date>.csv`, without visitor hashes, in the schema published at `/api/v1/export-schema.json`. BigQuery and Snowflake load those files through their S3 stage.
+Open **Notes and coverage → Download tables as CSV** in an individual site's report. To [check page conversions](docs/page-conversions.md#check-the-csv), keep the selected goal name with the file. Journeys and roll-ups have no CSV download.
+
+**Whole site as a ZIP of CSVs** gives every date in the layout of Plausible's export, independent of the report's visit filters. In a site's settings the owner can schedule a daily export to their own Amazon S3 or Cloudflare R2 bucket: each ended date arrives as `daily_rollups/<date>.csv` and `events/<date>.csv`, without visitor hashes, in the schema published at `/api/v1/export-schema.json`. BigQuery and Snowflake load those files through their S3 stage.
 
 ### Looker Studio
 

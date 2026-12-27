@@ -85,9 +85,11 @@ Any event with `revenue` can carry an `orderId`. Each event name counts once per
 
 ## Read the report
 
-**Report** places the last seven days in the site's time zone, including today, beside the preceding seven. Read **Unique visitors**, **Visits**, **Pageviews** and the goal conversions, followed by the source, campaign, page and goal tables. Change **From** and **Until (exclusive)** to inspect a different period.
+Open the site's **Overview** to compare the last seven days in the site's time zone, including today, with the preceding seven. Read **Unique visitors**, **Visits**, **Pageviews** and **Goal conversions**, followed by the source, campaign, page and goal tables. Under **More options**, change **From** and **Until (exclusive)** to inspect a different period.
 
 A pageview is one accepted page load, and reloading a page counts again. A visit is a run of page loads from one visitor with no gap over 30 minutes, unless the owner approved another timeout, and it ends at midnight in the site's time zone. One visit can therefore hold several pageviews. Neither is a count of people. See [Collection and coverage](collection.md) for the limits behind the numbers.
+
+To see how many visits started on a page and reached `signup`, [check page conversions by visit](page-conversions.md). Follow the entry page in **Journeys** and compare its row with the **Entry Pages** CSV.
 
 ### Compare calendar dates
 
