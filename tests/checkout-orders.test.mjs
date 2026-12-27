@@ -613,3 +613,258 @@ test('subscription renewals are credited to the first order campaign with their 
  const stored = JSON.stringify(await app.dump())
  for (const value of [stays, blocked, unknown, first.orderId, 'cus_synthetic']) assert.ok(!stored.includes(value), 'only digests are stored')
 })
+
+async function receiptFor(app, siteId, origin, order, campaign, extra = {}) {
+ const page = app.event(siteId, {campaign, ...extra})
+ await expectStatus(await app.collect(page, origin), 202)
+ await expectStatus(await app.post('/api/vane/custom', {
+  id:crypto.randomUUID(), siteId, page:page.id, name:'Purchase', orderId:order.orderId, consent:page.consent,
+ }, '', {origin}), 202)
+}
+
+test('purchase_value qualifies the Lab campaign ranking when retention can hide refunds, through erasure and restart', async t => {
+ const ring = await businessRing(), app = await installation({vars: ring.vars})
+ t.after(() => app.close())
+ // Optional rehearsal with an untouched 0.1.66 build. Both builds use the same migrations and store.
+ const previous = process.env.VANE_66_DIST
+ if (previous) await app.switchBuild(previous)
+ const from = '2026-12-10', to = '2027-04-01'
+ await app.clock(at(from, '00:00'))
+ const shop = async (name, origin, retentionDays) => {
+  const id = await app.addSite({name, origin, retentionDays, timeZone:'UTC'})
+  return {id, origin, key:await enable(app, id)}
+ }
+ const short = await shop('Lab', 'https://lab.example', 90)
+ const long = await shop('Lab control', 'https://control.example', 365)
+ const viewer = 'lab-viewer@example.test'
+ await expectStatus(await app.form({operation:'team.invite', email:viewer, role:'viewer', scope:'selected', ['site_'+short.id]:'on'}, app.owner), 303)
+ await app.accept(viewer)
+ const owner = await companyAgent(app, ring, {team:[viewer]})
+ const read = await owner.as(viewer).connect({scope:'vane:read'})
+ const args = {site_id:short.id, from, to, dimension:'utm_campaign', metrics:['visits','purchase_value']}
+ const query = extra => read.call('vane.stats.query', {...args, ...extra})
+ const control = () => owner('vane.stats.query', {...args, site_id:long.id})
+ const orders = Array.from({length:18}, () => purchase(crypto.randomUUID(), 12000, {orderDay:from}))
+ for (const [i, order] of orders.entries()) {
+  await app.clock(at(from, '01:00') + i * 3600000)
+  // Same opaque IDs on both sites. Each order has its own visit.
+  for (const {id, origin, key} of [short, long]) {
+   await receiptFor(app, id, origin, order, i < 10 ? 'search' : 'video')
+   await expectStatus(await send(app, id, key, order), 202)
+  }
+ }
+ for (const day of ['2026-12-11', '2027-03-09', '2027-03-10']) {
+  await app.clock(at(day))
+  const current = await query({to:'2026-12-11'})
+  assert.deepEqual([current.status, current.reasons, current.results.refund_limited_orders], ['recorded', [], undefined])
+ }
+ await app.clock(at('2027-03-11'))
+ const day91 = await query({to:'2026-12-11'})
+ assert.deepEqual(day91.reasons, previous ? [] : ['refund_retention_limit'])
+ await app.clock(at('2027-03-15'))
+ const refunds = orders.slice(0, 4).map(order => ({...order, type:'refund'}))
+ const store = async () => createHash('sha256').update(JSON.stringify(await app.dump())).digest('hex')
+ const before = await store()
+ for (const refund of refunds) {
+  const refused = await send(app, short.id, short.key, refund)
+  await expectStatus(refused, 409)
+  assert.equal((await refused.json()).error, 'retention')
+ }
+ assert.equal(await store(), before, 'refused deliveries left no rows or updates')
+ for (const refund of refunds) await expectStatus(await send(app, long.id, long.key, refund), 202)
+
+ const usd = (orders, refunds = 0) => [{currency:'USD', orders, gross:120 * orders, refunds, net:120 * orders - refunds}]
+ const check = async candidate => {
+  await app.clock(at(to))
+  const a = await query(), b = await control()
+  for (const [answer, refunds] of [[a, 0], [b, 480]]) {
+   assert.deepEqual([answer.results.visits, answer.results.confirmed, answer.results.purchase_value], [18, 18, usd(18, refunds)])
+   assert.deepEqual(answer.breakdown.map(r => [r.value, r.visits, r.purchase_value]), [
+    ['search', 10, usd(10, refunds)], ['video', 8, usd(8)],
+   ])
+  }
+  assert.deepEqual([b.status, b.reasons, b.coverage.refund_retention], ['recorded', [], undefined])
+  const denied = await query({site_id:long.id})
+  assert.equal(denied.error, 'forbidden')
+  assert.doesNotMatch(JSON.stringify(denied), /purchase_value|refund_retention/)
+  if (!candidate) {
+   assert.deepEqual([a.status, a.reasons, a.coverage.refund_retention], ['recorded', [], undefined])
+   return
+  }
+  assert.deepEqual([a.status, a.reasons], ['partial', ['refund_retention_limit']])
+  assert.equal(a.coverage.refund_retention.cutoff_day, '2027-01-01')
+  assert.match(a.coverage.refund_retention.detail, /may be missing.*cannot tell.*refused.*checkout and billing/i)
+  // No delivery was attempted for video. The read knows which orders are exposed, never which were refused.
+  const limited = orders => [{currency:'USD', orders}]
+  assert.deepEqual(a.results.refund_limited_orders, limited(18))
+  assert.deepEqual(a.breakdown.map(r => r.refund_limited_orders), [limited(10), limited(8)])
+  const video = await query({filters:['utm_campaign:is:video']})
+  assert.deepEqual([video.status, video.results.refund_limited_orders, video.results.purchase_value], ['partial', limited(8), usd(8)])
+  const text = JSON.stringify(a)
+  for (const value of [long.id, ...orders.map(o => o.orderId), 'order_key', 'page_id', 'visitor'])
+   assert.ok(!text.includes(value), 'only aggregate evidence leaves the site')
+ }
+ if (previous) {
+  await check(false)
+  await app.switchBuild('dist')
+ }
+ await check(true)
+ const listing = await read.rpc('tools/list')
+ assert.match(listing.tools.find(tool => tool.name === 'vane.stats.query').description, /refund_retention_limit/)
+ const wire = await read.rpc('tools/call', {name:'vane.stats.query', arguments:args})
+ assert.deepEqual(JSON.parse(wire.content[0].text), wire.structuredContent)
+ assert.equal(wire._meta['com.runeditrun/untrusted'], true)
+ assert.equal((await owner.as(viewer)('vane.stats.query', args, {scope:'vane:repair'})).error, 'insufficient_scope')
+ const unrelated = await query({from:'2027-03-15', to:'2027-03-16'})
+ assert.deepEqual([unrelated.status, unrelated.results.purchase_value, unrelated.coverage.refund_retention], ['no_source', null, undefined])
+ const visits = await query({metrics:['visits']})
+ assert.equal(visits.results.visits, 18)
+ assert.equal(visits.coverage.refund_retention, undefined)
+ if (previous) {
+  await app.switchBuild(previous)
+  await check(false)
+  await app.switchBuild('dist')
+  await check(true)
+ }
+ // Include the whole of April 1 as well. The read date sets the cutoff independently of the order window.
+ await app.clock(at('2027-04-02'))
+ const throughAprilFirst = await query({to:'2027-04-02'})
+ assert.equal(throughAprilFirst.coverage.refund_retention.cutoff_day, '2027-01-02')
+ assert.deepEqual(throughAprilFirst.breakdown, wire.structuredContent.breakdown)
+ await expectStatus(await app.form({operation:'history.retention', siteId:short.id}, app.owner), 303)
+ await app.restart()
+ await app.clock(at('2027-04-02'))
+ const erased = await query()
+ assert.ok(erased.reasons.includes('history_erased'))
+ assert.ok(!erased.reasons.includes('refund_retention_limit'))
+ assert.deepEqual([erased.status, erased.results.purchase_value, erased.breakdown, erased.coverage.refund_retention],
+  ['no_source', null, [], undefined])
+ assert.equal((await app.dump()).vane_checkout_orders.filter(row => row.site_id === short.id).length, 0)
+ assert.deepEqual((await control()).results.purchase_value, usd(18, 480))
+})
+
+test('purchase_value follows the site-local refund cutoff by payment day, currency and entry filter', async t => {
+ const ring = await businessRing(), app = await installation({vars:ring.vars})
+ t.after(() => app.close())
+ const before = '2027-03-01', cutoff = '2027-03-02', after = '2027-03-03'
+ await app.clock(at(before, '00:00'))
+ const site_id = await app.addSite({retentionDays:30, timeZone:'Pacific/Kiritimati', consent:'required'})
+ const key = await enable(app, site_id), call = await companyAgent(app, ring)
+ const query = extra => call('vane.stats.query', {
+  site_id, from:before, to:'2027-03-04', metrics:['visits','purchase_value'], dimension:'utm_campaign', ...extra,
+ })
+ const order = (orderDay, amount, currency = 'USD') => purchase(crypto.randomUUID(), amount, {orderDay, currency})
+ const deliver = async (event, status = 202) => {
+  const response = await send(app, site_id, key, event)
+  await expectStatus(response, status)
+  return response.json()
+ }
+ const receipt = (event, campaign) => receiptFor(app, site_id, 'https://fern.example', event, campaign,
+  {consent:'granted', utm:{content:campaign + '-link'}})
+ const early = order(before, 1200, 'JPY'), edge = order(cutoff, 800, 'JPY'), later = order(after, 3034)
+ const full = order(before, 700), free = order(before, 0)
+ const firstRenewal = {...order(before, 1500), renewalOf:full.orderId}
+ for (const event of [early, full, free, order(before, 1775, 'CAD')]) await deliver(event)
+ await deliver({...full, type:'refund'})
+ await deliver({...order(before, 55, 'EUR'), type:'refund'})
+ await receipt(full, 'closed')
+ await receipt(free, 'closed')
+ await app.clock(at(before, '02:00'))
+ await receipt(order(before, 1200), 'browser')
+ await app.clock(at(cutoff, '00:00'))
+ await deliver(edge)
+ // Two orders in one visit, one receipt a day late. Only the earlier payment will cross the limit.
+ await receipt(early, 'pair')
+ await receipt(edge, 'pair')
+ await app.clock(at(after, '00:00'))
+ await deliver(later)
+ await receipt(later, 'recent')
+ // A renewal arrives before the earlier renewal it names. Each has its own refund window.
+ await deliver({...order(after, 1500), renewalOf:firstRenewal.orderId})
+ await deliver(firstRenewal)
+
+ // In Kiritimati the local date advances to April 1 at 10:00 UTC on March 31.
+ await app.clock(at('2027-03-31', '09:59'))
+ await deliver({...early, type:'refund', amountMinor:150})
+ const pair = () => query({filters:['utm_content:is:pair-link']})
+ const atLimit = await pair()
+ assert.deepEqual([atLimit.reasons, atLimit.coverage.refund_retention], [['consent_required'], undefined])
+ await app.clock(at('2027-03-31', '10:00'))
+ assert.equal((await deliver({...early, type:'refund', amountMinor:350}, 409)).error, 'retention')
+ await deliver({...edge, type:'refund', amountMinor:200})
+ await deliver({...later, type:'refund', amountMinor:104})
+
+ const all = await query(), mixed = await pair()
+ assert.deepEqual([mixed.status, mixed.reasons, mixed.coverage.refund_retention.cutoff_day],
+  ['partial', ['consent_required', 'refund_retention_limit'], cutoff])
+ assert.deepEqual([mixed.results.visits, mixed.results.purchase_value], [1, [{currency:'JPY', orders:2, gross:2000, refunds:350, net:1650}]])
+ const one = currency => ({currency, orders:1})
+ assert.deepEqual(mixed.results.refund_limited_orders, [one('JPY')])
+ assert.deepEqual(mixed.breakdown[0], all.breakdown.find(r => r.value === 'pair'))
+ assert.deepEqual((await query({dimension:undefined})).results, all.results)
+ assert.deepEqual(all.results.refund_limited_orders, [one('CAD'), one('JPY'), one('USD')])
+ assert.deepEqual(all.unattributed.refund_limited_orders, [one('CAD'), one('USD')])
+ assert.deepEqual(all.unattributed.renewal_value, [{currency:'USD', orders:2, gross:30, refunds:0, net:30}])
+ assert.match(all.renewals_unattributed.find(g => g.reason === 'original_is_renewal').detail, /first order ID in billing/)
+ for (const reason of ['refund_without_payment', 'visit_unlinked', 'unconfirmed', 'renewal_unattributed', 'refund_retention_limit'])
+  assert.ok(all.reasons.includes(reason), reason)
+ for (const extra of [{from:cutoff}, {filters:['utm_campaign:is_not:pair']}, {filters:['utm_campaign:is:browser']}]) {
+  const unaffected = await query(extra)
+  assert.ok(!unaffected.reasons.includes('refund_retention_limit'))
+  assert.equal(unaffected.coverage.refund_retention, undefined)
+  assert.equal(unaffected.results.refund_limited_orders, undefined)
+ }
+ const recent = await query({filters:['utm_campaign:is:recent']})
+ assert.deepEqual(recent.results.purchase_value, [{currency:'USD', orders:1, gross:30.34, refunds:1.04, net:29.3}])
+ const closed = await query({filters:['utm_campaign:is:closed']})
+ assert.deepEqual(closed.results.purchase_value, [{currency:'USD', orders:2, gross:7, refunds:7, net:0}])
+ assert.deepEqual(closed.reasons, ['consent_required'])
+
+ await expectStatus(await app.form({operation:'history.retention', siteId:site_id}, app.owner), 303)
+ const kept = await pair()
+ assert.ok(kept.reasons.includes('history_erased'))
+ assert.equal(kept.coverage.refund_retention, undefined)
+ assert.deepEqual(kept.results.purchase_value, [{currency:'JPY', orders:1, gross:800, refunds:200, net:600}])
+})
+
+test('purchase_value warns without any refund attempt at a calendar-month limit and forgets erased orders', async t => {
+ const ring = await businessRing(), app = await installation({vars:ring.vars})
+ t.after(() => app.close())
+ const from = '2027-02-27', to = '2027-03-01'
+ await app.clock(at(from))
+ const shops = []
+ for (const [origin, retention] of [['https://calendar.example','13m'], ['https://unlimited.example','forever']]) {
+  const id = await app.addSite({origin, retention, timeZone:'UTC'})
+  shops.push({id, origin, key:await enable(app, id)})
+ }
+ const call = await companyAgent(app, ring)
+ for (const day of [from, '2027-02-28']) {
+  await app.clock(at(day))
+  for (const {id, origin, key} of shops) {
+   const order = purchase(crypto.randomUUID(), 3950, {orderDay:day, currency:'EUR'})
+   await receiptFor(app, id, origin, order, 'spring')
+   await expectStatus(await send(app, id, key, order), 202)
+  }
+ }
+ const query = shop => call('vane.stats.query', {site_id:shop.id, from, to, metrics:['purchase_value']})
+ const [months, forever] = shops
+ await app.restart()
+ await app.clock(at('2028-03-31'))
+ const a = await query(months), b = await query(forever)
+ assert.deepEqual([a.status, a.coverage.refund_retention.cutoff_day], ['partial', '2027-02-28'])
+ assert.deepEqual(a.results.refund_limited_orders, [{currency:'EUR', orders:1}])
+ assert.deepEqual([b.status, b.reasons, b.coverage.refund_retention], ['recorded', [], undefined])
+ assert.deepEqual(a.results.purchase_value, [{currency:'EUR', orders:2, gross:79, refunds:0, net:79}])
+ assert.deepEqual(b.results.purchase_value, a.results.purchase_value)
+
+ const proposal = await app.post('/api/vane/commands', {command:'history.erase', input:{siteId:months.id}}, app.owner)
+ await expectStatus(proposal, 201)
+ await expectStatus(await app.form({operation:'proposal.approve', id:(await proposal.json()).id}, app.owner), 303)
+ await app.restart()
+ await app.clock(at('2028-03-31'))
+ const gone = await query(months)
+ assert.deepEqual([gone.status, gone.results.purchase_value, gone.results.refund_limited_orders], ['no_source', null, undefined])
+ assert.ok(gone.reasons.includes('history_erased'))
+ assert.equal(gone.coverage.refund_retention, undefined)
+ assert.deepEqual((await query(forever)).results, b.results)
+})

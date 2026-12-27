@@ -5,6 +5,7 @@ import { consentPeriod } from './consent-change'
 import { removedTags } from './exclusions'
 import { localMidnight } from './periods'
 import { goalCounts, type GoalDimension } from './goal-counts'
+import { eventsByDay } from './raw/by-day'
 import { acquisitionFields, entryFilters } from './acquisition'
 import { encodeFilter } from './segments'
 import { visitTimeout } from './definitions'
@@ -66,13 +67,16 @@ export function ruleRevisions(history: Approval[], name: string, current: Rule |
   return last === JSON.stringify(current) ? revisions : null
 }
 
-/** The first site-local day in [from, to] with a retained native match, or null. It seeks once per day with data: a goal
- * that never matched would otherwise read every cell the site has. */
-export async function firstRecordedDay(env: Env, siteId: string, name: string, from: string, to: string) {
+/** Find the first retained native match, seeking once per site-local day with data in [from, to].
+ * A day's totals can span revisions, so check candidate matches against the revision's [since, until). */
+export async function firstRecordedDay(env: Env, siteId: string, name: string, from: string, to: string, revision?: { since: number, until: number }) {
   const [first] = await rows<{ day: string }>(env, `WITH RECURSIVE days(day) AS (
       SELECT MIN(day) FROM vane_analytics_cells WHERE site_id=?1 AND day>=?3 AND day<=?4
       UNION ALL SELECT (SELECT MIN(c.day) FROM vane_analytics_cells c WHERE c.site_id=?1 AND c.day>days.day AND c.day<=?4) FROM days WHERE days.day IS NOT NULL
-    ) SELECT day FROM days WHERE EXISTS(SELECT 1 FROM vane_analytics_cells c WHERE c.site_id=?1 AND c.day=days.day AND c.kind=?2 AND c.n>0) LIMIT 1`, siteId, name, from, to)
+    ) SELECT day FROM days WHERE EXISTS(SELECT 1 FROM vane_analytics_cells c WHERE c.site_id=?1 AND c.day=days.day AND c.kind=?2 AND c.n>0)
+      AND (?5 IS NULL OR EXISTS(SELECT 1 FROM ${eventsByDay} e
+        WHERE e.site_id=?1 AND e.day=days.day AND e.kind=?2 AND e.import_job IS NULL AND e.at>=?5 AND e.at<?6))
+      LIMIT 1`, siteId, name, from, to, revision?.since ?? null, revision?.until ?? null)
   return first?.day ?? null
 }
 
@@ -142,7 +146,9 @@ export async function goalOutcome(env: Env, args: { site_id: string, goal: strin
     if (!firstDay) return { ...head, status: 'no_source' as Status, value: null, definition: ruled, reasons: [{ code: 'collection_not_started', detail: 'No page load has been accepted for this site, so nothing is collected yet. Verify the installation in Settings.' }] }
     // What is actually counted: rows under that revision, from the first collected day, up to now.
     const collecting = localMidnight(firstDay, value.config.timeZone ?? 'UTC')
-    const start = Math.max(from, counted?.since ?? from, collecting), end = Math.min(to, now, counted?.until ?? Infinity)
+    const until = Math.min(now, counted?.until ?? Infinity)
+    const start = Math.max(from, counted?.since ?? from, collecting), end = Math.min(to, until)
+    const siteEventUntil = own && measured.kind === 'event' ? until : null
     if (!revisions) reasons.push({ code: 'rule_history_unknown', detail: 'No approval history dates this rule (the site was moved in); rows recorded under an earlier rule may be included.' })
     if (counted && counted.since > from) reasons.push(counted.revision === 1
       ? { code: 'rule_started', detail: `This goal was approved ${iso(counted.since)}; nothing before then is counted.` }
@@ -160,9 +166,10 @@ export async function goalOutcome(env: Env, args: { site_id: string, goal: strin
     if (start >= end) return { ...head, status: 'no_source' as Status, value: null, definition: ruled, reasons }
     const siteZone = value.config.timeZone ?? 'UTC'
     const [c, recordedDay] = await Promise.all([
-      goalCounts(env, value, name, { start, end, days }, filters, dimension, unit),
+      goalCounts(env, value, name, { start, end, days, siteEventUntil }, filters, dimension, unit),
       // Native matches of the counted rule only. An import, or the rule before an edit, cannot show that this one works.
-      firstRecordedDay(env, value.id, name, counted ? localDay(counted.since, siteZone) : '0000', localDay(Math.min(counted?.until ?? now, now), siteZone)),
+      firstRecordedDay(env, value.id, name, counted ? localDay(counted.since, siteZone) : '0000', localDay(until, siteZone),
+        counted ? { since: counted.since, until } : undefined),
     ])
     if (c.untimed) reasons.push({ code: 'imported_untimed', detail: `${c.untimed} imported conversion(s) on these days carry no time or visit, so they are not counted.` })
     if ((unit === 'visits' || filters.length) && c.unlinked) reasons.push({ code: 'visit_unlinked', detail: `${c.unlinked} conversion(s) are not linked to a visit and are excluded from visit counts and filtered outcomes.` })

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.67 — 2026-12-27
+
+**Check which promotion earned each visit.** When a named event arrives after midnight, the agent now uses its linked visit's day for site dates. In a fictional New York shop, the report, CSV and agent agree on `tin` 1/2 and `Tin` 0/1 for October 19–25. The old agent credited the other campaign even though both totals were 1/3. UTC goal reads still use event time.
+
+- Running comparisons apply the matching local cutoff before deciding which visits pass a page or goal filter. A completion at 12:05 can no longer qualify the earlier visit at noon.
+- Stats and ordinary agent comparisons by `entry_page` include paths seen only in the earlier period.
+- A goal's first recorded day respects the approval and end times of its revision. An earlier rule's match on the day of a change can no longer make the new rule look proven.
+
+**Check recorded net before ranking campaigns.** The agent's `purchase_value` read now says `partial` with `refund_retention_limit` when it includes payments with positive net before the current refund cutoff. Vane shows the cutoff and affected order counts by currency. The recorded amounts stay the same. The warning cannot tell whether a refund happened. A refused update leaves no record.
+
+In a fictional shop with 90 days of history, four search refunds sent on day 95 are refused. The shop still sees USD 1,200 for search and USD 960 for video. With the same four refunds accepted, search has USD 720 and video USD 960. Match the same orders in checkout and billing, one currency at a time, allowing equal time for refunds. Never replay a refused update.
+
+**Limits.** Use ended weeks under one rule. An open day ahead of UTC can still be short in a goal read. Both campaign downloads can display `+Tin` and `'+Tin` alike. Follow each exact report link and check the downloaded `filters`. Check outages even if the suggestion and CSV are unchanged. Recorded visits cannot establish full tracking, payment, cause or where to spend. See [the comparison guide](docs/movement.md#check-each-exact-campaign) and [the refund guide](docs/checkout-webhook.md#when-retention-cuts-off-refunds).
+
+No migration, new permission, privacy change or new setting. Tested locally with fictional records. To go back, pause affected decisions and put back signed 0.1.66 (`7bd6049e`) with its matching assets on the same stores. Keep migrations through 0140, the erasure journal and grants. Read [the return instructions](OPERATIONS.md#before-you-go-back-from-0167-to-0166) first. The old miscounts and missing warning return.
+
 ## 0.1.66 — 2026-12-27
 
 A campaign comparison now says whether any visit was recorded in each period. Until now a week before collection read as zero visits, and the report showed a change against it. In one invented shop with four current visits, a September week gave 0 visits and 0 untagged although nothing had been recorded. The corrected week in October gave three visits, all tagged: there the 0 untagged is a real zero.

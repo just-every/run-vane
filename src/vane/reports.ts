@@ -19,7 +19,7 @@ import { searchMetrics } from './search'
 import { sourceNameSql } from './sources'
 import { sourceCounts } from './analytics/source-counts'
 import { filtered, hostFilter } from './hosts'
-import { encodeFilter, filterText, parseFilters, segment, keptVisits, segmentStart, type Filter } from './segments'
+import { dimensionOf, encodeFilter, filterText, parseFilters, segment, keptVisits, segmentStart, type Filter } from './segments'
 import { chartCut, chartDayStart, localMidnight, PERIODS, presetRange, reportComparison, runningCut, upTo, type Period, type Interval } from './periods'
 import { METRICS, timeSeries, type Metric } from './series'
 import { trackingOutagesFor } from './tracking-outages'
@@ -95,20 +95,25 @@ export function createInsightsService(env:Env,value:Site,now=clock(),range?:{fro
   insist(!searchQuery||searchQuery.length<=100,'search_query','Choose one of the source query labels.');
   if(filters.length&&validateFilters)await validateFilters(filters,from,to,timeZone)
   const entryPaths=searchQuery?await (searchProvider==='bing'?bingQueryPaths:googleQueryPaths)(env,value.id,searchQuery,from,to):undefined;
-  let release=async()=>{};
+  let kept,compared
   if(filters.length||entryPaths!==undefined){
    const receipts=members?null:await checkoutVisitRange(env,value.id,from,to,previousFrom,previousTo)
    const first=segmentStart(from,previousFrom),until=to>previousTo?to:previousTo
-   const kept=await keptVisits(env,scope,filters,
+   kept=await keptVisits(env,scope,filters,
     receipts?.first&&receipts.first<first?receipts.first:first,
     receipts?.until&&receipts.until>until?receipts.until:until,
     base,value.config.sourceRules,entryPaths)
-   ev=kept.events;release=kept.release;eventSet=`(SELECT ${nativeColumns},visitor FROM ${ev})`
+   ev=kept.events;eventSet=`(SELECT ${nativeColumns},visitor FROM ${ev})`
   }
   try{
   // DASH-008 like with like (periods.ts): with today in the range, the compared period counts up to the same moment of its matching day.
   const cut=runningCut(now,timeZone,from,to,previousFrom,previousTo),setOf=(events:string,through:string)=>host||importedOff||filters.length||entryPaths!==undefined?`(SELECT ${nativeColumns},visitor FROM ${events})`:`(SELECT ${nativeColumns},visitor FROM ${events} UNION ALL SELECT ${columns},NULL AS consented_visitor,NULL AS visitor FROM ${visibleImports('vane_import_events')} WHERE day<='${through}')`
-  const evNow=ev,evThen=cut?upTo(ev,cut.thenDay,cut.thenAt):ev,setNow=eventSet,setThen=cut?setOf(evThen,cut.thenDay):eventSet
+  // Later loads or goals can change whether an earlier entry passes a filter.
+  // Qualify the comparison separately so overlapping selected dates stay whole.
+  if(cut&&filters.some(f=>dimensionOf(f.dimension)!.scope!=='first')){
+   compared=await keptVisits(env,scope,filters,previousFrom,previousTo,upTo(base,cut.thenDay,cut.thenAt),value.config.sourceRules,entryPaths)
+  }
+  const evNow=ev,evThen=compared?.events??(cut?upTo(ev,cut.thenDay,cut.thenAt):ev),setNow=eventSet,setThen=cut?setOf(evThen,cut.thenDay):eventSet
   // Whole-day occurrence cells describe everything admitted so far today. A
   // running comparison's historical cutoff still requires its timed raw set.
   // Import rows retain their reviewed visibility and one occurrence per row.
@@ -251,10 +256,10 @@ export function createInsightsService(env:Env,value:Site,now=clock(),range?:{fro
   const bucketsKnown=(buckets:typeof chart.buckets,gap:NotMeasured)=>buckets.map(b=>withUnknowns(b,gap));
   const locations=Object.fromEntries(LEVELS.map(([level])=>[level,places[level].map(perVisitor)]));
   const difference=pageviews-previousPageviews,{visits,timedPageviews,...visit}=engagement;
-  // On the dashboard an entry or exit can disappear while the page itself
-  // still gets visits. Compare each table with its own earlier rows.
+  // An entry or exit can disappear while the page itself still gets visits.
+  // Stats entry_page needs the same earlier entries as the dashboard.
   const [topPages,entryPages,exitPages,hostnames]=(['topPages','entryPages','exitPages','hostnames'] as const).map(name=>withPrevious(
-   name==='topPages'||(range?.dashboardPages&&name!=='hostnames')
+   name==='topPages'||(range?.dashboardPages&&name!=='hostnames')||(name==='entryPages'&&comparisonTable===name)
     ?comparedPages(engagement[name],previousEngagement[name]):engagement[name],
    previousEngagement[name],['path'],'visitors',comparisonTable===name).map(perVisitor));
   // METRIC-002: views per visitor divides the page loads that carry a visitor hash by the daily uniques.
@@ -264,6 +269,6 @@ export function createInsightsService(env:Env,value:Site,now=clock(),range?:{fro
    {from,to,events:evNow},{from:previousFrom,to:previousTo,events:evThen},goal);
   const transport=await (analytical?analyticsTransport(env,analyticalRange(from,to)):transportCoverage(env,scope,from,to,evNow))
   return {checkoutOrders,transport,transportCoverage:[{channel:'First-party proxy',pageviews:transport.proxy,share:transport.proxyShare},{channel:'Direct',pageviews:transport.direct,share:transport.directShare},{channel:'Unknown historical transport',pageviews:transport.unknown,share:transport.unknownShare}],consented,previousConsented,consentedCohorts:consented.cohorts.flatMap(c=>c.weeks.map(w=>({cohort:c.week,cohortSize:c.visitors,week:w.week+1,activeVisitors:w.returning,retention:w.retention,complete:w.complete}))),consentedAttribution:consented.attribution,searchQuery,searchProvider,importedRanges:ranges,importedOff,importedReports:sourceReports,importedSourceRows:sourceReports.map(aggregateCsvRow),visitors,previousVisitors,visits,previousVisits:previousEngagement.visits,pageviews,previousPageviews,pagesPerVisit:visit.pagesPerVisit,viewsPerVisitor:visitors?Math.round(timedPageviews/visitors*100)/100:null,bounces:visit.bounces,bounceRate:visit.bounceRate,previousBounceRate:previousEngagement.bounceRate,medianDuration:visit.medianDuration,previousMedianDuration:previousEngagement.medianDuration,averageDuration:visit.averageDuration,topPages,entryPages,exitPages,...entryTables,...campaignReport,...locations,metroNames:{labels:naming.labels,public:naming.public},metroPlaces:observedPlaces,sourceReferrers:withPrevious(entries.sourceReferrers,before.entries.sourceReferrers,['source','referrer'],'visits'),...dimensions,siteSearch:{...siteSearch,terms:withPrevious(siteSearch.terms,before.siteSearch.terms,['term'],'searches'),startPages:withPrevious(siteSearch.startPages,before.siteSearch.startPages,['path'],'searches')},...automaticEventReport(automaticEvents,before.automaticEvents),converters:missing.conversions?null:convertersOf(null),conversionRate:missing.conversions?null:conversionRate(convertersOf(null)),notMeasured:missing,previousNotMeasured:missingBefore,goal,host,hostnames,...eventTables,products,revenue,experiments,filters:filters.map(f=>({...f,text:filterText(f)})),filterParams:extra.map(encodeFilter),segment:saved?{id:saved.id,name:saved.name}:null,group:groups.map(g=>g.pattern===g.label?g.pattern:`${g.pattern}=${g.label}`).join('\n'),goals:missing.conversions?null:goals,previousGoals:missingBefore.conversions?null:previousGoals,from,to,...comparison,timeZone,period,metric,series:bucketsKnown(chart.buckets,missing),previousSeries:bucketsKnown(previousChart.buckets,missingBefore),...(chart.outages.length||previousChart.outages.length?{trackingOutages:chart.outages,previousTrackingOutages:previousChart.outages}:{}),running:chartCut(cut,interval,from,previousFrom,timeZone),journey:journey_,sources,campaigns,pages,goalBreakdown:goalRows,imported:Number(coverage[0].imported),privacySignals:Number(signals[0].n),exclusions:exclusions.map(r=>({reason:r.reason,count:Number(r.count)})),deletedHistory:deletions,complete:false,signalCounter:value.config.signalCounter===true,unknownCoverage:Number(coverage[0].unknownCoverage??0),visitTimeout:timeout,annotations,explain,funnels,perf,explanation:`${from} to ${to} (end exclusive, ${timeZone}): ${pageviews} accepted page loads; ${previousFrom} to ${previousTo}: ${previousPageviews}. Difference: ${difference>=0?'+':''}${difference}. Goal events: ${missing.conversions?"not measured":goals}, previously ${missingBefore.conversions?"not measured":previousGoals}. Unique visitors: ${visitors}, previously ${previousVisitors}, consented visitors deduplicated across days within each site, plus daily uniques without a consented identifier. Visits: ${visits}, previously ${previousEngagement.visits}, each a run of one visitor hash's page loads with no gap over ${timeout===null?'each site’s visit timeout':`${timeout} minutes`}${annotations.some(a=>a.kind==='definition')?' (the visit definition changed in this range; see the chart annotations)':''}. Consent exclusions, blockers, sampling, collection limits, imports and deleted history can change these totals. Collection coverage is not measured, so this comparison does not establish a change in total traffic.`};
-  }finally{await release()}
+  }finally{await Promise.all([kept?.release(),compared?.release()])}
  }};
 }

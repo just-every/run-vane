@@ -22,11 +22,13 @@ const occurrences = (kind: 'goal' | 'pageview') => `SELECT gg.at_offset+unixepoc
   LEFT JOIN vane_raw_groups pg ON pg.group_id=po.group_id` : ''}
   WHERE s.site_id=?1 AND gc.day>=?2 AND gc.day<?3 AND gc.kind=${kind === 'goal' ? '?4' : "'pageview'"}`
 
-// Compute one row per visit before grouping. An event can occur inside the UTC
-// window even if its page is outside it, so retain both sides of the union.
+// CONV-002: a linked event inherits its page's site day. Its receipt must still
+// precede the rule's end and the read (?9). UTC and unlinked hits use receipt time.
+// Keep both sides of the union since a UTC window can exclude the linked page.
 const visits = `WITH goals AS (${occurrences('goal')}), pages AS (${occurrences('pageview')}),
   members AS (
-    SELECT visit,1 AS hit FROM goals WHERE at>=?5 AND at<?6
+    SELECT visit,1 AS hit FROM goals WHERE at>=?5 AND
+      CASE WHEN ?9 IS NOT NULL AND visit IS NOT NULL THEN day>=?7 AND day<?8 AND at<?9 ELSE at<?6 END
     UNION ALL SELECT DISTINCT visit,0 FROM pages WHERE at>=?5 AND at<?6 AND visit IS NOT NULL
   ), counts AS (
     SELECT visit,SUM(hit) AS events,1-MIN(hit) AS base FROM members GROUP BY visit
@@ -67,17 +69,18 @@ export async function goalVisits(env: Env, siteId: string, from: string, to: str
   return new Map(results.map(row => [row.goal, Number(row.visits)]))
 }
 
-export async function goalCounts(env: Env, value: Site, name: string, window: {start:number, end:number, days:{from:string, to:string}},
+export async function goalCounts(env: Env, value: Site, name: string,
+  window: { start: number, end: number, days: { from: string, to: string }, siteEventUntil: number | null },
   filters: Filter[], field: GoalDimension | undefined, unit: GoalUnit) {
-  const { start, end, days } = window
+  const { start, end, days, siteEventUntil } = window
   const first = date(start - DAY), last = date(end + DAY)
-  const bounds = [value.id, first, last, name]
+  const bounds = [value.id, first, last, name, start, end, days.from, days.to]
   const paged = filters.filter(f => f.dimension === 'page')
   const entry = entryWhere(value, filters.filter(f => f.dimension !== 'page'), 'a')
   const where = { sql: [entry.sql, ...paged.map(f => `a.visit ${f.op === 'is' ? 'IN' : 'NOT IN'} (${loaded})`)].join(' AND '),
     params: [...entry.params, ...paged.map(f => f.value)] }
   const cohort = `${visits}, eligible AS (SELECT * FROM entries a WHERE ${filters.length ? 'a.visit IS NOT NULL AND' : ''} ${where.sql})`
-  const args = [...bounds, start, end, ...where.params]
+  const args = [...bounds, siteEventUntil, ...where.params]
   const attribution = field === 'consentedAttribution'
   const column = field === 'utm_campaign' ? "NULLIF(campaign,'none')" : field === 'entry_page' ? 'path' : field === 'utm_medium' || field === 'utm_source' || field === 'utm_content' ? field : 'NULL'
   const group = `${cohort} SELECT ${sourceNameSql(value.config.sourceRules, 'source')} AS label,${column} AS tag,
@@ -88,7 +91,7 @@ export async function goalCounts(env: Env, value: Site, name: string, window: {s
     env.DB.prepare(group).bind(...args),
     env.DB.prepare(`WITH goals AS (${occurrences('goal')})
       SELECT COUNT(*) FILTER (WHERE at IS NULL AND day>=?7 AND day<?8) AS untimed,
-        COUNT(*) FILTER (WHERE visit IS NULL AND at>=?5 AND at<?6) AS unlinked FROM goals`).bind(...bounds, start, end, days.from, days.to),
+        COUNT(*) FILTER (WHERE visit IS NULL AND at>=?5 AND at<?6) AS unlinked FROM goals`).bind(...bounds),
     ...(attribution && value.config.consentedVisitors ? [env.DB.prepare(cohort + credits).bind(...args)] : []),
   ]) : []
   let numerator = 0, denominator = 0, converted = 0

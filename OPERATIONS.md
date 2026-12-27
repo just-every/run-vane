@@ -320,6 +320,8 @@ The records stay as they are; only the program changes. Do not restore the backu
 this: that loses everything since. Do not use `git revert`: the next update would then
 leave the reverted changes out.
 
+From 0.1.67, first read
+[Before you go back from 0.1.67 to 0.1.66](#before-you-go-back-from-0167-to-0166).
 From 0.1.66, first read
 [Before you go back from 0.1.66 to 0.1.65](#before-you-go-back-from-0166-to-0165).
 From 0.1.65, first read
@@ -359,6 +361,38 @@ while 0.1.58 still runs. Other people may have to act, so allow time for it.
    ```
 3. Make the same checks as after an update, and a new backup. Tell the owner what `Undo` says will look
    different again, and that no visits were counted while Vane was stopped.
+
+### Before you go back from 0.1.67 to 0.1.66
+
+Pause campaign rankings and any exports or programs that act on them.
+The same visits can earn credit under a different campaign on 0.1.66.
+The same checkout net can say `recorded` again without a refund warning.
+
+1. Back up as above. While 0.1.67 is available, keep a private comparison of
+   each affected site's exact entry labels, untagged visits, landing paths,
+   local dates, filters, goal and revision, counts and coverage. Include
+   the time of the read and each currency's gross, cumulative refunds,
+   net, `refund_limited_orders` and `coverage.refund_retention.cutoff_day`
+   where present. Keep the original evidence of gaps with the decision.
+2. Switch the server and matching assets together to signed `v0.1.66`
+   (`7bd6049e5bce5bc8d0438c5a8d0aaecfa1c66740`). Use the same stores,
+   migrations through 0140, erasure journal, keys, grants, settings and
+   histories. Keep reporting off where disabled. Neither direction needs
+   a migration or a data restore. Never rewind an erasure or resend a
+   refused delivery to fill a gap.
+3. Repeat the health, access and scheduled checks above. On 0.1.66, a
+   linked event across midnight can change campaigns. Later pages can
+   qualify a visit too early in a running comparison. An earlier-only entry
+   path can disappear and an old match can validate a new rule. Withhold
+   affected decisions even if the totals agree.
+4. When returning to 0.1.67, switch both parts together and repeat the
+   checks on the same ended periods under one goal revision. Compare
+   [each exact campaign](docs/movement.md#check-each-exact-campaign).
+   Review the outage notes and use each report link's exact filter if
+   spreadsheet labels collide. Reconcile [checkout and billing](docs/checkout-webhook.md#when-retention-cuts-off-refunds)
+   by original order and currency with equal time for refunds. Resume only
+   the comparisons you can support. An absent warning cannot rule out
+   missing refunds under an earlier retention setting.
 
 ### Before you go back from 0.1.66 to 0.1.65
 

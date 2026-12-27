@@ -220,6 +220,59 @@ test('Campaign comparison keeps the paid visit ledger when the goal changes from
   assert.equal(app.egress.length, 0)
 })
 
+test('A named event goal follows its linked visit across site midnight in the report, CSV and manager', async t => {
+  const ring = await businessRing(), app = await installation({ vars: ring.vars })
+  t.after(() => app.close())
+  const at = time => app.clock(Date.parse(time + '-04:00'))
+  await at('2026-10-18T12:00')
+  const site_id = await app.addSite({ timeZone: 'America/New_York', paths: [], goals: {},
+    customGoals: { reserve: { event: 'Reserve', currency: 'USD', revenue: false } } })
+  const load = async (time, campaign, path) => {
+    await at(time)
+    const page = app.event(site_id, { campaign, path })
+    assert.equal((await app.collect(page)).status, 202)
+    return page.id
+  }
+  const reserve = async (time, page) => {
+    await at(time)
+    const event = { id: crypto.randomUUID(), siteId: site_id, page, name: 'Reserve', consent: 'not-required' }
+    assert.equal((await app.post('/api/vane/custom', event, '', { origin: 'https://fern.example' })).status, 202)
+  }
+  const before = await load('2026-10-18T23:58', 'Tin', '/book')
+  await load('2026-10-19T00:01', 'Tin', '/book') // Same path, new visit. Reserve still names the earlier load.
+  await reserve('2026-10-19T00:02', before)
+  await load('2026-10-25T18:58', 'tin', '/offer')
+  const last = await load('2026-10-25T23:58', 'tin', '/book')
+  await reserve('2026-10-26T00:02', last)
+  await at('2026-10-26T00:03')
+
+  const week = { goal: 'reserve', from: '2026-10-19', to: '2026-10-26' }
+  const params = new URLSearchParams({ siteId: site_id, ...week, compare: 'previous' })
+  const report = JSON.parse(await read(app, '/api/vane/summary?' + params))
+  const file = csv(await read(app, '/api/vane/csv?table=campaignComparison&' + params))
+  const expected = { Tin: '0/1', tin: '1/2' }
+  const counts = rows => Object.fromEntries(rows.map(r => [r.campaign, `${r.conversions}/${r.visits}`]))
+  assert.deepEqual(counts(report.campaignComparison), expected)
+  assert.deepEqual(counts(file), expected)
+
+  const call = await companyAgent(app, ring, { signIn: false })
+  const query = args => call('vane.stats.query', { site_id, ...week, dates: 'site', dimension: 'utm_campaign', ...args })
+  const result = await query({ compare: 'previous', unit: 'visits' })
+  const byCampaign = outcome => Object.fromEntries(outcome.breakdown.map(r => [r.value, `${r.numerator}/${r.denominator}`]))
+  assert.deepEqual([result.numerator, result.denominator], [1, 3])
+  assert.deepEqual(byCampaign(result), expected)
+  assert.deepEqual(byCampaign(result.comparison.previous), { Tin: '1/1' })
+  assert.deepEqual(byCampaign(await query({ filters: ['page:is:/book', 'utm_campaign:is:tin'] })), { tin: '1/1' })
+  assert.deepEqual(byCampaign(await query({ dates: 'utc' })), { Tin: '1/2', tin: '0/1' })
+
+  // A second accepted event on that page adds an action but no new visit.
+  await reserve('2026-10-26T00:04', last)
+  await at('2026-10-26T00:05')
+  assert.deepEqual(byCampaign(await query({ unit: 'events' })), { Tin: '0/1', tin: '2/2' })
+  assert.deepEqual(byCampaign(await query({ unit: 'visits' })), expected)
+  assert.deepEqual(app.egress, [])
+})
+
 test('Campaign comparison keeps unmeasured goals, one-sided campaigns and a corrected selection distinct', async t => {
   const ring = await businessRing(), app = await installation({ vars: ring.vars })
   t.after(() => app.close())
@@ -302,6 +355,77 @@ test('Campaign comparison keeps unmeasured goals, one-sided campaigns and a corr
   assert.deepEqual([both.previousGoalRuleState, both.goalRuleState, both.goalRevision, both.conversions, both.visits, both.conversionRate],
     ['partial', 'changed', '', '2', '2', ''])
   assert.equal(app.egress.length, 0)
+})
+
+test('Running campaign comparison qualifies goal and page filters through the same site-local cutoff', async t => {
+  const ring = await businessRing(), app = await installation({ vars: ring.vars })
+  t.after(() => app.close())
+  const at = local => app.clock(Date.parse('2026-10-' + local + '-04:00'))
+  await at('04T09:00')
+  const site_id = await app.addSite({ timeZone: 'America/New_York', paths: [], goals: { hold: '/reserved' } })
+  const created = await app.form({ operation: 'apikey.create', kind: 'stats', label: 'Tin', ['site_' + site_id]: 'on' }, app.owner)
+  const headers = { authorization: 'Bearer ' + (await created.text()).match(/data-api-key>([^<]+)</)[1] }
+  const call = await companyAgent(app, ring, { signIn: false })
+  const load = async (time, visitors, path = '/offer', campaign = '+Tin') => {
+    await at(time)
+    for (const n of visitors) {
+      const client = { origin: 'https://fern.example', 'user-agent': 'Synthetic Browser', 'cf-connecting-ip': '192.0.2.' + n }
+      assert.equal((await app.post('/api/vane/collect', app.event(site_id, { path, campaign }), '', client)).status, 202)
+    }
+  }
+  // Six +Tin entries, including two still browsing at noon on the last day.
+  await load('05T18:00', [1, 2])
+  await load('11T11:30', [3, 4])
+  await load('11T11:35', [3], '/reserved')
+  await load('11T11:40', [7], '/reserved', 'Copper')
+  await load('11T11:55', [5])
+  await load('11T11:58', [6])
+  await load('11T12:05', [5], '/reserved')
+  await load('11T12:06', [6], '/reserved')
+  await load('19T18:00', [1, 2, 3])
+  await load('25T11:15', [4, 5])
+  await load('25T11:20', [4, 5], '/reserved')
+
+  const dates = { from: '2026-10-19', to: '2026-10-26', compare: 'custom', imported: 'off' }
+  const args = { ...dates, site_id, compare_from: '2026-10-05', compare_to: '2026-10-12', dimension: 'utm_campaign' }
+  const check = async (filter, previous, current, converted) => {
+    const filters = ['utm_campaign:is:+Tin', filter]
+    const stats = new URLSearchParams({ ...args, metrics: 'visits' })
+    const report = new URLSearchParams({ ...dates, compareFrom: args.compare_from, compareTo: args.compare_to, goal: 'hold' })
+    for (const f of filters) { stats.append('filter', f); report.append('filter', f) }
+    const response = await app.request('/api/v1/stats?' + stats, { headers })
+    assert.equal(response.status, 200)
+    const manager = await call('vane.stats.query', { ...args, metrics: ['visits'], filters })
+    const page = await read(app, '/app/sites/' + site_id + '?section=report&' + report)
+    const table = page.match(/<table data-campaign-comparison>([\s\S]+?)<\/table>/)[1]
+    const visits = s => {
+      const pair = [s.previous.visits, s.results.visits]
+      assert.deepEqual(s.breakdown.map(r => [r.value, r.previousMetrics.visits, r.visits]), [['+Tin', ...pair]])
+      return pair
+    }
+    const rates = [`${converted ? previous : 0} / ${previous}`, `${converted ? current : 0} / ${current}`]
+    assert.deepEqual({ stats: visits(await response.json()), manager: visits(manager), report: table.match(/\d+ \/ \d+/g) },
+      { stats: [previous, current], manager: [previous, current], report: [...rates, ...rates] })
+  }
+  const compare = async (time, holds) => {
+    await at(time)
+    await t.test(time + ' goal', () => check('goal:is:hold', holds, 2, true))
+    await t.test(time + ' negative goal', () => check('goal:is_not:hold', 6 - holds, 3, false))
+    await t.test(time + ' page', () => check('page:is:/reserved', holds, 2, true))
+  }
+  await compare('25T12:00', 1)
+  await t.test('12:05 includes the first late reservation and keeps the overlapping Sunday whole in the selection', async () => {
+    await at('25T12:05')
+    const overlap = new URLSearchParams({ ...dates, siteId: site_id, from: args.compare_from,
+      compareFrom: args.compare_from, compareTo: args.compare_to, filter: 'utm_campaign:is:+Tin' })
+    overlap.append('filter', 'goal:is:hold')
+    const summary = JSON.parse(await read(app, '/api/vane/summary?' + overlap))
+    assert.deepEqual([summary.previousVisits, summary.visits, summary.previousPageviews, summary.pageviews], [2, 5, 4, 10])
+  })
+  await compare('25T12:10', 3)
+  await at('26T09:00')
+  await t.test('completed weeks include both late reservations', () => check('goal:is:hold', 3, 2, true))
+  assert.equal(await app.inspectDb.prepare('SELECT COUNT(*) AS n FROM vane_report_kept').first('n'), 0)
 })
 
 test('Campaign comparison distinguishes an unobserved week from zero untagged visits after correcting the dates', async t => {

@@ -1224,6 +1224,13 @@ earlier-only campaigns, plus `compare.untagged.visits` to check
 Keep the denominator when changing goals and
 [check a corrected comparison against the CSV](movement.md#check-the-comparison-dates).
 
+For a promotion decision, [check each exact campaign](movement.md#check-each-exact-campaign).
+Preserve case and punctuation. Two tags can share a spreadsheet-safe label.
+Follow their separate report links and verify the exact `filters` in each
+download. Check prior-only `entry_page` rows using `previousMetrics.visits`.
+Review coverage and outages even if the growth preview still suggests
+the same campaign. Then [check recorded net and refunds](#compare-recorded-purchase-value-with-visits).
+
 ### Choose a growth action
 
 1. Call `vane.sites.list` and match the site's origin. If `awaitingFirstEvent` is
@@ -1318,6 +1325,33 @@ their difference says nothing about how many came. `no_source` means no usable a
 `reasons` and `coverage` even when visits are available. Unobserved sales
 and total tracking coverage remain unknown.
 
+**Before repeating a campaign**, look for `refund_retention_limit` in
+`reasons`. It makes the result `partial`. Under the site's current setting
+Vane refuses refund updates for orders before
+`coverage.refund_retention.cutoff_day`, even while the payments are still
+visible. Vane calculates the cutoff from the site's local date at `as_of`.
+The cutoff day itself is eligible. A renewal uses its own payment day.
+
+`refund_limited_orders` counts the older payments whose recorded net is
+still positive, by currency. It appears only where affected in `results`,
+each breakdown row and `unattributed`, after entry filters. These orders
+are already in the totals. A count here cannot prove that a refund happened
+or that Vane refused a delivery. Zero recorded refunds can hide a gap.
+After erasure, `history_erased` warns about lost history. The surviving
+orders cannot tell you what was erased. Even a clean read cannot establish
+earlier retention settings or final payment amounts.
+
+For example, on December 10, 2026 a UTC shop records ten search orders and
+eight video orders at USD 120 each. With 90 days of history, four full search
+refunds sent on March 15 (day 95) fall outside retention. On April 1, before
+erasure, a query from `2026-12-10` to `2027-04-01` flags all 18 orders,
+including the eight with no refund attempts. It still shows USD 1,200 for
+search and USD 960 for video. If billing confirms those four refunds on
+distinct orders, search falls to USD 720 in the shop's reconciliation.
+Vane cannot infer that correction. [Match the same orders in checkout and
+billing](checkout-webhook.md#when-retention-cuts-off-refunds) by currency
+with equal time for refunds before comparing campaigns.
+
 ### Read a goal's outcome
 
 A manager can use goals approved in Settings or
@@ -1332,13 +1366,18 @@ completed, with an event `id` derived from the product's own record, so that a
 retried send is acknowledged and not counted again. A click, failure or retry the
 product does not send never counts.
 
-Call `vane.stats.query` with `site_id`, `goal` and `from`/`to` as UTC dates
-(`to` exclusive). Add `dates: "site"` to use the site's local dates instead, as
-ordinary statistics and funnels do. `dates` and `window.time_zone` in the answer
-say which was used, and `window` gives the exact instants. The answer has:
+Call `vane.stats.query` with `site_id`, `goal`, `from` and `to` (exclusive).
+To match the report, add `dates: "site"` and `unit: "visits"`. A linked event
+goal uses the visit's local day even if the event arrives after midnight.
+It must arrive while the counted rule is active and before the read.
+UTC is the default for goal reads and uses the event time. An unlinked event
+also uses its own time. It can count as an event, but cannot earn a visit or
+pass a visit filter. Check `visit_unlinked`, `dates`, `window.time_zone` and
+the exact instants in `window`.
 
-- `status`. `complete` means the window was fully covered, so `value: 0` is a real
-  zero. `partial` gives the counted value, and its `reasons` name what is
+- `status`. `complete` means Vane found no known gap in the recorded count.
+  A zero means zero recorded matches. Vane cannot establish that every
+  completion was tracked. `partial` gives the counted value, and its `reasons` name what is
   missing: `window_open`, `collection_started`, `rule_started`,
   `rule_changed`, `rule_removed`, `history_erased`, `tracking_outage`, `sampled`,
   `consent_required`, `imported_untimed`, `rule_history_unknown`, `no_page_loads`,
@@ -1350,6 +1389,12 @@ say which was used, and `window` gives the exact instants. The answer has:
   has an empty day now and then, so beside a count one is named only when chance
   does not explain it. `maintenance` names the hours the owner had announced.
   `coverage.first_recorded_day` dates the first retained match of the counted rule.
+  With dated approvals, Vane checks the match time from approval up to,
+  but excluding, the next change or the read, whichever comes first.
+  Suppose `/reserved` matched at 11:55 and the rule changed to `/held` at
+  noon on October 18. Until `/held` matches, expect a null day and
+  `goal_never_recorded`. A first match on October 26 can establish that
+  the new rule works without adding a match to October 19–25.
   `no_source` has no figure: `goal_not_configured`, `collection_not_started`,
   `rule_after_window`, or a window that ended before collection or has not begun
   (`collection_started`, `window_open`). A gap after retirement gives `rule_inactive`.

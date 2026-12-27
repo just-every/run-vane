@@ -68,11 +68,60 @@ counted dates before deciding. A report counts matches as recorded. An
 agent goal read uses the last overlapping revision in each window. If the
 rule changed, choose whole periods under one revision.
 
+Before choosing which promotion to repeat, [check each exact campaign](#check-each-exact-campaign)
+and [reconcile recorded money](checkout-webhook.md#when-retention-cuts-off-refunds).
+
 For a local replay after building, run `node --test tests/campaign-comparison.test.mjs`
 with Chromium installed. To check reversal, set `VANE_64_DIST` to a separate
 copy of the built `dist` from `0be6896cc3f9a1a6f68cb50c0697036cc5ba414b`.
 The test switches builds on the same disposable store and checks the
 hand-counted visits again after restart and reversal.
+
+### Check each exact campaign
+
+Match the site, time zone, goal revision, filters and both exclusive end dates.
+Use `dates: "site"`, `unit: "visits"` and `dimension: "utm_campaign"` on the
+agent's goal read. Compare each row with **Sources → Campaign comparison**.
+Keep case, punctuation and the untagged row. Equal totals can hide opposite
+answers.
+
+In a fictional New York shop, a visitor opens a page at 23:58 on October 25
+and reserves at 00:02 on October 26. The event names that same page. It
+counts in the visit on October 25. The same sequence a week earlier belongs
+to October 18, outside the week starting October 19. For October 19–25, 2026,
+the shop records `tin` 1/2 and `Tin` 0/1. The total of 1/3 alone cannot tell
+you which campaign earned the reservation. A late event can change a closed
+week. Read both sides again at the same time.
+
+**Check names before joining downloads.** Both **Campaign comparison** and
+**UTM campaigns** prefix spreadsheet-sensitive text with an apostrophe.
+For example, `+Tin` and `'+Tin` can both read as `'+Tin`. Keep the protection
+in place. Follow each exact campaign link in the report separately, download
+again and check the JSON in `filters` for `utm_campaign:is:+Tin` or
+`utm_campaign:is:'+Tin`. Match that value to the agent's row. If you cannot
+tell the rows apart, leave the ranking open.
+
+For a running comparison, check `previousThrough` in the file. At local noon
+a visit that first reaches the goal page at 12:05 on the matching day
+cannot yet pass a positive goal or page filter. At 12:05 it can. An exclusion
+works the other way round. Use ended weeks to decide, especially for custom
+event or property filters. For a rate, select the goal and leave the
+nonconverting visits in the denominator. Check `entry_page` for paths that
+only had visits in the earlier period. Sum visits, keeping a zero on the
+other side and leaving the rate blank where there were no visits.
+
+**Leave an open day out of a ranking.** On sites ahead of UTC, a goal read
+with `window_open` can miss today's visits while UTC is still on yesterday's
+date. In Auckland at 12:01 on March 4, 2026, the agent read 0/0 for a
+checkout page that the report showed as 1/1. At 13:01 both showed 1/1.
+Use the same ended days, then check each row again. A checkout page goal
+does not establish that the order was paid.
+
+Open the linked coverage notes even if a growth suggestion or CSV looks
+unchanged. A corrected outage can leave both unchanged. In one example,
+two missing confirmation loads turn 4/5 into 2/5, behind 3/6. Check the
+receiving system and withhold the comparison if tracking is uncertain.
+These small counts alone cannot justify a change in spend.
 
 ### Check the comparison dates
 

@@ -73,14 +73,14 @@ export const uncreditedRenewal = (first: string) => `CASE
   WHEN EXISTS (SELECT 1 FROM vane_checkout_orders f WHERE f.site_id=?1 AND f.order_key>=${first}||':' AND f.order_key<${first}||';') THEN 'original_is_renewal'
   WHEN EXISTS (SELECT 1 FROM vane_checkout_orders f WHERE f.site_id=?1 AND f.order_key=${first}) THEN 'original_without_receipt'
   ELSE 'original_unknown' END`
-/** Retention is applied by hand, so a first receipt past the limit can still be stored. It earns a renewal no credit. */
-export const creditedFrom = (site: Site) => retentionCutoff(site.config, localDay(clock(), site.config.timeZone ?? 'UTC')) ?? ''
+/** First eligible day for checkout updates and renewal credit, even before the owner applies retention. */
+export const creditedFrom = (site: Site, now = clock()) => retentionCutoff(site.config, localDay(now, site.config.timeZone ?? 'UTC')) ?? ''
 export type RenewalGap = 'original_unknown' | 'original_outside_retention' | 'original_is_renewal' | 'original_without_receipt' | 'visit_unlinked'
 
 /** Explains a gap. Erasure removes the digest too, so once history was erased an unknown order may be an erased one. */
 export async function renewalGap(env: Env, siteId: string, gap: RenewalGap) {
  if (gap === 'visit_unlinked') return {reason: gap, detail: 'The first order was seen in a browser, but its page load is not linked to a visit.'}
- if (gap === 'original_is_renewal') return {reason: gap, detail: 'renewalOf names another renewal. Send this renewal again: Vane then follows that renewal to its first order.'}
+ if (gap === 'original_is_renewal') return {reason: gap, detail: 'renewalOf names another renewal. Check the first order ID in billing.'}
  if (gap === 'original_without_receipt') return {reason: gap, detail: 'The first order is recorded, but no browser Purchase event with its order ID is kept, so its campaign is unknown.'}
  if (gap === 'original_outside_retention') return {reason: gap, detail: 'The browser purchase of the first order is older than this site keeps history, so it no longer credits a campaign.'}
  const [erased] = await rows<{before_day: string}>(env, 'SELECT before_day FROM vane_deletions WHERE site_id=? ORDER BY before_day DESC LIMIT 1', siteId)
