@@ -10,7 +10,8 @@ import { queryPaths as bingQueryPaths } from './bing'
 import { queryPaths as googleQueryPaths } from './search-console'
 import { aggregateCsvRow, importedReports } from './movein/aggregate-reports'
 import { day, insist, rows, type Env, type Site } from './core'
-import { campaignComparison, campaignRule, comparedCampaigns, comparedPages, withPrevious } from './report-comparisons'
+import { campaignComparison, campaignRule, comparedCampaigns, comparedPages, withPrevious, type VisitEvidence } from './report-comparisons'
+import { eventsByDay } from './raw/by-day'
 import { goalHistory, goalRule, ruleRevisions } from './goal-outcome'
 import { clock } from './clock'
 import { ENTRY_DIMENSIONS, entryMetrics, pageGroups, visitMetrics } from './visits'
@@ -232,7 +233,20 @@ export function createInsightsService(env:Env,value:Site,now=clock(),range?:{fro
   const known=<T extends object>(row:T)=>{const {compared}=row as {compared?:object};return {...withUnknowns(row,missing),...(compared?{compared:withUnknowns(compared,missingBefore)}:{})}};
   const perVisitor=<T extends {revenue:number,visitors:number}>(r:T)=>known({...r,currency,revenuePerVisitor:r.visitors?cents(r.revenue/r.visitors):null});
   for(const name of Object.keys(entryTables))entryTables[name]=(entryTables[name] as any[]).map(perVisitor) as any;
-  const campaignReport=members?{}:campaignComparison(campaignRows,campaignRules,engagement,previousEngagement,missing,missingBefore)
+  // A zero in a filtered visit set cannot tell us whether the site saw any visits.
+  // Only then look outside the filters, at native loads eligible for visits, with
+  // the same cutoff as the figures. Imported pageviews cannot establish a visit.
+  const evidence=async(visits:number,start:string,end:string,events=eventsByDay):Promise<VisitEvidence>=>{
+   if(visits)return 'observed'
+   if(!host&&!filters.length&&entryPaths===undefined)return 'no_visits'
+   const [load]=await rows(env,`SELECT 1 FROM ${events} WHERE site_id=? AND day>=? AND day<? AND kind='pageview'
+     AND import_job IS NULL AND visitor IS NOT NULL AND at IS NOT NULL LIMIT 1`,value.id,start,end)
+   return load?'no_matches':'no_visits'
+  }
+  const campaignReport=members?{}:campaignComparison(campaignRows,campaignRules,engagement,previousEngagement,missing,missingBefore,{
+   selected:await evidence(engagement.visits,from,to),
+   compared:await evidence(previousEngagement.visits,previousFrom,previousTo,cut?upTo(eventsByDay,cut.thenDay,cut.thenAt):eventsByDay),
+  })
   dimensions.devices=dimensions.devices!.map(known) as typeof dimensions.devices;
   const bucketsKnown=(buckets:typeof chart.buckets,gap:NotMeasured)=>buckets.map(b=>withUnknowns(b,gap));
   const locations=Object.fromEntries(LEVELS.map(([level])=>[level,places[level].map(perVisitor)]));

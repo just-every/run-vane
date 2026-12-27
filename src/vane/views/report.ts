@@ -5,7 +5,7 @@ import { consentedPanel } from './consented'
 import { searchKeywords } from './search-keywords'
 import { importedReportsPanel } from './imported-reports'
 import { breakdown, siteLink, change, changeHead, changeText, count, escape, field, hidden, money, operation, panel, shortDay, usDay, usRange } from './html'
-import type { CampaignReport, CampaignRules } from '../report-comparisons'
+import { campaignNote, type CampaignReport, type CampaignRules } from '../report-comparisons'
 import { automaticTable, conversionTable, definition, dimensionTable, duration, pageTable, percent, searchPanel, visitTable } from './tables'
 import { storage } from '../privacy-signals'
 import { csvTables, tableTitle } from '../csv'
@@ -90,21 +90,27 @@ function ruleLabel(rule?: CampaignRules['selected']): string {
 }
 
 function campaignPanel(data: ViewData, report: any, goal: string): string {
-  const { campaignComparison: rows, campaignRules: rules, campaignTotals }: CampaignReport = report
+  const { campaignComparison: rows, campaignRules: rules, campaignTotals, campaignEvidence: evidence }: CampaignReport = report
   if (!data.site || data.rollup || !rows?.length) return ''
-  const comparable = !rules || (rules.selected.state === 'active' && rules.compared.state === 'active'
+  const sameRule = !rules || (rules.selected.state === 'active' && rules.compared.state === 'active'
     && rules.selected.revision === rules.compared.revision)
+  const comparable = sameRule && evidence.selected !== 'no_visits' && evidence.compared !== 'no_visits'
+  const notes = [campaignNote(evidence.compared, 'compared'), campaignNote(evidence.selected, 'selected')]
+    .filter(Boolean).map(note => `<p class="vane-help">${escape(note)}</p>`).join('')
   const filter = filterBy(report, 'utm_campaign')
+  const unavailable = '<td class="vane-number">—</td>'
   const rate = (converted: number | null, visits: number, percentRate: number | null) =>
     `<td class="vane-number">${count(converted)} / ${count(visits)}<span> · </span><span>${percent(percentRate)}</span></td>`
   const figures = (row: CampaignReport['campaignTotals']) =>
-    rate(row.previousConversions, row.previousVisits, row.previousConversionRate) + rate(row.conversions, row.visits, row.conversionRate)
+    (evidence.compared === 'no_visits' ? unavailable : rate(row.previousConversions, row.previousVisits, row.previousConversionRate))
+    + (evidence.selected === 'no_visits' ? unavailable : rate(row.conversions, row.visits, row.conversionRate))
     + (comparable && row.conversions !== null && row.previousConversions !== null
-      ? change(row.conversions, row.previousConversions) : '<td class="vane-number">—</td>')
+      ? change(row.conversions, row.previousConversions) : unavailable)
   const body = rows.map(row => `<tr><th scope="row">${row.campaign === null ? '<em>No campaign tag</em>' : filterCell(row.campaign, filter)}</th>${figures(row)}</tr>`).join('')
   const file = csvQuery(data.site.id, report)('campaignComparison')
   return panel('Campaign comparison', `<p class="vane-help">Visits matching ${goal} / visits in each row. The first page sets the campaign. Later tags and repeat completions give no extra credit.${report.goal ? '' : ' To compare one outcome, choose More options → Conversion goal.'}</p>
-    ${comparable ? '' : '<p class="vane-help">Check the goal definition. These periods do not share one confirmed revision throughout. Counts follow the rules at collection. Choose periods with the same rule before comparing.</p>'}
+    ${notes}
+    ${sameRule ? '' : '<p class="vane-help">Check the goal definition. These periods do not share one confirmed revision throughout. Counts follow the rules at collection. Choose periods with the same rule before comparing.</p>'}
     <p class="vane-help">Site dates in ${escape(report.timeZone)}. A dash means the figure is unavailable.</p>
     <div class="vane-table-scroll" role="region" aria-label="Campaign comparison" tabindex="0"><table data-campaign-comparison>
     <caption class="vane-sr-only">Converting visits, visits and conversion rate by entry campaign in ${escape(report.timeZone)}</caption>

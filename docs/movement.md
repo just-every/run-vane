@@ -58,7 +58,8 @@ campaign (`value: null`). A removed or missing tag gives no campaign credit.
 The stored value `none` also falls in that group.
 
 Check the site, goal, revisions, time zone, effective filters and both
-exclusive ends in the file. Sum the rows once and compare with the repeated
+exclusive ends in the file. [Check the visit evidence](#check-the-comparison-dates)
+in both periods. Sum the rows once and compare with the repeated
 `totalConversions`, `totalVisits` and their `previous` counterparts and with
 the agent's numerator and denominator. The CSV gives rates in percent.
 Zero in five is 0%. Zero visits gives a blank rate. An inactive goal leaves
@@ -72,6 +73,60 @@ with Chromium installed. To check reversal, set `VANE_64_DIST` to a separate
 copy of the built `dist` from `0be6896cc3f9a1a6f68cb50c0697036cc5ba414b`.
 The test switches builds on the same disposable store and checks the
 hand-counted visits again after restart and reversal.
+
+### Check the comparison dates
+
+Acorn Books is a second fictional shop. It set up `signup` before September
+21 but recorded its first page load on October 2. Check the visits first.
+Use the shop's own site ID and the same UTC site dates on all three reads.
+Here `getStats` returns the successful JSON response from the installation
+using a site-scoped Stats key. Keep that key separate from the agent's access.
+
+```js
+const visits = { site_id, dimension: "utm_campaign", metrics: ["visits"],
+  from: "2026-10-12", to: "2026-10-19", imported: "off", compare: "custom" }
+const first = { ...visits, compare_from: "2026-09-21", compare_to: "2026-09-28" }
+const corrected = { ...visits, compare_from: "2026-10-05", compare_to: "2026-10-12" }
+for (const args of [first, corrected]) {
+  const path = "/api/v1/stats?" + new URLSearchParams({ ...args, metrics: "visits" })
+  const api = await getStats(path)
+  const agent = await call("vane.stats.query", args)
+  for (const result of [api, agent]) {
+    if (result.visit_evidence !== "observed" || !result.compare?.requested ||
+        result.compare.visit_evidence !== "observed") continue
+    const counts = result.breakdown.map(row => row.previousMetrics.visits)
+    counts.push(result.compare.untagged.visits)
+    if (!counts.every(Number.isSafeInteger) ||
+        counts.reduce((sum, n) => sum + n, 0) !== result.previous.visits)
+      throw Error("Check the earlier visits")
+  }
+}
+```
+
+In **Campaign comparison**, select `signup` and use those comparison dates.
+Download a new CSV after correcting them. Both campaign CSVs append
+`previousVisitEvidence` and `visitEvidence` for the two windows. Check them
+like [the Stats evidence fields](agents.md#check-an-earlier-campaign-window).
+
+| Compared week | Compared evidence | Earlier visits / untagged on Stats API | Same counts on agent |
+| --- | --- | --- | --- |
+| Sep 21–27 | `no_visits` | 0 / 0 | null / null (`no_source`) |
+| Oct 5–11 | `observed` | 3 / 0 | 3 / 0 |
+
+September gives no baseline. The report shows dashes and withholds change.
+October 5–11 had one visit each for `fir`, `pine` and `ash`. All three were tagged.
+Only `fir` reached signup, twice in one visit. October 12–18 had two `fir` visits,
+one `mist` and one untagged. The `mist` and untagged visits reached signup.
+Keep `pine` and `ash` in the earlier sum. For `fir`, 0 signups in 2 visits
+gives an observed rate of 0%. There are too few visits to choose a winner.
+
+On v0.1.65 the API and CSV have the same numbers without the evidence fields.
+After a rollback or when reading old exports, withhold comparisons based on
+ambiguous zeros. Rerun both windows after returning to the updated build.
+To replay on one disposable store, set `VANE_65_DIST` to a separate copy of
+the built `dist` from `f9acbd787e5329da140044d525e0412bf80c63ea` and run
+`node --test --test-name-pattern="unobserved week" tests/campaign-comparison.test.mjs`
+on the built candidate.
 
 ## Compare conversion rates offline
 

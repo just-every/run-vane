@@ -55,12 +55,21 @@ export function campaignRule(revisions: ReturnType<typeof ruleRevisions>, entrie
   return { state: since > start || (until !== null && until < end) ? 'partial' : 'active', revision }
 }
 
+// Evidence is about the retained visits in one window, never about completeness.
+export type VisitEvidence = 'observed' | 'no_matches' | 'no_visits'
+export function campaignNote(evidence: VisitEvidence, period: 'selected' | 'compared') {
+  if (evidence === 'no_visits') return `No visits recorded for this site in the ${period} period. The actual visit count is unknown. Check tracking and choose dates with recorded visits before comparing.`
+  if (evidence === 'no_matches') return `The site recorded visits in the ${period} period. None matched the filters.`
+  return ''
+}
+
 // The engagement table's "previous" is visitors. Neither that number nor
 // goal event counts can reconstruct a visit conversion rate.
 type Counts = { visits: number, conversions: number }
 type Period = { visits: number, entryPages: PageRow[] }
 export function campaignComparison(rows: ReturnType<typeof comparedCampaigns>, rules: CampaignRules | null,
-  selected: Period, compared: Period, missing: NotMeasured, before: NotMeasured) {
+  selected: Period, compared: Period, missing: NotMeasured, before: NotMeasured,
+  evidence: { selected: VisitEvidence, compared: VisitEvidence }) {
   const figures = (row: Counts | undefined, gap: NotMeasured, rule?: RuleWindow) => {
     const visits = row?.visits ?? 0
     const conversions = gap.conversions || rule?.state === 'inactive' ? null : row?.conversions ?? 0
@@ -77,6 +86,7 @@ export function campaignComparison(rows: ReturnType<typeof comparedCampaigns>, r
   const total = (p: Period) => ({ visits: p.visits, conversions: p.entryPages.reduce((n, row) => n + row.conversions, 0) })
   return {
     campaignRules: rules,
+    campaignEvidence: evidence,
     campaignTotals: pair(total(selected), total(compared)),
     campaignComparison: rows.map(row => ({ campaign: row.label === 'none' ? null : row.label, ...pair(row, row.compared) })),
   }

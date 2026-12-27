@@ -320,6 +320,8 @@ The records stay as they are; only the program changes. Do not restore the backu
 this: that loses everything since. Do not use `git revert`: the next update would then
 leave the reverted changes out.
 
+From 0.1.66, first read
+[Before you go back from 0.1.66 to 0.1.65](#before-you-go-back-from-0166-to-0165).
 From 0.1.65, first read
 [Before you go back from 0.1.65 to 0.1.64](#before-you-go-back-from-0165-to-0164).
 From 0.1.64, first read
@@ -357,6 +359,32 @@ while 0.1.58 still runs. Other people may have to act, so allow time for it.
    ```
 3. Make the same checks as after an update, and a new backup. Tell the owner what `Undo` says will look
    different again, and that no visits were counted while Vane was stopped.
+
+### Before you go back from 0.1.66 to 0.1.65
+
+No stored row changes and no migration comes or goes, so backups made on either release restore on both.
+Keep the same stores and every migration through 0140. The counts are the same on 0.1.65, but it no
+longer says which of them were observed:
+
+- **Stats API, `query_stats` and both campaign files.** `visit_evidence`, `compare.visit_evidence` and the
+  two evidence columns do not exist. A period with no visits recorded reads as 0, like a real zero.
+- **Campaign comparison.** The table shows `0 / 0` and a change against a period that was never observed.
+- **`vane.stats.query`.** A period before collection is still null with `no_source`. A silent compared
+  period after collection began reads as 0 without the reason `no_visits`.
+
+1. While 0.1.66 still runs, download **Campaign comparison** for every comparison in use: one file for
+   each site, goal, pair of periods, segment and set of filters. Keep these originals, with
+   `visitEvidence` and `previousVisitEvidence`. Keep saved API and agent answers with theirs.
+2. Pause what depends on them: decisions to keep, drop or fund a campaign, and programs or exports that
+   read campaign counts. Tell their readers. A program that needs the evidence fields must stay off.
+3. Then go back, with the server and its assets of 0.1.65 together.
+4. Count both periods again on 0.1.65 before anyone acts, and set each count beside its original
+   evidence. Withhold every comparison whose original says `no_visits`. For dates without an original,
+   ask `vane.stats.query` for each period by itself, as the selected dates: `no_source` or the reason
+   `no_page_loads` means that nothing was recorded, so the 0 is no baseline.
+5. After the next update to 0.1.66 or later, download the same comparisons again. Start the paused work
+   only when counts and evidence agree with the originals. Visits erased or past their retention since
+   then can explain a lower count or a new `no_visits`.
 
 ### Before you go back from 0.1.65 to 0.1.64
 

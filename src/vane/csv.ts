@@ -41,6 +41,7 @@ export function campaignCsv(table: 'campaignComparison' | 'utmCampaigns', rows: 
     hostOp: report.host?.op ?? null, host: report.host?.value ?? null,
     searchProvider: report.searchProvider, searchQuery: report.searchQuery,
     imported: report.importedOff ? 'off' : 'on', segmentId: report.segment?.id ?? null, filters: JSON.stringify(report.filters.map(encodeFilter)),
+    visitEvidence: report.campaignEvidence?.selected, previousVisitEvidence: report.campaignEvidence?.compared,
   }
   return toCsv(rows.map(row => ({ ...row, ...scope })))
 }

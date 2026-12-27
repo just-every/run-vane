@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.1.66 — 2026-12-27
+
+A campaign comparison now says whether any visit was recorded in each period. Until now a week before collection read as zero visits, and the report showed a change against it. In one invented shop with four current visits, a September week gave 0 visits and 0 untagged although nothing had been recorded. The corrected week in October gave three visits, all tagged: there the 0 untagged is a real zero.
+
+Each period carries one of three values:
+
+- `observed`: at least one native visit matched.
+- `no_matches`: the site recorded visits, but none passed the filters. The zero is real and gives no rate.
+- `no_visits`: no visit was recorded. The count is unknown. Imported pageviews do not count as visits.
+
+**Sources → Campaign comparison** shows a dash for a period without recorded visits, gives no change figure and says why. With `utm_campaign`, the Stats API, `query_stats` and `vane.stats.query` give `visit_evidence` and `compare.visit_evidence`, and `compare.requested` is `false` when no comparison was asked for. The **Campaign comparison** and **UTM campaigns** files end with two new columns, `visitEvidence` and `previousVisitEvidence`. Campaigns seen only in the earlier period, untagged visits and goal revisions work as in 0.1.65.
+
+**Counts stay numbers for existing programs.** The Stats API, `query_stats` and both files still give 0 for a period without visits, so read the evidence first. `vane.stats.query` still gives null with `no_source` before collection. For a silent period after collection began it gives 0, now as `partial` with the reason `no_visits`. `/api/v2/query`, other dimensions and tables, roll-ups, email and chat reports and the dashboard's cards give no evidence yet: a 0 there can still mean that nothing was recorded.
+
+The guides [Check an earlier campaign window](docs/agents.md#check-an-earlier-campaign-window) and [Check the comparison dates](docs/movement.md#check-the-comparison-dates) have the worked example. Recorded visits do not show that tracking was complete. A goal match does not confirm a payment, and the comparison proves no cause and is no basis by itself for spending. Never tried: figures of a real company, or a real deployment of this version.
+
+No database change, new setting, scope or grant, and nobody has to sign in again. **Going back needs care:** on 0.1.65 the counts are the same without the evidence, so the Stats API can read 0 where no visit was recorded. Read [Before you go back from 0.1.66 to 0.1.65](OPERATIONS.md#before-you-go-back-from-0166-to-0165), then put back signed 0.1.65 (commit f9acbd78) and its matching assets on the same stores: no row changes in either direction.
+
 ## 0.1.65 — 2026-12-27
 
 The report now compares campaigns visit by visit. **Sources → Campaign comparison** shows, for each campaign, the visits that reached the chosen goal and all its visits, in both periods. A campaign with visits in only one period stays in the table, visits without a campaign tag have their own row (a tag with the value `none` is in it too), and the last line has the totals. Each visit counts under its first page: a later tag does not move it, and a second match counts once.

@@ -75,7 +75,11 @@ export async function qualifiedStats(env: Env, stats: Stats) {
   const { from, to } = stats.compare
   const [current, previous] = await Promise.all([inspect(stats.from, stats.to), inspect(from, to)])
   const reasons = current.reasons
+  // Campaign evidence follows the effective visit window, including a running
+  // comparison's cutoff. A later page load on that day cannot fill the gap.
   if (current.collected && !loads) reasons.push('no_page_loads')
+  else if (current.collected && stats.visit_evidence === 'no_visits') reasons.push('no_visits')
+  if (previous.collected && stats.compare.visit_evidence === 'no_visits') previous.reasons.push('no_visits')
   // A lost tag and a quiet time look alike. The figure is given, and never as if it were surely whole.
   if (notes.looks.length) reasons.push('hours_silent')
   if (notes.looksBefore.length) previous.reasons.push('hours_silent')

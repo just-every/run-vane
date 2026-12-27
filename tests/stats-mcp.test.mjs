@@ -1,6 +1,46 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { statsFixture } from './stats-mcp-fixture.mjs'
+import { businessRing, companyAgent } from './agent-door/business.mjs'
+
+test('API-004 campaign evidence excludes imported pageviews on either side of a Stats comparison', async t => {
+ const ring = await businessRing()
+ const { app, range, read, rest, rpc } = await statsFixture(t, { vars: ring.vars })
+ const call = await companyAgent(app, ring, { signIn: false })
+ await app.clock(Date.parse('2026-10-07T12:00Z'))
+ // Oct 1 has three imported pageviews. Oct 5 has two visits by one
+ // visitor, both tagged launch. No visit can be inferred for Oct 1.
+ const imported = { from: '2026-10-01', to: '2026-10-02' }, native = { from: '2026-10-05', to: '2026-10-06' }
+ const compare = async (selected, earlier) => {
+  const args = { ...range, ...selected, dimension: 'utm_campaign', compare: 'custom', compare_from: earlier.from, compare_to: earlier.to }
+  const api = await rest(args), agent = await call('vane.stats.query', args)
+  assert.deepEqual(await read(args), api)
+  assert.deepEqual([agent.visit_evidence, agent.compare.visit_evidence], [api.visit_evidence, api.compare.visit_evidence])
+  return { api, agent }
+ }
+ const { api, agent } = await compare(native, imported)
+ assert.deepEqual([api.visit_evidence, api.compare.visit_evidence, api.compare.requested], ['observed', 'no_visits', true])
+ assert.deepEqual([api.results.visits, api.untagged.visits, api.previous.pageviews, api.previous.visits, api.compare.untagged.visits], [2, 0, 3, 0, 0])
+ assert.deepEqual([agent.previous.pageviews, agent.previous.visits, agent.compare.untagged.visits], [3, null, null])
+ const reverse = await compare(imported, native)
+ assert.deepEqual([reverse.api.visit_evidence, reverse.api.compare.visit_evidence], ['no_visits', 'observed'])
+ assert.deepEqual([reverse.api.results.pageviews, reverse.api.results.visits, reverse.agent.results.visits, reverse.agent.untagged.visits], [3, 0, null, null])
+ for (const s of [reverse.api, reverse.agent]) {
+  const [launch] = s.breakdown
+  assert.deepEqual([s.breakdown.length, launch.value, launch.previous, launch.previousMetrics.visits, s.compare.untagged.visits], [1, 'launch', 1, 2, 0])
+ }
+ const spec = await (await app.request('/api/v1/openapi.json')).json()
+ const stats = spec.paths['/api/v1/stats'].get
+ assert.equal(stats.parameters.find(p => p.name === 'compare').schema.default, 'previous')
+ const tool = (await rpc('tools/list')).tools.find(t => t.name === 'query_stats')
+ const reader = await call.connect({ scope: 'vane:read' })
+ const paired = (await reader.rpc('tools/list')).tools.find(t => t.name === 'vane.stats.query')
+ for (const help of [stats.responses['200'].description, tool.description, paired.description]) {
+  assert.match(help, /compare\.visit_evidence/)
+  assert.match(help, /no_visits/)
+ }
+ assert.deepEqual(app.egress, [])
+})
 
 test('API-004 Stats key distinguishes ordinary traffic, exact goal visits and imported history', async t => {
  const { app, other, undo, request, rpc, range, query, read, refuse, rest } = await statsFixture(t)
