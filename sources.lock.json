@@ -139,7 +139,7 @@
       "executable": false
     },
     ".github/workflows/verify.yml": {
-      "sha256": "f50def6218d4410e4b8bf83b4cf6eafee817697828fa9d7d556633617e298917",
+      "sha256": "72c65d57347f196bed301e2fbf5180ce82319400e6c9e298f7c4a5f32dd04857",
       "executable": false
     },
     ".gitignore": {
@@ -1483,7 +1483,7 @@
       "executable": false
     },
     "scripts/vane-tests.mjs": {
-      "sha256": "d6243b81a0aff5b1ca6bea043ca9dbb807681994baa8b5cd2d2cd3eb482eed2c",
+      "sha256": "e4cc583974e0225960779b9277edad5fc7c821c6f8c0348d5dca99fbfd54490f",
       "executable": false
     },
     "scripts/verify-app.mjs": {
