@@ -1,18 +1,17 @@
 /* The Overview: top bar, metric cards, chart, four short tables and the What changed panel, then the report groups. */
 .vane-topbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 14px; margin: 0 0 24px; }
-.rer-themed .vane-app .vane-range { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; flex: 0 1 auto; }
+.rer-themed .vane-app .vane-range { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; flex: 0 1 auto; }
 .vane-range-pick { display: flex; align-items: center; gap: 12px; }
 .rer-themed .vane-app label.vane-bar-select { position: relative; display: block; }
 .vane-bar-select > .vane-icon { position: absolute; z-index: 1; top: 11px; left: 12px; color: var(--body); pointer-events: none; }
 .vane-bar-select:has(> .vane-icon) select { padding-inline-start: 42px; }
 .rer-themed .vane-topbar select { min-height: 44px; width: auto; min-width: 170px; field-sizing: content; color: var(--ink); font-size: 15px; }
 .vane-range-dates { color: var(--body); font-size: 14.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.vane-more { position: relative; }
 .rer-themed .vane-more > summary { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; color: var(--blue-ink); font-size: 14.5px; list-style: none; }
 .vane-more > summary::-webkit-details-marker { display: none; }
 .vane-more > summary::after { content: ''; width: 6px; height: 6px; margin: -3px 0 0 8px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); }
 .vane-more[open] > summary::after { margin-top: 3px; transform: rotate(-135deg); }
-.vane-more-body { position: absolute; z-index: 15; top: calc(100% + 6px); left: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; width: min(560px, calc(100vw - 48px)); padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--card-shadow); }
+.vane-more-body { position: absolute; z-index: 15; top: calc(100% + 6px); right: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; width: min(560px, 100%); padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--card-shadow); }
 .vane-more-body > .vane-help, .vane-more-body > .vane-check { grid-column: 1 / -1; }
 .rer-themed .vane-topbar .vane-range > button { min-height: 44px; border-radius: 10px; padding: 9px 16px; }
 .vane-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
@@ -59,10 +58,6 @@
 .vane-chart-panel { padding: 20px 25px 16px; margin-bottom: 14px; }
 .vane-chart-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; margin-bottom: 8px; }
 .vane-app .vane-chart-head h2 { margin: 0; font-size: 19px; }
-.rer-themed .vane-app .vane-chart-legend { display: flex; gap: 18px; margin: 0; color: #42506e; font-size: 13px; }
-.vane-chart-legend span { display: inline-flex; align-items: center; gap: 8px; }
-.vane-chart-legend span::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--blue); }
-.vane-chart-legend .vane-legend-then::before { background: #b9cff8; }
 .rer-themed .vane-app .vane-chart-callout { display: inline-flex; flex-wrap: wrap; gap: 4px 8px; margin: 2px 0 6px; padding: 6px 10px; border: 1px solid #f6c9d1; border-radius: 8px; background: var(--coral-tint); color: var(--ink); font-size: 13px; }
 .vane-chart-callout span { color: var(--coral-ink); }
 .vane-chart-figure { margin: 0 0 10px; }
@@ -84,6 +79,7 @@
 .vane-chart-figure .vane-annotations li { display: inline-flex; align-items: baseline; gap: 6px; margin: 0; }
 .vane-chart-figure .vane-annotations li::before { content: ''; flex: none; width: 0; height: 11px; border-left: 1.5px dashed #7f9bd6; }
 .vane-chart-compare-dot { stroke: #b9cff8; stroke-width: 6; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.vane-chart-compare-dot.is-overlap { stroke-width: 13; }
 .vane-chart-point, .vane-chart-compare-point { fill: transparent; }
 .vane-chart-annotation { stroke: #7f9bd6; stroke-width: 1.2; stroke-dasharray: 3 4; vector-effect: non-scaling-stroke; }
 .vane-chart-outage { fill: var(--coral-tint); }
@@ -92,13 +88,18 @@
 .vane-chart-coverage strong { color: var(--coral-ink); }
 .vane-chart-x { display: flex; justify-content: space-between; margin-top: 8px; color: var(--body); font-size: 12px; line-height: 1.35; text-align: center; }
 .vane-chart-x span { display: flex; justify-content: center; width: 0; white-space: nowrap; }
+.vane-chart-x span:only-child { margin-inline: auto; }
 .vane-chart-x span.is-flagged { color: var(--coral-ink); font-weight: 600; }
-.rer-themed .vane-app .vane-chart-dates { margin: 4px 0; }
+.rer-themed .vane-app .vane-chart-dates { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 0; }
 .vane-chart-key { display: inline-block; width: 16px; height: 0; border-top: 2px solid var(--blue); vertical-align: middle; }
 .vane-chart-key-compare { border-top: 2px dashed #a9c3f5; }
 .vane-chart-foot { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 20px; margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
 .vane-chart-foot > .vane-chart-data[open] { grid-column: 1 / -1; }
 .vane-chart-data { margin: 0; }
+.vane-chart-data .vane-table-scroll { container-type: inline-size; }
+.vane-chart-data caption { max-width: 100cqi; }
+.vane-chart-data th.vane-number { white-space: normal; }
+.vane-chart-data td:nth-child(3) { white-space: nowrap; }
 .vane-metrics-more { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; }
 .vane-metrics-more > .vane-panel { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; column-gap: 12px; margin: 0; padding: 0; border: 0; box-shadow: none; }
 .vane-app .vane-metrics-more h2 { grid-column: 1 / -1; margin: 0 0 2px; color: #42506e; font-family: var(--font-body); font-size: 13px; font-weight: 500; }
@@ -200,6 +201,8 @@ tr[data-flagged] .vane-bar-fill { fill: var(--coral); }
   .vane-chart-y { padding: 10px 8px 7px 0; }
   .vane-plot-area { padding-right: 14px; }
   .vane-chart-x { font-size: 11px; }
+  .vane-app .vane-chart-data :is(th, td):nth-child(-n+4) { padding-inline: 5px; }
+  .vane-app .vane-chart-data :is(th, td):first-child { padding-left: 0; }
   .vane-shorts, .vane-metrics-more, .vane-chart-foot { grid-template-columns: minmax(0, 1fr); }
   .vane-short th:nth-child(2), .vane-short td:nth-child(2) { width: 84px; }
   .vane-group-title { font-size: 21px; }

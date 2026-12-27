@@ -1,6 +1,6 @@
-import { canPrepare, count, escape, field, hidden, money, rangeText, siteLink } from './html'
+import { canPrepare, count, escape, field, hidden, money, rangeText, siteLink, usRange, whenLocal, zoneName } from './html'
 import { definition, decimal, duration, filterCell, percent, tile, type FilterLink } from './tables'
-import { filterBy, reportQuery } from './filters'
+import { filterBy, reportInputs, reportQuery } from './filters'
 import { icon, type IconName } from './icons'
 import { COMPARISONS, INTERVALS, PERIODS } from '../periods'
 import { METRICS } from '../series'
@@ -13,8 +13,18 @@ const quiet = (label: string, name: string, value: string, options: Record<strin
 // The range, comparison and chart options in one GET form; the less used ones fold under More options.
 export function rangeBar(data: ViewData, report: any): string {
   const goals = [...Object.keys(data.site?.config?.goals ?? {}), ...Object.keys(data.site?.config?.scrollGoals ?? {})]
-  const more = `<details class="vane-more"><summary>More options</summary><div class="vane-more-body">${field('From', 'from', report?.period === 'custom' ? report.from : '', 'type="date"')}${field('Until (exclusive)', 'to', report?.period === 'custom' ? report.to : '', 'type="date" aria-describedby="range-help"')}<span class="vane-help" id="range-help">Filled dates make a custom range; leave them empty to use the chosen range. Days start at midnight in the site’s time zone.</span>${field('Compared from', 'compareFrom', report?.compare === 'custom' ? report.previousFrom : '', 'type="date"')}${field('Compared until (exclusive)', 'compareTo', report?.compare === 'custom' ? report.previousTo : '', 'type="date"')}<label class="vane-check"><input type="checkbox" name="weekdays" value="on"${report?.weekdays ? ' checked' : ''}> Match weekdays</label><label class="vane-check"><input type="checkbox" name="imported" value="off"${report?.importedOff ? ' checked' : ''}> Leave imported data out</label>${data.rollup ? `<label class="vane-check"><input type="checkbox" name="split" value="site"${report?.rollup?.split ? ' checked' : ''}> Split by site</label>` : ''}${choice('Chart by', 'interval', report?.interval ?? '', { '': 'Automatic', ...INTERVALS })}${choice('Chart metric', 'metric', report?.metric ?? 'visitors', METRICS)}${field('Group pages', 'group', report?.group, 'placeholder="/blog/*" aria-describedby="group-help"')}<span class="vane-help" id="group-help">Optional: path prefixes such as /blog/*, or a rename such as /blog/*=/articles, separated by commas.</span><label>Hostname<select name="hostOp" aria-label="Hostname filter">${[['is', 'is'], ['is_not', 'is not'], ['contains', 'contains'], ['matches', 'matches']].map(([value, title]) => `<option value="${value}"${report?.host?.op === value ? ' selected' : ''}>${title}</option>`).join('')}</select></label>${field('Hostname value', 'host', report?.host?.value ?? '', 'placeholder="blog.example.com or *.example.com"')}<label>Conversion goal<select name="goal" aria-label="Conversion goal"><option value="">Any goal</option>${goals.map(name => `<option value="${escape(name)}"${report?.goal === name ? ' selected' : ''}>${escape(name)}</option>`).join('')}</select></label></div></details>`
-  const dates = report ? `<span class="vane-range-dates">${escape(rangeText(report.from, report.to))}</span>` : ''
+  const { compareFrom, compareTo, interval } = reportInputs(report)
+  const zone = report?.timeZone ?? data.site?.config?.timeZone
+  const more = `<details class="vane-more"><summary>More options</summary><div class="vane-more-body">
+    ${field('From', 'from', report?.period === 'custom' ? report.from : '', 'type="date" aria-describedby="range-help"')}
+    ${field('Until (exclusive)', 'to', report?.period === 'custom' ? report.to : '', 'type="date" aria-describedby="range-help"')}
+    <span class="vane-help" id="range-help">Dates use ${zone ? `${escape(zoneName(zone))} (${escape(zone)})` : 'the site’s time zone'}. Filled dates override the preset. For one day, enter that date and the next day. Clear both to use a preset.</span>
+    ${field('Compared from', 'compareFrom', compareFrom, 'type="date" aria-describedby="compare-help"')}
+    ${field('Compared until (exclusive)', 'compareTo', compareTo, 'type="date" aria-describedby="compare-help"')}
+    <label class="vane-check"><input type="checkbox" name="weekdays" value="on" aria-describedby="compare-help"${report?.weekdays ? ' checked' : ''}> Match weekdays</label>
+    <span class="vane-help" id="compare-help">Only “A custom period” uses the two comparison dates. Matching weekdays moves them back up to six days. Last year matches the first and last days you include (Feb 29 becomes Mar 1), or goes back 52 weeks with matching weekdays.</span>
+    <label class="vane-check"><input type="checkbox" name="imported" value="off"${report?.importedOff ? ' checked' : ''}> Leave imported data out</label>${data.rollup ? `<label class="vane-check"><input type="checkbox" name="split" value="site"${report?.rollup?.split ? ' checked' : ''}> Split by site</label>` : ''}${choice('Chart by', 'interval', interval, { '': 'Automatic', ...INTERVALS })}${choice('Chart metric', 'metric', report?.metric ?? 'visitors', METRICS)}${field('Group pages', 'group', report?.group, 'placeholder="/blog/*" aria-describedby="group-help"')}<span class="vane-help" id="group-help">Optional: path prefixes such as /blog/*, or a rename such as /blog/*=/articles, separated by commas.</span><label>Hostname<select name="hostOp" aria-label="Hostname filter">${[['is', 'is'], ['is_not', 'is not'], ['contains', 'contains'], ['matches', 'matches']].map(([value, title]) => `<option value="${value}"${report?.host?.op === value ? ' selected' : ''}>${title}</option>`).join('')}</select></label>${field('Hostname value', 'host', report?.host?.value ?? '', 'placeholder="blog.example.com or *.example.com"')}<label>Conversion goal<select name="goal" aria-label="Conversion goal"><option value="">Any goal</option>${goals.map(name => `<option value="${escape(name)}"${report?.goal === name ? ' selected' : ''}>${escape(name)}</option>`).join('')}</select></label></div></details>`
+  const dates = report ? `<span class="vane-range-dates">${escape(report.period === 'custom' ? usRange(report.from, report.to) : rangeText(report.from, report.to))}</span>` : ''
   const sourceHidden=report?.searchQuery?`<input type="hidden" name="searchQuery" value="${escape(report.searchQuery)}"><input type="hidden" name="searchProvider" value="${escape(report.searchProvider)}">`:''
   const params: string[] = report?.filterParams ?? []
   const carriedFilters = report ? [...reportQuery(report, params)]
@@ -28,9 +38,25 @@ export function rangeBar(data: ViewData, report: any): string {
   return `<div class="vane-topbar">${form}${report ? `<div class="vane-chips">${sourceChip}${chips}<a class="vane-button vane-secondary" href="#filters">${icon('filter')}Filter${params.length ? ` <span class="vane-count">${params.length}</span>` : ''}</a></div>` : ''}${share}</div>`
 }
 
+// The heading and explanation describe the same two inclusive ranges. Show
+// both local cutoffs, including the zone in effect during a repeated hour.
+export function reportPeriod(report: any) {
+  const here = escape(usRange(report.from, report.to)), then = escape(usRange(report.previousFrom, report.previousTo))
+  const zone = escape(zoneName(report.timeZone))
+  const pageviews = Number(report.pageviews) || 0
+  const cutoff = report.running ? ` through ${escape(whenLocal(report.running.at, report.timeZone))} for this period and through ${escape(whenLocal(report.running.thenAt, report.timeZone))} for the comparison` : ''
+  const running = report.running ? `<p class="vane-help vane-so-far" role="note">Today is still running. ${report.checkoutOrders ? 'Traffic totals and changes count' : 'Every total and change counts'}${cutoff}.${report.running.skippedTime ? ' The clock skipped this time on the compared date, so counting stops just before the change.' : ''}</p>` : ''
+  const period = `<p class="vane-subtitle">${escape(({ ...PERIODS, custom: 'Custom range' } as Record<string, string>)[report.period] ?? '')} · ${here} · ${zone} · compared with ${then}${report.weekdays ? ', matching weekdays' : ''}</p>${running}`
+  const explanation = `<p>${here} (${zone}) had ${count(pageviews)} accepted page ${pageviews === 1 ? 'load' : 'loads'}, compared with ${count(report.previousPageviews)} for ${then}.${cutoff ? ` Counts run${cutoff}.` : ''} ${escape(String(report.explanation ?? '').replace(/^.*?(?=Difference:)/, ''))}</p>`
+  return { period, explanation }
+}
+
 const against: Record<string, string> = { previous: 'the previous period', year: 'the same period last year', custom: 'the custom period' }
-// While the range holds today, every total and its compared period count to the same time (DASH-008, like with like).
-const sameTime = (report: any) => (report.running ? ' to the same time' : '') + (report.care ? `, ${report.care}` : '')
+// Describe the actual alignment on every total, including a skipped clock time.
+const sameTime = (report: any) => {
+  const cutoff = report.running?.skippedTime ? ' up to the clock change' : report.running ? ' to the same time' : ''
+  return cutoff + (report.weekdays ? ', matching weekdays' : '') + (report.care ? `, ${report.care}` : '')
+}
 export function comparison(current: number, previous: number, mode = 'previous', soFar = ''): string {
   if (!previous) return current ? `No activity in ${against[mode]}${soFar}.` : 'No activity in either period.'
   const change = ((current - previous) / previous) * 100

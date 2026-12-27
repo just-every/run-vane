@@ -2,12 +2,23 @@ import { canAnalyze, escape, field, hidden, operation, panel } from './html'
 import { DIMENSIONS, dimensionOf, FILTER_OPS } from '../segments'
 import type { ViewData } from './types'
 
+// Older report results have only the effective dates and chart interval.
+export function reportInputs(report: any) {
+  return {
+    compareFrom: report?.compare === 'custom' ? report.compareFrom ?? report.previousFrom : '',
+    compareTo: report?.compare === 'custom' ? report.compareTo ?? report.previousTo : '',
+    interval: report?.requestedInterval ?? report?.interval ?? '',
+  }
+}
+
 // DASH-007: the report's own query, so a filter link or form keeps the range, comparison and other choices.
 export function reportQuery(report: any, filters: string[], segment: string | null = report?.segment?.id ?? null): URLSearchParams {
   const query = new URLSearchParams({ section: 'report' })
+  const { compareFrom, compareTo, interval } = reportInputs(report)
   if (report.period === 'custom') { query.set('from', report.from); query.set('to', report.to) } else query.set('period', report.period)
   if (report.compare && report.compare !== 'previous') query.set('compare', report.compare)
-  if (report.compare === 'custom') { query.set('compareFrom', report.previousFrom); query.set('compareTo', report.previousTo) }
+  if (report.compare === 'custom') { query.set('compareFrom', compareFrom); query.set('compareTo', compareTo) }
+  if (interval) query.set('interval', interval)
   if (report.weekdays) query.set('weekdays', 'on')
   if (report.importedOff) query.set('imported', 'off')
   for (const key of ['metric', 'group', 'goal','searchQuery','searchProvider']) if (report[key]) query.set(key, report[key])

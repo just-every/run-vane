@@ -1,6 +1,6 @@
 import { visitorKey } from './visitor-key'
 import type { Env } from './core'
-import { bucketSql, bucketsOf, localMidnight, type Interval } from './periods'
+import { bucketSql, bucketsOf, chartDayStart, type Interval } from './periods'
 import { timedFrom } from './visits'
 import { readVisitSeries } from './analytics/visits'
 // DASH-002: the main chart's buckets. Visitors deduplicate consented identities within each bucket and sum cookie-free daily uniques (an hour
@@ -13,7 +13,7 @@ export interface Bucket { key:string; label:string; visitors:number; visits:numb
 // CONV-006: revenue counts in the bucket of the page load it was sent on, in the reporting currency (revenue.ts).
 export async function timeSeries(env:Env,siteId:string,from:string,to:string,interval:Interval,timeZone:string,eventSet:string,ev:string,revenue='NULL'):Promise<Bucket[]> {
  // An hour's key is its index from the range's first local midnight, bound as the last parameter.
- const hour=interval==='hour',start=hour?[localMidnight(from,timeZone)]:[]
+ const hour=interval==='hour',start=hour?[chartDayStart(from,timeZone)]:[]
  const visitRows=ev==='vane_events'?readVisitSeries(env,siteId,from,to,interval,timeZone):null
  const [events,rawVisits,money]=await env.DB.batch<any>([
   env.DB.prepare(`SELECT ${bucketSql(interval,'?4')} AS k,SUM(kind='pageview') AS pageviews,SUM(kind!='pageview') AS conversions,COUNT(DISTINCT CASE WHEN kind='pageview' AND visitor IS NOT NULL THEN ${visitorKey()} END) AS visitors FROM ${hour?`(SELECT * FROM ${ev} WHERE at IS NOT NULL)`:eventSet} WHERE site_id IN (SELECT value FROM json_each(?1)) AND day>=?2 AND day<?3 GROUP BY k`).bind(siteId,from,to,...start),
