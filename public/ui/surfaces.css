@@ -69,15 +69,31 @@
 .vane-table-scroll tbody th[scope=row], .vane-table-scroll thead th:first-child { white-space: nowrap; }
 /* Inside a scrolling region a cell never breaks inside a word (Chrome counts break-word in a table's minimum width). */
 .vane-app .vane-table-scroll th, .vane-app .vane-table-scroll td { overflow-wrap: normal; }
-/* Keep the path beside the figures in all three dashboard page tables. */
-.vane-app .vane-page-tables .vane-table-scroll th:first-child {
+/* Keep each path or campaign beside its figures in a narrow viewport. */
+.vane-app .vane-page-tables .vane-table-scroll th:first-child,
+.vane-app .vane-table-scroll [data-campaign-comparison] th:first-child {
   position: sticky; left: 0; background: var(--surface);
   min-width: clamp(4.75rem, 20vw, 7rem); max-width: min(30vw, 20rem);
   white-space: normal; overflow-wrap: anywhere;
 }
 @media (max-width: 479px) {
-  .vane-app .vane-page-tables :is(th, td).vane-number { padding-inline: 6px; }
+  .vane-app :is(.vane-page-tables, [data-campaign-comparison]) :is(th, td).vane-number { padding-inline: 6px; }
 }
+@media (max-width: 600px) {
+  .vane-app [data-campaign-comparison] th.vane-number,
+  .vane-app [data-campaign-comparison] td[data-change] { white-space: normal; text-wrap: balance; }
+  .vane-app [data-campaign-comparison] th span { white-space: nowrap; }
+  .vane-app [data-campaign-comparison] td span:first-child { display: none; }
+  .vane-app [data-campaign-comparison] td span:last-child { display: block; }
+}
+@media (max-width: 379px) {
+  .vane-app .vane-table-scroll[aria-label="Campaign comparison"] { max-width: none; margin-inline: -8px; }
+  .vane-app .vane-table-scroll [data-campaign-comparison] th:first-child { min-width: 3.8rem; padding-right: 3px; }
+  .vane-app [data-campaign-comparison] :is(th, td) { font-size: clamp(0.75rem, 3.75vw, 0.8125rem); }
+  .vane-app [data-campaign-comparison] :is(th, td).vane-number { padding-inline: 3px; }
+}
+.vane-app [data-campaign-comparison] tfoot > tr > * { border-top: 1px solid var(--line); border-bottom: 0; }
+.vane-app [data-campaign-comparison] { margin-bottom: 8px; }
 .vane-app th { font-weight: 400; color: var(--ink); }
 .vane-app thead th { padding-top: 0; border-bottom-color: var(--line); color: var(--body); font-size: 12.5px; font-weight: 500; }
 .vane-app th:first-child, .vane-app td:first-child { padding-left: 0; }

@@ -1,4 +1,7 @@
 import { checkoutTables, type CheckoutComparison } from './ecommerce'
+import { encodeFilter, type Filter } from './segments'
+import type { RunningCut } from './periods'
+import type { CampaignReport } from './report-comparisons'
 
 // API-002: every table of a report as CSV, read from the same report the dashboard renders, so each file has the
 // dashboard's figures for the same site, range, comparison, filters and segment. A table is any list of rows in the
@@ -13,4 +16,31 @@ export const tableTitle=(key:string)=>key.replace(/([A-Z])/g,' $1').replace(/^./
 const cell=(value:unknown)=>{if(value===null||value===undefined)return '';const text=typeof value==='string'&&/^[=+\-@]/.test(value)?`'${value}`:String(value);return /[",\r\n]/.test(text)?`"${text.replaceAll('"','""')}"`:text}
 export function toCsv(rows:Record<string,unknown>[], columns=[...new Set(rows.flatMap(row=>Object.keys(row).filter(key=>row[key]===null||['string','number','boolean'].includes(typeof row[key]))))]):string {
  return [columns.join(','),...rows.map(row=>columns.map(column=>cell(row[column])).join(','))].join('\r\n')+'\r\n'
+}
+
+// A file can outlive the segment and the report URL. Save the effective
+// conditions, including the segment's filters, and the actual dates compared.
+export function campaignCsv(table: 'campaignComparison' | 'utmCampaigns', rows: Record<string, unknown>[], siteId: string, report: Partial<CampaignReport> & {
+  goal: string | null, timeZone: string, from: string, to: string, previousFrom: string, previousTo: string,
+  importedOff: boolean,
+  running: RunningCut | null, filters: Filter[], segment: { id: string } | null,
+  host: { op: string, value: string } | null, searchQuery: string | null, searchProvider: string | null,
+}) {
+  const rules = report.campaignRules, totals = report.campaignTotals
+  const scope = {
+    siteId, goal: report.goal, goalSelection: report.goal ? 'named' : 'any', unit: 'visits', rateUnit: 'percent', attribution: 'visit entry',
+    ...(table === 'utmCampaigns' ? { previousUnit: 'visitors' } : {}),
+    goalRevision: rules?.selected.revision ?? null, goalRuleState: rules?.selected.state ?? null,
+    previousGoalRevision: rules?.compared.revision ?? null, previousGoalRuleState: rules?.compared.state ?? null,
+    totalVisits: totals?.visits, totalConversions: totals?.conversions,
+    previousTotalVisits: totals?.previousVisits, previousTotalConversions: totals?.previousConversions,
+    timeZone: report.timeZone, from: report.from, toExclusive: report.to,
+    previousFrom: report.previousFrom, previousToExclusive: report.previousTo,
+    through: report.running ? new Date(report.running.at).toISOString() : null,
+    previousThrough: report.running ? new Date(report.running.thenAt).toISOString() : null,
+    hostOp: report.host?.op ?? null, host: report.host?.value ?? null,
+    searchProvider: report.searchProvider, searchQuery: report.searchQuery,
+    imported: report.importedOff ? 'off' : 'on', segmentId: report.segment?.id ?? null, filters: JSON.stringify(report.filters.map(encodeFilter)),
+  }
+  return toCsv(rows.map(row => ({ ...row, ...scope })))
 }

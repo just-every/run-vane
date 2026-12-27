@@ -2,6 +2,7 @@
 
 Already have aggregate goal counts? [Compare conversion rates offline](#compare-conversion-rates-offline)
 to separate changes within groups from changes in the mix of visits.
+For a shop deciding which campaign to keep, [compare the same visits for two goals](#compare-campaigns-for-a-paid-start).
 
 Open **Coverage** in a site's report and use **Investigate why numbers moved**. Only the owner can run or read an investigation. Choose two non-overlapping windows of equal length, from 1 to 31 ended local days. Today is incomplete and is refused. Investigations use stored native observations, finalized search data and explicitly connected daily sender aggregates, and make no model or provider request. Imported history is excluded from native-arrival hypotheses because its collection and consent coverage are unknown; ordinary reports still show that source-labelled history. Evidence links and the returned report use the existing imported-history-off choice. No figure, annotation or visitor field leaves this installation.
 
@@ -10,6 +11,67 @@ The result separates tracking coverage, channel mix, page behavior and external 
 Ranking is deterministic evidence ordering, not a causal model or a probability. Direct in-window instrumentation observations score 100, corroborating reported checkout-error/completion-rate changes 98, consent/refusal coverage changes 95, finalized query ranking/click changes 85, native loss with steady reported order rates 80, launch posts with matching traffic increases 65, tracked funnel completion changes 60, reported availability failures 50, source and named-campaign contributions 35, slow measured LCP 20 and dated incident/campaign overlap 10. A score is not shown as a confidence percentage. Evidence can support several competing hypotheses. Correlation never proves causality.
 
 A Google query candidate requires finalized dates in both windows, fewer clicks and an impression-weighted position more than two places worse. Google uses Pacific dates and source-limited query rows; native reports use the site's zone. Funnel candidates compare reached-final / entered visits and need a drop greater than 15 percentage points. Slow LCP is a current p75 above 2500 ms over measured page loads, with its prior value explicitly unknown. A collection-refusal candidate needs at least 10 refusals and more than twice the comparison count; these are server refusals, not browser execution errors. A consent candidate requires unsampled required-consent collection and the enabled declined counter, with accepted / (accepted + declined) less than half the compared share. A consent comparison also requires preserved, approved configuration already active at the earlier window’s start and retaining that regime through both windows; current settings do not prove historical settings. Denominator units are shown as context alongside each value, so an average position is never displayed as a fraction of impressions.
+
+## Compare campaigns for a paid start
+
+First agree what records a start. In this fictional shop `signup` matches
+`/signup` and `paid` matches `/paid`. A page load alone cannot confirm a
+payment. With [read access](agents.md#from-a-new-site-to-a-first-decision),
+check the site ID and read two ended weeks on the site's clock (UTC here).
+
+```js
+const query = { site_id, dates: "site", from: "2026-10-12", to: "2026-10-19",
+  compare: "previous", dimension: "utm_campaign", unit: "visits" }
+const signup = await call("vane.stats.query", { ...query, goal: "signup" })
+const paid = await call("vane.stats.query", { ...query, goal: "paid" })
+```
+
+Keep each answer in its own one-element JSON array. Run the [offline
+comparison](#compare-conversion-rates-offline) on each. Preserve the original
+and record why you changed the goal. An exact `goal:is:paid` filter keeps
+only visits with a match. It loses the other visits needed for the rate.
+To check just Birch, repeat the paid read with `filters: ["utm_campaign:is:birch"]`.
+
+| Entry campaign | Signup, Oct 5–11 → Oct 12–18 | Paid, same weeks |
+| --- | --- | --- |
+| amber | 3/4 → 4/5 | 1/4 → 0/5 |
+| birch | 1/3 → 1/4 | 2/3 → 3/4 |
+| No campaign tag | 0/1 → 0/2 | 1/1 → 1/2 |
+| All visits | 4/8 → 5/11 | 4/8 → 4/11 |
+
+Amber led on signup. Birch led on recorded paid starts in both weeks.
+Keep Birch under observation for that goal. There is too little evidence
+to drop Amber or commit spend. Vane's `too_few_visits` reason applies to
+the two weeks. There is no head-to-head test of the campaigns. The figures
+cannot establish causal lift, revenue or a count of distinct people.
+
+In **Report → More options → Conversion goal**, choose `paid` and update
+the report. Open **Sources → Campaign comparison** and download the CSV.
+Each visit counts under its first page. Later tags do not move it and
+repeat matches count once. **Campaigns** counts page loads by their own
+tags. Two later tags give Amber and Birch six and five page loads in week
+two, even though only five and four visits started with their tags.
+**UTM campaigns** lists named entries in the selected period and its
+`previous` column counts visitors. Use **Campaign comparison** for both
+visit bases, including campaigns seen in only one week and the blank
+campaign (`value: null`). A removed or missing tag gives no campaign credit.
+The stored value `none` also falls in that group.
+
+Check the site, goal, revisions, time zone, effective filters and both
+exclusive ends in the file. Sum the rows once and compare with the repeated
+`totalConversions`, `totalVisits` and their `previous` counterparts and with
+the agent's numerator and denominator. The CSV gives rates in percent.
+Zero in five is 0%. Zero visits gives a blank rate. An inactive goal leaves
+conversions blank too. Check both outcomes' status, reasons, rules and
+counted dates before deciding. A report counts matches as recorded. An
+agent goal read uses the last overlapping revision in each window. If the
+rule changed, choose whole periods under one revision.
+
+For a local replay after building, run `node --test tests/campaign-comparison.test.mjs`
+with Chromium installed. To check reversal, set `VANE_64_DIST` to a separate
+copy of the built `dist` from `0be6896cc3f9a1a6f68cb50c0697036cc5ba414b`.
+The test switches builds on the same disposable store and checks the
+hand-counted visits again after restart and reversal.
 
 ## Compare conversion rates offline
 

@@ -1175,7 +1175,13 @@ you asked for that this dimension does not have, such as `visits` by `browser`,
 and it is null in every row.
 
 With a UTM dimension, `untagged.visits` counts visits without that tag, so the
-rows and `untagged` add up to `results.visits`. `removed_tags.page_loads` says how
+rows and `untagged` add up to `results.visits`. For `utm_campaign`, request
+`visits` and include campaigns seen only in the compared period. Sum every
+`previousMetrics.visits` plus `compare.untagged.visits` to check
+`previous.visits` when measured. To keep the denominator when changing goals,
+[compare campaigns using a named goal](movement.md#compare-campaigns-for-a-paid-start).
+
+`removed_tags.page_loads` says how
 many page loads carried a tag that looked like an email address, phone number or
 web address, so that Vane removed it. It covers the whole site, whatever the
 filters. Null means none was counted, which includes page loads from before Vane

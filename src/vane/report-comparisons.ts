@@ -1,4 +1,7 @@
-import type { PageRow } from './visits'
+import type { EntryVisitRow, PageRow } from './visits'
+import type { NotMeasured } from './measured'
+import type { ruleRevisions } from './goal-outcome'
+import { localMidnight } from './periods'
 
 // DASH-008 compares the first count column. Only the requested Stats table
 // needs the other figures from the matching row. Keep composite keys intact.
@@ -23,3 +26,59 @@ export function comparedPages(now:PageRow[],then:PageRow[]) {
  }))
  return now.concat(quiet)
 }
+
+// A campaign can have visits on just one side, especially after a goal
+// filter. Keep current order, then earlier-only campaigns, and no tag last.
+export function comparedCampaigns(now: EntryVisitRow[], then: EntryVisitRow[]) {
+  const active = new Set(now.map(row => row.label))
+  const quiet = then.filter(row => !active.has(row.label)).map(({ label }) => ({
+    label, visitors: 0, visits: 0, pageviews: 0, pagesPerVisit: null, conversions: 0, revenue: 0,
+    bounceRate: null, averageDuration: null, medianDuration: null, conversionRate: null,
+  }))
+  const rows = withPrevious([...now, ...quiet], then, ['label'], 'visitors', true)
+  return [...rows.filter(row => row.label !== 'none'), ...rows.filter(row => row.label === 'none')]
+}
+
+// A signup goal may predate the selected goal. Check the actual rule in
+// each window, including the matched cutoff of a running comparison.
+type RuleWindow = { state: 'active' | 'inactive' | 'partial' | 'changed' | 'unknown', revision: number | null }
+export type CampaignRules = { selected: RuleWindow, compared: RuleWindow }
+export function campaignRule(revisions: ReturnType<typeof ruleRevisions>, entries: EntryVisitRow[], zone: string,
+  from: string, to: string, through?: number): RuleWindow {
+  const start = localMidnight(from, zone), end = through === undefined ? localMidnight(to, zone) : through + 1
+  const active = revisions?.filter(r => r.since < end && (r.until === null || r.until > start))
+  // A transferred site may retain matches from before its first local approval.
+  if (!active || (!active.length && entries.some(row => row.conversions))) return { state: 'unknown', revision: null }
+  if (!active.length) return { state: 'inactive', revision: null }
+  if (active.length > 1) return { state: 'changed', revision: null }
+  const { since, until, revision } = active[0]!
+  return { state: since > start || (until !== null && until < end) ? 'partial' : 'active', revision }
+}
+
+// The engagement table's "previous" is visitors. Neither that number nor
+// goal event counts can reconstruct a visit conversion rate.
+type Counts = { visits: number, conversions: number }
+type Period = { visits: number, entryPages: PageRow[] }
+export function campaignComparison(rows: ReturnType<typeof comparedCampaigns>, rules: CampaignRules | null,
+  selected: Period, compared: Period, missing: NotMeasured, before: NotMeasured) {
+  const figures = (row: Counts | undefined, gap: NotMeasured, rule?: RuleWindow) => {
+    const visits = row?.visits ?? 0
+    const conversions = gap.conversions || rule?.state === 'inactive' ? null : row?.conversions ?? 0
+    const conversionRate = conversions === null || !visits || (rule && rule.state !== 'active')
+      ? null : Math.round(conversions / visits * 1000) / 10
+    return { visits, conversions, conversionRate }
+  }
+  const pair = (now: Counts, then?: Counts) => {
+    const prior = figures(then, before, rules?.compared)
+    return { ...figures(now, missing, rules?.selected), previousVisits: prior.visits,
+      previousConversions: prior.conversions, previousConversionRate: prior.conversionRate }
+  }
+  // Count independently of campaign labels. Each visit has one entry page.
+  const total = (p: Period) => ({ visits: p.visits, conversions: p.entryPages.reduce((n, row) => n + row.conversions, 0) })
+  return {
+    campaignRules: rules,
+    campaignTotals: pair(total(selected), total(compared)),
+    campaignComparison: rows.map(row => ({ campaign: row.label === 'none' ? null : row.label, ...pair(row, row.compared) })),
+  }
+}
+export type CampaignReport = ReturnType<typeof campaignComparison>
