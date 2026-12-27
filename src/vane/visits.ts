@@ -69,7 +69,9 @@ export async function visitMetrics(env:Env,siteId:string,from:string,to:string,g
 
 export interface VisitRow { label:string; visitors:number; visits:number; bounceRate:number|null; medianDuration:number|null; averageDuration:number|null; conversions:number; conversionRate:number|null; revenue:number }
 export interface EntryVisitRow extends VisitRow { pageviews:number; pagesPerVisit:number }
-export const ENTRY_DIMENSIONS={channels:'channel',sourceVisits:'source',referrers:'referrer',utmSources:'utm_source',utmMediums:'utm_medium',utmCampaigns:"NULLIF(campaign,'none')",utmTerms:'utm_term',utmContents:'utm_content',deviceVisits:'device'} as const
+// Keep the 'none' group until both periods have been counted. It has its
+// own visits and conversions, but is not a named campaign.
+export const ENTRY_DIMENSIONS={channels:'channel',sourceVisits:'source',referrers:'referrer',utmSources:'utm_source',utmMediums:'utm_medium',utmCampaigns:'campaign',utmTerms:'utm_term',utmContents:'utm_content',deviceVisits:'device'} as const
 // DASH-014: sources are labelled by the named-source SQL; the drill-down lists each source's raw referrers.
 export async function entryMetrics(env:Env,siteId:string,from:string,to:string,goal:string|null,sourceName:string,events='vane_events',revenue='NULL'):Promise<Record<keyof typeof ENTRY_DIMENSIONS,EntryVisitRow[]>&{sourceReferrers:{source:string,referrer:string,visits:number}[]}> {
  if(events==='vane_events')return readEntryMetrics(env,siteId,from,to,goal,sourceName,revenue)

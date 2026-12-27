@@ -320,6 +320,8 @@ The records stay as they are; only the program changes. Do not restore the backu
 this: that loses everything since. Do not use `git revert`: the next update would then
 leave the reverted changes out.
 
+From 0.1.65, first read
+[Before you go back from 0.1.65 to 0.1.64](#before-you-go-back-from-0165-to-0164).
 From 0.1.64, first read
 [Before you go back from 0.1.64 to 0.1.63](#before-you-go-back-from-0164-to-0163).
 From 0.1.63, first read
@@ -355,6 +357,32 @@ while 0.1.58 still runs. Other people may have to act, so allow time for it.
    ```
 3. Make the same checks as after an update, and a new backup. Tell the owner what `Undo` says will look
    different again, and that no visits were counted while Vane was stopped.
+
+### Before you go back from 0.1.65 to 0.1.64
+
+No stored row changes and no migration comes or goes, so backups made on either release restore on both.
+Keep the same stores and every migration through 0140. Campaign figures are less complete on 0.1.64,
+and nothing on the page says so:
+
+- **Campaign lists of the Stats API and `vane.stats.query`.** A campaign that had visits only in the
+  compared period is missing, and the earlier visits without a tag are not given. With a goal filter, one
+  invented example kept two of four earlier matches. The totals are right, so the rows no longer add up.
+- **Campaign comparison.** The table and its file do not exist. **UTM campaigns** lists only campaigns
+  of the selected period, its `previous` counts visitors, and its file names no goal, dates or filters.
+- **A goal that was not in use yet** shows zero matches in **UTM campaigns**, not an empty figure.
+
+1. While 0.1.65 still runs, download **Campaign comparison** for every comparison in use: one file for
+   each site, goal, pair of periods, segment and set of filters. Keep these originals.
+2. Pause what depends on them: budget changes, decisions to keep or drop a campaign, and programs or
+   exports that read campaign lists or either campaign file. Tell their readers.
+3. Then go back, with the server and its assets of 0.1.64 together.
+4. Count again on 0.1.64 before anyone acts. For each goal and scope read `vane.stats.query` with `goal`,
+   `dimension: "utm_campaign"`, `unit: "visits"`, `dates: "site"`, the same filters and the same two
+   periods. That read is right on 0.1.64 too. Compare matches and visits of both periods, for each
+   campaign, for no tag and in total, with the originals. If they differ, keep the work paused.
+5. After the next update to 0.1.65 or later, download the same comparisons again. Start the paused work
+   only when they agree with the originals. Visits erased or past their retention since then can explain
+   a lower count.
 
 ### Before you go back from 0.1.64 to 0.1.63
 

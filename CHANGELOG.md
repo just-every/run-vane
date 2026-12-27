@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.65 — 2026-12-27
+
+The report now compares campaigns visit by visit. **Sources → Campaign comparison** shows, for each campaign, the visits that reached the chosen goal and all its visits, in both periods. A campaign with visits in only one period stays in the table, visits without a campaign tag have their own row (a tag with the value `none` is in it too), and the last line has the totals. Each visit counts under its first page: a later tag does not move it, and a second match counts once.
+
+The table names the goal's revision in each period. When the periods do not share one revision, it shows no change figure and asks for periods with the same rule. A goal that was not in use yet gives empty matches, not zero, there and in **UTM campaigns**. Zero of five visits is 0%, and no visits give no rate.
+
+The Stats API and `vane.stats.query` with `utm_campaign` now list campaigns that had visits only in the compared period, and `compare.untagged.visits` gives the earlier visits without a tag. Until now these were missing without a word: in one invented example with a goal filter, the list held two of four earlier matches. Totals were right, and so were goal reads with `goal` and `unit: "visits"`. `/api/v2/query` still lists only campaigns of the selected period.
+
+**Download campaign comparison** gives a file with the goal, its revisions, both periods, the time zone, filters, segment and totals in every row. The **UTM campaigns** file has these columns too, after its old ones. Its `previous` column still counts visitors. Other tables still do not name the goal.
+
+The guide [Compare campaigns for a paid start](docs/movement.md#compare-campaigns-for-a-paid-start) has a worked example with 19 invented visits. One campaign leads on signups, the other on paid starts, and there are too few visits to drop either. A goal match does not confirm a payment, visits are not a count of different people, and the comparison proves no cause. Never tried: figures of a real company, or a real deployment of this version.
+
+No database change, new setting, scope or grant, and nobody has to sign in again. **Going back needs care:** on 0.1.64 the short campaign list is back without a warning. Read [Before you go back from 0.1.65 to 0.1.64](OPERATIONS.md#before-you-go-back-from-0165-to-0164), then put back signed 0.1.64 (commit 0be6896c) and its matching assets on the same stores: no row changes in either direction.
+
 ## 0.1.64 — 2026-12-27
 
 A page row now selects exactly the page that it names. On a site with several addresses the filter takes the hostname and the path from the same page load and keeps the whole visit, also the steps on another address. Until now the click dropped the hostname and counted the same path on every address, and the row's **Journeys** link answered `400`. Journeys now takes the hostname, IPv6 addresses included, and keeps the filters, segment and comparison of the report. A typed path without a hostname, such as `/news`, still counts it on every address. A star in a row link means that exact path, a typed star is still a pattern, and `literal:/review*` writes the exact path by hand.

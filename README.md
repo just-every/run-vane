@@ -101,9 +101,11 @@ Follow [Move from Google Analytics 4](docs/move-from-google-analytics.md) or [Mo
    consent-required sites, load it after consent and set
    `window.vaneConsent = true` before it runs. If your site has a CSP, allow
    Vane's origin in `script-src` and `connect-src`.
-4. Visit a page, then `/thanks?utm_campaign=launch`. **Report** shows
-   page loads, the matching goal, sources and campaigns, and compares the current
-   seven days against the preceding seven days in the site's time zone.
+4. Start a new visit at `/?utm_campaign=launch`, then open `/thanks`.
+   **Report** compares the current seven days with the preceding seven
+   in the site's time zone. The first page sets campaign credit. Putting
+   the tag only on `/thanks` would label that page load without moving
+   the visit. [Compare campaigns for a paid start](docs/movement.md#compare-campaigns-for-a-paid-start).
 
 For a one-day event or a month-end report, [compare calendar dates](docs/getting-started.md#compare-calendar-dates)
 and check which days the chart and totals include.

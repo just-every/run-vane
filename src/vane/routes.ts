@@ -36,7 +36,7 @@ import { managers, setManagement } from './management'
 import { invite, readmit, regrant, remove, team, teamActor, transferOwnership } from './team'
 import { inviteNotice, ONLY_OWNER, removedPeople } from './removed'
 import { apiKeys, createKey, revokeKey } from './api-keys'
-import { csvTables, toCsv } from './csv'
+import { campaignCsv, csvTables, toCsv } from './csv'
 import { isDay, siteZip } from './site-zip'
 import { deleteExport, exportOf, runExportNow, saveExport } from './warehouse'
 import { createWebhook, deleteWebhook, deliveryLog, webhooks } from './webhooks'
@@ -162,7 +162,15 @@ export async function vaneResponse(request:Request,original:Bindings):Promise<Re
    if(path==='/api/vane/summary'&&url.searchParams.has('rollupId'))return json(withoutPlaces(await rollupReport(env,await rollup(env,actor,url.searchParams.get('rollupId')!),range,url.searchParams.get('split')==='site')));
    if(path==='/api/vane/summary')return json(withoutPlaces(await createInsightsService(env,await site(env,url.searchParams.get('siteId')??''),clock(),range).list()));
    // API-002: one report table as CSV, with the dashboard's range, comparison, filters and segment.
-   if(path==='/api/vane/csv'){const value=await site(env,url.searchParams.get('siteId')??''),report=await createInsightsService(env,value,clock(),{...range,dashboardPages:true}).list() as Record<string,any>,table=url.searchParams.get('table')??'',tables=csvTables(report);insist(Object.hasOwn(tables,table),'table','Choose one of the report’s tables.',404);return new Response(toCsv(tables[table]!),{headers:{...headers,'content-type':'text/csv; charset=utf-8','content-disposition':`attachment; filename="vane-${value.id}-${table}-${report.from}-${report.to}.csv"`}})}
+   if(path==='/api/vane/csv'){
+    const value=await site(env,url.searchParams.get('siteId')??''),report=await createInsightsService(env,value,clock(),{...range,dashboardPages:true}).list()
+    const table=url.searchParams.get('table')??'',tables=csvTables(report)
+    insist(Object.hasOwn(tables,table),'table','Choose one of the report’s tables.',404)
+    const body=table==='campaignComparison'||table==='utmCampaigns'?campaignCsv(table,tables[table]!,value.id,report):toCsv(tables[table]!)
+    // Distinguish successive goal selections. Keep the exact name in the file.
+    const goal=table==='campaignComparison'&&report.goal?'-'+report.goal.replace(/[^a-zA-Z0-9_-]+/g,'_').slice(0,48):''
+    return new Response(body,{headers:{...headers,'content-type':'text/csv; charset=utf-8','content-disposition':`attachment; filename="vane-${value.id}${goal}-${table}-${report.from}-${report.to}.csv"`}})
+   }
    // API-002: the whole site as a ZIP of CSVs in Plausible's export layout, for anyone who may open the site.
    if(path==='/api/vane/site-zip'){const value=await site(env,url.searchParams.get('siteId')??''),from=url.searchParams.get('first')||undefined;insist(from===undefined||isDay(from),'first','Choose the first day as YYYY-MM-DD.');const file=await siteZip(env,value,clock(),range.imported!=='off',from);return new Response(file.bytes,{headers:{...headers,'content-type':'application/zip','content-disposition':`attachment; filename="${file.name}"`}})}
    if(path==='/api/vane/realtime'){const live=await realtime(env,await site(env,url.searchParams.get('siteId')??''),clock());return json({...live,metros:live.metros.map(({place,...row})=>row)})}

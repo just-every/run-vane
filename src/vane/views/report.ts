@@ -4,7 +4,8 @@ import { proxyCoverage } from './proxy-coverage'
 import { consentedPanel } from './consented'
 import { searchKeywords } from './search-keywords'
 import { importedReportsPanel } from './imported-reports'
-import { breakdown, siteLink, change, changeHead, changeText, count, escape, field, hidden, money, operation, panel, shortDay, usDay } from './html'
+import { breakdown, siteLink, change, changeHead, changeText, count, escape, field, hidden, money, operation, panel, shortDay, usDay, usRange } from './html'
+import type { CampaignReport, CampaignRules } from '../report-comparisons'
 import { automaticTable, conversionTable, definition, dimensionTable, duration, pageTable, percent, searchPanel, visitTable } from './tables'
 import { storage } from '../privacy-signals'
 import { csvTables, tableTitle } from '../csv'
@@ -67,18 +68,57 @@ function explanationPanel(report: any): string {
 }
 
 // API-002: each table of this report as CSV, for the same range, comparison, filters and segment.
-function csvPanel(data: ViewData, report: any): string {
-  if (!data.site || data.rollup) return ''
+function csvQuery(siteId: string, report: any) {
   // Freeze preset dates at the displayed range. Journey selection only
   // changes the paths shown in Journeys, never a downloadable table.
   const scope = reportQuery({ ...report, period: 'custom' }, report.filterParams, report.segment?.id, null)
   scope.delete('section')
-  scope.set('siteId', data.site.id)
-  const query = (table: string) => {
+  scope.set('siteId', siteId)
+  return (table: string) => {
     const params = new URLSearchParams(scope)
     params.set('table', table)
     return params.toString()
   }
+}
+
+function ruleLabel(rule?: CampaignRules['selected']): string {
+  if (!rule) return ''
+  if (rule.state === 'inactive') return '<br>Goal inactive'
+  if (rule.state === 'unknown') return '<br>Revision unknown'
+  if (rule.state === 'changed') return '<br>Multiple revisions'
+  return `<br><span>Revision ${rule.revision}</span>${rule.state === 'partial' ? ' (part of period)' : ''}`
+}
+
+function campaignPanel(data: ViewData, report: any, goal: string): string {
+  const { campaignComparison: rows, campaignRules: rules, campaignTotals }: CampaignReport = report
+  if (!data.site || data.rollup || !rows?.length) return ''
+  const comparable = !rules || (rules.selected.state === 'active' && rules.compared.state === 'active'
+    && rules.selected.revision === rules.compared.revision)
+  const filter = filterBy(report, 'utm_campaign')
+  const rate = (converted: number | null, visits: number, percentRate: number | null) =>
+    `<td class="vane-number">${count(converted)} / ${count(visits)}<span> · </span><span>${percent(percentRate)}</span></td>`
+  const figures = (row: CampaignReport['campaignTotals']) =>
+    rate(row.previousConversions, row.previousVisits, row.previousConversionRate) + rate(row.conversions, row.visits, row.conversionRate)
+    + (comparable && row.conversions !== null && row.previousConversions !== null
+      ? change(row.conversions, row.previousConversions) : '<td class="vane-number">—</td>')
+  const body = rows.map(row => `<tr><th scope="row">${row.campaign === null ? '<em>No campaign tag</em>' : filterCell(row.campaign, filter)}</th>${figures(row)}</tr>`).join('')
+  const file = csvQuery(data.site.id, report)('campaignComparison')
+  return panel('Campaign comparison', `<p class="vane-help">Visits matching ${goal} / visits in each row. The first page sets the campaign. Later tags and repeat completions give no extra credit.${report.goal ? '' : ' To compare one outcome, choose More options → Conversion goal.'}</p>
+    ${comparable ? '' : '<p class="vane-help">Check the goal definition. These periods do not share one confirmed revision throughout. Counts follow the rules at collection. Choose periods with the same rule before comparing.</p>'}
+    <p class="vane-help">Site dates in ${escape(report.timeZone)}. A dash means the figure is unavailable.</p>
+    <div class="vane-table-scroll" role="region" aria-label="Campaign comparison" tabindex="0"><table data-campaign-comparison>
+    <caption class="vane-sr-only">Converting visits, visits and conversion rate by entry campaign in ${escape(report.timeZone)}</caption>
+    <thead><tr><th scope="col">Entry campaign</th>
+      <th scope="col" class="vane-number">Compared<br>${escape(usRange(report.previousFrom, report.previousTo))}${ruleLabel(rules?.compared)}</th>
+      <th scope="col" class="vane-number">Selected<br>${escape(usRange(report.from, report.to))}${ruleLabel(rules?.selected)}</th>
+      <th scope="col" class="vane-number">Change in<br>converting visits</th></tr></thead>
+    <tbody>${body}</tbody><tfoot><tr><th scope="row">All visits</th>${figures(campaignTotals)}</tr></tfoot></table></div>
+    <p class="vane-help"><a href="/api/vane/csv?${escape(file)}" download>Download campaign comparison</a> with the goal, filters and both periods. <a href="#coverage">Check coverage</a> before acting. A goal match alone cannot confirm payment or explain a difference.</p>`)
+}
+
+function csvPanel(data: ViewData, report: any): string {
+  if (!data.site || data.rollup) return ''
+  const query = csvQuery(data.site.id, report)
   const goal = report.goal ? `<p class="vane-help">Page table conversions count visits that reached <strong>${escape(report.goal)}</strong>. Include the goal name when sharing the file. The Goals table lists events for all goals.</p>` : ''
   return panel('Download tables as CSV', `${goal}<ul class="vane-csv-links">${Object.keys(csvTables(report)).map(table => `<li><a href="/api/vane/csv?${escape(query(table))}" data-csv="${escape(table)}" download>${escape(tableTitle(table))}</a></li>`).join('')}</ul><p><a href="/api/vane/site-zip?siteId=${escape(encodeURIComponent(data.site.id))}${report.importedOff?'&amp;imported=off':''}" data-site-zip download>Whole site as a ZIP of CSVs</a> (every date, in Plausible’s export layout).</p><form action="/api/vane/site-zip" method="get" class="vane-filter">${hidden('siteId', data.site.id)}${report.importedOff ? hidden('imported', 'off') : ''}<label>The same from day<input type="date" name="first" required></label><button>Download ZIP from this day</button></form><p class="vane-help">To continue a saved Plausible export in Plausible, choose the day after its last one. Then no day is there twice.</p>`)
 }
@@ -153,14 +193,14 @@ export function reportPage(data: ViewData, heading: { title: string; eyebrow?: s
   const overview = `${install ? head('') + installHint(data) : ''}${rangeBar(data, report)}${filterPanel(data, report)}<div class="vane-overview"><div class="vane-overview-main">${install ? '' : head(period)}${rolled}${quiet}${notesPanel(data.periodNotes)}${metricCards({ ...report, care: data.periodNotes && careText(data.periodNotes) }, summed)}${partial}${chartPanel(report, moreMetrics({ ...report, pageviewCare: data.periodNotes && pageviewCare(data.periodNotes) }))}${shortTables(report, name => `#${name}`)}</div>${movedPanel(data, report)}</div>`
   const goal = report.goal ? `<strong>${escape(report.goal)}</strong>` : 'any goal'
   const pages = `${breakdown('Pages', report.pages, filterBy(report, 'page'))}${hostTable(report.hostnames, report.host, filterBy(report, 'hostname'))}${pageReports(report, goal)}${journeyPanel(report)}${perfPanel(report)}`
-  const sources = `<div class="vane-breakdowns">${breakdown('Sources', report.sources, filterBy(report, 'source'))}${breakdown('Campaigns', report.campaigns, filterBy(report, 'utm_campaign'))}</div>${panel('Channels, sources and campaigns', `<p class="vane-help">Each visit counts under its first page load: its channel (published on the methodology page), source, referring page and UTM fields. Conversion rate is the share of those visits that reached ${goal}.</p>`)}${referrerPanel(report.sourceReferrers, data.site?.config?.sourceRules, filterBy(report, 'source'))}<div class="vane-breakdowns">${[['Channels', 'Channel', report.channels], ['Sources by visit', 'Source', report.sourceVisits], ['Referring pages', 'Referring page', report.referrers], ['UTM sources', 'utm_source', report.utmSources], ['UTM mediums', 'utm_medium', report.utmMediums], ['UTM campaigns', 'utm_campaign', report.utmCampaigns], ['UTM terms', 'utm_term', report.utmTerms], ['UTM contents', 'utm_content', report.utmContents]].map(([title, column, rows], i) => visitTable(title as string, column as string, rows as any[], filterBy(report, ['channel', 'source', 'referrer', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content'][i]!))).join('')}</div>${panel('Countries, regions and cities', '<p class="vane-help">Each visit counts under the location of its first page load, from Cloudflare’s location of the request; no IP address is stored.</p>')}${locationTables(report, dimension => filterBy(report, dimension), data.site?.id)}`
+  const sources = `${campaignPanel(data, report, goal)}<div class="vane-breakdowns">${breakdown('Sources', report.sources, filterBy(report, 'source'))}${breakdown('Campaigns', report.campaigns, filterBy(report, 'utm_campaign'))}</div>${panel('Channels, sources and campaigns', `<p class="vane-help">Each visit counts under its first page load: its channel (published on the methodology page), source, referring page and UTM fields. Conversion rate is the share of those visits that reached ${goal}.</p>`)}${referrerPanel(report.sourceReferrers, data.site?.config?.sourceRules, filterBy(report, 'source'))}<div class="vane-breakdowns">${[['Channels', 'Channel', report.channels], ['Sources by visit', 'Source', report.sourceVisits], ['Referring pages', 'Referring page', report.referrers], ['UTM sources', 'utm_source', report.utmSources], ['UTM mediums', 'utm_medium', report.utmMediums], ['UTM campaigns', 'utm_campaign', report.utmCampaigns], ['UTM terms', 'utm_term', report.utmTerms], ['UTM contents', 'utm_content', report.utmContents]].map(([title, column, rows], i) => visitTable(title as string, column as string, rows as any[], filterBy(report, ['channel', 'source', 'referrer', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content'][i]!))).join('')}</div>${panel('Countries, regions and cities', '<p class="vane-help">Each visit counts under the location of its first page load, from Cloudflare’s location of the request; no IP address is stored.</p>')}${locationTables(report, dimension => filterBy(report, dimension), data.site?.id)}`
   const devices = `<div class="vane-breakdowns">${[['Devices', report.devices], ['Browsers', report.browsers], ['Browser versions', report.browserVersions], ['Operating systems', report.systems], ['Operating system versions', report.systemVersions], ['Screen sizes', report.screens]].map(([title, rows]) => dimensionTable(title, rows, filterBy(report, ({ Devices: 'device', Browsers: 'browser', 'Browser versions': 'browser_version', 'Operating systems': 'os', 'Operating system versions': 'os_version', 'Screen sizes': 'screen' } as Record<string, string>)[title]!))).join('')}</div>`
   const goalsGroup = `${breakdown('Goals', report.goalBreakdown, filterBy(report, 'goal'))}${conversionTable(report.goalBreakdown, filterBy(report, 'goal'))}${revenuePanel(report, summed)}${checkoutPanel(report.checkoutOrders)}${customPanel(report)}${productPanel(report)}${automaticTable(report.automaticEvents, data.site?.config?.autoEvents, report.missingPathReferrers, data.site && data.actor.role === 'owner'
     ? path => `/app/sites/${encodeURIComponent(data.site.id)}?${new URLSearchParams({section:'settings',from:report.from,to:report.to,brokenPath:path})}#redirects` : undefined)}${experimentPanel(report)}`
   const funnels = funnelPanel(report) || panel('Funnels', '<p class="vane-empty">No funnels yet. An owner or administrator adds them under Funnels in this site’s settings: 2 to 8 ordered steps within one visit.</p>')
   const search = searchPanel(report.siteSearch, data.site?.config?.searchParam, { term: filterBy(report, 'search'), page: filterBy(report, 'page') }) || panel('Site search', '<p class="vane-empty">Site search is off. Name the search query parameter, such as q, in this site’s settings to report what visitors search for.</p>')
   const notes = `${annotationsPanel(data, report)}<section class="vane-panel" id="explanation"><h2>Weekly explanation</h2>${explanation}${explanationPanel(report)}<p class="vane-help">The source, campaign, page and goal counts below are the evidence for this period. Changes in recorded activity alone do not establish why people acted.</p></section>${movementPanel(data)}${csvPanel(data, report)}${limits(data)}`
-  return `${overview}${consentedPanel(report,data.site?.config?.consentedVisitors)}${searchKeywords(data)}${importedSource}${group('pages', 'Pages', 'Top, entry and exit pages, hostnames, journeys and page performance.', pages)}${group('sources', 'Sources', 'Sources, campaigns, channels, referrers, every UTM field and locations, by each visit’s first page load.', sources)}${group('devices', 'Devices', 'Device class, browser, operating system and screen size, derived without storing a user agent.', devices)}${group('goals', 'Goals', 'Conversions by goal, revenue, custom events, products, automatic events and split tests.', goalsGroup)}${group('funnels', 'Funnels', '', funnels)}${group('search', 'Site search', '', search)}${group('notes', 'Notes and coverage', 'Annotations, the full explanation, CSV downloads and what the totals leave out.', notes)}`
+  return `${overview}${consentedPanel(report,data.site?.config?.consentedVisitors)}${searchKeywords(data)}${importedSource}${group('pages', 'Pages', 'Top, entry and exit pages, hostnames, journeys and page performance.', pages)}${group('sources', 'Sources', 'Sources and Campaigns count individual page loads. UTM tables and campaign filters use the first load of each visit.', sources)}${group('devices', 'Devices', 'Device class, browser, operating system and screen size, derived without storing a user agent.', devices)}${group('goals', 'Goals', 'Conversions by goal, revenue, custom events, products, automatic events and split tests.', goalsGroup)}${group('funnels', 'Funnels', '', funnels)}${group('search', 'Site search', '', search)}${group('notes', 'Notes and coverage', 'Annotations, the full explanation, CSV downloads and what the totals leave out.', notes)}`
 }
 
 function limits(data: ViewData): string {
