@@ -89,6 +89,52 @@ Any event with `revenue` can carry an `orderId`. Each event name counts once per
 
 A pageview is one accepted page load, and reloading a page counts again. A visit is a run of page loads from one visitor with no gap over 30 minutes, unless the owner approved another timeout, and it ends at midnight in the site's time zone. One visit can therefore hold several pageviews. Neither is a count of people. See [Collection and coverage](collection.md) for the limits behind the numbers.
 
+### Compare calendar dates
+
+For a one-day exhibition, choose **The same period last year** under **Compare with**.
+Open **More options** and check the site's time zone. Set **From** to the exhibition
+date and **Until (exclusive)** to the next day. These dates override the preset.
+Leave **Match weekdays** off, choose **Day** and **Pageviews**, then select
+**Update report**.
+
+| From | Until (exclusive) | Day counted last year | Example pageviews | Change |
+| --- | --- | --- | --- | --- |
+| Feb 29, 2024 | Mar 1, 2024 | Mar 1, 2023 | 23 vs 11 | +12 (+109.1%) |
+| Feb 28, 2025 | Mar 1, 2025 | Feb 28, 2024 only | 37 vs 13 | +24 (+184.6%) |
+
+Vane moves the first and last **included** dates back a year. Feb 29 becomes
+Mar 1. It counts every date between those endpoints once, even if both map to
+Mar 1. So all of February 2024 compares with Feb 1 through Mar 1, 2023.
+February 2025 compares with Feb 1 through 28, 2024. To compare two full
+Februaries, choose **A custom period** and set **Compared from** to Feb 1 and
+**Compared until (exclusive)** to Mar 1 of the year you want. Only this
+comparison mode uses those two fields.
+
+Check the two date ranges above the chart. The dashed line shows the comparison.
+One day at daily resolution gives one dot per period. Open **Data table and notes**
+to check the paired dates and counts. Vane lines up the first points, then the
+second, and so on. Sum each column of daily pageviews separately. A longer
+period can have extra points that count in its total. A dash in **Change**
+means there is no pair to compare. A positive count against a measured
+zero shows **new**. Weekly and monthly rows show the dates included, even
+when the range covers only part of a week or month.
+
+A site day can have 23 or 25 hours. If the range ends today, Vane compares
+through the same local time on each period's last day. If the comparison
+clock skipped that time, counting stops just before the jump. Check both
+local times and their time zones before quoting a change.
+
+**The previous period** covers the same number of days immediately before the
+range. **Match weekdays** moves the start back by whole weeks for the previous
+period (rounding up), by 52 weeks for last year, or by up to six days for a
+custom comparison. The custom fields keep the dates you entered. Turn off
+weekday matching and update to use them exactly. If an older link already has
+shifted dates, re-enter the original comparison dates first.
+
+Clear **From** and **Until** and select a range to return to a preset. Pick
+**Automatic** to let the chart interval follow the range. If the two periods
+are very different lengths, Vane uses an interval that fits both.
+
 ## Bring history with you
 
 Coming from Google Analytics 4? Follow [Move from Google Analytics 4](move-from-google-analytics.md) before you switch anything off. Coming from Plausible? Follow [Move from Plausible](move-from-plausible.md). Vane starts counting when its tag is live, so install it beside the old one first.

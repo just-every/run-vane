@@ -1,5 +1,5 @@
 import { reasons } from '../exclusions'
-import { count, date, escape, hidden, operation, shortDay, siteLink, timeOfDay } from './html'
+import { count, date, escape, hidden, operation, shortDay, siteLink, timeOfDay, whenLocal } from './html'
 import { icon, type IconName } from './icons'
 import { flaggedDays, runningDay } from './chart'
 import { commands, proposedValues } from './approvals'
@@ -20,20 +20,21 @@ export function movedPanel(data: ViewData, report: any): string {
   const flagged = flaggedDays(report), off = (o: { value: number; low: number; high: number }) => o.value < o.low ? (o.low - o.value) / Math.max(1, o.low) : (o.value - o.high) / Math.max(1, o.high)
   const last = [...flagged.entries()].sort((a, b) => off(b[1]) - off(a[1]))[0]
   let finding: string, detail: string
-  // A range that is only today judges nothing yet: it says the day is running and sets it against the same hours then.
+  // A range that is only today has no finished day to judge. Show both cutoffs.
   const today = report.running && report.from === report.running.day && Date.parse(report.to) - Date.parse(report.from) === 86400000 ? report.running : null
   const by = report.running ? timeOfDay(report.running.at, report.timeZone) : ''
+  const through = report.running?.skippedTime ? ', counting to the clock change in the compared period' : by ? `, both counted to ${by}` : ''
   if (today) {
     const now = Number(report.visitors) || 0, then = Number(report.previousVisitors) || 0
     finding = `Today is still running, so it is not judged yet.`
-    detail = `By ${by}: ${count(now)} ${unitOf(now, 'unique visitors')}, against ${count(then)} by the same time on ${shortDay(report.running.thenDay)}.`
+    detail = `Today had ${count(now)} ${unitOf(now, 'unique visitors')} by ${whenLocal(today.at, report.timeZone)}. The comparison had ${count(then)} by ${whenLocal(today.thenAt, report.timeZone)}.`
   } else if (last) {
     const [day, out] = last
     finding = `${shortDay(day)}: ${(judged[out.metric] ?? out.metric).toLowerCase()} ${out.value < out.low ? 'fell below' : 'rose above'} normal variation.`
     detail = `${count(out.value)} against a normal ${out.low.toLocaleString('en-US')} to ${out.high.toLocaleString('en-US')} for that weekday.`
   } else if (movers.length) {
     const m = movers[0]!
-    finding = m.then ? `${m.dimension} ${m.label} ${m.now < m.then ? 'fell' : 'rose'} ${signedPercent(m.now, m.then).replace(/^[+−]/, '')} against the compared period${by ? `, both counted to ${by}` : ''}.` : `${m.dimension} ${m.label} is new against the compared period.`
+    finding = m.then ? `${m.dimension} ${m.label} ${m.now < m.then ? 'fell' : 'rose'} ${signedPercent(m.now, m.then).replace(/^[+−]/, '')} against the compared period${through}.` : `${m.dimension} ${m.label} is new against the compared period.`
     detail = `${count(m.then)} → ${count(m.now)} ${unitOf(m.now, m.unit)}, of ${count(m.totalThen)} → ${count(m.totalNow)} in all.`
   } else {
     finding = 'Nothing moved outside normal variation.'

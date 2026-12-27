@@ -1,5 +1,6 @@
 import { readdirSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
+import { hash } from 'node:crypto'
 
 // These files used to be imported by vane.test.mjs. Run each in its own Node
 // test process, so CI can distribute them without filtering any test cases.
@@ -7,13 +8,22 @@ const integrations = [
   ...readdirSync('tests').filter(file => file.endsWith('.test.mjs') && !['vane.test.mjs', 'site.test.mjs'].includes(file)).map(file => `tests/${file}`),
   'tests/locations.journey.mjs',
 ].sort()
+
+const integrationShards = Object.groupBy(integrations, file => {
+  // Keep hosted archive tests off the four general shards. The restored-stops
+  // suite runs more backups than the other two combined, so it runs alone.
+  if (file === 'tests/hosted-backup.test.mjs' || file === 'tests/live-copy.test.mjs') return 5
+  if (file === 'tests/restored-stops.test.mjs') return 6
+
+  // Assign by path so adding a file never moves the others.
+  return 1 + (hash('sha256', file, 'buffer').readUInt32BE() % 4)
+})
+
 export const vaneTests = {
   'product-1': ['tests/vane-access.mjs', 'tests/vane-metrics.mjs', 'tests/vane-reports.mjs'],
   'product-2': ['tests/vane-report-settings.mjs', 'tests/vane-conversions.mjs'],
   'product-3': ['tests/vane-team-and-exports.mjs', 'tests/vane-mobile-and-api.mjs', 'tests/vane-alerts.mjs'],
-  ...Object.fromEntries(Array.from({length:4},(_,shard)=>[
-    `integrations-${shard+1}`, integrations.filter((_,index)=>index%4===shard),
-  ])),
+  ...Object.fromEntries(Object.entries(integrationShards).map(([shard, files]) => [`integrations-${shard}`, files])),
 }
 
 if (process.argv[1]?.endsWith('/vane-tests.mjs')) {

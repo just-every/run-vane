@@ -105,6 +105,9 @@ Follow [Move from Google Analytics 4](docs/move-from-google-analytics.md) or [Mo
    page loads, the matching goal, sources and campaigns, and compares the current
    seven days against the preceding seven days in the site's time zone.
 
+For a one-day event or a month-end report, [compare calendar dates](docs/getting-started.md#compare-calendar-dates)
+and check which days the chart and totals include.
+
 To check whether signup rates changed within groups or the traffic mix shifted,
 [compare conversion rates offline](docs/movement.md#compare-conversion-rates-offline).
 The two-site example uses invented visit totals and works without a running site.

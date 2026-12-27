@@ -320,6 +320,8 @@ The records stay as they are; only the program changes. Do not restore the backu
 this: that loses everything since. Do not use `git revert`: the next update would then
 leave the reverted changes out.
 
+From 0.1.63, first read
+[Before you go back from 0.1.63 to 0.1.62](#before-you-go-back-from-0163-to-0162).
 From 0.1.62, first read
 [Before you go back from 0.1.62 to 0.1.61](#before-you-go-back-from-0162-to-0161).
 From 0.1.61, first read
@@ -351,6 +353,23 @@ while 0.1.58 still runs. Other people may have to act, so allow time for it.
    ```
 3. Make the same checks as after an update, and a new backup. Tell the owner what `Undo` says will look
    different again, and that no visits were counted while Vane was stopped.
+
+### Before you go back from 0.1.63 to 0.1.62
+
+No stored row changes and no migration comes or goes, so backups made on either release restore on both.
+Some comparisons are wrong again on 0.1.62, and nothing on the page says so:
+
+- **Last year around Feb 29.** Feb 28, 2025 is compared with Feb 28 and 29, 2024, and Feb 29, 2024 with nothing.
+- **Today against a custom period of another length.** The earlier total leaves out days or hours.
+- **Today when the clocks change** on that day or the compared day. The earlier total stops an hour off.
+
+1. Before you go back, write down the figures of such comparisons that the owner still needs, each with its
+   two date ranges.
+2. On 0.1.62 use **A custom period** for a last-year comparison around Feb 29, and enter both dates. Compare
+   only ranges that have ended.
+3. A link made on 0.1.63 opens on 0.1.62, but one with **Automatic** and two very different lengths can
+   answer `400`. Add `&interval=week` or `&interval=month` to it. A link with a custom comparison and matching weekdays
+   can keep moved dates once somebody follows a link in that report, so keep the original dates.
 
 ### Before you go back from 0.1.62 to 0.1.61
 

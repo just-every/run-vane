@@ -137,7 +137,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [product-1, product-2, product-3, integrations-1, integrations-2, integrations-3, integrations-4]
+        shard: [product-1, product-2, product-3, integrations-1, integrations-2, integrations-3, integrations-4, integrations-5, integrations-6]
     env:
       VANE_VERIFY_SHARD: ${{ matrix.shard }}
       VANE_VERIFY_BUILD_ARCHIVE: .cache/vane-build.tar

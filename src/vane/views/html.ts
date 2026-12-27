@@ -65,8 +65,11 @@ export const whenUtc = (at: number) => new Date(at).toLocaleString('en-US', { ti
 export const whenLocal = (at: number, timeZone = 'UTC') => new Date(at).toLocaleString('en-US', { timeZone, month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
 export const zoneName = (timeZone: string) => new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'longGeneric' }).formatToParts(0).find(part => part.type === 'timeZoneName')?.value ?? timeZone
 export const timeOfDay = (at: number, timeZone: string) => new Date(at).toLocaleTimeString('en-US', { timeZone, hour: 'numeric', minute: '2-digit' })
-/** An hour bucket's local hour in US time: "12 AM", "9 AM" or "4 PM". */
-export const hourText = (label: string) => { const hour = Number(label.slice(11, 13)); return `${hour % 12 || 12} ${hour < 12 ? 'AM' : 'PM'}` }
+/** Show minutes when a clock change moves a bucket off the hour. */
+export const hourText = (label: string) => {
+  const hour = Number(label.slice(11, 13)), minutes = label.slice(13, 16)
+  return `${hour % 12 || 12}${minutes === ':00' ? '' : minutes} ${hour < 12 ? 'AM' : 'PM'}`
+}
 // A chart bucket as people read it: "Tue, Oct 13", "Oct 19, 9 AM CDT", "Week of Oct 12" or "Oct 2026".
 export function bucketText(interval: string, label: string): string {
   if (interval === 'day') return shortDay(label)

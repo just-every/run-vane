@@ -1,5 +1,5 @@
 import { rows, type Env } from '../core'
-import { bucketSql, bucketsOf, localMidnight, type Interval } from '../periods'
+import { bucketSql, bucketsOf, chartDayStart, type Interval } from '../periods'
 import { visitorKey } from '../visitor-key'
 import { ANALYTIC_DIMENSIONS, dimensionSql, type AnalyticDimension } from './schema'
 
@@ -83,7 +83,7 @@ export async function analyticsVisitorSeries(env: Env, range: AnalyticsRange, in
   `SELECT ${key} AS key,COUNT(DISTINCT ${hourly ? visitorKey() : 'identity'}) AS visitors
    FROM ${hourly ? 'vane_events' : 'vane_analytics_identities'}
    WHERE ${predicate} AND kind='pageview'${hourly ? ' AND at IS NOT NULL AND visitor IS NOT NULL' : ''} GROUP BY key`,
-  ...bindings(range), ...(hourly ? [localMidnight(range.from, timeZone)] : []))
+  ...bindings(range), ...(hourly ? [chartDayStart(range.from, timeZone)] : []))
  const counts = new Map(list.map(row => [String(row.key), Number(row.visitors)]))
  return bucketsOf(interval, range.from, range.to, timeZone).map(bucket => ({ ...bucket, visitors: counts.get(bucket.key) ?? 0 }))
 }

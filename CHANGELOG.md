@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.63 — 2026-12-27
+
+Comparisons with last year now map the first and the last day that you include. Feb 28, 2025 is compared with Feb 28, 2024 only; until now Feb 29 was added to it, and the earlier count was too high. Feb 29, 2024 is compared with Mar 1, 2023; until now it was compared with nothing. All of February 2024 therefore compares with Feb 1 to Mar 1, 2023, and the guide says how to compare two whole Februaries. Totals, breakdowns, both chart lines and the table use the same days. [Compare calendar dates](docs/getting-started.md#compare-calendar-dates) has the examples.
+
+A range that includes today now counts the compared period to the same local time on its last day. Until now a custom period of another length was cut at the wrong day, and a clock change moved the cut by an hour. The chart and its table keep every day of a longer period and show each pair with its dates, counts and change. Charts by the hour start at the first real moment of the site's day and keep a last half hour where the clocks change by half an hour. Custom dates and an automatic chart interval stay as entered when weekdays are matched or a report link is followed.
+
+These faults were in every release from 0.1.0. Stored visits are right: only the comparisons were wrong, so read such a report again before you use an old number. An older link with a custom comparison and matching weekdays can hold dates that were already moved. Enter the original dates again. A comparison describes recorded visits and proves no cause. Never tried: figures of a real company, or a real deployment of this version.
+
+The release checks now spread the same 88 test files over nine jobs instead of seven, with the same time limits. No database change, new setting, scope or grant, and nobody has to sign in again. To undo, read [Before you go back from 0.1.63 to 0.1.62](OPERATIONS.md#before-you-go-back-from-0163-to-0162), then put back signed 0.1.62 (commit 1563cb3e) and its matching assets on the same stores: no row changes in either direction.
+
 ## 0.1.62 — 2026-12-27
 
 You can now see why a conversion rate moved: because the rates inside the groups changed, because the share of visits from each group changed, or because groups came or went. A new command, `node src/vane/movement/mix.ts`, reads goal comparisons that you saved, one for each site, and prints this split for every site and for all sites together. It says when a total fell although every group improved. Fractions stay exact until they are shown, and the difference from rounding is shown too.
