@@ -1,7 +1,7 @@
 import { checkoutTables, type CheckoutComparison } from './ecommerce'
 import { encodeFilter, type Filter } from './segments'
 import type { RunningCut } from './periods'
-import type { CampaignReport } from './report-comparisons'
+import { campaignPrefix, type CampaignReport } from './report-comparisons'
 
 // API-002: every table of a report as CSV, read from the same report the dashboard renders, so each file has the
 // dashboard's figures for the same site, range, comparison, filters and segment. A table is any list of rows in the
@@ -43,5 +43,10 @@ export function campaignCsv(table: 'campaignComparison' | 'utmCampaigns', rows: 
     imported: report.importedOff ? 'off' : 'on', segmentId: report.segment?.id ?? null, filters: JSON.stringify(report.filters.map(encodeFilter)),
     visitEvidence: report.campaignEvidence?.selected, previousVisitEvidence: report.campaignEvidence?.compared,
   }
-  return toCsv(rows.map(row => ({ ...row, ...scope })))
+  // Preserve the positions of every existing figure and scope column.
+  return toCsv(rows.map(row => {
+    const name = table === 'utmCampaigns' ? row.label : row.campaign
+    const campaignIdentity = typeof name === 'string' ? campaignPrefix(name) + name : null
+    return { ...row, ...scope, campaignIdentity }
+  }))
 }

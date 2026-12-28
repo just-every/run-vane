@@ -320,6 +320,8 @@ The records stay as they are; only the program changes. Do not restore the backu
 this: that loses everything since. Do not use `git revert`: the next update would then
 leave the reverted changes out.
 
+From 0.1.68, first read
+[Before you go back from 0.1.68 to 0.1.67](#before-you-go-back-from-0168-to-0167).
 From 0.1.67, first read
 [Before you go back from 0.1.67 to 0.1.66](#before-you-go-back-from-0167-to-0166).
 From 0.1.66, first read
@@ -361,6 +363,31 @@ while 0.1.58 still runs. Other people may have to act, so allow time for it.
    ```
 3. Make the same checks as after an update, and a new backup. Tell the owner what `Undo` says will look
    different again, and that no visits were counted while Vane was stopped.
+
+### Before you go back from 0.1.68 to 0.1.67
+
+Pause promotion rankings and the exports or programs that act on them.
+Back up as above. Keep the private comparison with its original tags,
+`campaignIdentity`, filters, goal revision, local dates, coverage in both
+periods and read time. Keep gross, cumulative refunds, net and the two
+exposure counts by currency with each decision.
+
+1. Put back the signed 0.1.67 Worker (`ed58014cd64e906797efdadaeb755406b9bcb129`)
+   and its matching assets together. Keep the same stores, migrations through
+   0140, erasure journal, settings, approvals, keys and grants. Leave disabled
+   reporting off. No migration or data restore is needed in either direction.
+2. Repeat the health, access and audit checks above. On 0.1.67 the agent
+   only checks today's cutoff. After an extension, net can read `recorded`
+   again. The confirmed orders panel and checkout downloads lose the
+   warnings. The [two campaign files](docs/movement.md#check-each-exact-campaign)
+   lose their final identity column and the report loses its qualifiers.
+   Different tags can then look alike in both files.
+3. After updating again, check the same ended periods, download both files
+   again and match each exact filter and amount. [Reconcile the same orders
+   and cumulative refunds](docs/checkout-webhook.md#when-retention-cuts-off-refunds)
+   with checkout and billing by currency at the same time, allowing equal
+   time for returns. Never replay refusals or recover erased records. Resume
+   only decisions supported by the evidence.
 
 ### Before you go back from 0.1.67 to 0.1.66
 

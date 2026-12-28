@@ -93,13 +93,31 @@ the shop records `tin` 1/2 and `Tin` 0/1. The total of 1/3 alone cannot tell
 you which campaign earned the reservation. A late event can change a closed
 week. Read both sides again at the same time.
 
-**Check names before joining downloads.** Both **Campaign comparison** and
-**UTM campaigns** prefix spreadsheet-sensitive text with an apostrophe.
-For example, `+Tin` and `'+Tin` can both read as `'+Tin`. Keep the protection
-in place. Follow each exact campaign link in the report separately, download
-again and check the JSON in `filters` for `utm_campaign:is:+Tin` or
-`utm_campaign:is:'+Tin`. Match that value to the agent's row. If you cannot
-tell the rows apart, leave the ranking open.
+**Join the two downloads by `campaignIdentity`.** Match the same site, dates,
+goal revision, segment and effective filters first. Read the last column as
+case-sensitive text in both **Campaign comparison** and **UTM campaigns**.
+It matches the full heading of each named row even when the ranking changes.
+Keep the original columns in place. The spreadsheet protection can make
+`campaign` and `label` look identical for different tags.
+
+| Original tag in the link | Old column in either file | Heading and `campaignIdentity` |
+| --- | --- | --- |
+| `+Tin` | `'+Tin` | `[Plus] +Tin` |
+| `'+Tin` | `'+Tin` | `[Apostrophe] '+Tin` |
+
+Names starting with a letter or number keep their text. Other leading
+symbols get `[Tag]`, including a literal opening bracket. The comparison
+leaves the identity blank for untagged visits. Keep that row and campaigns
+seen only in the earlier period even though **UTM campaigns** omits them.
+Its `previous` counts visitors. Use `previousVisits` in the comparison for visits.
+
+Follow each name's link. Check the JSON in `filters` for `utm_campaign:is:+Tin`
+or `utm_campaign:is:'+Tin`. Use the original tag for the agent's filter and
+breakdown. The bracketed prefix belongs only to the heading and the file.
+Never join by position or remove an apostrophe to guess a tag. Download
+old files again from the same report. If the mapping or the retained dates
+are uncertain, leave the ranking open. A tag alone cannot prove which
+creative a visitor saw.
 
 For a running comparison, check `previousThrough` in the file. At local noon
 a visit that first reaches the goal page at 12:05 on the matching day
@@ -153,8 +171,8 @@ for (const args of [first, corrected]) {
 ```
 
 In **Campaign comparison**, select `signup` and use those comparison dates.
-Download a new CSV after correcting them. Both campaign CSVs append
-`previousVisitEvidence` and `visitEvidence` for the two windows. Check them
+Download a new CSV after correcting them. Both campaign CSVs include
+`visitEvidence` and `previousVisitEvidence` for the two windows. Check them
 like [the Stats evidence fields](agents.md#check-an-earlier-campaign-window).
 
 | Compared week | Compared evidence | Earlier visits / untagged on Stats API | Same counts on agent |

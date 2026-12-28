@@ -357,6 +357,39 @@ test('Campaign comparison keeps unmeasured goals, one-sided campaigns and a corr
   assert.equal(app.egress.length, 0)
 })
 
+test('Campaign headings join both downloads after a rank change even when the spreadsheet labels collide', async t => {
+  const app = await installation()
+  t.after(() => app.close())
+  await app.clock(Date.parse('2026-10-01T09:00Z'))
+  const id = await app.addSite({ timeZone: 'UTC' })
+  const a = '+Kiln', b = "'+Kiln"
+  for (const [day, tags] of [['05', [a, a, b]], ['12', [b, a, b]]]) {
+    for (const [i, campaign] of tags.entries()) {
+      await app.clock(Date.parse(`2026-10-${day}T1${i}:00Z`))
+      assert.equal((await app.collect(app.event(id, { campaign }))).status, 202)
+    }
+  }
+  await app.clock(Date.parse('2026-10-20T09:00Z'))
+  const path = `/app/sites/${id}`
+  const html = await read(app, path + '?section=report&' + new URLSearchParams(range))
+  const table = html.match(/<table data-campaign-comparison>([\s\S]+?)<\/table>/)[1]
+  const headings = [...table.matchAll(/<th scope="row">(.*?)<a href="([^"]+)" data-filter-link>([^<]+)<\/a>/g)]
+  assert.equal(headings.length, 2)
+  const files = await Promise.all(['campaignComparison', 'utmCampaigns'].map(name => read(app, reportLink(html, name)).then(csv)))
+  for (const [i, file] of files.entries()) {
+    assert.equal(new Set(file.map(row => i ? row.label : row.campaign)).size, 1)
+    assert.equal(new Set(file.map(row => row.campaignIdentity)).size, 2)
+  }
+  for (const [, prefix, href, label] of headings) {
+    const tag = label.replaceAll('&#39;', "'"), identity = prefix.replace(/<[^>]*>/g, '') + tag
+    const [summary, detail] = files.map(file => file.find(row => row.campaignIdentity === identity))
+    assert.deepEqual([summary.previousVisits, summary.visits, detail.visits], tag === a ? ['2', '1', '1'] : ['1', '2', '2'])
+    const filtered = await read(app, path + href.replaceAll('&amp;', '&'))
+    const rows = csv(await read(app, reportLink(filtered, 'campaignComparison')))
+    assert.deepEqual(rows.map(row => [row.campaignIdentity, JSON.parse(row.filters)]), [[identity, ['utm_campaign:is:' + tag]]])
+  }
+})
+
 test('Running campaign comparison qualifies goal and page filters through the same site-local cutoff', async t => {
   const ring = await businessRing(), app = await installation({ vars: ring.vars })
   t.after(() => app.close())

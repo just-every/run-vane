@@ -1,4 +1,5 @@
 import { change, changeHead, count, escape, money, panel } from './html'
+import { campaignPrefix } from '../report-comparisons'
 import type { AutomaticEventRow, MissingPathReferrer } from '../auto-events'
 // Report tables shared by the signed-in report and the public stats page (SHARE-002).
 // DASH-007: on the signed-in report a row's value links to the same report filtered by it.
@@ -60,8 +61,15 @@ export function automaticTable(rows: AutomaticEventRow[] = [], kinds: string[] =
   return panel('Automatic events', totals + breakdown)
 }
 
+// Keep the linked text and its filter value identical to the stored tag.
+export function campaignCell(name: string, filter?: FilterLink) {
+  const prefix = campaignPrefix(name)
+  return (prefix ? `<small><span>${escape(prefix.trimEnd())}</span></small> ` : '') + filterCell(name, filter)
+}
+
 // DASH-004: channel, source, referrer and UTM tables; each visit counts under its first page load's value.
 export function visitTable(title: string, column: string, rows: any[] = [], filter?: FilterLink): string {
   if (!rows.length) return panel(title, '<p class="vane-empty">No timed visits with this detail in this period.</p>')
-  return panel(title, `<div class="vane-table-scroll" role="region" aria-label="${escape(title)}" tabindex="0"><table><caption class="vane-sr-only">${escape(title)}</caption><thead><tr><th scope="col">${escape(column)}</th><th scope="col" class="vane-number">Visitors</th><th scope="col" class="vane-number">Visits</th><th scope="col" class="vane-number">Bounce rate</th><th scope="col" class="vane-number">Visit duration (median / average)</th><th scope="col" class="vane-number">Conversions</th><th scope="col" class="vane-number">Conversion rate</th>${revenueHead(rows)}${changeHead}</tr></thead><tbody>${rows.map(row => `<tr><th scope="row">${filterCell(row.label, filter)}</th><td class="vane-number">${count(row.visitors)}</td><td class="vane-number">${count(row.visits)}</td><td class="vane-number">${percent(row.bounceRate)}</td><td class="vane-number">${duration(row.medianDuration)} / ${duration(row.averageDuration)}</td><td class="vane-number">${count(row.conversions)}</td><td class="vane-number">${percent(row.conversionRate)}</td>${revenueCells(row)}${change(row.visitors, row.previous)}</tr>`).join('')}</tbody></table></div>`)
+  const cell = column === 'utm_campaign' ? campaignCell : filterCell
+  return panel(title, `<div class="vane-table-scroll" role="region" aria-label="${escape(title)}" tabindex="0"><table><caption class="vane-sr-only">${escape(title)}</caption><thead><tr><th scope="col">${escape(column)}</th><th scope="col" class="vane-number">Visitors</th><th scope="col" class="vane-number">Visits</th><th scope="col" class="vane-number">Bounce rate</th><th scope="col" class="vane-number">Visit duration (median / average)</th><th scope="col" class="vane-number">Conversions</th><th scope="col" class="vane-number">Conversion rate</th>${revenueHead(rows)}${changeHead}</tr></thead><tbody>${rows.map(row => `<tr><th scope="row">${cell(row.label, filter)}</th><td class="vane-number">${count(row.visitors)}</td><td class="vane-number">${count(row.visits)}</td><td class="vane-number">${percent(row.bounceRate)}</td><td class="vane-number">${duration(row.medianDuration)} / ${duration(row.averageDuration)}</td><td class="vane-number">${count(row.conversions)}</td><td class="vane-number">${percent(row.conversionRate)}</td>${revenueCells(row)}${change(row.visitors, row.previous)}</tr>`).join('')}</tbody></table></div>`)
 }

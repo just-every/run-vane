@@ -1225,9 +1225,12 @@ Keep the denominator when changing goals and
 [check a corrected comparison against the CSV](movement.md#check-the-comparison-dates).
 
 For a promotion decision, [check each exact campaign](movement.md#check-each-exact-campaign).
-Preserve case and punctuation. Two tags can share a spreadsheet-safe label.
-Follow their separate report links and verify the exact `filters` in each
-download. Check prior-only `entry_page` rows using `previousMetrics.visits`.
+Preserve case and punctuation. For the same report, match named rows in
+**Campaign comparison** and **UTM campaigns** by the last column,
+`campaignIdentity`. It matches the full heading. The old `campaign` and
+`label` cells can coincide. Follow each link and verify the exact `filters`
+in its download. Use the original tag for the agent's `value` and filters.
+Keep untagged visits separate. Check prior-only `entry_page` rows using `previousMetrics.visits`.
 Review coverage and outages even if the growth preview still suggests
 the same campaign. Then [check recorded net and refunds](#compare-recorded-purchase-value-with-visits).
 
@@ -1325,29 +1328,41 @@ their difference says nothing about how many came. `no_source` means no usable a
 `reasons` and `coverage` even when visits are available. Unobserved sales
 and total tracking coverage remain unknown.
 
-**Before repeating a campaign**, look for `refund_retention_limit` in
-`reasons`. It makes the result `partial`. Under the site's current setting
-Vane refuses refund updates for orders before
-`coverage.refund_retention.cutoff_day`, even while the payments are still
-visible. Vane calculates the cutoff from the site's local date at `as_of`.
-The cutoff day itself is eligible. A renewal uses its own payment day.
+**Before repeating a campaign**, check `reasons` and
+`coverage.refund_retention`. Either of these reasons makes the answer
+`partial`, even with zero recorded refunds.
 
-`refund_limited_orders` counts the older payments whose recorded net is
-still positive, by currency. It appears only where affected in `results`,
-each breakdown row and `unattributed`, after entry filters. These orders
-are already in the totals. A count here cannot prove that a refund happened
-or that Vane refused a delivery. Zero recorded refunds can hide a gap.
-After erasure, `history_erased` warns about lost history. The surviving
-orders cannot tell you what was erased. Even a clean read cannot establish
-earlier retention settings or final payment amounts.
+- With `refund_retention_limit`, the payments in `refund_limited_orders`
+  crossed a current or earlier refund cutoff. A longer window today cannot
+  recover a missed update.
+- With `refund_retention_unknown`, the payments in
+  `refund_history_unknown_orders` could have crossed a cutoff during a gap
+  in approved settings. Vane cannot establish that they did.
+
+`cutoff_day` is the current site-local cutoff at `as_of`, or null for
+unlimited history. `prior_cutoff_day`, when present, is the latest cutoff
+an earlier policy reached beyond today's. `unknown_before_day` bounds
+possible exposure under [missing settings](checkout-webhook.md#when-retention-cuts-off-refunds).
+The cutoff day itself is eligible. Use each payment's own order day,
+including for renewals.
+
+Both counts cover only retained payments with positive recorded net, by
+currency, after entry filters. Look in `results`, each affected breakdown
+row and `unattributed`. Each payment counts at most once in its group.
+Known limits take precedence over uncertainty. The money is already in
+the totals. Neither count tells you whether a refund happened, whether Vane
+refused one or how much could be missing. After erasure, `history_erased`
+warns about lost history. Treat even a clean read as recorded amounts only.
 
 For example, on December 10, 2026 a UTC shop records ten search orders and
 eight video orders at USD 120 each. With 90 days of history, four full search
-refunds sent on March 15 (day 95) fall outside retention. On April 1, before
-erasure, a query from `2026-12-10` to `2027-04-01` flags all 18 orders,
-including the eight with no refund attempts. It still shows USD 1,200 for
-search and USD 960 for video. If billing confirms those four refunds on
-distinct orders, search falls to USD 720 in the shop's reconciliation.
+refunds sent on March 15 (day 95) fall outside retention. The owner changes
+to 365 days at noon UTC on March 20, before erasure. On April 1 a query from
+`2026-12-10` to `2027-04-01` gives `cutoff_day` of `2026-04-01` and
+`prior_cutoff_day` of `2026-12-20`. It flags all 18 orders, including the
+eight with no refund attempts. It still shows USD 1,200 for search and
+USD 960 for video. If billing confirms those four refunds on distinct
+orders, search falls to USD 720 in the shop's reconciliation.
 Vane cannot infer that correction. [Match the same orders in checkout and
 billing](checkout-webhook.md#when-retention-cuts-off-refunds) by currency
 with equal time for refunds before comparing campaigns.

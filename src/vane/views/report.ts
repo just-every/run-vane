@@ -4,8 +4,8 @@ import { proxyCoverage } from './proxy-coverage'
 import { consentedPanel } from './consented'
 import { searchKeywords } from './search-keywords'
 import { importedReportsPanel } from './imported-reports'
-import { breakdown, siteLink, change, changeHead, changeText, count, escape, field, hidden, money, operation, panel, shortDay, usDay, usRange } from './html'
-import { campaignNote, type CampaignReport, type CampaignRules } from '../report-comparisons'
+import { breakdown, siteLink, change, changeHead, changeText, count, escape, field, hidden, money, operation, panel, shortDay, usDay, usRange, whenLocal } from './html'
+import { campaignNote, campaignPrefix, type CampaignReport, type CampaignRules } from '../report-comparisons'
 import { automaticTable, conversionTable, definition, dimensionTable, duration, pageTable, percent, searchPanel, visitTable } from './tables'
 import { storage } from '../privacy-signals'
 import { csvTables, tableTitle } from '../csv'
@@ -24,7 +24,7 @@ import { canAddFilter, filterBy, filterPanel, reportFields, reportQuery } from '
 import { customPanel, productPanel } from './events'
 import { revenuePanel } from './revenue'
 import { experimentPanel } from './experiments'
-import { filterCell, type FilterLink } from './tables'
+import { campaignCell, filterCell, type FilterLink } from './tables'
 import { locationTables } from './locations'
 import { checkoutTables, type CheckoutComparison } from '../ecommerce'
 import type { Annotation } from '../definitions'
@@ -106,8 +106,11 @@ function campaignPanel(data: ViewData, report: any, goal: string): string {
     + (evidence.selected === 'no_visits' ? unavailable : rate(row.conversions, row.visits, row.conversionRate))
     + (comparable && row.conversions !== null && row.previousConversions !== null
       ? change(row.conversions, row.previousConversions) : unavailable)
-  const body = rows.map(row => `<tr><th scope="row">${row.campaign === null ? '<em>No campaign tag</em>' : filterCell(row.campaign, filter)}</th>${figures(row)}</tr>`).join('')
-  const file = csvQuery(data.site.id, report)('campaignComparison')
+  const body = rows.map(row => `<tr><th scope="row">${row.campaign === null ? '<em>No campaign tag</em>' : campaignCell(row.campaign, filter)}</th>${figures(row)}</tr>`).join('')
+  const query = csvQuery(data.site.id, report)
+  const identityHelp = rows.some(row => row.campaign && campaignPrefix(row.campaign))
+    ? `<p class="vane-help">Match rows by <code>campaignIdentity</code> in the comparison${report.utmCampaigns.length
+      ? ` and the <a href="/api/vane/csv?${escape(query('utmCampaigns'))}" download>UTM campaigns download</a>` : ''}. It includes the bracketed labels shown here. Filters use the original tag.</p>` : ''
   return panel('Campaign comparison', `<p class="vane-help">Visits matching ${goal} / visits in each row. The first page sets the campaign. Later tags and repeat completions give no extra credit.${report.goal ? '' : ' To compare one outcome, choose More options → Conversion goal.'}</p>
     ${notes}
     ${sameRule ? '' : '<p class="vane-help">Check the goal definition. These periods do not share one confirmed revision throughout. Counts follow the rules at collection. Choose periods with the same rule before comparing.</p>'}
@@ -119,7 +122,8 @@ function campaignPanel(data: ViewData, report: any, goal: string): string {
       <th scope="col" class="vane-number">Selected<br>${escape(usRange(report.from, report.to))}${ruleLabel(rules?.selected)}</th>
       <th scope="col" class="vane-number">Change in<br>converting visits</th></tr></thead>
     <tbody>${body}</tbody><tfoot><tr><th scope="row">All visits</th>${figures(campaignTotals)}</tr></tfoot></table></div>
-    <p class="vane-help"><a href="/api/vane/csv?${escape(file)}" download>Download campaign comparison</a> with the goal, filters and both periods. <a href="#coverage">Check coverage</a> before acting. A goal match alone cannot confirm payment or explain a difference.</p>`)
+    <p class="vane-help"><a href="/api/vane/csv?${escape(query('campaignComparison'))}" download>Download campaign comparison</a> with the goal, filters and both periods. <a href="#coverage">Check coverage</a> before acting. A goal match alone cannot confirm payment or explain a difference.</p>
+    ${identityHelp}`)
 }
 
 function csvPanel(data: ViewData, report: any): string {
@@ -144,6 +148,22 @@ function checkoutPanel(report: CheckoutComparison | null): string {
     countRow('Selected', checkoutCounts.map(row => number(count(row.orders))))
     + countRow('Compared', checkoutCounts.map(row => number(count(row.previousOrders))))
     + countRow('Change', checkoutCounts.map(row => change(row.orders, row.previousOrders))), 'data-checkout-counts')
+  const notices = new Map<string, string[]>()
+  for (const [label, period] of [['Selected', report], ['Compared', report.previous]] as const) {
+    if (!period?.refundRetention) continue
+    const { from, to, timeZone, asOf, detail } = period.refundRetention
+    const affected = period.revenue.flatMap(row => {
+      const orders = (n: number) => `${count(n)} ${escape(row.currency)} ${n === 1 ? 'order' : 'orders'}`
+      return [
+        row.refundLimitedOrders && `${orders(row.refundLimitedOrders)} crossed a refund cutoff`,
+        row.refundHistoryUnknownOrders && `${orders(row.refundHistoryUnknownOrders)} with unknown refund coverage`,
+      ].filter(Boolean)
+    })
+    const dates = `${usRange(from, to)} (${timeZone}), as of ${whenLocal(Date.parse(asOf), timeZone)}`
+    const item = `<li data-refund-retention="${label}"><strong>${label}</strong> · ${affected.join(', ')}<br><small>${escape(dates)}</small></li>`
+    notices.set(detail, [...(notices.get(detail) ?? []), item])
+  }
+  const warnings = [...notices].map(([detail, items]) => `<div class="vane-notice" role="note"><strong>Check refunds before comparing net revenue</strong><ul>${items.join('')}</ul>${escape(detail.replace(/\b\d{4}-\d{2}-\d{2}\b/g, usDay))}</div>`).join('')
   const amounts = checkoutRevenue.length ? table('Checkout revenue', ['Currency', 'Gross revenue', 'Refunds', 'Net revenue', 'Compared net', 'Net change'],
     checkoutRevenue.map(row => `<tr><th scope="row">${escape(row.currency)}</th>${[row.gross, row.refunds, row.net, row.previousNet].map(amount => number(money(amount, row.currency))).join('')}${number(changeText(row.net, row.previousNet, amount => money(amount, row.currency)))}</tr>`).join(''), 'data-checkout-revenue') : ''
   const attributed = checkoutSources.length ? table('Matched orders by source', ['Source', 'Currency', 'Confirmed orders', 'Compared orders', 'Order change', 'Net revenue', 'Compared net'],
@@ -151,7 +171,7 @@ function checkoutPanel(report: CheckoutComparison | null): string {
   const repeats = checkoutRenewals.length ? table('Renewals by source', ['Source of the first order', 'Currency', 'Renewals', 'Compared renewals', 'Net revenue', 'Compared net'],
     checkoutRenewals.map(row => `<tr><th scope="row">${row.source === null ? 'Not credited' : escape(row.source)}</th><td>${escape(row.currency)}</td>${number(count(row.renewals))}${number(count(row.previousRenewals))}${number(money(row.net, row.currency))}${number(money(row.previousNet, row.currency))}</tr>`).join(''), 'data-checkout-renewals')
     + '<p class="vane-help">Checkout revenue includes renewals. The order counts leave them out. A renewal is credited to the source of its first order. It is not credited when that order is unknown, erased or was never seen in a browser.</p>' : ''
-  return panel('Confirmed orders and refunds', `${counts}${amounts}${attributed}${repeats}<p class="vane-help">Browser-reported orders include confirmed matches and unconfirmed purchases. Until your checkout sends its payments through the checkout webhook, every order stays unconfirmed. Net revenue covers confirmed and server-only orders, after refunds, in each checkout currency. Server-only orders have no browser source and appear in the whole-site report. Comparisons use whole order days.</p>`)
+  return panel('Confirmed orders and refunds', `${counts}${warnings}${amounts}${attributed}${repeats}<p class="vane-help">Browser-reported orders include confirmed matches and unconfirmed purchases. Until your checkout sends its payments through the checkout webhook, every order stays unconfirmed. Net revenue covers confirmed and server-only orders, after refunds, in each checkout currency. Server-only orders have no browser source and appear in the whole-site report. Comparisons use whole order days.</p>`)
 }
 
 function hasActivity(report: NonNullable<ViewData['report']>): boolean {

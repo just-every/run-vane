@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.68 — 2026-12-28
+
+**Check refunds before repeating a promotion.** Extending history can hide an earlier gap. In a fictional shop, four refunds arrived on day 95 and Vane refused them under a 90-day rule. The shop extended history before erasure. Search still showed USD 1,200 against video's USD 960. Billing put video ahead, USD 960 to USD 720.
+
+The first `purchase_value` read after an extension now checks retained approvals. A known cutoff gives `refund_retention_limit`. Missing approval history can give `refund_retention_unknown`. Both make the answer partial. **Confirmed orders and refunds** and affected revenue, source and renewal CSVs flag exposed orders too. The warning changes no amounts. Even a shop with no refunds can see it. Always [reconcile the same orders and cumulative refunds](https://github.com/just-every/run-vane/blob/v0.1.68/docs/checkout-webhook.md#when-retention-cuts-off-refunds) with checkout and billing by currency over equal windows. Never replay a refused update.
+
+**Keep similar campaign names apart.** The new last column, `campaignIdentity`, matches each named row heading in **Campaign comparison** and **UTM campaigns**, even after a rank change. `[Plus] +Tin` and `[Apostrophe] '+Tin` have different identities. The old `campaign` and `label` cells can still coincide. All existing fields keep their positions and formatting. [Join on the new column](https://github.com/just-every/run-vane/blob/v0.1.68/docs/movement.md#check-each-exact-campaign) for the same report and filter by the original tag. Keep untagged and earlier-only visits separate.
+
+Tested locally with fictional orders and visits. No change to storage, retention, permissions or erasure. To return, pause affected decisions and follow [the return instructions](https://github.com/just-every/run-vane/blob/v0.1.68/OPERATIONS.md#before-you-go-back-from-0168-to-0167). Put back the signed 0.1.67 Worker and matching assets together on the same stores. Keep migrations through 0140 and the erasure journal. The new warnings and identities disappear.
+
 ## 0.1.67 — 2026-12-27
 
 **Check which promotion earned each visit.** When a named event arrives after midnight, the agent now uses its linked visit's day for site dates. In a fictional New York shop, the report, CSV and agent agree on `tin` 1/2 and `Tin` 0/1 for October 19–25. The old agent credited the other campaign even though both totals were 1/3. UTC goal reads still use event time.

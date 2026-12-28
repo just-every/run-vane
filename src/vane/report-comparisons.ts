@@ -27,6 +27,15 @@ export function comparedPages(now:PageRow[],then:PageRow[]) {
  return now.concat(quiet)
 }
 
+// Only the name decides the qualifier. A different rank, date or filter
+// must not rename a campaign, even when it is the only row left.
+export function campaignPrefix(name: string) {
+  if (name.startsWith("'")) return '[Apostrophe] '
+  if (name.startsWith('+')) return '[Plus] '
+  // Mark other symbols too, so a literal bracketed name stays distinct.
+  return /^[\p{L}\p{N}]/u.test(name) ? '' : '[Tag] '
+}
+
 // A campaign can have visits on just one side, especially after a goal
 // filter. Keep current order, then earlier-only campaigns, and no tag last.
 export function comparedCampaigns(now: EntryVisitRow[], then: EntryVisitRow[]) {

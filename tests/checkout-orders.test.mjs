@@ -622,6 +622,46 @@ async function receiptFor(app, siteId, origin, order, campaign, extra = {}) {
  }, '', {origin}), 202)
 }
 
+test('An extension before the first report preserves refund exposure, a site transfer leaves coverage unknown', async t => {
+ const ring = await businessRing()
+ const open = async () => {
+  const app = await installation({vars:ring.vars})
+  t.after(() => app.close())
+  return app
+ }
+ const shop = await open()
+ await shop.clock(at(DAY))
+ const id = await shop.addSite({timeZone:'UTC', retentionDays:30})
+ const key = await enable(shop, id), order = purchase(crypto.randomUUID(), 7500)
+ await receiptFor(shop, id, 'https://fern.example', order, 'winter')
+ await expectStatus(await send(shop, id, key, order), 202)
+ await shop.clock(at('2026-12-27'))
+ await expectStatus(await send(shop, id, key, {...order, type:'refund'}), 409)
+ const input = {siteId:id, name:'Fern Studio', origin:'https://fern.example', timeZone:'UTC', retention:'forever'}
+ const change = await shop.post('/api/vane/commands', {command:'site.configure', input}, shop.owner)
+ await expectStatus(change, 201)
+ await expectStatus(await shop.form({operation:'proposal.approve', id:(await change.json()).id}, shop.owner), 303)
+ await shop.restart()
+ const moved = await open()
+ const archive = await (await shop.request('/api/vane/export?siteId='+id, {headers:{cookie:shop.owner}})).json()
+ await expectStatus(await moved.post('/api/vane/site-import', {archive}, moved.owner), 201)
+ for (const app of [shop, moved]) {
+  await app.clock(at('2027-01-03'))
+  const call = await companyAgent(app, ring, {signIn:false})
+  const result = await call('vane.stats.query', {site_id:id, from:DAY, to:'2026-11-25', metrics:['purchase_value'], dimension:'utm_campaign'})
+  assert.deepEqual(result.reasons.filter(r => r.startsWith('refund_')), [app === shop ? 'refund_retention_limit' : 'refund_retention_unknown'])
+  const row = result.breakdown[0]
+  assert.deepEqual([result.status, row.value, row.purchase_value[0].net], ['partial', 'winter', 75])
+  assert.deepEqual([row.refund_limited_orders?.[0].orders, row.refund_history_unknown_orders?.[0].orders],
+   app === shop ? [1, undefined] : [undefined, 1])
+  const response = await app.request(`/api/vane/csv?table=checkoutRevenue&siteId=${id}&${RANGE}`, {headers:{cookie:app.owner}})
+  await expectStatus(response, 200)
+  const [fields, values] = (await response.text()).split('\r\n').map(line => line.split(','))
+  assert.deepEqual(['net','refundLimitedOrders','refundHistoryUnknownOrders'].map(name => values[fields.indexOf(name)]),
+   app === shop ? ['75','1','0'] : ['75','0','1'])
+ }
+})
+
 test('purchase_value qualifies the Lab campaign ranking when retention can hide refunds, through erasure and restart', async t => {
  const ring = await businessRing(), app = await installation({vars: ring.vars})
  t.after(() => app.close())
