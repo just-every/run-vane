@@ -42,7 +42,12 @@ const enqueue=(...args)=>{
  if(args[0]==='consent')return updateConsent(args[1]);
 
  refreshConsent();
- if(args[0]==='pageview'&&!args[1]?.url)args[1]={...args[1],url:location.href};
+ if(args[0]==='pageview'){
+  // Bind the callback and route to this call, even while configuration is pending.
+  const options=args[1],onAccepted=manual&&options?.onAccepted;
+  args[2]=typeof onAccepted==='function'?{onAccepted,from:{pathname:location.pathname,hash:location.hash}}:undefined;
+  if(!options?.url||args[2])args[1]={...options,url:options?.url||location.href};
+ }
  if(dispatch)return dispatch(args);
  queued.push({args});
 };
