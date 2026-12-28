@@ -2,9 +2,8 @@ import { digest, insist, rows, statement, type Env, type Site } from './core'
 import type { Funnel } from './funnels'
 import { clock } from './clock'
 import { nativePageJoinSql } from './raw/page-joins'
-import { retentionCutoff } from './retention'
+import { checkoutCutoff, refundCounts, refundCoverage, refundLimits, refundRisk, type RefundCounts } from './refund-retention'
 import { amountSql } from './revenue'
-import { localDay } from './visitors'
 import { sourceNameSql } from './sources'
 // CONV-007: the standard ecommerce events are custom events (CONV-002) with these names. Each may carry up to 50
 // product lines (items) with one ISO 4217 currency for the event: a line is a SKU (1 to 64 characters), a name
@@ -74,7 +73,7 @@ export const uncreditedRenewal = (first: string) => `CASE
   WHEN EXISTS (SELECT 1 FROM vane_checkout_orders f WHERE f.site_id=?1 AND f.order_key=${first}) THEN 'original_without_receipt'
   ELSE 'original_unknown' END`
 /** First eligible day for checkout updates and renewal credit, even before the owner applies retention. */
-export const creditedFrom = (site: Site, now = clock()) => retentionCutoff(site.config, localDay(now, site.config.timeZone ?? 'UTC')) ?? ''
+export const creditedFrom = (site: Site, now = clock()) => checkoutCutoff(site.config, now)
 export type RenewalGap = 'original_unknown' | 'original_outside_retention' | 'original_is_renewal' | 'original_without_receipt' | 'visit_unlinked'
 
 /** Explains a gap. Erasure removes the digest too, so once history was erased an unknown order may be an erased one. */
@@ -112,7 +111,7 @@ export async function checkoutVisitRange(env: Env, siteId: string, from: string,
  return range
 }
 
-interface CheckoutOutcome {
+interface CheckoutOutcome extends RefundCounts {
  status: 'confirmed' | 'serverOnly' | 'unconfirmed' | 'renewal'
  currency: string | null
  source: string | null
@@ -121,6 +120,14 @@ interface CheckoutOutcome {
  refunded: number
 }
 
+function exposure({refund_limited, refund_unknown}: RefundCounts) {
+ return {
+  ...(refund_limited ? {refundLimitedOrders: refund_limited} : {}),
+  ...(refund_unknown ? {refundHistoryUnknownOrders: refund_unknown} : {}),
+ }
+}
+type Exposure = ReturnType<typeof exposure>
+
 export async function checkoutReport(env: Env, site: Site, from: string, to: string, events: string) {
  const active = await statement(env, `SELECT 1 FROM vane_checkout_keys WHERE site_id=?1
   UNION ALL SELECT 1 FROM vane_checkout_orders WHERE site_id=?1
@@ -128,6 +135,7 @@ export async function checkoutReport(env: Env, site: Site, from: string, to: str
   LIMIT 1`, site.id).first()
  if (!active) return null
 
+ const now = clock(), limits = await refundLimits(env, site, from, now)
  const wholeSite = events === 'vane_events'
  const pageJoin = wholeSite
   ? nativePageJoinSql('ce.page_id', false)
@@ -138,7 +146,7 @@ export async function checkoutReport(env: Env, site: Site, from: string, to: str
  const outcomes = await rows<CheckoutOutcome>(env, `
   WITH paid AS (
    SELECT o.site_id, o.order_key, ${creditKey} AS credit_key, ${renewedOrder} IS NOT NULL AS renewal,
-    o.currency, o.gross_minor, o.refunded_minor FROM vane_checkout_orders o
+    o.currency, o.gross_minor, o.refunded_minor, ${refundRisk('?7', '?8')} AS refund_risk FROM vane_checkout_orders o
    WHERE o.site_id=?4 AND o.day>=?2 AND o.day<?3 AND o.gross_minor IS NOT NULL
   ), candidates AS (
    SELECT ce.id, ce.page_id, ce.order_key, ce.day, 1 AS inside FROM vane_custom_events ce
@@ -153,43 +161,50 @@ export async function checkoutReport(env: Env, site: Site, from: string, to: str
    FROM candidates ce ${pageJoin}
   ), outcomes AS (
    SELECT CASE WHEN o.renewal THEN 'renewal' WHEN b.id IS NULL THEN 'serverOnly' ELSE 'confirmed' END AS status,
-    o.currency, b.source, o.gross_minor, o.refunded_minor
+    o.currency, b.source, o.gross_minor, o.refunded_minor, o.refund_risk
    FROM paid o LEFT JOIN browser b ON b.order_key=o.credit_key AND (NOT o.renewal OR b.day>=?6)
    WHERE ?5=1 OR b.id IS NOT NULL
    UNION ALL
-   SELECT 'unconfirmed', NULL, NULL, 0, 0 FROM browser b
+   SELECT 'unconfirmed', NULL, NULL, 0, 0, NULL FROM browser b
    WHERE b.inside AND NOT EXISTS (${paymentOf('b.order_key').replace('?1', '?4')})
   )
-  SELECT status,currency,source,COUNT(*) AS orders,SUM(gross_minor) AS gross,SUM(refunded_minor) AS refunded
+  SELECT status,currency,source,COUNT(*) AS orders,SUM(gross_minor) AS gross,SUM(refunded_minor) AS refunded, ${refundCounts}
   FROM outcomes GROUP BY status,currency,source ORDER BY currency,source
- `, JSON.stringify([site.id]), from, to, site.id, Number(wholeSite), creditedFrom(site))
+ `, JSON.stringify([site.id]), from, to, site.id, Number(wholeSite), limits.current, limits.limitedBefore, limits.unknownBefore)
 
  const totals = {browserReported: 0, confirmed: 0, unconfirmed: 0, serverOnly: 0}
- const byCurrency = new Map<string, {currency: string; gross: number; refunds: number}>()
- const sources: {source: string; currency: string; orders: number; net: number}[] = []
- const renewals = {orders: 0, uncredited: 0, sources: [] as {source: string | null; currency: string; renewals: number; net: number}[]}
+ const byCurrency = new Map<string, RefundCounts & {currency: string; gross: number; refunds: number}>()
+ const sources: (Exposure & {source: string; currency: string; orders: number; net: number})[] = []
+ const renewals = {orders: 0, uncredited: 0, sources: [] as (Exposure & {source: string | null; currency: string; renewals: number; net: number})[]}
  for (const outcome of outcomes) {
   if (outcome.status !== 'renewal') totals[outcome.status] += outcome.orders
   if (!outcome.currency) continue
   const {currency, gross, refunded} = outcome
-  const row = byCurrency.get(currency) ?? {currency, gross: 0, refunds: 0}
+  const row = byCurrency.get(currency) ?? {currency, gross: 0, refunds: 0, refund_limited: 0, refund_unknown: 0}
   row.gross += gross
   row.refunds += refunded
+  row.refund_limited += outcome.refund_limited
+  row.refund_unknown += outcome.refund_unknown
   byCurrency.set(currency, row)
   if (outcome.status === 'renewal') {
    renewals.orders += outcome.orders
    if (outcome.source === null) renewals.uncredited += outcome.orders
-   renewals.sources.push({source: outcome.source, currency, renewals: outcome.orders, net: (gross - refunded) / 10 ** minorDigits(currency)})
+   renewals.sources.push({source: outcome.source, currency, renewals: outcome.orders, net: (gross - refunded) / 10 ** minorDigits(currency), ...exposure(outcome)})
   } else if (outcome.source !== null) {
-   sources.push({source: outcome.source, currency, orders: outcome.orders, net: (gross - refunded) / 10 ** minorDigits(currency)})
+   sources.push({source: outcome.source, currency, orders: outcome.orders, net: (gross - refunded) / 10 ** minorDigits(currency), ...exposure(outcome)})
   }
  }
  totals.browserReported = totals.confirmed + totals.unconfirmed
- const revenue = [...byCurrency.values()].map(({currency, gross, refunds}) => {
+ const revenue = [...byCurrency.values()].map(({currency, gross, refunds, ...counts}) => {
   const divisor = 10 ** minorDigits(currency)
-  return {currency, gross: gross / divisor, refunds: refunds / divisor, net: (gross - refunds) / divisor}
+  return {currency, gross: gross / divisor, refunds: refunds / divisor, net: (gross - refunds) / divisor, ...exposure(counts)}
  })
- return {totals, revenue, sources, ...(renewals.orders ? {renewals} : {})}
+ const limited = revenue.some(row => row.refundLimitedOrders), unknown = revenue.some(row => row.refundHistoryUnknownOrders)
+ const refundRetention = limited || unknown ? {
+  from, to, timeZone: site.config.timeZone ?? 'UTC', asOf: new Date(now).toISOString(),
+  detail: refundCoverage(limits, limited, unknown).detail,
+ } : null
+ return {totals, revenue, sources, ...(renewals.orders ? {renewals} : {}), ...(refundRetention ? {refundRetention} : {})}
 }
 
 type CheckoutReport = NonNullable<Awaited<ReturnType<typeof checkoutReport>>>
@@ -203,22 +218,37 @@ function compareRows<T>(current: T[], previous: T[], key: (row: T) => string) {
 
 export function checkoutTables(report: CheckoutComparison) {
  const {totals, revenue, sources, previous} = report
+ // A downloaded net can travel without the panel. Keep each warning beside
+ // the affected amount and leave ordinary exports unchanged.
+ const note = (period: CheckoutComparison['previous']) => {
+  const r = period?.refundRetention
+  return r && `Order dates from ${r.from} to ${r.to} (exclusive) in ${r.timeZone}, as of ${r.asOf}. ${r.detail}`
+ }
+ const coverage = (now?: Exposure, then?: Exposure) => ({
+  ...(now?.refundLimitedOrders || now?.refundHistoryUnknownOrders ? {
+   refundLimitedOrders: now.refundLimitedOrders ?? 0, refundHistoryUnknownOrders: now.refundHistoryUnknownOrders ?? 0, refundCoverage: note(report),
+  } : {}),
+  ...(then?.refundLimitedOrders || then?.refundHistoryUnknownOrders ? {
+   previousRefundLimitedOrders: then.refundLimitedOrders ?? 0, previousRefundHistoryUnknownOrders: then.refundHistoryUnknownOrders ?? 0, previousRefundCoverage: note(previous),
+  } : {}),
+ })
  const checkoutCounts = (Object.keys(totals) as (keyof typeof totals)[]).map(status => ({
   status, orders: totals[status], previousOrders: previous?.totals[status] ?? 0,
  }))
  const checkoutRevenue = compareRows(revenue, previous?.revenue ?? [], row => row.currency).map(([now, then]) => ({
   currency: (now ?? then)!.currency, gross: now?.gross ?? 0, refunds: now?.refunds ?? 0, net: now?.net ?? 0,
   previousGross: then?.gross ?? 0, previousRefunds: then?.refunds ?? 0, previousNet: then?.net ?? 0,
+  ...coverage(now, then),
  }))
  const checkoutSources = compareRows(sources, previous?.sources ?? [], row => JSON.stringify([row.source, row.currency]))
   .map(([now, then]) => ({
    source: (now ?? then)!.source, currency: (now ?? then)!.currency, orders: now?.orders ?? 0, net: now?.net ?? 0,
-   previousOrders: then?.orders ?? 0, previousNet: then?.net ?? 0,
+   previousOrders: then?.orders ?? 0, previousNet: then?.net ?? 0, ...coverage(now, then),
   }))
  const checkoutRenewals = compareRows(report.renewals?.sources ?? [], previous?.renewals?.sources ?? [], row => JSON.stringify([row.source, row.currency]))
   .map(([now, then]) => ({
    source: (now ?? then)!.source, currency: (now ?? then)!.currency, renewals: now?.renewals ?? 0, net: now?.net ?? 0,
-   previousRenewals: then?.renewals ?? 0, previousNet: then?.net ?? 0,
+   previousRenewals: then?.renewals ?? 0, previousNet: then?.net ?? 0, ...coverage(now, then),
   }))
  return {checkoutCounts, checkoutRevenue, checkoutSources, checkoutRenewals}
 }

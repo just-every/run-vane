@@ -3,19 +3,20 @@ import { refreshVisitFacts } from '../analytics/visits'
 import { dimension } from '../analytics/visits/sql'
 import { clock } from '../clock'
 import { insist, rows, site, type Env } from '../core'
-import { creditedFrom, creditKey, firstReceipt, minorDigits, paymentOf, renewalGap, renewedOrder, uncreditedRenewal, type RenewalGap } from '../ecommerce'
+import { creditKey, firstReceipt, minorDigits, paymentOf, renewalGap, renewedOrder, uncreditedRenewal, type RenewalGap } from '../ecommerce'
 import { removedTags } from '../exclusions'
 import { localMidnight } from '../periods'
 import { packedIdSql } from '../raw/schema'
+import { refundCounts, refundCoverage, refundLimits, refundRisk, type RefundCounts } from '../refund-retention'
 import { amountSql, MICROS } from '../revenue'
 import { encodeFilter } from '../segments'
 import { trackingOutagesFor } from '../tracking-outages'
 
-// The webhook tests the payment's own day, even for renewals. Only a positive
-// remaining balance could lose more to refunds. Refusals leave no record.
+// Renewal credit uses today's cutoff alone. Refund coverage also considers
+// the settings that applied before today's policy.
 const purchases = `WITH purchases AS (
   SELECT ce.page_id, ce.day, o.currency, o.gross_minor AS amount, o.refunded_minor AS refunds,
-    o.day<?4 AND o.gross_minor>o.refunded_minor AS refund_limited,
+    ${refundRisk('?5', '?6')} AS refund_risk,
     CASE WHEN ${renewedOrder} IS NOT NULL THEN 'renewals' WHEN ce.id IS NULL THEN 'server_only' ELSE 'confirmed' END AS kind,
     CASE WHEN ${renewedOrder} IS NOT NULL AND ce.id IS NULL THEN ${uncreditedRenewal(renewedOrder)} END AS gap,
     ${renewedOrder} IS NOT NULL AND ROW_NUMBER() OVER (PARTITION BY ${renewedOrder} ORDER BY o.day,o.order_key)=1 AS renewed
@@ -23,7 +24,7 @@ const purchases = `WITH purchases AS (
     AND (${renewedOrder} IS NULL OR ce.day>=?4)
   WHERE o.site_id=?1 AND o.day>=?2 AND o.day<?3 AND o.gross_minor IS NOT NULL
   UNION ALL
-  SELECT ce.page_id, ce.day, ce.currency, ce.revenue_micros, NULL, 0,
+  SELECT ce.page_id, ce.day, ce.currency, ce.revenue_micros, NULL, NULL,
     CASE WHEN ce.revenue_micros IS NULL THEN 'missing_value'
       WHEN EXISTS (SELECT 1 FROM vane_ecommerce_lines l WHERE l.event_id=ce.id) THEN 'with_items'
       ELSE 'unconfirmed' END, NULL, 0
@@ -36,11 +37,11 @@ const purchases = `WITH purchases AS (
 // Visits and orders are independent observations. Joining orders directly to
 // the denominator would multiply visits with multiple purchases.
 const activity = `${purchases}, activity AS (
-  SELECT f.visit, 'visits' AS kind, NULL AS currency, NULL AS amount, NULL AS refunds, 0 AS refund_limited, NULL AS gap, 0 AS renewed, 0 AS outside
+  SELECT f.visit, 'visits' AS kind, NULL AS currency, NULL AS amount, NULL AS refunds, NULL AS refund_risk, NULL AS gap, 0 AS renewed, 0 AS outside
   FROM vane_visit_facts f JOIN vane_raw_sites s ON s.site=f.site
   WHERE s.site_id=?1 AND f.day>=?2 AND f.day<?3
   UNION ALL
-  SELECT g.visit_id, p.kind, p.currency, p.amount, p.refunds, p.refund_limited, p.gap, p.renewed, p.kind!='renewals' AND COALESCE(p.day<?2 OR p.day>=?3,0)
+  SELECT g.visit_id, p.kind, p.currency, p.amount, p.refunds, p.refund_risk, p.gap, p.renewed, p.kind!='renewals' AND COALESCE(p.day<?2 OR p.day>=?3,0)
   FROM purchases p LEFT JOIN vane_raw_sites s ON s.site_id=?1
   LEFT JOIN vane_raw_occurrences e ON e.site=s.site AND e.token=${packedIdSql('p.page_id','s.site_id')}
   LEFT JOIN vane_raw_groups g ON g.group_id=e.group_id
@@ -53,7 +54,7 @@ const activity = `${purchases}, activity AS (
   LEFT JOIN vane_raw_contexts c ON c.context=g.context
 )`
 
-interface Group {
+interface Group extends RefundCounts {
   label: string | null
   linked: number
   kind: 'visits' | 'confirmed' | 'server_only' | 'renewals' | 'unconfirmed' | 'missing_value' | 'with_items'
@@ -61,7 +62,6 @@ interface Group {
   n: number
   amount: number
   refunds: number
-  refund_limited: number
   gap: RenewalGap | null
   renewed: number
   outside: number
@@ -76,7 +76,7 @@ const amounts = (paid: Paid) => paid.size ? [...paid].map(([currency, { orders, 
 function summarize(groups: Group[]) {
   const counts = { visits: 0, confirmed: 0, server_only: 0, renewals: 0, renewed_orders: 0, unconfirmed: 0, missing_value: 0, with_items: 0, outside_window: 0 }
   const paid: Paid = new Map(), first: Paid = new Map(), repeat: Paid = new Map()
-  const limited = new Map<string, number>()
+  const limited = new Map<string, number>(), unknown = new Map<string, number>()
   const browser = new Map<string, { orders: number, micros: number }>()
   for (const g of groups) {
     counts[g.kind] += g.n
@@ -85,6 +85,7 @@ function summarize(groups: Group[]) {
     if (!g.currency) continue
     if (g.kind === 'confirmed' || g.kind === 'server_only' || g.kind === 'renewals') {
       if (g.refund_limited) limited.set(g.currency, (limited.get(g.currency) ?? 0) + g.refund_limited)
+      if (g.refund_unknown) unknown.set(g.currency, (unknown.get(g.currency) ?? 0) + g.refund_unknown)
       for (const list of [paid, g.kind === 'renewals' ? repeat : first]) {
         const row = list.get(g.currency) ?? { orders: 0, gross: 0, refunds: 0 }
         row.orders += g.n
@@ -104,6 +105,7 @@ function summarize(groups: Group[]) {
     ...counts,
     purchase_value: amounts(paid), first_value: amounts(first), renewal_value: amounts(repeat),
     ...(limited.size ? { refund_limited_orders: [...limited].map(([currency, orders]) => ({ currency, orders })) } : {}),
+    ...(unknown.size ? { refund_history_unknown_orders: [...unknown].map(([currency, orders]) => ({ currency, orders })) } : {}),
     unconfirmed_value: browser.size ? [...browser].map(([currency, { orders, micros }]) =>
       ({ currency, orders, amount: micros / MICROS })) : null,
   }
@@ -142,13 +144,14 @@ export async function queryPurchaseValue(env: Env, args: Record<string, unknown>
     WHERE o.site_id=?1 AND o.day>=?2 AND o.day<?3 AND o.gross_minor IS NOT NULL`, id, from, to)
   await refreshVisitFacts(env, scope, coverage.earliest && coverage.earliest < from ? coverage.earliest : from,
     coverage.until && coverage.until > to ? coverage.until : to)
-  const cutoff = creditedFrom(value, now)
+  const limits = await refundLimits(env, value, from, now)
   const groups = await rows<Group>(env, `${activity}
     SELECT ${label} AS label, first_raw IS NOT NULL AS linked, kind, currency,
       COUNT(*) AS n, SUM(CASE WHEN kind!='with_items' THEN ${amountSql('amount')} END) AS amount, SUM(refunds) AS refunds,
-      SUM(refund_limited) AS refund_limited, gap, SUM(renewed) AS renewed, SUM(outside) AS outside
+      ${refundCounts}, gap, SUM(renewed) AS renewed, SUM(outside) AS outside
     FROM entries a WHERE ${filters.length ? 'first_raw IS NOT NULL AND' : ''} ${where.sql}
-    GROUP BY label,linked,kind,currency,gap ORDER BY currency,label`, id, from, to, cutoff, ...where.params)
+    GROUP BY label,linked,kind,currency,gap ORDER BY currency,label`, id, from, to,
+    limits.current, limits.limitedBefore, limits.unknownBefore, ...where.params)
   const buckets = new Map<string | null, Group[]>()
   for (const g of groups) {
     if (!field || !g.linked) continue
@@ -169,6 +172,7 @@ export async function queryPurchaseValue(env: Env, args: Record<string, unknown>
   if (coverage.signals) reasons.push('privacy_signals')
   if (coverage.pending && !filters.length) reasons.push('refund_without_payment')
   if (results.refund_limited_orders) reasons.push('refund_retention_limit')
+  if (results.refund_history_unknown_orders) reasons.push('refund_retention_unknown')
   const gaps = new Map<RenewalGap, number>()
   for (const g of unlinked) if (g.kind === 'renewals') gaps.set(g.gap ?? 'visit_unlinked', (gaps.get(g.gap ?? 'visit_unlinked') ?? 0) + g.n)
   const uncredited = await Promise.all([...gaps].map(async ([gap, renewals]) => ({ renewals, ...await renewalGap(env, id, gap) })))
@@ -184,14 +188,13 @@ export async function queryPurchaseValue(env: Env, args: Record<string, unknown>
   const hasHistory = coverage.first &&coverage.first < to && (!coverage.erased || coverage.erased < to) && start < now
   return {
     site_id: id, from, to, time_zone: zone, as_of: new Date(now).toISOString(), filters: filters.map(encodeFilter),
-    definition: 'Recorded checkout payments by original order day and currency, net of cumulative refunds. The first retained Purchase receipt identifies the visit. Its first page sets the entry labels. A renewal counts on its own day under the labels of the subscription\'s first order. purchase_value is first_value plus renewal_value. first_value holds every payment not sent as a renewal, so a renewal sent without renewalOf is in it. A tag alone cannot establish who visited, which post they followed or whether they saw a creative. Unconfirmed browser amounts exclude item events and never enter checkout totals. Collection completeness is unknown.',
+    definition: 'Recorded checkout payments by original order day and currency, net of cumulative refunds. The first retained Purchase receipt identifies the visit. Its first page sets the entry labels. A renewal counts on its own day under the labels of the subscription\'s first order. purchase_value is first_value plus renewal_value. first_value holds every payment not sent as a renewal, so a renewal sent without renewalOf is in it. A tag alone cannot establish who visited, which post they followed or whether they saw a creative. Unconfirmed browser amounts exclude item events and never enter checkout totals. Earlier refund windows are known only from retained approvals. Even a recorded result cannot prove that every refund reached Vane. Collection completeness is unknown.',
     status: !results.purchase_value && !results.unconfirmed_value ? 'no_source' : reasons.length ? 'partial' : 'recorded',
     reasons, coverage: {
       first_collected_day: coverage.first, sample_rate: config.sampleRate, consent: config.consent,
-      ...(results.refund_limited_orders ? { refund_retention: {
-        cutoff_day: cutoff,
-        detail: `Under current retention Vane refuses refund updates for orders dated before ${cutoff} in the site's time zone. refund_limited_orders counts those with positive recorded net. Late refunds may be missing, so net may be too high. This read cannot tell whether Vane refused any delivery or how much, if anything, is missing. Before ranking campaigns, reconcile the same orders and cumulative refunds with checkout and billing by currency. Allow equal time for refunds after purchase.`,
-      } } : {}),
+      ...(results.refund_limited_orders || results.refund_history_unknown_orders ? {
+        refund_retention: refundCoverage(limits, !!results.refund_limited_orders, !!results.refund_history_unknown_orders),
+      } : {}),
     },
     ...(spelled?.n ? { next: `${spelled.n} event(s) named ${spelled.names} arrived. purchase_value reads only payments your shop confirms and events named Purchase, with a capital. For the money of the others ask for dimension source without purchase_value, and add up the revenue of its rows.` } : {}),
     results: { ...results, visits: hasHistory || results.visits ? results.visits : null },

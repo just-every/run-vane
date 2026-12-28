@@ -56,7 +56,15 @@ On HTTP 409, check the response body. An `error` of `retention` means Vane refus
 
 The cutoff applies even before the owner runs **Apply retention**. The old payment can still appear with too little refunded and too much net. Vane keeps no record of the refused update. The response tells the sender what happened to that delivery. It says nothing about whether billing issued the refund. Stop delivery on `retention`. Keep the original dates, leave the site's privacy settings in place and never resubmit an expired or erased order.
 
-Before choosing a campaign to repeat, check [the agent's `purchase_value` answer](agents.md#compare-recorded-purchase-value-with-visits). A `partial` result with reason `refund_retention_limit` means late refunds **could** be missing, even when recorded refunds are zero. `coverage.refund_retention.cutoff_day` gives the cutoff at read time. `refund_limited_orders` counts older orders with positive recorded net by currency. It cannot show whether any delivery was refused or how much, if anything, is missing.
+**Extending history can reopen an order for updates. It cannot recover missed refunds.** The [report](#read-the-report) and [the agent's purchase value answer](agents.md#compare-recorded-purchase-value-with-visits) check the site's approved settings, even on the first read after an extension. For each earlier rule Vane uses the local day just before the next approval, in the outgoing time zone. It checks each payment against the latest cutoff reached then or now. Only payments with positive recorded net can lose more to refunds. A new cumulative refund changes the recorded amount, and a full refund removes that payment from the warning.
+
+A warning shows **risk**. Vane cannot tell when a payment first reached the webhook, whether an update was refused or how much, if anything, is missing. Even zero recorded refunds and a long window today leave those questions open.
+
+An older store can use the same approved proposals. A whole-history archive carries them, but a single-site transfer leaves them behind. If an intervening version is missing, Vane can still use the cutoff when the earlier rule was approved. It cannot tell how long that rule lasted.
+
+Where settings are missing or incomplete, Vane marks remaining payments with **unknown coverage** only if the shortest allowed window (30 days) could have excluded them. It uses the furthest possible local date (UTC+14) at the end of the gap, or at read time if the gap is still open. This bounds uncertainty without assuming a short policy applied. Erasure removes the orders themselves. No warning reconstructs them.
+
+Before ranking campaigns, reconcile the figures with checkout and billing.
 
 1. Match the same orders by their opaque IDs inside your own checkout and billing systems. Vane's aggregate answer omits the IDs. Use the same site, entry filters, original order dates and time zone as Vane, with the end date excluded. Keep orders without a campaign separate.
 2. For each currency, compare gross and the cumulative refunds for those orders through the same observation time, including refunds issued after the order period. Subtract the cumulative amount once. A report of refunds processed during the period can include unrelated orders and miss later refunds.
@@ -88,16 +96,22 @@ Once the first receipt falls outside retention, a renewal loses its campaign cre
 
 ## Read the report
 
-Open **Goals → Confirmed orders and refunds** in the site report. Confirmed means the browser purchase matched a checkout payment for the same site. Unconfirmed means Vane saw a browser purchase and has no matching payment. Server-only means the checkout reported a payment but Vane saw no matching browser purchase. The panel shows net after recorded refunds by checkout currency. Paid orders and their refunds appear under the original order date. The retention warning is in the agent's `purchase_value` answer. [Check it before using the panel or a download to rank campaigns](#when-retention-cuts-off-refunds).
+Open **Goals → Confirmed orders and refunds** in the site report. Confirmed means the browser purchase matched a checkout payment for the same site. Unconfirmed means Vane saw a browser purchase and has no matching payment. Server-only means the checkout reported a payment but Vane saw no matching browser purchase. The panel shows net after recorded refunds by checkout currency. Paid orders and their refunds appear under the original order date. Check the [refund warning](#when-retention-cuts-off-refunds) for the selected and compared periods separately.
 
 For each order ID, Vane uses the first retained browser purchase on that site to assign a source and apply traffic filters. A receipt after midnight can confirm the previous day's payment. Opening the receipt again from a different campaign does not move the credit. An unconfirmed order counts once on its first browser purchase date. Server-only payments appear in unfiltered totals and have no campaign.
 
 Renewals have their own table, **Renewals by source**. They are part of checkout revenue and left out of the four order counts and the divergence alert. Agents read first and repeat money by campaign with [`vane.stats.query`](agents.md#compare-recorded-purchase-value-with-visits).
 
-Checkout comparisons use whole order days. Download order counts, revenue and matched orders by source from **Notes and coverage → Download tables as CSV**.
+Checkout comparisons use whole order days. Download the tables from **Notes and coverage → Download tables as CSV**. When coverage is limited, checkout revenue, matched sources and renewals include `refundLimitedOrders`, `refundHistoryUnknownOrders` and `refundCoverage` on affected rows. The note includes the dates, time zone and read time. Columns starting with `previousRefund` refer to the compared period. Keep each warning with its figures. Unaffected files keep their original columns.
 
 Vane stores a site-scoped digest of the order ID alongside the currency, date and amounts. For a renewal it also stores the digest of the first order ID, which links the payments of one subscription to each other and to nobody by name. The webhook refuses extra fields and discards the original ID and request body.
 
 Under **Settings → Traffic alerts**, choose **Tracking health: browser and checkout orders diverge** to receive an alert when a daily check finds an unconfirmed or server-only order. The alert includes the four order counts. It sends again after a daily check finds that orders match and a later check finds another gap.
 
 History exports and site transfers carry the recorded orders, refunds and matches. After restoring or transferring a site, enable its checkout webhook and update the checkout server with the new signing key.
+
+## Going back to 0.1.67
+
+Pause rankings and any actions based on exported net. Save the private comparison with its filters, dates, read time, currencies and warnings. Follow the [backup and rollback procedure](../OPERATIONS.md#go-back-to-the-release-before) and switch the server and matching assets together on the same store. This change adds no migration or stored record. Preserve approvals and the erasure journal in both directions.
+
+On 0.1.67 the agent checks only the current cutoff and the panel and CSVs lack these warnings. A previously affected result can say `recorded` again. On return, rerun the same ended periods and reconcile cumulative refunds before resuming decisions. Never restore erased history or replay refused deliveries to correct a comparison.
