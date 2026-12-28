@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.69 — 2026-12-28
+
+**Count only clicks made after a manual pageview succeeds.** With `data-manual`, attach the click listener in that call's `onAccepted()` callback. It runs once, with no arguments, after a positive, nonduplicate HTTP 202 while the view is current and allowed. A skipped, refused, failed, withdrawn or superseded view leaves the listener off. Events you send explicitly while waiting still queue in order.
+
+[Follow the example](https://github.com/just-every/run-vane/blob/v0.1.69/docs/collection.md#count-clicks-only-after-a-manual-view-is-accepted) for startup, navigation and a new grant. Tested locally with fictional visits. No change to storage, permissions, consent requirements or sent data. [Before returning to 0.1.68](https://github.com/just-every/run-vane/blob/v0.1.69/OPERATIONS.md#before-you-go-back-from-0169-to-0168), pause handlers that rely on acceptance. Keep the Worker and assets together.
+
 ## 0.1.68 — 2026-12-28
 
 **Check refunds before repeating a promotion.** Extending history can hide an earlier gap. In a fictional shop, four refunds arrived on day 95 and Vane refused them under a 90-day rule. The shop extended history before erasure. Search still showed USD 1,200 against video's USD 960. Billing put video ahead, USD 960 to USD 720.

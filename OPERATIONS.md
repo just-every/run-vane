@@ -320,6 +320,8 @@ The records stay as they are; only the program changes. Do not restore the backu
 this: that loses everything since. Do not use `git revert`: the next update would then
 leave the reverted changes out.
 
+From 0.1.69, first read
+[Before you go back from 0.1.69 to 0.1.68](#before-you-go-back-from-0169-to-0168).
 From 0.1.68, first read
 [Before you go back from 0.1.68 to 0.1.67](#before-you-go-back-from-0168-to-0167).
 From 0.1.67, first read
@@ -363,6 +365,25 @@ while 0.1.58 still runs. Other people may have to act, so allow time for it.
    ```
 3. Make the same checks as after an update, and a new backup. Tell the owner what `Undo` says will look
    different again, and that no visits were counted while Vane was stopped.
+
+### Before you go back from 0.1.69 to 0.1.68
+
+Pause click handlers that rely on manual pageview acceptance. Remove any
+listeners already attached, including on open pages. Back up as above.
+
+1. Restore the signed 0.1.68 Worker (`d5ace9cda07da3c2ab5e5c15f8acf2e30a8825e5`)
+   and its matching assets together. Keep the same stores, migrations through
+   0140, erasure journal, settings, approvals, keys and grants. Leave disabled
+   collection and reporting off. No migration or data restore is needed.
+2. Repeat the health, site access and audit checks above. Check a fresh load
+   uses the matching tracker. On 0.1.68, `onAccepted` is ignored.
+   `vane:ready` fires before collection, and the pageview promise can finish
+   even for a refusal or a skipped duplicate. Keep dependent handlers off.
+3. When updating again, test the [manual example](docs/collection.md#count-clicks-only-after-a-manual-view-is-accepted)
+   locally with a delayed response. After a fresh allowed view succeeds,
+   only a new click should count. Remove the listener on navigation or
+   withdrawal. Require fresh acceptance on return or after a new grant.
+   Never replay earlier views or clicks.
 
 ### Before you go back from 0.1.68 to 0.1.67
 

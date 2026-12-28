@@ -88,6 +88,39 @@ Call `vane('consent', false)` to withdraw consent, or dispatch a `vane:consent` 
 
 After a new grant with `vane('consent', true)`, send a fresh manual pageview or navigate normally in automatic mode. A grant never replays discarded calls or links them to the new visit.
 
+### Count clicks only after a manual view is accepted
+
+With `data-manual`, pass `onAccepted` alongside any `url` or `props` in the pageview options. Vane calls it once with no arguments after the collector confirms **that call** with HTTP 202 and `accepted: true`, provided the view is still current and allowed. Neither `vane:ready` nor completion of the pageview promise confirms acceptance.
+
+Vane skips the callback for duplicates, failed or refused requests, missing required consent and sampled-out loads. If you withdraw consent or request a different route while a view is pending, the old view's callback stays silent. Events you explicitly send while waiting still follow the usual queue and consent rules.
+
+Put the queue stub and first call before your site's deferred script, replacing the script address and site ID below. The stub queues the callback with the view and returns no promise. Passing `url: location.href` captures the route even if it changes before the script loads. The button works throughout, and earlier clicks never enter Vane's queue.
+
+```html
+<button id="choose">Choose plan</button>
+<script>
+  window.vane = window.vane || function () {
+    (vane.q = vane.q || []).push(arguments)
+  }
+  const button = document.querySelector('#choose')
+  const count = () => vane('Choose')
+  function showPage() {
+    button.removeEventListener('click', count)
+    vane('pageview', {
+      url: location.href,
+      onAccepted() {
+        button.addEventListener('click', count)
+      }
+    })
+  }
+  window.addEventListener('popstate', showPage)
+  showPage()
+</script>
+<script defer src="https://analytics.example/vane.js" data-site="YOUR_SITE_ID" data-manual></script>
+```
+
+Call `showPage()` once per new route, including after your router calls `pushState`. The `popstate` listener handles Back and Forward. If consent is withdrawn, remove the click listener when you call `vane('consent', false)` and call `showPage()` again after a new grant.
+
 ## Sampling
 
 Choose 10%, 25%, 50% or 100% of eligible loads. Report counts are observed counts; they are never scaled into estimates. The report's **Coverage and collection limits** shows the configured sample rate and consent mode.

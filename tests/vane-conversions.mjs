@@ -340,6 +340,77 @@ test('Tracker startup keeps a returning purchase on reaffirmation and anonymous 
  assert.equal(db.vane_custom_events.find(e=>e.name==='Purchase').page_id,byPath('/receipt').id)
  assert.equal(db.vane_custom_events.find(e=>e.name==='Checkout').page_id,byPath('/cart').id)
 })
+test('Manual view acceptance enables only later clicks on the accepted page, including on return',async t=>{
+ const app=await withApp(t),site=await app.addSite({paths:['/plans','/details'],goals:{},consent:'required'})
+ const url='https://fern.example/plans'
+ const {context}=await browse(t,app,{[url]:`<!doctype html><button id="choose">Choose plan</button>
+  <script>
+   window.vaneConsent=true
+   window.vane=function(){(vane.q=vane.q||[]).push(arguments)}
+   const button=document.querySelector('#choose'),accepted=[]
+   const count=()=>vane('Choose')
+   function showPage(){
+    const path=location.pathname
+    button.removeEventListener('click',count)
+    window.pending=vane('pageview',{url:location.href,onAccepted(...args){
+     accepted.push([path,args.length])
+     button.addEventListener('click',count)
+    }})
+   }
+   addEventListener('popstate',showPage)
+   showPage()
+  </script><script defer src="${app.origin}/vane.js" data-site="${site}" data-manual></script>`})
+ const page=await context.newPage(),button=page.getByRole('button',{name:'Choose plan'})
+ const views=[],events=[]
+ page.on('request',r=>{
+  if(r.method()==='POST'&&r.url().endsWith('/collect'))views.push(r.postDataJSON())
+  if(r.method()==='POST'&&r.url().endsWith('/custom'))events.push(r.postDataJSON())
+ })
+ // Hold the real Worker's response after admission, before the tracker sees it.
+ const delayed=async(start,during)=>{
+  const held=Promise.withResolvers(),release=Promise.withResolvers()
+  await page.route('**/api/vane/collect',async route=>{
+   const request=route.request()
+   const response=await app.request('/api/vane/collect',{method:request.method(),headers:request.headers(),body:request.postDataBuffer()})
+   held.resolve(response.status)
+   await release.promise
+   await route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:Buffer.from(await response.arrayBuffer())})
+  },{times:1})
+  try{
+   await Promise.all([page.waitForRequest('**/api/vane/collect'),start()])
+   assert.equal(await held.promise,202)
+   await button.click()
+   await during?.()
+  }finally{release.resolve()}
+  await page.evaluate(()=>window.pending)
+ }
+ const choose=async()=>{
+  const saved=page.waitForResponse(r=>r.url().endsWith('/custom')&&r.request().postDataJSON().name==='Choose')
+  await button.click()
+  assert.equal((await saved).status(),202)
+ }
+ await delayed(()=>page.goto(url))
+ await page.evaluate(()=>vane('pageview',{onAccepted:()=>accepted.push('duplicate')}))
+ assert.deepEqual(await page.evaluate(()=>accepted),[['/plans',0]])
+ await choose()
+ const refused=page.waitForResponse(r=>r.url().endsWith('/collect')&&r.request().postDataJSON().path==='/private')
+ await delayed(()=>page.evaluate(()=>{history.pushState({},'','/details');showPage()}),()=>page.evaluate(()=>{
+  // A new manual route can supersede the pending view without changing location.
+  vane('Queued')
+  window.pending=vane('pageview',{url:'/private',onAccepted:()=>accepted.push('refused')})
+ }))
+ assert.equal((await refused).status(),403)
+ await button.click()
+ await delayed(()=>page.evaluate(()=>showPage()),()=>page.evaluate(()=>{vane('consent',false);vane('consent',true)}))
+ await button.click()
+ await delayed(()=>page.goBack())
+ await choose()
+ assert.deepEqual(await page.evaluate(()=>accepted),[['/plans',0],['/plans',0]])
+ assert.deepEqual(views.map(v=>v.path),['/plans','/details','/private','/details','/plans'])
+ assert.deepEqual(events.map(e=>[e.name,e.page]),[['Choose',views[0].id],['Queued',views[1].id],['Choose',views[4].id]])
+ const db=await app.dump()
+ assert.deepEqual(db.vane_custom_events.map(e=>[e.name,e.page_id]).sort(),events.map(e=>[e.name,site+':'+e.page]).sort())
+})
 test('CONV-002 Signup with plan=pro and plan=free through vane() and CSS classes breaks down by plan, an email property is refused, manual and attribute pageview properties break down by author, and a funnel step and a filter on plan=pro count only the pro signups',async t=>{
  const a=await withApp(t),owner={headers:{cookie:a.owner}},id=await a.addSite({paths:[],funnels:'pro=/ > event:Signup[plan=pro]',publicReports:['totals','sources','campaigns','pages','goals','devices']})
  const script=(attrs='')=>`<script src="${a.origin}/vane.js" data-site="${id}"${attrs}></script>`
