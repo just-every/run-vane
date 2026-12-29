@@ -28,7 +28,7 @@ const ENDED = {
 // Rows that stay and say something else afterwards.
 const CHANGED = ['vane_follow_policy', 'vane_sites', 'vane_proxy_connections', 'vane_security_management', 'vane_security_policy', 'vane_totp_credentials', 'vane_totp_recovery', 'vane_second_step_resets',
  'vane_proposals', 'vane_follow_items', 'vane_agent_dismissals', 'vane_agency_brands',
- 'agent_door_agents', 'agent_door_state', 'agent_door_approvals', 'agent_door_access_revocations', 'bs_settings'];
+ 'agent_door_agents', 'agent_door_state', 'agent_door_access_revocations', 'bs_settings'];
 // What a site may collect, from whom, for how long and what it shows to everyone: the owner's latest word counts, whole.
 // Goals, funnels, names and the other settings are the site's own record and go back with it.
 const LIMITS = ['consent', 'consentRegions', 'consentAdapter', 'consentedVisitors', 'consentLifetimeMonths', 'declinedCounter', 'signalCounter', 'sampleRate',
@@ -113,12 +113,71 @@ function withoutCall({ state, saved }) {
  return args === undefined && reads === undefined && returned === undefined ? saved : JSON.stringify(rest);
 }
 
+// Match the door's claim, including the separate claimKey of a keyed read.
+const claim = ({ agent, key, decision_id, digest }) => JSON.stringify([agent, key, decision_id, digest]);
+function savedClaim({ principal, key, claimKey, decision_id, digest }) {
+ return claim({ agent: principal?.agent?.id, key: claimKey ?? key, decision_id, digest });
+}
+
+// 0135 closes a pending call when authority is withdrawn. Re-applying the stop to a still-pending
+// request would date that refusal from the restore and give it a new 30-day replay window.
+const WITHDRAWALS = new Set(['approval_authority_lost', 'sponsor_unavailable']);
+function unverifiedWithdrawal() {
+ throw new RerError('safety_refusal', 'The later export cannot confirm a withdrawn request and its replay deadline. Use a complete later export with the original replay record, or restore the later export alone without --journal.', 4);
+}
+function decision(value) {
+ try { return JSON.parse(value); } catch { unverifiedWithdrawal(); }
+}
+function withdrawal(request, answer, held, refused) {
+ if (answer?.state !== 'refused') return;
+ const saved = decision(answer.saved);
+ if (!WITHDRAWALS.has(saved.withdrawn)) return;
+ const pending = decision(request.saved), id = savedClaim(saved);
+ if (!pending.businessAuthority || !pending.decision_id || !pending.principal?.agent?.id || !pending.digest ||
+     savedClaim(pending) !== id || pending.result?.approval?.id !== request.id ||
+     canonicalJson(decision(answer.result)) !== canonicalJson({ ...pending.result, outcome: 'refused', code: saved.withdrawn })) unverifiedWithdrawal();
+ // An unkeyed read has only an approval. Replaying the stop first would list it twice in the relay.
+ if ((pending.claimKey ?? pending.key) === null) return { unkeyed: true };
+ // A purged or unrelated claim supplies no deadline. Neither renewing it nor dropping the hold is safe.
+ const before = held.get(id), after = refused.get(id);
+ if (!before || !after || before.created_at !== after.created_at || before.expires_at !== null ||
+     canonicalJson(decision(before.outcome)) !== canonicalJson(pending.result) ||
+     !Number.isSafeInteger(after.expires_at) || after.expires_at <= before.created_at || after.outcome !== answer.result) unverifiedWithdrawal();
+ return { before, after };
+}
+
+// The same triggers close a completed read to further use by adding just the withdrawal
+// to its saved request. They leave the receipt, the state and the relay entry untouched.
+function withdrawnRead(request, answer) {
+ if (request.state !== 'executed' || answer?.state !== 'executed' || request.saved === answer.saved) return false;
+ const saved = decision(request.saved), { withdrawn } = decision(answer.saved);
+ if (!saved.businessAuthority || saved.key !== null || saved.nativeCommitted || saved.withdrawn || !WITHDRAWALS.has(withdrawn)) return false;
+ return canonicalJson(answer) === canonicalJson({ ...request, saved: JSON.stringify({ ...saved, withdrawn }) });
+}
+
 // Agents that were stopped or paused, the rules they work by, and the requests somebody has answered.
-function endedAgents(older, later, ended) {
+function endedAgents(older, later, ended, answers, expect = () => {}) {
  const statements = [], end = (table, ...sql) => { ended[table] = (ended[table] ?? 0) + 1; statements.push(...sql); };
+ function finish({ request, answer, withdrawn }) {
+  const { id } = request, row = answer && { ...answer, saved: withoutCall(answer) };
+  end('agent_door_approvals', row ? `UPDATE agent_door_approvals SET ${assign(row, ['state', 'saved', 'approvals', 'result', 'version'])} WHERE id=${text(id)}` : `DELETE FROM agent_door_approvals WHERE id=${text(id)}`);
+  expect('agent_door_approvals', request, row);
+  if (!withdrawn || withdrawn.unkeyed) return;
+  const { before, after } = withdrawn;
+  end('agent_door_calls', `UPDATE agent_door_calls SET state='refused',outcome=(SELECT result FROM agent_door_approvals WHERE id=${text(id)}),expires_at=${after.expires_at}
+   WHERE agent=${text(before.agent)} AND key=${text(before.key)} AND decision_id=${text(before.decision_id)} AND digest=${text(before.digest)}
+    AND created_at=${literal(before.created_at)} AND state='pending' AND expires_at IS NULL`);
+  expect('agent_door_calls', before, after);
+ }
+ // Finish matched withdrawals first. The stop still applies to every other request, including ones in flight.
+ for (const answer of answers) if (answer.withdrawn) finish(answer);
  // The latest rules count whole: they say who is paused, who may act and who asks first.
  const rules = ['envelope', 'local_document', 'local_revision', 'local_paused'], [was] = older.agent_door_state, [now] = later.agent_door_state;
- if (now && rules.some(name => now[name] !== was?.[name])) end('agent_door_state', upsert('agent_door_state', 'id', { ...now, decision_lock: null, decision_until: null }, rules));
+ if (now && rules.some(name => now[name] !== was?.[name])) {
+  const row = { ...now, decision_lock: null, decision_until: null };
+  end('agent_door_state', upsert('agent_door_state', 'id', row, rules));
+  expect('agent_door_state', was, was ? { ...was, ...Object.fromEntries(rules.map(key => [key, now[key]])) } : row);
+ }
  const standing = new Set(older.agent_door_standing_approvals.filter(row => row.revoked_at === null).map(row => row.id));
  for (const row of later.agent_door_standing_approvals) if (row.revoked_at !== null && standing.has(row.id)) end('agent_door_standing_approvals', `UPDATE agent_door_standing_approvals SET ${assign(row, ['revoked_at', 'revoked_by'])} WHERE id=${text(row.id)}`);
  // An owner's "off" for records coming in is an active row of its own (src/modules/owner-claim/import-switch.mjs), and a
@@ -129,29 +188,62 @@ function endedAgents(older, later, ended) {
  const stopped = new Set(older.agent_door_agents.filter(row => row.revoked).map(row => row.id));
  for (const row of later.agent_door_agents) if (row.revoked && !stopped.has(row.id)) end('agent_door_agents', upsert('agent_door_agents', 'id', row, ['revoked']));
  const retired = new Set(older.agent_door_access_revocations.map(row => row.token_id));
- for (const row of later.agent_door_access_revocations) if (!retired.has(row.token_id)) end('agent_door_access_revocations', `INSERT OR IGNORE INTO agent_door_access_revocations(${Object.keys(row).join(',')}) VALUES(${Object.values(row).map(literal).join(',')})`);
+ for (const row of later.agent_door_access_revocations) if (!retired.has(row.token_id)) {
+  end('agent_door_access_revocations', `INSERT OR IGNORE INTO agent_door_access_revocations(${Object.keys(row).join(',')}) VALUES(${Object.values(row).map(literal).join(',')})`);
+  expect('agent_door_access_revocations', undefined, row);
+ }
  // Every new delegation has a revision of its own and ends the one before it: another person, site or smaller permission.
  const acting = new Set(later.vane_security_management.filter(row => row.active).map(row => row.revision));
  for (const row of older.vane_security_management) if (row.active && !acting.has(row.revision)) end('vane_security_management', `UPDATE vane_security_management SET active=0 WHERE agent=${text(row.agent)}`);
- if (later.bs_settings[0]?.stopped && older.bs_settings[0]?.stopped === 0) end('bs_settings', 'UPDATE bs_settings SET stopped=1 WHERE singleton=1');
- // A request that was approved, refused or withdrawn since does not wait for an answer again.
- const requests = new Map(later.agent_door_approvals.map(row => [row.id, row]));
- for (const { id, state } of older.agent_door_approvals) if (state === 'pending' && requests.get(id)?.state !== 'pending') {
-  const found = requests.get(id), row = found && { ...found, saved: withoutCall(found) };
-  end('agent_door_approvals', row ? `UPDATE agent_door_approvals SET ${assign(row, ['state', 'saved', 'approvals', 'result', 'version'])} WHERE id=${text(id)}` : `DELETE FROM agent_door_approvals WHERE id=${text(id)}`);
+ if (later.bs_settings[0]?.stopped && older.bs_settings[0]?.stopped === 0) {
+  end('bs_settings', 'UPDATE bs_settings SET stopped=1 WHERE singleton=1');
+  expect('bs_settings', older.bs_settings[0], { ...older.bs_settings[0], stopped: 1 });
  }
+ for (const answer of answers) if (!answer.withdrawn) finish(answer);
  return statements;
 }
 
-async function archive(path, tables) {
+async function archive(path, tables, watch) {
  const rows = Object.fromEntries(tables.map(table => [table, []]));
  let manifest, contentHash;
  for await (const record of fileRecords(path, readArchive)) {
   if (record.kind === 'manifest') manifest = record;
   if (record.kind === 'closing') contentHash = record.contentHash;
-  if (record.kind === 'part') for (const item of record.items) if (item.kind === 'row' && Object.hasOwn(rows, item.table)) rows[item.table].push(item.row);
+  if (record.kind === 'part') for (const item of record.items) if (item.kind === 'row') {
+   if (Object.hasOwn(rows, item.table)) rows[item.table].push(item.row);
+   if (watch && Object.hasOwn(watch, item.table)) watch[item.table](item.row);
+  }
  }
  return { manifest, contentHash, rows };
+}
+
+// Preflight and restart use the same checks. Keep only pending claims and their possible refusals in memory.
+async function journalPair(path, journal, before, after = before, expect) {
+ const held = new Map(), refused = new Map(), requests = new Map(), answers = [];
+ const older = await archive(path, before, {
+  agent_door_calls(row) { if (row.state === 'pending') held.set(claim(row), row); },
+  agent_door_approvals(row) {
+   if (row.state === 'pending' || (expect && row.state === 'executed')) requests.set(row.id, { request: row });
+  },
+ });
+ const later = await archive(journal, after, {
+  agent_door_calls(row) {
+   if (row.state !== 'refused') return;
+   const id = claim(row);
+   if (held.has(id)) refused.set(id, row);
+  },
+  agent_door_approvals(row) {
+   const pair = requests.get(row.id);
+   if (pair) pair.answer = row;
+  },
+ });
+ await checkJournal(older, later);
+ for (const { request, answer } of requests.values()) {
+  if (request.state === 'pending' && answer?.state !== 'pending') {
+   answers.push({ request, answer, withdrawn: withdrawal(request, answer, held, refused) });
+  } else if (expect && withdrawnRead(request, answer)) expect('agent_door_approvals', request, answer);
+ }
+ return { older, later, answers };
 }
 
 /** What the mark below means for the owner (src/vane/live-copy.ts). */
@@ -159,11 +251,13 @@ export const ASK_OWNER = 'Nothing goes to anybody outside the team until the own
 
 /** The statements that finish a restore: the mark the first scheduled run settles (src/vane/after-restore.ts) and,
  * with a later archive of the same installation, everything that was stopped, revoked or erased since the backup.
- * People whose access had ended keep no sites, with or without a later archive. */
-export async function restoredStatements(path, journal) {
- const older = await archive(path, [...PEOPLE, ...journal ? [...Object.keys(ENDED), ...CHANGED, 'ik_jobs'] : []]), statements = [], ended = {}, changed = [], undone = [], added = [];
+ * People whose access had ended keep no sites, with or without a later archive. The proof can
+ * follow exact row changes with expect(table, before, after), without running any SQL. */
+export async function restoredStatements(path, journal, expect) {
+ const statements = [], ended = {}, changed = [], undone = [], added = [];
+ const tables = [...PEOPLE, ...Object.keys(ENDED), ...CHANGED];
+ const { older, later, answers } = journal ? await journalPair(path, journal, [...tables, 'ik_jobs'], [...tables, 'vane_audit'], expect) : { older: await archive(path, PEOPLE) };
  statements.push(`INSERT INTO vane_restore(id,digest,restored_by,at) VALUES(${text(`unsettled:${Date.parse(older.manifest.exportedAt)}:${randomUUID()}`)},${text(older.contentHash)},'rer import',${Date.now()})`);
- const later = journal ? await archive(journal, [...PEOPLE, ...Object.keys(ENDED), ...CHANGED, 'vane_audit']) : undefined;
  // Access that was taken away stays away. Somebody removed keeps an empty grant; before 0.1.53 they kept none. Here they
  // get the empty one: without a grant a later invitation or reactivation would open every site. An active person without
  // a grant was not removed: they became the owner.
@@ -191,7 +285,13 @@ export async function restoredStatements(path, journal) {
  }
  if (later) {
   for (const [table, key] of Object.entries(ENDED)) {
-   const kept = new Set(later.rows[table].map(row => keyOf(row, key))), gone = older.rows[table].map(row => keyOf(row, key)).filter(id => !kept.has(id));
+   const kept = new Set(later.rows[table].map(row => keyOf(row, key))), gone = [];
+   for (const row of older.rows[table]) {
+    const id = keyOf(row, key);
+    if (kept.has(id)) continue;
+    gone.push(id);
+    if (table === 'vane_alerts') expect?.(table, row, undefined);
+   }
    if (gone.length) ended[table] = gone.length;
    for (let at = 0; at < gone.length; at += 200) statements.push(`DELETE FROM ${table} WHERE (${key}) IN (VALUES ${gone.slice(at, at + 200).join(',')})`);
   }
@@ -224,7 +324,7 @@ export async function restoredStatements(path, journal) {
    ended.vane_proxy_connections = (ended.vane_proxy_connections ?? 0) + 1;
    statements.push(`UPDATE vane_proxy_connections SET revoked_at=${literal(row.revoked_at)},credential_hash=${literal(row.credential_hash)},rotated_at=${literal(row.rotated_at)} WHERE id=${text(row.id)}`);
   }
-  statements.push(...endedAgents(older.rows, later.rows, ended));
+  statements.push(...endedAgents(older.rows, later.rows, ended, answers, expect));
   if (later.rows.vane_mail_stops.length) ended.vane_mail_stops = (ended.vane_mail_stops ?? 0) + later.rows.vane_mail_stops.length;
   for (const row of later.rows.vane_mail_stops) statements.push(`INSERT OR REPLACE INTO vane_mail_stops(email,status,occurred_at,created_at) VALUES(${[row.email, row.status, row.occurred_at, row.created_at].map(literal).join(',')})`);
   // An erased address (eraseAddress in src/vane/email-reports.ts) leaves its audit entries behind without it.
@@ -240,13 +340,21 @@ export async function restoredStatements(path, journal) {
  * rows, so a backup from before it cannot be cleaned. A backup from before the ownership was handed over admits the former
  * owner and holds everybody else out, the new owner included. */
 export async function refuseEarlierJournal(path, journal) {
- const [{ manifest: older, rows: { oa_operators: before } }, { manifest: later, rows: { oa_operators: after } }] = [await archive(path, ['oa_operators']), await archive(journal, ['oa_operators'])];
- if (later.sourceIdentity === older.sourceIdentity && later.epoch > older.epoch && later.journal.includes(await sha256(canonicalJson([older.sourceIdentity, 'rer_portability_state', { id: 1 }])))) {
+ await journalPair(path, journal, ['oa_operators']);
+}
+
+// The proof must not credit a journal the import would refuse. The shared importer
+// also enforces the installation and erasure epoch when it commits the archive.
+async function checkJournal({ manifest: older, rows: { oa_operators: before } }, { manifest: later, rows: { oa_operators: after } }) {
+ if (later.product !== older.product || later.sourceIdentity !== older.sourceIdentity || later.epoch < older.epoch) {
+  throw new RerError('safety_refusal', 'Use a later export of the same installation that covers every erasure in the backup.', 4);
+ }
+ if (later.epoch > older.epoch && later.journal.includes(await sha256(canonicalJson([older.sourceIdentity, 'rer_portability_state', { id: 1 }])))) {
   throw new RerError('safety_refusal', 'History or a whole site was erased after the backup given with --input was made, and that backup still holds it, so nothing was imported. Restore the later export alone: give it with --input and leave --journal out.', 4);
  }
  if (Date.parse(later.exportedAt) < Date.parse(older.exportedAt)) throw new RerError('safety_refusal', 'The archive given with --journal was made before the one given with --input, so nothing was imported. --input takes the backup to restore, --journal the later export.', 4);
  const owners = new Set(after.filter(row => row.role === 'owner' && row.status === 'active').map(row => row.id));
- if (later.sourceIdentity === older.sourceIdentity && before.some(row => row.role === 'owner' && row.status === 'active' && !owners.has(row.id))) {
+ if (before.some(row => row.role === 'owner' && row.status === 'active' && !owners.has(row.id))) {
   throw new RerError('safety_refusal', 'This Vane was handed over to another owner after the backup given with --input was made, and that backup would give it back to the former one, so nothing was imported. Restore the later export alone: give it with --input and leave --journal out.', 4);
  }
 }

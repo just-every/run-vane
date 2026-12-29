@@ -17,8 +17,8 @@ const { unstable_splitSqlQuery: split } = createRequire(import.meta.url)('wrangl
 const ACCOUNT = 'a'.repeat(32), DATABASE = '11111111-2222-4333-8444-555555555555'
 const files = (await readdir('migrations/core')).filter(name => name.endsWith('.sql')).sort()
 // The harness applies the migrations itself; Wrangler, which deploys them, also records each one.
-export const ledger = db => db.batch([db.prepare('CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT UNIQUE,applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)'),
-  ...files.map(name => db.prepare('INSERT INTO d1_migrations(name) VALUES(?)').bind(name))])
+export const ledger = (db, applied = files) => db.batch([db.prepare('CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT UNIQUE,applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)'),
+  ...applied.map(name => db.prepare('INSERT INTO d1_migrations(name) VALUES(?)').bind(name))])
 
 // Cloudflare's two D1 endpoints and the download, answering from the installation's own database.
 export async function cloudflare(t, db) {
@@ -60,22 +60,30 @@ export async function contents(path) {
   }
   return { manifest, rows }
 }
-// What `rer import` does with an archive in an empty database, and then scripts/installer/restored.mjs.
-export async function restore(t, path, journal, claimed) {
-  const worker = localWorker({ modules: true, script: 'export default {fetch(){return new Response(null)}}', d1Databases: { DB: 'restored' } })
+export async function archiveStore(t, beforeMigration) {
+  const worker = localWorker({ modules: true, cf: false, script: 'export default {fetch(){return new Response(null)}}', d1Databases: { DB: 'restored' } })
   t.after(() => worker.mf.dispose())
   await worker.ready()
   const db = await worker.mf.getD1Database('DB')
-  for (const name of files) await db.batch(split(await readFile(join('migrations/core', name), 'utf8')).map(sql => db.prepare(sql)))
-  await ledger(db)
+  const applied = beforeMigration ? files.filter(name => name < beforeMigration) : files
+  for (const name of applied) await db.batch(split(await readFile(join('migrations/core', name), 'utf8')).map(sql => db.prepare(sql)))
+  await ledger(db, applied)
   worker.done()
+  return db
+}
+export async function restoreService(db) {
   const declaration = platformMigrationDeclaration()
+  return createPortability({ db, policy: await freshDeploymentPolicy(db), migrations: async () => migrationReplay(await appliedMigrations(process.cwd(), db, 'DB', declaration, split), installationPolicy, declaration) })
+}
+// What `rer import` does with an archive in an empty database, and then scripts/installer/restored.mjs.
+export async function restore(t, path, journal, claimed) {
+  const db = await archiveStore(t)
   // `rer deploy` has claimed the owner of a fresh deployment before anything can be imported into it.
   if (claimed) {
     await db.batch(["INSERT INTO oa_operators(id,email,display_name,role,status,created_at) VALUES('claimed','new-owner@example.test','Owner','owner','active',1)", "INSERT INTO oa_bootstrap(singleton,claim_id,claimed_at) VALUES(1,'claimed',1)"].map(sql => db.prepare(sql)))
     assert.equal((await freshDeploymentPolicy(db)).replaceableTables.length, 4)
   }
-  const service = await createPortability({ db, policy: await freshDeploymentPolicy(db), migrations: async () => migrationReplay(await appliedMigrations(process.cwd(), db, 'DB', declaration, split), installationPolicy, declaration) })
+  const service = await restoreService(db)
   const unfinished = () => unfinishedRestore(path, journal, async sql => (await db.prepare(sql).all()).results)
   assert.equal(await unfinished(), undefined, 'an empty installation has nothing to finish')
   await importArchive(service, path, [], journal)
