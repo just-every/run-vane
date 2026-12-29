@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.70 — 2026-12-29
+
+**Keep decisions and deadlines when restoring Vane.** A restore with a later journal now carries the recorded outcome of a Business request, its original replay deadline and the matching execution records. Vane refuses a pair that would reopen a conflicting goal, funnel or tracking repair, or cannot confirm a replay deadline. That attempt stops before writing data.
+
+**Never resume an interrupted journal import, even after updating.** Omitting or changing the journal can reopen answered requests or undo an owner's edit. Keep both stores, exports and journals. Leave the interrupted folder stopped. Never reset it. Restore the latest intact export alone as `--input` without `--journal` in a fresh isolated folder. If it is missing or damaged, stop and ask the owner.
+
+Freeze submissions, approvals and retries. [Reconcile site rules and decisions](https://github.com/just-every/run-vane/blob/v0.1.70/OPERATIONS.md#reconcile-site-rules-and-decisions-after-a-restore) and rebuild a separate Business feed from zero. An old cursor can hide new decisions. A mixed restore can still lose a later chart note request or make a stale one actionable.
+
+**Connect Claude Code without putting a key in the command.** Run the whole block in interactive Bash or zsh with `stty`. Wait for **Paste key (hidden)** and then copy **Key** separately. Stop exposed and prior keys in Vane. [Remove only the verified client entry](https://github.com/just-every/run-vane/blob/v0.1.70/docs/agents.md#change-or-stop-a-key) separately. Protect the clipboard, settings and backups. Each key creates a new agent that needs its own rules.
+
+A new key works immediately, even if the list below still says no key works. If exposed, reload the page and choose **Stop** for that key immediately.
+
+**Check missed weekly reports.** After a restart Vane prepares the oldest due period and skips intervening weeks. [Recover the figures](https://github.com/just-every/run-vane/blob/v0.1.70/OPERATIONS.md#check-weekly-reports-after-a-restart) without resending.
+
+Tested with fictional data. No migration or change to access rules. [To go back](https://github.com/just-every/run-vane/blob/v0.1.70/OPERATIONS.md#before-you-go-back-from-0170-to-0169), put the signed 0.1.69 Worker and matching assets together on the current stopped store. The older installer can reopen decisions and alter deadlines. Its Claude Code command includes the key. Do not run it. Never import, rewind or replay on return.
+
 ## 0.1.69 — 2026-12-28
 
 **Count only clicks made after a manual pageview succeeds.** With `data-manual`, attach the click listener in that call's `onAccepted()` callback. It runs once, with no arguments, after a positive, nonduplicate HTTP 202 while the view is current and allowed. A skipped, refused, failed, withdrawn or superseded view leaves the listener off. Events you send explicitly while waiting still queue in order.

@@ -263,7 +263,13 @@ test('The owner finds the page in Vane, makes a key in the browser and approves 
   await page.getByRole('button', { name: 'Make key' }).click()
   await page.getByRole('heading', { name: 'Your key is ready' }).waitFor()
   const token = await page.locator('#key-token').innerText(), agent = ownAgent(app, token)
-  assert.match(await page.locator('#key-claude-code').innerText(), /^claude mcp add --scope user --transport http vane http:\/\/127\.0\.0\.1:8787\/mcp --header "Authorization: Bearer rerk_/)
+  const block = await page.locator('#key-claude-code').innerText()
+  const [made] = (await ownKeys(app)).keys
+  const connection = `vane-${made.id.slice(0, 6)}`
+  assert.ok(token && !block.includes(token) && block.includes(`${app.origin}/mcp`))
+  assert.ok(block.includes(`claude mcp add-json --scope user ${connection} -`))
+  const codex = await page.locator('#key-codex').innerText()
+  assert.ok(codex.includes(`[mcp_servers.${connection}]`) && codex.includes(`Bearer ${token}`))
   await setPolicy(app, asksForLive)
   const { result: goals } = await agent.call('vane.goals.list', { site_id })
   const held = await agent.call('vane.goals.save', { site_id, origin: goals.origin, site_version: goals.site_version, goal: 'order', mode: 'create', rule: { kind: 'page', path: '/' }, ...key() })

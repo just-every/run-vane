@@ -10,10 +10,17 @@ without mail, on a hosted Vane or a [local copy](../README.md#run-locally):
 2. Name the agent, choose what it may do and for how long, and choose **Make key**.
    Where Vane can mail you and you did not sign in by mail or from the Business in
    the last 10 minutes, the page first mails you a link. Open it in the same browser.
-3. Give the agent the line for Claude Code, the lines for Codex, or the address
-   (it ends in `/mcp`) with the key as `Authorization: Bearer`. The key is shown once.
-4. **Stop** it on the same page. Its next call is refused, and what it asked for
-   can no longer run. Your other keys go on.
+3. For **Claude Code**, run the whole block in an interactive Bash or zsh
+   terminal with `stty`. Wait for **Paste key (hidden)**. Only then copy **Key**
+   separately, paste it at that prompt and press Enter. Nothing appears as you
+   paste. Ctrl+C cancels. Never paste a key at the shell prompt. If the client
+   cannot read JSON from standard input, update it before trying again.
+4. For **Codex**, put the displayed lines in your private `~/.codex/config.toml`.
+   Other MCP clients use the address ending in `/mcp` and the key as a bearer
+   token. The key is shown once. The Codex block contains it and Claude Code
+   saves it in plain text. Protect your clipboard, settings and backups.
+5. Check the agent's rules before using it. In a fresh client session, ask which
+   sites are in Vane. Check the last use under **Keys**.
 
 A local copy answers only on its own computer and only while it runs. Run the
 agent there. Its address and keys stay the same when you start it again.
@@ -53,10 +60,33 @@ key or an `rer signin` link can read and stop agents, and it cannot make a key.
 **Records coming in** on `/agents` then lets you stop agents from importing history.
 It is on until you turn it off, and an earlier import can still be undone.
 
-For the agent: start with `vane.sites.list`, then pass a site's `id` as `site_id`.
+### Change or stop a key
+
+**Stop an exposed key immediately** at `/agents/keys`. Reload that page if you
+lost the one-time display. The next call is refused. Check any work already
+under way before acting again. Other agents keep their access.
+
+Each new key creates a different agent, even under the same name. Before a
+planned change, hold its work and record the old Agent ID and rules. Stop the
+old key. Check the new Agent ID under **Keys** and set any rules it needs
+before letting it work. Prior approvals and waiting requests stay with the
+old agent. Never give the client an old inline command from 0.1.69 or earlier.
+
+Stopping a key leaves the client settings in place. Privately match the
+profile, scope, Vane address and actual connection name. New entries use a
+name such as `vane-1a2b3c`. Older ones may be called `vane` or use a custom
+name. The name suggested under **Keys** cannot identify a local entry by
+itself. For a verified Claude Code user entry, run
+`claude mcp remove --scope user NAME` with that name. For Codex, remove only
+the matching server section. Leave uncertain entries alone. Removing an
+entry does not stop a key in Vane.
+
+### Check a connection
+
+Start with `vane.sites.list`, then pass a site's `id` as `site_id`.
 `tools/list` holds every argument. Refusals carry `code`, `message` and `next`.
-A 401 means that the key was stopped, has ended or was copied incompletely: ask the
-owner for a new one.
+On a 401, stop and check with the owner. The key may have been stopped,
+expired or copied incompletely. Only the owner can grant access again.
 
 ## Local agent work
 

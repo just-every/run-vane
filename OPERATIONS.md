@@ -46,8 +46,9 @@ having reached nobody. An invited member signs in on this computer through
 
 Vane works only while it runs: until somebody stops it or the computer restarts, and it does
 not start again by itself. The `--idle-timeout 31536000` (a year) below keeps an older release
-running too, which stops after 12 hours without a request. Starting it sends what became due while it was stopped. Leave an installation that you
-found stopped as it was, unless the owner wants it to run. A site's pages are
+running too, which stops after 12 hours without a request. Starting it can send pending
+webhooks and [overdue reports](#check-weekly-reports-after-a-restart). Leave an installation
+that you found stopped as it was, unless the owner wants it to run. A site's pages are
 `/app/sites/SITE_ID?section=settings`, `history` or `approvals`; the company's are
 `/app?section=team` and `/app?section=audit`.
 
@@ -85,9 +86,9 @@ found stopped as it was, unless the owner wants it to run. A site's pages are
      ../vane-backup-2026-12-23/.dev.vars
    ```
 
-   The import takes about three minutes for a year of a small company. An export or
-   import can stop with `ERR_ASSERTION` on a busy computer and changes nothing then:
-   run the same command again before you go on.
+   The import takes about three minutes for a year of a small company. If it
+   stops early, leave that folder stopped. Follow the interruption warning in
+   [Restore a backup](#restore-a-backup) before trying a fresh folder.
 3. Read what the last command says. It compares every row of every table and ends with
    `0 differ unexpectedly` when the copy is complete. It names the tables that a restore
    changes on purpose, such as team members who need a new invitation. It also tries the
@@ -105,6 +106,10 @@ Tell the owner the date, the number of rows compared, where the copy is, and tha
 whoever holds the folder can read everything in it.
 
 ## Restore a backup
+
+**If an earlier import was interrupted, leave that folder stopped and isolated.**
+Do not open, resume or reset it, even if rer suggests a reset. Keep both stores,
+exports and journals. See the warning in step 2 before doing anything else.
 
 Never reset the damaged installation first: `rer reset` deletes `.dev.vars` as well.
 Restore into a new folder and keep the old one until the owner has checked the new.
@@ -148,11 +153,12 @@ before letting anyone act on a restored copy, even if the comparison passes.
      keep the later journal with them. Run
      `rer import --input exports/vane.rer --journal exports/later.rer --yes`.
 
-   After an interruption, keep the copy stopped. With the site rule check in
-   place, repeat the same import in the same folder with the same files. It
-   starts over or finishes what was left. Do not start a copy whose import
-   never said `Restored the local copy`. It could restore access to someone who
-   left or send what was already sent.
+   > Never finish a cut-off import that used `--journal`. Vane cannot tell which journal it had: the same command without it, or with an earlier export, completes and brings answered requests back. Keep that folder stopped and restore the latest intact export alone in a new one.
+
+   This can also undo an owner's edit, even after updating Vane. Use only
+   `--input` with that latest intact export in a fresh isolated folder. If
+   it is missing or damaged, stop and ask the owner. Keep submissions,
+   approvals, retries and delivery frozen until you reconcile both histories.
 
    **The import refuses to separate a site rule from its approval history.** This
    attempt stopped before writing data. An earlier attempt cut off at **Finishing
@@ -348,7 +354,8 @@ report reaches anybody by email.
    changes when you go back. CHANGELOG.md has the releases in between.
 2. If Vane runs, write down last month's visitors and visits of each site. Then make a
    backup (step 1 of [Back up](#back-up-and-prove-that-the-copy-works)), but leave Vane
-   stopped. An import under way and changes waiting for approval go on after the update.
+   stopped. Keep pending changes on hold. Never continue an interrupted journal
+   import after an update. Follow [Restore a backup](#restore-a-backup) instead.
    Write down the commit you are on:
 
    ```sh
@@ -377,9 +384,9 @@ report reaches anybody by email.
    scheduled run, within five minutes, went well. The start names a private server log;
    each run adds a line there with `"event":"scheduled"` and `"ok":true`.
 
-Work that was waiting is sent once after the start, for example a webhook message
-that was due while Vane was stopped. If a start is interrupted, run it again: it goes
-on with the migrations that are left.
+Pending webhooks can go out after the start. If a report fell due during the update,
+[check which dates it covered](#check-weekly-reports-after-a-restart). If a start is
+interrupted, run it again. It goes on with the migrations that are left.
 
 ## Go back to the release before
 
@@ -387,6 +394,8 @@ The records stay as they are; only the program changes. Do not restore the backu
 this: that loses everything since. Do not use `git revert`: the next update would then
 leave the reverted changes out.
 
+From 0.1.70, first read
+[Before you go back from 0.1.70 to 0.1.69](#before-you-go-back-from-0170-to-0169).
 From 0.1.69, first read
 [Before you go back from 0.1.69 to 0.1.68](#before-you-go-back-from-0169-to-0168).
 From 0.1.68, first read
@@ -432,6 +441,26 @@ while 0.1.58 still runs. Other people may have to act, so allow time for it.
    ```
 3. Make the same checks as after an update, and a new backup. Tell the owner what `Undo` says will look
    different again, and that no visits were counted while Vane was stopped.
+
+### Before you go back from 0.1.70 to 0.1.69
+
+1. Stop writers and scheduled jobs. Freeze delivery, approvals and retries.
+   Keep the current stopped store, both journals, backups, private settings,
+   migrations through 0140, decisions, replay deadlines, grants and revocations.
+   Leave interrupted or mixed copies isolated. Reconcile them as described
+   [above](#reconcile-site-rules-and-decisions-after-a-restore).
+2. Return only the signed 0.1.69 Worker
+   (`ed797e6ea663ff93ad4fc6596910352627d1a121`) and its matching assets together
+   on that same current store. Do not import, rewind a store or feed, or replay
+   work. The older installer can reopen a request, lose a rule or change a
+   replay deadline. Changing code cannot undo a previous import.
+3. Do not run the 0.1.69 Claude Code command. It contains the key. Stop exposed
+   and prior keys in Vane and [remove only verified client entries](docs/agents.md#change-or-stop-a-key).
+   Retain agent IDs and their rules. Protect client settings and backups.
+4. Keep disabled features off. Before releasing any hold, check health, site
+   rules, pending requests, audit history and access against the current store.
+   A restart can send pending webhooks and overdue reports. Check the
+   [report periods](#check-weekly-reports-after-a-restart) without resending.
 
 ### Before you go back from 0.1.69 to 0.1.68
 
@@ -709,11 +738,11 @@ Look in this order. Do not start Vane or run `rer setup` before step 1 is answer
    the source bundle, without the last line that starts Vane.
 3. **Is it running?** Open `/health`. A local Vane does not start again with the
    computer. Start it with
-   `rer dev --detach --idle-timeout 31536000`. What was overdue goes out at the start,
-   however old: each webhook message, and the last due report of each subscription once.
-   Periods missed in between are not sent; the figures are in Vane. Record the time it
-   was stopped under a site's **Settings → Tracking outages**, so that the missing
-   visits show as not measured.
+   `rer dev --detach --idle-timeout 31536000`. Vane checks for work every five
+   minutes. Pending webhooks can go out, even old ones. For each report schedule
+   Vane picks the [first period it missed](#check-weekly-reports-after-a-restart).
+   If tracking stopped, have the owner record the actual gap in each affected site's
+   time zone under **Settings → Tracking outages**. Visits missed then remain unknown.
 4. **Did an update stop half way?** `rer doctor` does not notice it. Run
    `rer dev --detach` again and it applies the migrations that are left. When Vane runs,
    but pages fail since an update, [go back to the release before](#go-back-to-the-release-before):
@@ -729,8 +758,61 @@ When Vane runs and only the owner cannot get in, nothing is broken: see
 [A lost authenticator](docs/sign-in-security.md#a-lost-authenticator), or
 [an outage of the identity provider](docs/sign-in-security.md#owner-recovery-during-an-identity-provider-outage).
 
-Tell the owner what was not sent and which days were not measured. Do not say a
-report was sent because its state says `sent`; read its reason.
+### Check weekly reports after a restart
+
+At the first check after an ordinary restart, Vane uses the due date saved
+for each active email subscription and chat schedule. If several periods are
+due, it selects **only the oldest**. It advances the schedule to the first
+time strictly after the check. Later checks never fill in the skipped periods.
+A [restored backup](#restore-a-backup) closes overdue reports with the reason
+`not sent` because they may already have gone out.
+
+A weekly report covers the seven calendar days before its due date in the site's
+time zone. Suppose a site in New York has a report due every Monday at 08:00.
+When Vane stops, the next one is due Oct 26, 2026. The first check after the
+restart runs on Nov 16 at 08:00.
+
+| Due at 08:00 | Week (both dates included) | What happens |
+| --- | --- | --- |
+| Oct 26 | Oct 19–25 | Prepared on Nov 16 |
+| Nov 2 | Oct 26–Nov 1 | Skipped |
+| Nov 9 | Nov 2–8 | Skipped |
+| Nov 16 | Nov 9–15 | Skipped |
+| Nov 23 | Nov 16–22 | Next scheduled report |
+
+At 07:55 on Nov 16 the same check would still pick Oct 19–25, but the report for
+Nov 9–15 would be due five minutes later.
+
+1. **Find the missing weeks.** As owner or administrator, open the site's
+   **Settings → Email reports**. For each **Recipient**, compare the weeks you
+   expected with **Period**. The email subject shows the same inclusive dates.
+   **Prepared** is the date of the entry in UTC.
+   The subscription's **next** is the next due time on the site's clock. Only the
+   latest 20 sends across the site appear here. A missing row alone cannot tell
+   you whether Vane skipped a week.
+2. **Check delivery.** Read **State**, **Attempts**, **Reason** and **Provider
+   report** together. An older `pending` email can retry alongside the new one.
+   Temporary mail failures can add attempts to the same report after 15 minutes,
+   then 2 hours, then 12 hours. In local development the state can say `sent`
+   while the reason says nobody received it. With a provider, `sent` means the
+   provider accepted it. A bounce can still follow. A delivery event confirms
+   receipt by the mail server only. A `report.generated` webhook confirms only
+   that Vane prepared the report.
+
+   For chat, read the dates in the message. **Settings → Chat reports → Delivery
+   log** shows the attempt time and outcome. Acceptance alone cannot confirm a
+   channel post. Vane does not retry an `uncertain` post.
+3. **Recover the figures without sending again.** Leave the schedules in place.
+   Open the site's **Overview** with no extra filters. If the report used a saved
+   segment, open **Filter** and select that segment's name. Under **More options**
+   set **From** to the first day and **Until (exclusive)** to the due date.
+   For Oct 26–Nov 1 enter `2026-10-26` and `2026-11-02`. Choose **The previous
+   period** under **Compare with** and press **Update report**. Repeat for each
+   missing week. For a private copy use **Coverage → Download tables as CSV**.
+
+Only figures Vane recorded and still holds can be recovered. Do not resubscribe
+a reader or replay a send to fill a gap. Tell the owner which weeks were skipped,
+which deliveries failed or remain uncertain and which days went unmeasured.
 
 ## Delete a person
 

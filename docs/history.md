@@ -224,7 +224,10 @@ When you restore anything but the newest archive, supply a later one with `--jou
 Vane also refuses a pair that would separate site rules from their approvals.
 Keep both exports and any interrupted copy. When the intact later export holds
 the intended state, use `rer import --input exports/later.rer --yes` in a fresh
-folder. Never omit the journal to force the older backup through.
+isolated folder. Never omit the journal to force the older backup through.
+Never resume or reset an interrupted journal import. Leave that store stopped.
+Even after an update, omitting or changing the journal can reopen answered
+requests or undo an owner's edit.
 
 A restored copy sends nothing to clients, other outside addresses, chat, webhooks or export buckets until its owner presses **This copy is the live one** at the top of the page. What comes due before that is listed as not sent and is not made up for. Your team's own reports and alerts go on. So you can look at a copy beside the original without anybody outside hearing from both.
 

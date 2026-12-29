@@ -20,14 +20,14 @@ You need no Business account and no mail set-up, also in a [local copy](#run-loc
    Name the agent and choose **Look only** (it reads your statistics) or **Look and
    work** (it also sets goals, funnels, chart notes and roll-ups, and repairs tracking).
    The key ends after 30 days unless you choose 7 or 90. Choose **Make key**.
-3. Run the line shown for Claude Code, or add the lines shown for Codex, on the
-   computer where the agent runs. Then start a new session of the agent and ask it
-   "Which sites are in Vane?". Any other MCP client takes the address, which ends in
-   `/mcp`, and the key as a bearer token. The key is shown once: keep it private.
-   The lines call the connection `vane`. For a second key on the same computer write
-   another name there, such as `vane-work`.
-4. See when the agent last called, or **Stop** it, on the same page at any time.
-   `/agents` lists what every agent did and what waits for your yes.
+3. For Claude Code, run the whole block in interactive Bash or zsh with `stty`.
+   Wait for **Paste key (hidden)**, then copy **Key** separately, paste it there
+   and press Enter. For Codex, add the settings shown on the page privately.
+   They contain the key. Protect your clipboard, client settings and backups.
+4. Each key creates a new agent. Check its rules before use, even if you reused
+   a name. Start a new session and ask “Which sites are in Vane?” Use **Stop**
+   immediately for an exposed key. When changing keys, stop the previous one too.
+   [Check and remove the old client entry separately](docs/agents.md#change-or-stop-a-key).
 
 A local copy answers only on the computer it runs on and only while it runs, so run
 the agent there too. Vane carries out what a **Look and work** key asks without asking
