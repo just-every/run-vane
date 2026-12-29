@@ -1443,7 +1443,7 @@
       "executable": false
     },
     "scripts/installer/compare-archives.mjs": {
-      "sha256": "d9d453292e9e6adeeb6f4c662ffe079b1c1d76010834bf32442e1959f68814b5",
+      "sha256": "a54012dd746456fc17745ac2c8f044fa88977eb2dc77eeeb824aa5e4fc323c48",
       "executable": false
     },
     "scripts/installer/hosted-export.mjs": {
@@ -1471,7 +1471,7 @@
       "executable": false
     },
     "scripts/installer/restored.mjs": {
-      "sha256": "f7a1881083792f5b90c898080e890e98698b4c02c82819ddb81fe81e0970122c",
+      "sha256": "69cd3d810e3554668ac3c7f6ff34371f641c6971519491fb0a1d09e91bc32c68",
       "executable": false
     },
     "scripts/installer/seed.mjs": {
@@ -5995,7 +5995,7 @@
       "executable": false
     },
     "tests/compare-archives.test.mjs": {
-      "sha256": "897ff8094c8810b7dffe94206dac951c284fd6f1684759292361715865a9394a",
+      "sha256": "03ebc0732bc032a2c6a84c2f4ff42f285b4ec4401b0df46103d6bb2753947d45",
       "executable": false
     },
     "tests/consent-change.test.mjs": {

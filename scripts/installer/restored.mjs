@@ -119,58 +119,119 @@ function savedClaim({ principal, key, claimKey, decision_id, digest }) {
  return claim({ agent: principal?.agent?.id, key: claimKey ?? key, decision_id, digest });
 }
 
-// 0135 closes a pending call when authority is withdrawn. Re-applying the stop to a still-pending
-// request would date that refusal from the restore and give it a new 30-day replay window.
 const WITHDRAWALS = new Set(['approval_authority_lost', 'sponsor_unavailable']);
-function unverifiedWithdrawal() {
- throw new RerError('safety_refusal', 'The later export cannot confirm a withdrawn request and its replay deadline. Use a complete later export with the original replay record, or restore the later export alone without --journal.', 4);
+function unverifiedAnswer() {
+ throw new RerError('safety_refusal', 'The later export cannot confirm an answered request and its replay records. Use a complete later export with the original decision and replay deadline, or restore the later export alone without --journal.', 4);
 }
 function decision(value) {
- try { return JSON.parse(value); } catch { unverifiedWithdrawal(); }
-}
-function withdrawal(request, answer, held, refused) {
- if (answer?.state !== 'refused') return;
- const saved = decision(answer.saved);
- if (!WITHDRAWALS.has(saved.withdrawn)) return;
- const pending = decision(request.saved), id = savedClaim(saved);
- if (!pending.businessAuthority || !pending.decision_id || !pending.principal?.agent?.id || !pending.digest ||
-     savedClaim(pending) !== id || pending.result?.approval?.id !== request.id ||
-     canonicalJson(decision(answer.result)) !== canonicalJson({ ...pending.result, outcome: 'refused', code: saved.withdrawn })) unverifiedWithdrawal();
- // An unkeyed read has only an approval. Replaying the stop first would list it twice in the relay.
- if ((pending.claimKey ?? pending.key) === null) return { unkeyed: true };
- // A purged or unrelated claim supplies no deadline. Neither renewing it nor dropping the hold is safe.
- const before = held.get(id), after = refused.get(id);
- if (!before || !after || before.created_at !== after.created_at || before.expires_at !== null ||
-     canonicalJson(decision(before.outcome)) !== canonicalJson(pending.result) ||
-     !Number.isSafeInteger(after.expires_at) || after.expires_at <= before.created_at || after.outcome !== answer.result) unverifiedWithdrawal();
- return { before, after };
+ try {
+  const parsed = JSON.parse(value);
+  if (parsed && typeof parsed === 'object') return parsed;
+ } catch {}
+ unverifiedAnswer();
 }
 
-// The same triggers close a completed read to further use by adding just the withdrawal
-// to its saved request. They leave the receipt, the state and the relay entry untouched.
-function withdrawnRead(request, answer) {
+// A Business request can end through 0135 or a person's decision. Match the original
+// hold before carrying its answer back. Never restart the replay window at recovery.
+function replay(request, answer, held, later) {
+ if (!['rejected', 'expired', 'refused', 'executed', 'uncertain'].includes(answer?.state)) return;
+ const saved = decision(answer.saved), pending = decision(request.saved), id = savedClaim(saved);
+ const withdrawn = answer.state === 'refused' && WITHDRAWALS.has(saved.withdrawn);
+ if (!withdrawn && !pending.businessAuthority) return;
+ if (!pending.businessAuthority || !pending.decision_id || !pending.principal?.agent?.id || !pending.digest ||
+     savedClaim(pending) !== id || pending.result?.approval?.id !== request.id ||
+     saved.expires_at !== pending.expires_at || saved.tool !== pending.tool || saved.principal.person?.id !== pending.principal.person?.id ||
+     saved.result?.requestState !== pending.result.requestState || saved.result?.approval?.id !== request.id) unverifiedAnswer();
+ const keyed = (pending.claimKey ?? pending.key) !== null, before = held.get(id), after = later.get(id);
+ // The door answers rejections and expiries from the approval alone. No replay clock was started.
+ if (answer.state === 'rejected' || answer.state === 'expired') {
+  if (answer.result !== null || keyed && (!before || !after || canonicalJson(before) !== canonicalJson(after))) unverifiedAnswer();
+  return;
+ }
+ const result = decision(answer.result), state = answer.state === 'executed' ? 'done' : answer.state;
+ if (result.decision?.id !== pending.decision_id || result.approval?.id !== request.id ||
+     canonicalJson(result.approval) !== canonicalJson(pending.result.approval) ||
+     result.outcome !== (state === 'done' ? 'done' : 'refused')) unverifiedAnswer();
+ if (withdrawn || !result.execution_id) {
+  // closeLapsed records what changed in the refusal as well as the original decision.
+  const lapsed = ['revision_conflict', 'approval_evidence_changed'].includes(saved.withdrawn) && saved.result.fields;
+  if (state !== 'refused' || !(withdrawn || lapsed) ||
+      canonicalJson(result) !== canonicalJson({ ...pending.result, ...lapsed && { fields: lapsed }, outcome: 'refused', code: saved.withdrawn })) unverifiedAnswer();
+ }
+ const record = { execution: result.execution_id };
+ // An unkeyed read has no replay claim, but a completed one still needs its audit.
+ if (!keyed) return record;
+ // A purged or unrelated claim supplies no deadline. Neither renewing it nor dropping the hold is safe.
+ if (!before || after?.state !== state || before.created_at !== after.created_at || before.expires_at !== null ||
+     canonicalJson(decision(before.outcome)) !== canonicalJson(pending.result) ||
+     !Number.isSafeInteger(after.expires_at) || after.expires_at <= before.created_at || after.outcome !== answer.result) unverifiedAnswer();
+ return { ...record, before, after };
+}
+
+// approvalReplay looks up execution_id even for a refusal. Read only the linked
+// executions and their charges, independent of the order of tables in the export.
+async function executions(journal, hash, answers) {
+ const runs = new Map();
+ for (const { record } of answers) if (record?.execution) {
+  if (runs.has(record.execution)) unverifiedAnswer();
+  runs.set(record.execution, record);
+ }
+ if (!runs.size) return;
+ const { contentHash } = await archive(journal, [], {
+  agent_door_audit(row) { if (runs.has(row.id)) runs.get(row.id).audit = row; },
+  agent_door_usage(row) { if (runs.has(row.decision_id)) runs.get(row.decision_id).usage = row; },
+  agent_door_relay(row) { if (runs.has(row.decision_id)) runs.get(row.decision_id).recipient = row.business; },
+ });
+ if (contentHash !== hash) unverifiedAnswer();
+ for (const { request, answer, record } of answers) if (record?.execution) {
+  const pending = decision(request.saved), result = decision(answer.result);
+  const { audit, usage, recipient } = record, row = audit && decision(audit.row);
+  if (!row || row.id !== record.execution || row.decision_id !== pending.decision_id || row.approval?.id !== request.id ||
+      row.agent?.id !== pending.principal.agent.id || audit.agent !== row.agent.id || row.sponsor?.id !== pending.principal.person?.id ||
+      row.door !== pending.door || row.consent == null || row.consent !== pending.principal.consent ||
+      row.tool !== pending.tool || row.idempotency_key !== (pending.claimKey ?? pending.key) || recipient !== pending.businessAuthority.business ||
+      row.code !== (result.code ?? null) || (usage && usage.agent !== audit.agent)) unverifiedAnswer();
+  if (result.outcome === 'refused' && !['refused', 'failed'].includes(row.outcome)) unverifiedAnswer();
+  if (result.outcome === 'done' && (row.outcome !== 'done' || !audit.evidence || result.receipt?.approval_id !== request.id ||
+      result.receipt.decision_id !== pending.decision_id || !usage || canonicalJson(decision(usage.classes)) !== canonicalJson(row.classes))) unverifiedAnswer();
+ }
+}
+
+// A pause can be lifted before the later export. Keep the withdrawal on the read
+// itself, and the removal of its authority at expiry, without issuing a new receipt.
+function closedRead(request, answer) {
  if (request.state !== 'executed' || answer?.state !== 'executed' || request.saved === answer.saved) return false;
- const saved = decision(request.saved), { withdrawn } = decision(answer.saved);
- if (!saved.businessAuthority || saved.key !== null || saved.nativeCommitted || saved.withdrawn || !WITHDRAWALS.has(withdrawn)) return false;
- return canonicalJson(answer) === canonicalJson({ ...request, saved: JSON.stringify({ ...saved, withdrawn }) });
+ const saved = decision(request.saved), later = decision(answer.saved);
+ if (!saved.businessAuthority || saved.key !== null || saved.nativeCommitted) return false;
+ if (!Object.hasOwn(later, 'businessAuthority')) delete saved.businessAuthority;
+ if (!saved.withdrawn && WITHDRAWALS.has(later.withdrawn)) saved.withdrawn = later.withdrawn;
+ return canonicalJson(answer) === canonicalJson({ ...request, saved: JSON.stringify(saved) });
 }
 
 // Agents that were stopped or paused, the rules they work by, and the requests somebody has answered.
 function endedAgents(older, later, ended, answers, expect = () => {}) {
  const statements = [], end = (table, ...sql) => { ended[table] = (ended[table] ?? 0) + 1; statements.push(...sql); };
- function finish({ request, answer, withdrawn }) {
+ function finish({ request, answer, record }) {
   const { id } = request, row = answer && { ...answer, saved: withoutCall(answer) };
-  end('agent_door_approvals', row ? `UPDATE agent_door_approvals SET ${assign(row, ['state', 'saved', 'approvals', 'result', 'version'])} WHERE id=${text(id)}` : `DELETE FROM agent_door_approvals WHERE id=${text(id)}`);
+  // Writing state again would list an already completed read anew in the relay (0119).
+  const columns = request.state === 'executed' ? ['saved'] : ['state', 'saved', 'approvals', 'result', 'version'];
+  end('agent_door_approvals', row ? `UPDATE agent_door_approvals SET ${assign(row, columns)} WHERE id=${text(id)}` : `DELETE FROM agent_door_approvals WHERE id=${text(id)}`);
   expect('agent_door_approvals', request, row);
-  if (!withdrawn || withdrawn.unkeyed) return;
-  const { before, after } = withdrawn;
-  end('agent_door_calls', `UPDATE agent_door_calls SET state='refused',outcome=(SELECT result FROM agent_door_approvals WHERE id=${text(id)}),expires_at=${after.expires_at}
+  for (const [table, entry] of [['agent_door_audit', record?.audit], ['agent_door_usage', record?.usage]]) if (entry) {
+   end(table, insert(table, entry));
+   expect(table, undefined, entry);
+  }
+  if (!record?.before) return;
+  const { before, after } = record;
+  end('agent_door_calls', `UPDATE agent_door_calls SET state=${text(after.state)},outcome=(SELECT result FROM agent_door_approvals WHERE id=${text(id)}),expires_at=${after.expires_at}
    WHERE agent=${text(before.agent)} AND key=${text(before.key)} AND decision_id=${text(before.decision_id)} AND digest=${text(before.digest)}
     AND created_at=${literal(before.created_at)} AND state='pending' AND expires_at IS NULL`);
   expect('agent_door_calls', before, after);
  }
- // Finish matched withdrawals first. The stop still applies to every other request, including ones in flight.
- for (const answer of answers) if (answer.withdrawn) finish(answer);
+ // A rejection or expiry already settled the request before the stop. Letting 0135
+ // withdraw it first would invent a replay deadline and list the decision twice.
+ const beforeStop = ({ request, answer, record }) => record || request.state === 'executed' || answer?.state === 'rejected' || answer?.state === 'expired';
+ for (const answer of answers) if (beforeStop(answer)) finish(answer);
  // The latest rules count whole: they say who is paused, who may act and who asks first.
  const rules = ['envelope', 'local_document', 'local_revision', 'local_paused'], [was] = older.agent_door_state, [now] = later.agent_door_state;
  if (now && rules.some(name => now[name] !== was?.[name])) {
@@ -199,7 +260,7 @@ function endedAgents(older, later, ended, answers, expect = () => {}) {
   end('bs_settings', 'UPDATE bs_settings SET stopped=1 WHERE singleton=1');
   expect('bs_settings', older.bs_settings[0], { ...older.bs_settings[0], stopped: 1 });
  }
- for (const answer of answers) if (!answer.withdrawn) finish(answer);
+ for (const answer of answers) if (!beforeStop(answer)) finish(answer);
  return statements;
 }
 
@@ -217,20 +278,19 @@ async function archive(path, tables, watch) {
  return { manifest, contentHash, rows };
 }
 
-// Preflight and restart use the same checks. Keep only pending claims and their possible refusals in memory.
-async function journalPair(path, journal, before, after = before, expect) {
- const held = new Map(), refused = new Map(), requests = new Map(), answers = [];
+// Preflight and restart use the same checks. Only holds and reads still bound to an authority can be closed.
+async function journalPair(path, journal, before, after = before) {
+ const held = new Map(), claims = new Map(), requests = new Map(), answers = [];
  const older = await archive(path, before, {
   agent_door_calls(row) { if (row.state === 'pending') held.set(claim(row), row); },
   agent_door_approvals(row) {
-   if (row.state === 'pending' || (expect && row.state === 'executed')) requests.set(row.id, { request: row });
+   if (row.state === 'pending' || (row.state === 'executed' && decision(row.saved).businessAuthority)) requests.set(row.id, { request: row });
   },
  });
  const later = await archive(journal, after, {
   agent_door_calls(row) {
-   if (row.state !== 'refused') return;
    const id = claim(row);
-   if (held.has(id)) refused.set(id, row);
+   if (held.has(id)) claims.set(id, row);
   },
   agent_door_approvals(row) {
    const pair = requests.get(row.id);
@@ -240,9 +300,10 @@ async function journalPair(path, journal, before, after = before, expect) {
  await checkJournal(older, later);
  for (const { request, answer } of requests.values()) {
   if (request.state === 'pending' && answer?.state !== 'pending') {
-   answers.push({ request, answer, withdrawn: withdrawal(request, answer, held, refused) });
-  } else if (expect && withdrawnRead(request, answer)) expect('agent_door_approvals', request, answer);
+   answers.push({ request, answer, record: replay(request, answer, held, claims) });
+  } else if (closedRead(request, answer)) answers.push({ request, answer });
  }
+ await executions(journal, later.contentHash, answers);
  return { older, later, answers };
 }
 
@@ -256,7 +317,7 @@ export const ASK_OWNER = 'Nothing goes to anybody outside the team until the own
 export async function restoredStatements(path, journal, expect) {
  const statements = [], ended = {}, changed = [], undone = [], added = [];
  const tables = [...PEOPLE, ...Object.keys(ENDED), ...CHANGED];
- const { older, later, answers } = journal ? await journalPair(path, journal, [...tables, 'ik_jobs'], [...tables, 'vane_audit'], expect) : { older: await archive(path, PEOPLE) };
+ const { older, later, answers } = journal ? await journalPair(path, journal, [...tables, 'ik_jobs'], [...tables, 'vane_audit']) : { older: await archive(path, PEOPLE) };
  statements.push(`INSERT INTO vane_restore(id,digest,restored_by,at) VALUES(${text(`unsettled:${Date.parse(older.manifest.exportedAt)}:${randomUUID()}`)},${text(older.contentHash)},'rer import',${Date.now()})`);
  // Access that was taken away stays away. Somebody removed keeps an empty grant; before 0.1.53 they kept none. Here they
  // get the empty one: without a grant a later invitation or reactivation would open every site. An active person without

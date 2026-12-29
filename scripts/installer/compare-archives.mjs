@@ -121,6 +121,13 @@ function expect(table, from, to) {
   const listed = relay.get(JSON.parse(to.saved).decision_id);
   if (listed) expect('agent_door_relay', listed, { ...listed, sequence: ++lastSequence });
  }
+ // An execution inherits the original decision's Business through the audit insert trigger.
+ if (table === 'agent_door_audit' && !from && to) {
+  const row = JSON.parse(to.row), listed = relay.get(row.decision_id);
+  if (listed && row.door === 'mcp' && row.consent != null) {
+   expect('agent_door_relay', undefined, { ...listed, decision_id: to.id, sequence: ++lastSequence });
+  }
+ }
 }
 // For the remaining tables keep the existing limits on how many rows the restore changes.
 const { statements, ended } = await restoredStatements(before, journal, expect).catch(error => {
