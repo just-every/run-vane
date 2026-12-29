@@ -1487,7 +1487,7 @@
       "executable": false
     },
     "scripts/vane-tests.mjs": {
-      "sha256": "e4cc583974e0225960779b9277edad5fc7c821c6f8c0348d5dca99fbfd54490f",
+      "sha256": "c32f1f23bc95df5fcedb069d79d842b5317792d515d84a1236cc041d52f965c3",
       "executable": false
     },
     "scripts/verify-app.mjs": {

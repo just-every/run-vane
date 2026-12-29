@@ -10,9 +10,9 @@ const integrations = [
 ].sort()
 
 const integrationShards = Object.groupBy(integrations, file => {
-  // Keep hosted archive tests off the four general shards. The restored-stops
-  // suite runs more backups than the other two combined, so it runs alone.
-  if (file === 'tests/hosted-backup.test.mjs' || file === 'tests/live-copy.test.mjs') return 5
+  // Run archive comparisons with the hosted backups to leave time for
+  // hydration on the general shards. Keep restored-stops on its own.
+  if (['tests/compare-archives.test.mjs', 'tests/hosted-backup.test.mjs', 'tests/live-copy.test.mjs'].includes(file)) return 5
   if (file === 'tests/restored-stops.test.mjs') return 6
 
   // Assign by path so adding a file never moves the others.
