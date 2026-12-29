@@ -253,9 +253,15 @@ agent, and retirement of the asking bearer close the request at once.
 Current sponsor, scope, approval evidence and native site access still
 apply at execution.
 
-To check back later, call again with a fresh bearer and the same
-`idempotency_key`. That returns the same request while it waits and its one
-receipt after it ran. It never starts a second request.
+**After a restore, freeze approvals and retries.** A restored installation can
+lack the original call, and its decision feed can reuse positions. Even a
+successful receipt says nothing about the current rule or permission to act.
+[Reconcile both histories and the live site](../OPERATIONS.md#reconcile-site-rules-and-decisions-after-a-restore)
+before resuming.
+
+For an ordinary status check within the replay window, call again with a
+fresh bearer and the same `idempotency_key`. While Vane holds that claim it
+returns the same waiting request or the receipt for the completed action.
 
 On a pending reply, show the approval link. When the reply carries
 `business_request` (also in `_meta`), pass its `arguments` unchanged to the

@@ -6,6 +6,7 @@ complete and in order: read the one you need, once.
 - [Before you start](#before-you-start)
 - [Back up, and prove that the copy works](#back-up-and-prove-that-the-copy-works)
 - [Restore a backup](#restore-a-backup)
+- [Reconcile site rules and decisions after a restore](#reconcile-site-rules-and-decisions-after-a-restore)
 - [Update to a newer release](#update-to-a-newer-release)
 - [Go back to the release before](#go-back-to-the-release-before)
 - [Mend an installation that stopped working](#mend-an-installation-that-stopped-working)
@@ -107,6 +108,10 @@ whoever holds the folder can read everything in it.
 
 Never reset the damaged installation first: `rer reset` deletes `.dev.vars` as well.
 Restore into a new folder and keep the old one until the owner has checked the new.
+If agents have worked here, **freeze submissions, approvals and retries first**.
+Keep both stores, both journals and the Business's last view. Follow
+[Reconcile site rules and decisions](#reconcile-site-rules-and-decisions-after-a-restore)
+before letting anyone act on a restored copy, even if the comparison passes.
 
 1. If the old installation still opens, look whether a site was added since the backup and
    download it there first: **Download site archive** in the site's **Data history**. Then
@@ -120,13 +125,12 @@ Restore into a new folder and keep the old one until the owner has checked the n
    cp -p exports/later.rer ../vane-backup-2026-11-22/
    ```
 
-   An export that somebody made after the backup serves as well. If the later one still
-   holds the figures, it is itself the newest backup: restore it alone in step 2, as
-   `--input` and without `--journal`, and nothing recorded before it is lost. The older
-   backup is the one to restore only when the later export lacks records or holds
-   damaged ones. `node scripts/installer/compare-archives.mjs OLDER LATER` shows what
-   each has that the other has not.
+   An export that somebody made after the backup serves as well.
+   `node scripts/installer/compare-archives.mjs OLDER LATER` shows which tables
+   differ. Account for work on either copy since those exports.
 2. Make the new folder from the source in the backup, or clone the old folder.
+   For a restore with a journal, use a release with the site rule check below,
+   even if the bundle predates it.
 
    ```sh
    git clone ../vane-backup-2026-11-22/source.bundle ../vane-restored
@@ -134,13 +138,30 @@ Restore into a new folder and keep the old one until the owner has checked the n
    rer install
    mkdir -m 700 exports
    cp -p ../vane-backup-2026-11-22/*.rer exports/
-   rer import --input exports/vane.rer --journal exports/later.rer --yes
    ```
 
-   If it is cut off, by a power cut for example, run the same `rer import` again in the
-   same folder: it starts over, or finishes what was left. Do not start a copy whose
-   import never said `Restored the local copy`: whoever left since the backup is back in
-   it, and it could send what was already sent.
+   Choose one import with the owner.
+
+   - **Prefer the intact later export** when it has the records and rules you want.
+     Run `rer import --input exports/later.rer --yes`.
+   - If you need the older records because the later ones are missing or damaged,
+     keep the later journal with them. Run
+     `rer import --input exports/vane.rer --journal exports/later.rer --yes`.
+
+   After an interruption, keep the copy stopped. With the site rule check in
+   place, repeat the same import in the same folder with the same files. It
+   starts over or finishes what was left. Do not start a copy whose import
+   never said `Restored the local copy`. It could restore access to someone who
+   left or send what was already sent.
+
+   **The import refuses to separate a site rule from its approval history.** This
+   attempt stopped before writing data. An earlier attempt cut off at **Finishing
+   the restore** may already have left the older data in that folder. Leave it
+   stopped. Keep both exports. Never drop `--journal` to force the older one in.
+   If an earlier release already completed the mix, isolate that copy too.
+   Updating the program leaves those records as they are.
+   Use the [reconciliation steps](#reconcile-site-rules-and-decisions-after-a-restore)
+   below and a fresh folder for the chosen export.
 
    **The archive is refused as damaged or incomplete.** Nothing was changed. Look for
    another copy of the same backup first, then take the backup before it. A damaged
@@ -171,11 +192,12 @@ Restore into a new folder and keep the old one until the owner has checked the n
    report subscription, are not named; `compare-archives.mjs exports/later.rer exports/restored.rer`
    counts them for each table, and the owner or the old audit history knows what they were.
 
-   Prove the copy before you go on, as in step 2 of
-   [Back up](#back-up-and-prove-that-the-copy-works), and add `--journal exports/later.rer`
-   to the last command: it then tells what was kept ended apart from what is missing.
+   Prove the copy before you go on. Export it and compare it with the exact file
+   you gave as `--input`, as in step 2 of [Back up](#back-up-and-prove-that-the-copy-works).
+   If you used `--journal exports/later.rer`, give that to the comparison too.
 
-   Leave out `--journal …` only when no later export exists. Then ask the owner who
+   **If no later export exists**, the older backup alone cannot tell who left.
+   Before using `rer import --input exports/vane.rer --yes`, ask the owner who
    was deleted, unsubscribed or lost access since the backup, which agent was withdrawn
    and which keys were revoked. That can only be ended again in Vane while it runs, so
    have the list ready before step 4 and do it as the first thing afterwards, before the
@@ -231,10 +253,11 @@ Restore into a new folder and keep the old one until the owner has checked the n
    no report or alert to a client's user or to any address that is not an active team
    member's, no chat message, no webhook, no daily export file and no figure to the
    company's Business. What comes due meanwhile is marked `not sent` and is not sent
-   later. The team's own reports and alerts, and every page, work as usual. When the
-   owner has looked at the figures and the old Vane is stopped, they press **This copy is
-   the live one** at the top of any page, once. Nobody else can: not an admin, an agent or
-   an API key. The audit history records it. It cannot be taken back, and Vane cannot see
+   later. The team's own reports and alerts, and every page, work as usual.
+   [Reconcile the site rules and decisions](#reconcile-site-rules-and-decisions-after-a-restore)
+   first. Only the owner can press **This copy is the live one** at the top of
+   any page. They do it once, after checking the figures and stopping the old Vane.
+   The audit history records it. It cannot be taken back, and Vane cannot see
    whether the old one still runs: press it while both run and everybody outside gets
    everything twice. A copy that only served as a rehearsal is left unanswered. Stop that
    one too when you are done, because it goes on writing to the team.
@@ -258,12 +281,56 @@ Restore into a new folder and keep the old one until the owner has checked the n
      again.
    - **GitHub pull requests:** connect the repository again; that credential is not in a
      backup either.
-   - **Agents:** connect them again.
+   - Reconnect **Agents** only after reconciling the rules and decisions below.
 
 Tell the owner what is missing: everything between the backup and the restore. The visits
 that the old Vane still counted in that time are lost too, with their goals. A report marked
 `not sent` may have reached its reader before the loss. On a local installation say that no
 report reaches anybody by email.
+
+## Reconcile site rules and decisions after a restore
+
+1. **Keep the evidence.** Stop writers and scheduled jobs, isolate both copies
+   from delivery and keep retries off, including automatic retries with an old
+   key. Keep the original and restored stores, their private settings, both
+   exports, erasure and decision journals, execution records, holds, receipts
+   and the saved Business feed and cursor. Include work done on either copy since
+   the restore. Record the revision, rer pin and UTC cutoff for each. Do not
+   reset, purge, renumber or overwrite either history.
+2. **Choose with the owner.** A later journal can keep a refusal in force but
+   cannot apply a later rule to an older site. Even a call made entirely after
+   the backup can be absent. If the later export is intact and intended, restore
+   it alone in a new empty installation as above. If neither copy has everything,
+   keep both isolated and account for the gaps with the owner before cutover.
+   A clean archive comparison checks the expected restore changes. It cannot
+   establish which rule is live or who can act.
+3. **Rebuild the Business view separately.** Have the authorized Business reader
+   start a new view of this installation's signed decision feed
+   (`POST /api/rer/agent-decisions`) with `after: 0`. Follow each returned
+   `cursor` while `more` is true, including on empty pages. If access is stopped,
+   leave it stopped and mark the gap. Keep the old view for comparison.
+   A restore can take the head from 27 back to 16. Resuming
+   after 27 misses a new decision at 22 even once the head reaches 30.
+   Match by Business, installation and audit ID across views. Follow
+   `execution_of` and `replay_of` to the original decision. Sequence numbers
+   order one view only. Preserve erasures and flag missing or differing records.
+4. **Check the live site and the open work.** On the isolated candidate, the
+   signed-in owner can read `GET /api/vane/sites` for the site ID, origin,
+   version and actual rules. Compare **Settings**, **Approvals** and **Audit
+   history**. Match each operation and proposal to the decision,
+   execution, approval ID and [waiting requests in Agents](docs/agents.md#find-older-approvals-and-reviews).
+   Check Today too. Two receipts can both say version 2 while one counts visits
+   to a page and the other counts events with a specific property. An executed
+   receipt describes that earlier action. It grants no authority now. A missing
+   Today card or feed row cannot prove a request ended. Never approve to test,
+   replay a write, change its key or install a rule from a receipt.
+5. **Resume only reconciled work.** Verify current ownership, sponsor, site access,
+   policy, consent and delegation. Keep stops, withdrawals, refusals, conflicts,
+   erasures and the original approval and replay deadlines in force. Leave any
+   uncertainty frozen. Agree any correction separately with the owner against
+   the current site. Before marking one copy live, stop the other. To back out,
+   stop the candidate and preserve its new work. Return only to an intact copy
+   checked against both histories, with affected work still isolated until then.
 
 ## Update to a newer release
 
@@ -766,6 +833,8 @@ came after the older backup. Without `--journal` the older backup counts alone.
 | --- | --- |
 | A site or its history was erased, or retention was applied | **Refused.** Restore the later export alone. |
 | The ownership was handed over | **Refused.** Restore the later export alone. |
+| An agent's site edit is missing from the backup, an approved edit would reopen, or a waiting edit has a different site or proposal history | **Refused.** [Reconcile the rules and decisions](#reconcile-site-rules-and-decisions-after-a-restore) before resuming. |
+| The same site version has different contents or approved proposals in the two exports | **Refused.** Check the actual site rules in both copies. |
 | A person was removed, lost sites, was made a member, or their access was ended by your company directory; a client user or a client's site was removed | Stays so. Everybody but the owner waits for a new invitation in any case. |
 | An account got another email address | The new address counts. |
 | Single sign-on or an authenticator became required; a recovery code was used; an address domain was taken off the company sign-in | Stays so, with the authenticators that belong to it. |
@@ -777,13 +846,13 @@ came after the older backup. Without `--journal` the older backup counts alone.
 | Consent became required, the public statistics page was closed, retention became shorter, or something was excluded from collection | Stays so: these settings follow the later export whole. |
 | Questions to a model, click maps, follow-up reminders or a client's own look and address were switched off | Stay off. |
 | An agent was stopped, all agents were paused, records coming in were switched off, a lasting yes was taken back or a delegation was ended or narrowed | Stays so, under the latest rules. A delegation that was given anew is given once more. |
-| A request of an agent was answered; a settings proposal was rejected; a follow-up item was taken or resolved; a kind of suggestion was dismissed | Does not wait or come back. A settings proposal that was approved waits again, because its change is not in the backup. |
+| An agent request was answered or expired, a settings proposal was rejected, a follow-up item was taken or resolved, or a kind of suggestion was dismissed | Does not wait or come back. An unchanged request still waiting keeps its original deadline. |
 | The company settings that come from your Business were stopped | Stay stopped. |
 | An import of older figures was undone | **Comes back**, and the import names the site: undo it again under **Data history**. |
 | The checkout webhook, the connection for GitHub pull requests or approved redirects ended, or an own key from `/agents/keys` was stopped | In no archive, so none comes back. |
 
-A refusal comes before anything is written. The later export holds everything up to the
-moment it was made, so restoring it alone loses nothing that was recorded before.
+A refusal comes before this attempt writes any data. Check the later export for
+completeness and for work on either copy since it was made.
 
 ### Restore onto Cloudflare
 

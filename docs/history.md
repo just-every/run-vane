@@ -201,7 +201,10 @@ Sign into an empty analytics installation. An installation that Run Edit Run set
 
 An old archive is refused when the supplied later journal records a later deletion. A fresh installation cannot know about a journal you omit. Browser transfer is limited to 10 MB or 50,000 rows.
 
-For larger installations, use RER's installation archive:
+For larger installations or recovery of agent decisions, use RER's installation archive.
+The browser archive leaves out the agent decision journal. Freeze approvals and retries, preserve
+both histories and [reconcile site rules and decisions](../OPERATIONS.md#reconcile-site-rules-and-decisions-after-a-restore)
+before returning a restored installation to use.
 
 ```sh
 rer dev --stop
@@ -217,6 +220,11 @@ rer import --input exports/installation.rer --yes
 These installation archives also carry access-control records, suspend local development identities, exclude sessions and secrets, and preserve migration history. The keys of your connections are in them, locked with the installation's `SESSION_SECRET`: keep `.dev.vars` with each archive, or every connection must be entered again. Team members need a new invitation after a restore, checkout webhooks a new secret, and agents you let in with your own key a new key.
 
 When you restore anything but the newest archive, supply a later one with `--journal exports/later.rer`. The restored copy then keeps what ended in between: erased addresses, unsubscribes, mail stops, deleted alerts, notes, share links, webhooks and connections, revoked keys and secrets, stopped and paused agents, answered requests, and access that was taken away. What a site may collect, its consent, retention and public page follow the later one too. An archive from before a site or its history was erased, or before another owner took over, is refused: restore the later one alone. [OPERATIONS.md](../OPERATIONS.md#what-a-later-export-keeps-ended) lists every kind. Without `--journal` all of them come back. Reports and messages that were waiting in the archive are not sent again.
+
+Vane also refuses a pair that would separate site rules from their approvals.
+Keep both exports and any interrupted copy. When the intact later export holds
+the intended state, use `rer import --input exports/later.rer --yes` in a fresh
+folder. Never omit the journal to force the older backup through.
 
 A restored copy sends nothing to clients, other outside addresses, chat, webhooks or export buckets until its owner presses **This copy is the live one** at the top of the page. What comes due before that is listed as not sent and is not made up for. Your team's own reports and alerts go on. So you can look at a copy beside the original without anybody outside hearing from both.
 

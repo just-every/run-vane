@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { RerError } from '@runeditrun/rer/errors';
 import { canonicalJson, readArchive, sha256 } from '@runeditrun/rer/modules/portability';
 import { fileRecords } from '@runeditrun/rer/modules/portability/files';
@@ -51,11 +52,12 @@ const literal = value => value === null || value === undefined ? 'NULL' : typeof
 const insert = (table, row) => `INSERT INTO ${table}(${Object.keys(row).join(',')}) VALUES(${Object.values(row).map(literal).join(',')})`;
 const upsert = (table, key, row, columns) => `${insert(table, row)} ON CONFLICT(${key}) DO UPDATE SET ${columns.map(name => `${name}=excluded.${name}`).join(',')}`;
 const assign = (row, columns) => columns.map(name => `${name}=${literal(row[name])}`).join(',');
+const byId = rows => new Map(rows.map(row => [row.id, row]));
 
 // Rules that were tightened since, and questions that were settled.
 function endedRules(older, later, ended) {
  const statements = [], end = (table, ...sql) => { ended[table] = (ended[table] ?? 0) + 1; statements.push(...sql); };
- const byId = rows => new Map(rows.map(row => [row.id, row])), known = byId(older.vane_sites), people = byId(older.oa_operators);
+ const known = byId(older.vane_sites), people = byId(older.oa_operators);
  const sites = byId(later.vane_sites), limits = config => JSON.stringify(LIMITS.map(name => config[name] ?? null));
  for (const row of older.vane_sites) if (sites.has(row.id)) {
   const was = JSON.parse(row.config_json), now = JSON.parse(sites.get(row.id).config_json);
@@ -85,7 +87,7 @@ function endedRules(older, later, ended) {
  }
  statements.push(...moved.map(({ id }) => `UPDATE oa_operators SET email=${text(`moving:${id}`)} WHERE id=${text(id)}`));
  for (const { id, email } of moved) end('oa_operators', `UPDATE oa_operators SET email=${text(email)} WHERE id=${text(id)}`);
- // A proposal that was rejected does not wait again. One that was approved does: what it changed is not in the backup.
+ // A rejected proposal does not wait again. Preflight rules out reopening an approved site edit.
  const proposals = byId(later.vane_proposals);
  for (const { id, state } of older.vane_proposals) if (state === 'pending' && proposals.get(id)?.state === 'rejected') end('vane_proposals', `UPDATE vane_proposals SET ${assign(proposals.get(id), ['state', 'approved_by', 'approved_at'])} WHERE id=${text(id)}`);
  // A follow-up item that somebody took, handed on or resolved reminds nobody of it again.
@@ -278,12 +280,66 @@ async function archive(path, tables, watch) {
  return { manifest, contentHash, rows };
 }
 
+const SITE_EDITS = new Set(['vane.goals.save', 'vane.funnels.save', 'vane.tracking.repair']);
+function mixedSettings() {
+ throw new RerError('safety_refusal', 'Combining these exports could reopen a conflicting site rule or lose its approval history. ' +
+  'Keep both stores, exports and journals. Leave interrupted copies stopped and freeze approvals and retries. ' +
+  'If the intact later export holds the intended rules, restore it alone in an empty folder with --input and without --journal. See OPERATIONS.md before resuming.', 4);
+}
+
+function siteProposal(row) {
+ try {
+  const change = JSON.parse(row.payload_json);
+  if (typeof change?.siteId === 'string' && change.siteId) return change;
+ } catch {}
+ mixedSettings();
+}
+
+// Today and approval both evaluate a waiting edit against the restored site. Rolling
+// back even just its version can make a stale edit executable again.
+function checkSiteDecisions(older, later, requests) {
+ const mustMatch = new Set();
+ for (const { request, answer } of requests.values()) {
+  if (request.state !== 'pending') continue;
+  const { tool, args } = decision(request.saved);
+  if (!SITE_EDITS.has(tool)) continue;
+  if (['rejected', 'expired', 'refused', 'uncertain'].includes(answer?.state)) continue;
+  if (!isDeepStrictEqual(request, answer)) mixedSettings();
+  // Cleanup can drop expired arguments before the state changes. Without them the door cannot execute the request.
+  if (args) mustMatch.add(args.site_id);
+ }
+ const before = byId(older.vane_proposals), after = byId(later.vane_proposals);
+ for (const row of before.values()) if (row.command === 'site.configure' && row.state === 'pending') {
+  const proposal = after.get(row.id);
+  if (proposal?.state === 'rejected') continue;
+  if (!isDeepStrictEqual(row, proposal)) mixedSettings();
+  mustMatch.add(siteProposal(row).siteId);
+ }
+ // Divergent copies can use the same version for different rules, even when
+ // nobody is waiting any more. Check the whole site and its approved history.
+ const sites = byId(older.vane_sites), current = byId(later.vane_sites);
+ for (const [id, site] of sites) if (current.get(id)?.version === site.version) mustMatch.add(id);
+ for (const id of mustMatch) if (!sites.has(id) || !isDeepStrictEqual(sites.get(id), current.get(id))) mixedSettings();
+ // An agent's native site.configure records its authority even for a save made
+ // entirely after the backup, with no old request to match. Compare the actual
+ // approved timeline in both directions, independently of receipts and versions.
+ for (const [from, to] of [[before, after], [after, before]]) for (const row of from.values()) {
+  if (row.state !== 'approved' || !['site.create', 'site.configure'].includes(row.command)) continue;
+  if (isDeepStrictEqual(row, to.get(row.id))) continue;
+  const { siteId, authority } = siteProposal(row);
+  if (authority || mustMatch.has(siteId)) mixedSettings();
+ }
+}
+
 // Preflight and restart use the same checks. Only holds and reads still bound to an authority can be closed.
 async function journalPair(path, journal, before, after = before) {
  const held = new Map(), claims = new Map(), requests = new Map(), answers = [];
+ const knownApprovals = new Set();
+ let laterEdit = false;
  const older = await archive(path, before, {
   agent_door_calls(row) { if (row.state === 'pending') held.set(claim(row), row); },
   agent_door_approvals(row) {
+   knownApprovals.add(row.id);
    if (row.state === 'pending' || (row.state === 'executed' && decision(row.saved).businessAuthority)) requests.set(row.id, { request: row });
   },
  });
@@ -295,9 +351,13 @@ async function journalPair(path, journal, before, after = before) {
   agent_door_approvals(row) {
    const pair = requests.get(row.id);
    if (pair) pair.answer = row;
+   // No original hold or claim to close. Even a later refusal could be lost on a retry.
+   else if (!knownApprovals.has(row.id) && SITE_EDITS.has(decision(row.saved).tool)) laterEdit = true;
   },
  });
  await checkJournal(older, later);
+ if (laterEdit) mixedSettings();
+ checkSiteDecisions(older.rows, later.rows, requests);
  for (const { request, answer } of requests.values()) {
   if (request.state === 'pending' && answer?.state !== 'pending') {
    answers.push({ request, answer, record: replay(request, answer, held, claims) });
@@ -401,7 +461,7 @@ export async function restoredStatements(path, journal, expect) {
  * rows, so a backup from before it cannot be cleaned. A backup from before the ownership was handed over admits the former
  * owner and holds everybody else out, the new owner included. */
 export async function refuseEarlierJournal(path, journal) {
- await journalPair(path, journal, ['oa_operators']);
+ await journalPair(path, journal, ['oa_operators', 'vane_sites', 'vane_proposals']);
 }
 
 // The proof must not credit a journal the import would refuse. The shared importer
@@ -462,6 +522,7 @@ export async function finishLocalRestore({ root, path, journal, store, signal, o
  } finally { await rm(file, { force: true }); }
  store.report(`The backup was made on ${made}; what was recorded after that is not in it.`);
  store.report(ASK_OWNER);
+ if (journal) store.report('Keep both decision histories. Freeze agent approvals and retries until you rebuild a separate feed view from zero and check live rules and waiting requests. A past success grants no authority now. See OPERATIONS.md.');
  const kept = Object.entries(ended).map(([table, count]) => `${table} ${count}`).join(', ');
  if (journal) store.report(kept ? `Stopped, revoked or erased since the backup, and kept so: ${kept}.` : 'No subscription, key, connection, access or address had been ended since the backup.');
  if (changed.length) store.report(`Settings were changed since the backup, for ${changed.join(', ')}. What the site may collect, consent, retention and the public stats page follow the later export; goals, funnels and its other settings are again as they were then: look at them before anyone relies on them.`);
