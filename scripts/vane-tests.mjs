@@ -10,10 +10,10 @@ const integrations = [
 ].sort()
 
 const integrationShards = Object.groupBy(integrations, file => {
-  // Spread archive comparisons across the lighter general shards. Business
+  // Spread archive comparisons across three shards. Business
   // calls and site edits each take longer than the migration check.
   if (file === 'tests/compare-archive-migrations.test.mjs') return 2
-  if (file === 'tests/compare-archives.test.mjs') return 3
+  if (file === 'tests/compare-archives.test.mjs') return 5
   if (file === 'tests/compare-archive-sites.test.mjs') return 4
 
   // Keep the hosted backups together and restored-stops on its own.
