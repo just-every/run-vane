@@ -45,8 +45,9 @@ having reached nobody. An invited member signs in on this computer through
 
 Vane works only while it runs: until somebody stops it or the computer restarts, and it does
 not start again by itself. The `--idle-timeout 31536000` (a year) below keeps an older release
-running too, which stops after 12 hours without a request. Starting it sends what became due while it was stopped. Leave an installation that you
-found stopped as it was, unless the owner wants it to run. A site's pages are
+running too, which stops after 12 hours without a request. Starting it can send pending
+webhooks and [overdue reports](#check-weekly-reports-after-a-restart). Leave an installation
+that you found stopped as it was, unless the owner wants it to run. A site's pages are
 `/app/sites/SITE_ID?section=settings`, `history` or `approvals`; the company's are
 `/app?section=team` and `/app?section=audit`.
 
@@ -310,9 +311,9 @@ report reaches anybody by email.
    scheduled run, within five minutes, went well. The start names a private server log;
    each run adds a line there with `"event":"scheduled"` and `"ok":true`.
 
-Work that was waiting is sent once after the start, for example a webhook message
-that was due while Vane was stopped. If a start is interrupted, run it again: it goes
-on with the migrations that are left.
+Pending webhooks can go out after the start. If a report fell due during the update,
+[check which dates it covered](#check-weekly-reports-after-a-restart). If a start is
+interrupted, run it again. It goes on with the migrations that are left.
 
 ## Go back to the release before
 
@@ -642,11 +643,11 @@ Look in this order. Do not start Vane or run `rer setup` before step 1 is answer
    the source bundle, without the last line that starts Vane.
 3. **Is it running?** Open `/health`. A local Vane does not start again with the
    computer. Start it with
-   `rer dev --detach --idle-timeout 31536000`. What was overdue goes out at the start,
-   however old: each webhook message, and the last due report of each subscription once.
-   Periods missed in between are not sent; the figures are in Vane. Record the time it
-   was stopped under a site's **Settings → Tracking outages**, so that the missing
-   visits show as not measured.
+   `rer dev --detach --idle-timeout 31536000`. Vane checks for work every five
+   minutes. Pending webhooks can go out, even old ones. For each report schedule
+   Vane picks the [first period it missed](#check-weekly-reports-after-a-restart).
+   If tracking stopped, have the owner record the actual gap in each affected site's
+   time zone under **Settings → Tracking outages**. Visits missed then remain unknown.
 4. **Did an update stop half way?** `rer doctor` does not notice it. Run
    `rer dev --detach` again and it applies the migrations that are left. When Vane runs,
    but pages fail since an update, [go back to the release before](#go-back-to-the-release-before):
@@ -662,8 +663,61 @@ When Vane runs and only the owner cannot get in, nothing is broken: see
 [A lost authenticator](docs/sign-in-security.md#a-lost-authenticator), or
 [an outage of the identity provider](docs/sign-in-security.md#owner-recovery-during-an-identity-provider-outage).
 
-Tell the owner what was not sent and which days were not measured. Do not say a
-report was sent because its state says `sent`; read its reason.
+### Check weekly reports after a restart
+
+At the first check after an ordinary restart, Vane uses the due date saved
+for each active email subscription and chat schedule. If several periods are
+due, it selects **only the oldest**. It advances the schedule to the first
+time strictly after the check. Later checks never fill in the skipped periods.
+A [restored backup](#restore-a-backup) closes overdue reports with the reason
+`not sent` because they may already have gone out.
+
+A weekly report covers the seven calendar days before its due date in the site's
+time zone. Suppose a site in New York has a report due every Monday at 08:00.
+When Vane stops, the next one is due Oct 26, 2026. The first check after the
+restart runs on Nov 16 at 08:00.
+
+| Due at 08:00 | Week (both dates included) | What happens |
+| --- | --- | --- |
+| Oct 26 | Oct 19–25 | Prepared on Nov 16 |
+| Nov 2 | Oct 26–Nov 1 | Skipped |
+| Nov 9 | Nov 2–8 | Skipped |
+| Nov 16 | Nov 9–15 | Skipped |
+| Nov 23 | Nov 16–22 | Next scheduled report |
+
+At 07:55 on Nov 16 the same check would still pick Oct 19–25, but the report for
+Nov 9–15 would be due five minutes later.
+
+1. **Find the missing weeks.** As owner or administrator, open the site's
+   **Settings → Email reports**. For each **Recipient**, compare the weeks you
+   expected with **Period**. The email subject shows the same inclusive dates.
+   **Prepared** is the date of the entry in UTC.
+   The subscription's **next** is the next due time on the site's clock. Only the
+   latest 20 sends across the site appear here. A missing row alone cannot tell
+   you whether Vane skipped a week.
+2. **Check delivery.** Read **State**, **Attempts**, **Reason** and **Provider
+   report** together. An older `pending` email can retry alongside the new one.
+   Temporary mail failures can add attempts to the same report after 15 minutes,
+   then 2 hours, then 12 hours. In local development the state can say `sent`
+   while the reason says nobody received it. With a provider, `sent` means the
+   provider accepted it. A bounce can still follow. A delivery event confirms
+   receipt by the mail server only. A `report.generated` webhook confirms only
+   that Vane prepared the report.
+
+   For chat, read the dates in the message. **Settings → Chat reports → Delivery
+   log** shows the attempt time and outcome. Acceptance alone cannot confirm a
+   channel post. Vane does not retry an `uncertain` post.
+3. **Recover the figures without sending again.** Leave the schedules in place.
+   Open the site's **Overview** with no extra filters. If the report used a saved
+   segment, open **Filter** and select that segment's name. Under **More options**
+   set **From** to the first day and **Until (exclusive)** to the due date.
+   For Oct 26–Nov 1 enter `2026-10-26` and `2026-11-02`. Choose **The previous
+   period** under **Compare with** and press **Update report**. Repeat for each
+   missing week. For a private copy use **Coverage → Download tables as CSV**.
+
+Only figures Vane recorded and still holds can be recovered. Do not resubscribe
+a reader or replay a send to fill a gap. Tell the owner which weeks were skipped,
+which deliveries failed or remain uncertain and which days went unmeasured.
 
 ## Delete a person
 
