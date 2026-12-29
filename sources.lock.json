@@ -1487,7 +1487,7 @@
       "executable": false
     },
     "scripts/vane-tests.mjs": {
-      "sha256": "e4cc583974e0225960779b9277edad5fc7c821c6f8c0348d5dca99fbfd54490f",
+      "sha256": "29256cfe0c123d5543699788657a08e7fd137c423aeb7aead44375f40e06f577",
       "executable": false
     },
     "scripts/verify-app.mjs": {
@@ -5994,8 +5994,20 @@
       "sha256": "013a2dfa40124acedbe9c4db06f0a0073adebdeaeb1010a8ca808a80a969fe5d",
       "executable": false
     },
+    "tests/compare-archive-migrations.test.mjs": {
+      "sha256": "2a1748477a3dae676ebb1c03b7aeed76c83dc428d00c4b4aa647006d10113af5",
+      "executable": false
+    },
+    "tests/compare-archive-sites.test.mjs": {
+      "sha256": "2ea33428bf8179bfe69612b98aecbd67636b98b226e1f1c79ec0727192ce2a6e",
+      "executable": false
+    },
+    "tests/compare-archives.mjs": {
+      "sha256": "42b2e83deeb9ca4ed6c9969565e3ff628e0aa6016feb0ac604e9a69700370b54",
+      "executable": false
+    },
     "tests/compare-archives.test.mjs": {
-      "sha256": "e7cc3c96cfece209b2bde4390dc86b5fe0559ab51ac907d6c17c076fd7d08219",
+      "sha256": "ad19065f35608717c43743b30e1d14d41f8b19f207906b60207e90add7e8ba44",
       "executable": false
     },
     "tests/consent-change.test.mjs": {
