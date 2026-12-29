@@ -6207,7 +6207,7 @@
       "executable": false
     },
     "tests/harness.mjs": {
-      "sha256": "fa3b70380fea84b898dce177d3139f1432b100987562ad529799cfe083490557",
+      "sha256": "5c82cfa5aaa6ef3598478bd0c64af2659d9bf4fa355b19d5e7b54debe5d61f25",
       "executable": false
     },
     "tests/heat.test.mjs": {
@@ -6439,7 +6439,7 @@
       "executable": false
     },
     "tests/restore-first-site.test.mjs": {
-      "sha256": "37faf31359b777d58b98c3458bd2388a6a6edfa92801d95714c1894c98af4c96",
+      "sha256": "a2332601258fee039881a29fe8619631d18ac106e1ac80863255c724bbabdf84",
       "executable": false
     },
     "tests/restored-stops.test.mjs": {

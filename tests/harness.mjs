@@ -5,7 +5,7 @@ import { createRequire } from 'node:module'
 import { randomBytes } from 'node:crypto'
 import assert from 'node:assert/strict'
 const require=createRequire(import.meta.url),{unstable_splitSqlQuery:split}=require('wrangler')
-export async function installation({initialRoot='.',setup=true,vars:extra={},origin='http://127.0.0.1:8787',meter=false,afterAudit,movableTime=false}={}) {
+export async function installation({initialRoot='.',setup=true,vars:extra={},origin='http://127.0.0.1:8787',meter=false,afterAudit,movableTime=false,fixedTime=null}={}) {
  const build=async dist=>{
   const root=resolve(dist,'server'),config=JSON.parse(await readFile(join(root,'wrangler.json'),'utf8'))
   const paths=await readdir(root,{recursive:true})
@@ -50,14 +50,15 @@ export async function installation({initialRoot='.',setup=true,vars:extra={},ori
  }};`})
  // The agent door keeps real time, not the product's dev clock. A test that needs days to pass moves Date in the whole
  // built Worker, and in its own process, so that nobody waits. Imports run in order: Date moves before the app loads.
- if(movableTime)modules.unshift({type:'ESModule',path:join(root,'test-time.mjs'),contents:`
+ // An archive stamps its export with Date.now(). Fix the Worker's wall time too for a dated restore fixture.
+ if(movableTime||fixedTime!==null)modules.unshift({type:'ESModule',path:join(root,'test-time.mjs'),contents:`
  import './test-date.mjs'; import app from './mail-sent.mjs'; export * from './index.js';
  export default {...app,async fetch(request,env,ctx){
   if(new URL(request.url).pathname==='/__test/ahead'){globalThis.__ahead=(await request.json()).ahead;return new Response(null)}
   return app.fetch(request,env,ctx)
  }};`},{type:'ESModule',path:join(root,'test-date.mjs'),contents:`
- const Real=Date;globalThis.__ahead=0;
- globalThis.Date=class extends Real{constructor(...args){super(...(args.length?args:[Date.now()]))}static now(){return Real.now()+globalThis.__ahead}};`})
+ const Real=Date,fixedTime=${JSON.stringify(fixedTime)};globalThis.__ahead=0;
+ globalThis.Date=class extends Real{constructor(...args){super(...(args.length?args:[Date.now()]))}static now(){return (fixedTime??Real.now())+globalThis.__ahead}};`})
  const vars={AUTH_LOCAL:'true',AUTH_ORIGIN:origin,OWNER_EMAIL:'owner@example.test',SESSION_SECRET:randomBytes(32).toString('hex'),SETUP_TOKEN:randomBytes(32).toString('hex'),RER_DEV_KEY:randomBytes(32).toString('hex'),MAIL_PROVIDER:'resend',MAIL_API_KEY:'test-only-network-edge',MAIL_FROM:'auth@localhost.test',...extra}
  const sentMail=[],egress=[],fixtureSites={}
  // The ingress passes the request's cf fields (bot score, ASN, as Cloudflare's edge sets them) through to the app.
