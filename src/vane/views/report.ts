@@ -28,6 +28,7 @@ import { campaignCell, filterCell, type FilterLink } from './tables'
 import { locationTables } from './locations'
 import { checkoutTables, type CheckoutComparison } from '../ecommerce'
 import type { Annotation } from '../definitions'
+import { scriptInstall, siteAdded } from './script-install'
 import { copyableScript, trackingSnippet } from './script-copy'
 
 
@@ -184,14 +185,16 @@ export function showsInstallHint(data: ViewData): boolean {
 }
 
 function installHint(data: ViewData): string {
+  const { guidance, instructions, needsHosting } = scriptInstall(data, data.notice === siteAdded)
   const site = data.site
   const consent = site.config?.consent !== 'not-required'
     ? ` <a href="${siteLink(site.id, 'settings')}#install-consent">Connect your site’s analytics consent</a> so Vane can count visits.` : ''
   return `<section class="vane-notice" data-install-hint aria-labelledby="first-pageview">
     <h2 id="first-pageview">Waiting for your first pageview</h2>
-    <p>Add this script to the <code>&lt;head&gt;</code> of every page on <strong>${escape([site.origin, ...(site.config?.origins ?? [])].join(', '))}</strong>.${consent}</p>
+    ${guidance}
+    <p>${instructions}${consent}</p>
     ${copyableScript(trackingSnippet(data.origin, site))}
-    <p>If your site uses a Content Security Policy, allow ${escape(data.origin)} in <code>script-src</code> and <code>connect-src</code>.</p>
+    <p>If your site uses a Content Security Policy, allow ${needsHosting ? 'the origin of the Vane script you install' : escape(data.origin)} in <code>script-src</code> and <code>connect-src</code>.</p>
     <p>Already installed it? <a href="${siteLink(site.id, 'settings')}#verify-installation">Verify installation</a>.</p>
   </section>`
 }

@@ -4303,7 +4303,7 @@
       "executable": false
     },
     "src/vane/actions.ts": {
-      "sha256": "ae4baddf05abfcadfd5267c86a9c9f142fe9e9c90c8b890ab1152c9254f46fd7",
+      "sha256": "a24f8c2d115205475bb83523a58baae97dabe4539956cbdd51cac8f2a6859575",
       "executable": false
     },
     "src/vane/after-restore.ts": {
@@ -5707,7 +5707,7 @@
       "executable": false
     },
     "src/vane/views/index.ts": {
-      "sha256": "86b1b95385dd25153e41957633ccf82073fddf3d0720a15c0e7be1dd3282dc0e",
+      "sha256": "a8e8974f01198c4772eada8e4209737ea9b032474246b4831da0b20eb75117d7",
       "executable": false
     },
     "src/vane/views/instrumentation.ts": {
@@ -5767,7 +5767,7 @@
       "executable": false
     },
     "src/vane/views/report.ts": {
-      "sha256": "9559f49cd1cefe83bb384634fcb494fe8662f13e03804db253725f598f64e1ab",
+      "sha256": "dfc59097cbf17f2bedb36bcf26ca01e0b5324632fd3976d7d7c9787d5281e4cf",
       "executable": false
     },
     "src/vane/views/revenue.ts": {
@@ -5782,6 +5782,10 @@
       "sha256": "8ae28c0230ff520d2a5bd82a78585ecb9ed553414edfc39d191e811bfeb39762",
       "executable": false
     },
+    "src/vane/views/script-install.ts": {
+      "sha256": "6bed30980733d40f51856af9b453ce887d1e50253761a19888478129043f1017",
+      "executable": false
+    },
     "src/vane/views/search-connections.ts": {
       "sha256": "2007549230b8b57bec3b24e9babc26fb0d5d1a9f2845dba0a08ecbf98618c6aa",
       "executable": false
@@ -5791,7 +5795,7 @@
       "executable": false
     },
     "src/vane/views/settings.ts": {
-      "sha256": "2617709bfac674360675d9c1d4f2532ea1d6975e85a001d1a7c0e6f0c95bb77d",
+      "sha256": "8026df3e7ac536450aa092d1a82eb8a5aef6dab0f1f64f82daaded2d4e53d6b8",
       "executable": false
     },
     "src/vane/views/share-settings.ts": {
@@ -5807,7 +5811,7 @@
       "executable": false
     },
     "src/vane/views/static-install-guides.ts": {
-      "sha256": "c0ad9823dfe05e00b4a8b1153882bcefed73ced937686437607a7ff0b3a15257",
+      "sha256": "6202d9b20e58d8fd49f26f4f55839e507be9165221607ea0684b84454e3c3692",
       "executable": false
     },
     "src/vane/views/store.ts": {
@@ -5835,7 +5839,7 @@
       "executable": false
     },
     "src/vane/views/wordpress.ts": {
-      "sha256": "8eb8e74bf75848368cd69ba5738235b146be2358ad97133967e93c1f266fe802",
+      "sha256": "e73f9aa7db402c2933d456b4d56e5a2aa7ffd6ed78b99182a2d033cc0c9f3bf3",
       "executable": false
     },
     "src/vane/visitor-key.ts": {

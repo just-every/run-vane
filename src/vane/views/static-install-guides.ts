@@ -1,4 +1,5 @@
 import { canPrepare, panel, siteLink } from './html'
+import { scriptInstall } from './script-install'
 import { copyableScript } from './script-copy'
 import type { ViewData } from './types'
 
@@ -32,6 +33,7 @@ const hosts = [
 export const staticInstallLinks = `<p>Static site setup · ${hosts.map(host => `<a href="#install-${host.id}">${host.name}</a>`).join(' · ')}</p>`
 
 export function staticInstallGuides(data: ViewData, snippet: string): string {
+  const { guidance } = scriptInstall(data)
   const verify = canPrepare(data.actor.role)
     ? 'Select <a href="#verify-installation">Verify installation</a>, then open the published page in another tab.'
     : 'An owner or administrator runs Verify installation; open the published page in another tab while they do.'
@@ -39,7 +41,7 @@ export function staticInstallGuides(data: ViewData, snippet: string): string {
     <summary>${host.name} setup</summary>
     <h3 id="install-${host.id}">Install Vane on ${host.name}</h3>
     <ol>
-      <li><p>${host.install}</p>${copyableScript(snippet)}
+      <li>${guidance}<p>${host.install}</p>${copyableScript(snippet)}
         <p>Copy the tag from your public HTTPS Vane installation for a live site. Follow <a href="#install-consent">this site’s consent settings</a>. If the website has a Content Security Policy, allow the Vane origin in <code>script-src</code> and <code>connect-src</code>.</p>
         <p>For a local test, put the tag in an <code>index.html</code>, serve the folder over HTTP and register its exact origin in your local Vane. For a GitHub Pages project fixture, serve a <code>repository/index.html</code> file from the parent folder.</p></li>
       <li><p>${host.forms} Add the example’s class to the opening tag of the form you want to count.</p>
