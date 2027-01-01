@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.71 — 2027-01-01
+
+**Trying Vane on your own computer? Its script stays on that computer.** In 0.1.70 a local copy told you to put a `127.0.0.1` script on your public website. No visit there could ever be counted. The report, the confirmation after adding a site, Settings and the Netlify, Vercel, GitHub Pages and WordPress steps now say that the script works only on this computer. For real visitors, [put Vane online first](https://github.com/just-every/run-vane/blob/v0.1.71/README.md#deploy), then use the script from the online copy's Settings.
+
+If you pasted the local script into a public website, remove it. Visits made in the meantime were not recorded and cannot be recovered. To try Vane locally, [add a test site](https://github.com/just-every/run-vane/blob/v0.1.71/docs/getting-started.md#trying-the-script-on-your-computer) that runs on the same computer.
+
+A Vane that is already online shows the same instructions as before. The script itself and what it counts are unchanged.
+
+**Still true: never resume an interrupted journal import.** It can reopen answered requests or undo an owner's edit. Leave it stopped, keep both stores, exports and journals, and [follow the recovery steps](https://github.com/just-every/run-vane/blob/v0.1.71/OPERATIONS.md#reconcile-site-rules-and-decisions-after-a-restore). After creating an agent key, reload **Keys** to see it in the list.
+
+Tested with fictional data. No migration or change to access rules. [To go back](https://github.com/just-every/run-vane/blob/v0.1.71/OPERATIONS.md#before-you-go-back-from-0171-to-0170), put the signed 0.1.70 Worker and matching assets together on the current stopped store. The wrong instructions return. Never import, rewind or replay on return.
+
 ## 0.1.70 — 2026-12-29
 
 **Keep decisions and deadlines when restoring Vane.** A restore with a later journal now carries the recorded outcome of a Business request, its original replay deadline and the matching execution records. Vane refuses a pair that would reopen a conflicting goal, funnel or tracking repair, or cannot confirm a replay deadline. That attempt stops before writing data.

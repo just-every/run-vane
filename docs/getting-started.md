@@ -36,7 +36,7 @@ Select **Prepare site**. The owner reviews the proposal in **Approvals** and sel
 
 ## Install the script
 
-Approving the site opens its report, which shows the tag to put into every page of your website until the first visit arrives. The tag also stays under **Settings** → **Install the script**.
+Approving the site opens its report, which shows the tag to put into every page of your website until the first visit arrives. The tag also stays under **Settings** → **Install the script**. A copy on your own computer says there that its tag works only on that computer. For a public website, [deploy Vane](../README.md#deploy) first and use the tag from the online copy.
 
 If your site uses Google Tag Manager, follow [Install with Google Tag Manager](google-tag-manager.md) to install Vane and map custom events.
 

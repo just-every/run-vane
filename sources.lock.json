@@ -171,7 +171,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "97e9f5374f4774d9c89cf46fa6c7eb689e87af68bf95c72ab8f18c8d63d56a82",
+      "sha256": "1af7d524dcba38342d2c7457c94b9991dff303eb90139db0d1dcaec91e532345",
       "executable": false
     },
     "CLAUDE.md": {
@@ -295,7 +295,7 @@
       "executable": false
     },
     "docs/getting-started.md": {
-      "sha256": "45f4b9818abe91a292a66780fad13b00012e3690078937683e87670430ee9219",
+      "sha256": "c8065a033f2f52db2499142bbc058f7d1d6c8ae8e9ec5d7f6fabac9748b61524",
       "executable": false
     },
     "docs/goal-capacity.md": {
@@ -911,11 +911,11 @@
       "executable": false
     },
     "OPERATIONS.md": {
-      "sha256": "39b7dced0fb455d7e4bb6f5889b51334e451eaaeacbec5afe930349ee14d7bf5",
+      "sha256": "42f11d6bd2b8df6e1ad84583e9f9b7be6ae88e319a5a2058c816bc40fadbd579",
       "executable": false
     },
     "package.json": {
-      "sha256": "6ba1b2efb26d87c47c894414633b958547bcb78a6e7d5ec7611bcb6b436947ff",
+      "sha256": "0aca44e9862170c33d597db04cedd5fb50cb0b29d3a3831bccb4f022495862c0",
       "executable": false
     },
     "packaging.json": {
@@ -1239,7 +1239,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "f340edeeb80e91a4e7d81204e8f8db1526622f69c3ffd7866c232d58757e0886",
+      "sha256": "2f3691cf0391ad7bbffb6650d9b8f77646853dc79210620302f72bcddd185bf4",
       "executable": false
     },
     "rer-project.json": {
@@ -1503,7 +1503,7 @@
       "executable": false
     },
     "seed.json": {
-      "sha256": "83ee131d19989481715046de4300b1e4a1e97d6476ad1035993d0eb12e6e5d1d",
+      "sha256": "931a0845f339914d92c66455deb0cd033922f83ba2cf9948be6a5c695c7c6f0e",
       "executable": false
     },
     "SOURCES.md": {
@@ -4303,7 +4303,7 @@
       "executable": false
     },
     "src/vane/actions.ts": {
-      "sha256": "a24f8c2d115205475bb83523a58baae97dabe4539956cbdd51cac8f2a6859575",
+      "sha256": "4f9dd7202f3f9f688ce80ecd3ace81a58c2aaea6880218b8771b9274134b9517",
       "executable": false
     },
     "src/vane/after-restore.ts": {
@@ -5783,7 +5783,7 @@
       "executable": false
     },
     "src/vane/views/script-install.ts": {
-      "sha256": "6bed30980733d40f51856af9b453ce887d1e50253761a19888478129043f1017",
+      "sha256": "00474f34c54940981ef4c862a68c26ebe8810b5a530458827e732e223152bece",
       "executable": false
     },
     "src/vane/views/search-connections.ts": {
@@ -5795,7 +5795,7 @@
       "executable": false
     },
     "src/vane/views/settings.ts": {
-      "sha256": "8026df3e7ac536450aa092d1a82eb8a5aef6dab0f1f64f82daaded2d4e53d6b8",
+      "sha256": "e2d6257a77b0fde73290aedc0f12267b0d1bc76344759436b456b7f0e57885c3",
       "executable": false
     },
     "src/vane/views/share-settings.ts": {

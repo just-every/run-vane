@@ -394,6 +394,8 @@ The records stay as they are; only the program changes. Do not restore the backu
 this: that loses everything since. Do not use `git revert`: the next update would then
 leave the reverted changes out.
 
+From 0.1.71, first read
+[Before you go back from 0.1.71 to 0.1.70](#before-you-go-back-from-0171-to-0170).
 From 0.1.70, first read
 [Before you go back from 0.1.70 to 0.1.69](#before-you-go-back-from-0170-to-0169).
 From 0.1.69, first read
@@ -441,6 +443,23 @@ while 0.1.58 still runs. Other people may have to act, so allow time for it.
    ```
 3. Make the same checks as after an update, and a new backup. Tell the owner what `Undo` says will look
    different again, and that no visits were counted while Vane was stopped.
+
+### Before you go back from 0.1.71 to 0.1.70
+
+1. Stop writers and scheduled jobs and back up as above. Return only the signed
+   0.1.70 Worker (`637df8c88c0e3053ca6d319f8017cd2ad9ff36e3`) and its matching
+   assets together on the same current stores. Keep migrations through 0140,
+   erasures, settings, decisions, replay deadlines, keys, grants and revocations.
+   Do not import, rewind a store or feed, or replay work.
+2. A copy on your own computer then again tells you to put its script on a public
+   website. Do not follow that: nothing there would be counted.
+   [Put Vane online first](README.md#deploy) and use the online copy's script.
+3. Never resume an interrupted journal import on either release. Leave it stopped
+   and reconcile it as described
+   [above](#reconcile-site-rules-and-decisions-after-a-restore).
+4. Make the same health, site access and audit checks as after an update. A
+   restart can send pending webhooks and overdue reports. Check the
+   [report periods](#check-weekly-reports-after-a-restart) without resending.
 
 ### Before you go back from 0.1.70 to 0.1.69
 
